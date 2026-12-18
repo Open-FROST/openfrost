@@ -3,7 +3,7 @@
 use std::ffi::c_void;
 use std::sync::OnceLock;
 
-use ofw_ui::{Event, Size};
+use ofw_ui::Size;
 
 use crate::app::{self, catch_app_panic};
 use crate::events::sanitize_min_window_size;
@@ -168,18 +168,11 @@ extern "C" fn on_window_did_change_backing(_this: Id, _cmd: crate::objc::Sel, _n
 }
 
 extern "C" fn on_window_did_become_key(_this: Id, _cmd: crate::objc::Sel, _notif: Id) {
-    catch_app_panic((), || {
-        app::set_window_key(true);
-        let _ = app::dispatch_event(Event::FocusWindow(true));
-    });
+    catch_app_panic((), app::window_did_become_key);
 }
 
 extern "C" fn on_window_did_resign_key(_this: Id, _cmd: crate::objc::Sel, _notif: Id) {
-    catch_app_panic((), || {
-        app::set_window_key(false);
-        app::discard_active_composition();
-        let _ = app::dispatch_event(Event::FocusWindow(false));
-    });
+    catch_app_panic((), app::window_did_resign_key);
 }
 
 extern "C" fn on_window_will_close(_this: Id, _cmd: crate::objc::Sel, _notif: Id) {

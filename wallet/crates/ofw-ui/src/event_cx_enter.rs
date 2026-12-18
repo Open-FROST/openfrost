@@ -50,6 +50,14 @@ impl Entry {
 }
 
 impl EventCx<'_> {
+    /// `has_live_capture` reports whether any widget currently holds live pointer capture.
+    pub(crate) fn has_live_capture(&self) -> bool {
+        match self.pointer_capture {
+            Some(cap) => cap.is_some_and(|c| c.live),
+            None => self.active_capture.is_some_and(|c| c.live),
+        }
+    }
+
     /// `wipe_event` marks the active event for volatile wiping when dispatch ends, when `caller`
     /// is the widget entered now.
     pub fn wipe_event(&mut self, caller: &dyn Widget) {

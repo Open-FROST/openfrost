@@ -79,6 +79,8 @@ fn try_tab_focus(
     if focus.advance(&order, mods.shift) {
         cx.request_redraw_internal();
         Some(Handled::Yes)
+    } else if crate::focus::modal_scope(snapshot).is_some() {
+        Some(Handled::Yes)
     } else {
         Some(Handled::No)
     }

@@ -38,6 +38,18 @@ impl App {
         self.pointer_capture.is_some_and(|c| c.live)
     }
 
+    pub(super) fn keeps_live_capture(
+        &self,
+        started_capture: bool,
+        prev_focus: Option<NodeId>,
+    ) -> bool {
+        self.has_live_capture()
+            && (started_capture
+                || self.pointer_capture.is_some_and(|c| {
+                    self.focus.current() == c.focus_stop && self.focus.current() == prev_focus
+                }))
+    }
+
     /// `settle_capture` stops a capture's delivery once its widget left the tree.
     pub(super) fn settle_capture(&mut self) {
         let held = |c: &PointerCapture| holds_widget(self.root.as_ref(), c.holder);

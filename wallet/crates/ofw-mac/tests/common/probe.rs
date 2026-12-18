@@ -19,6 +19,8 @@ pub enum On {
     Replace,
     /// An empty `Event::ImePreedit`, the cancel of a discarded composition, fires the reaction.
     Cancel,
+    /// An `Event::ImeCommit` fires the reaction.
+    Commit,
     /// A key press fires the reaction.
     KeyDown,
     /// An `Event::MenuCommand` fires the reaction.
@@ -34,6 +36,8 @@ pub enum Act {
     OpenMenu,
     /// The probe panics.
     Panic,
+    /// The probe copies the text this function makes to the clipboard.
+    Copy(fn() -> String),
 }
 
 /// `ProbeHandle` shares a probe's state with the test that built the probe.
@@ -70,6 +74,7 @@ fn trigger(ev: &Event) -> Option<On> {
     match ev {
         Event::ImeReplace { .. } => Some(On::Replace),
         Event::ImePreedit { text, .. } if text.is_empty() => Some(On::Cancel),
+        Event::ImeCommit(_) => Some(On::Commit),
         Event::Key { down: true, .. } => Some(On::KeyDown),
         Event::MenuCommand(_) => Some(On::Menu),
         _ => None,
@@ -133,6 +138,7 @@ fn run(caller: &dyn Widget, act: Act, cx: &mut EventCx) {
             cx.show_menu(caller, MenuSpec { items: vec![item] }, Point::ZERO);
         }
         Act::Panic => panic!("probe panic"),
+        Act::Copy(make) => cx.set_clipboard(caller, make()),
     }
 }
 

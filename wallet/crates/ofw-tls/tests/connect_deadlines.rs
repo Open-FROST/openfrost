@@ -16,7 +16,9 @@ use std::time::{Duration, Instant};
 
 use common::cert_gen::{make_electrum_self_signed, now_unix};
 use common::keys::SERVER_KEY_A;
-use common::server::{spawn_delayed_server, spawn_raw_handshake_peer, ServerOpts};
+use common::server::{
+    dribble_qualified, spawn_delayed_server, spawn_raw_handshake_peer, ServerOpts,
+};
 use ofw_tls::{
     connect_tcp, CertPin, MemoryPinStore, PinKind, PinStore, PinTarget, ServerName, Timeouts,
     TlsConfig, TlsError, TrustPolicy,
@@ -134,4 +136,24 @@ fn two_stage_slow_handshake_and_pin_lookup_exceeds_aggregate_deadline() {
     assert!(elapsed < Duration::from_secs(9), "slow {elapsed:?}");
     assert!(matches!(&res.unwrap_err(), TlsError::Io(e) if e.kind() == io::ErrorKind::TimedOut));
     assert_eq!(store.inner.get_pin(&target).unwrap(), None);
+}
+
+#[test]
+fn dribble_precondition_rejects_single_byte_and_post_deadline_writes() {
+    let started = Instant::now();
+    let budget = Duration::from_millis(2_050);
+    let t1 = started + Duration::from_millis(50);
+    let t2 = started + Duration::from_millis(1_200);
+    let late = started + Duration::from_millis(2_060);
+    assert!(!dribble_qualified(&[], started, budget));
+    assert!(!dribble_qualified(&[(t1, t1)], started, budget));
+    assert!(!dribble_qualified(&[(t2, t2)], started, budget));
+    assert!(!dribble_qualified(&[(t1, t2)], started, budget));
+    assert!(!dribble_qualified(&[(t1, t1), (t2, late)], started, budget));
+    assert!(!dribble_qualified(
+        &[(late, late), (late, late)],
+        started,
+        budget
+    ));
+    assert!(dribble_qualified(&[(t1, t1), (t2, t2)], started, budget));
 }

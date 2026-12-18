@@ -254,3 +254,41 @@ mod suite {
         }
     }
 }
+
+fn run_stalled_peer_case(bytes: &[u8], delay_ms: u64) -> common::pin_store::StalledPeerOutcome {
+    use std::io::Write;
+    use std::net::TcpStream;
+    use std::time::Duration;
+
+    let (addr, done_tx, handle) = common::pin_store::spawn_stalled_tls_peer();
+    let mut tcp = TcpStream::connect(addr).unwrap();
+    if delay_ms > 0 {
+        std::thread::sleep(Duration::from_millis(delay_ms));
+    }
+    if !bytes.is_empty() {
+        tcp.write_all(bytes).unwrap();
+    }
+    let _ = done_tx.send(());
+    drop(tcp);
+    let outcome = handle.join().unwrap();
+    drop(done_tx);
+    outcome
+}
+
+#[test]
+fn stalled_tls_peer_distinguishes_hello_empty_and_unexpected_byte() {
+    use common::pin_store::StalledPeerOutcome;
+
+    assert_eq!(
+        run_stalled_peer_case(&[0x16], 0),
+        StalledPeerOutcome::ClientHello
+    );
+    assert_eq!(run_stalled_peer_case(&[], 0), StalledPeerOutcome::NoBytes);
+    let wrong = run_stalled_peer_case(&[0x7b], 0);
+    assert_eq!(wrong, StalledPeerOutcome::UnexpectedByte(0x7b));
+    assert!(std::panic::catch_unwind(|| wrong.is_client_hello()).is_err());
+    assert_eq!(
+        run_stalled_peer_case(&[0x7b], 5_500),
+        StalledPeerOutcome::UnexpectedByte(0x7b)
+    );
+}

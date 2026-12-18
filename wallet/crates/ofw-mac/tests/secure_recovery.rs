@@ -253,11 +253,11 @@ impl TextInputHost for FakeRecoveryHost {
     fn focus_changes(&self) -> u64 {
         self.app.focus_changes()
     }
-    fn dispatch(&mut self, ev: Event) -> Handled {
-        self.app.handle_event(ev).0
+    fn dispatch_mut(&mut self, ev: &mut Event) -> Handled {
+        self.app.handle_event_mut(ev).0
     }
-    fn deliver_to(&mut self, id: NodeId, ev: Event) -> Handled {
-        self.app.deliver_to(id, ev).0
+    fn deliver_to_mut(&mut self, id: NodeId, ev: &mut Event) -> Handled {
+        self.app.deliver_to_mut(id, ev).0
     }
     fn cancel_composition(&mut self, owner: NodeId) {
         let _ = self.app.cancel_composition(owner);

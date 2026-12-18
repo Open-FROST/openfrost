@@ -10,10 +10,11 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use mock_bitcoind::{
-    MockBitcoind, BROADCAST_TXID, PRUNED_BLOCK_HASH, PRUNED_TXID, SAMPLE_RAW_TX,
-    UNPRUNED_BLOCK_HASH, UNPRUNED_TXID,
+use mock_bitcoind::handlers::{
+    BROADCAST_TXID, PRUNED_BLOCK_HASH, PRUNED_TXID, SAMPLE_RAW_TX, UNPRUNED_BLOCK_HASH,
+    UNPRUNED_TXID,
 };
+use mock_bitcoind::MockBitcoind;
 use ofw_codec::hex;
 use ofw_core_rpc::{
     AuthSource, BlockHash, ChainNetwork, CoreRpcClient, CoreRpcError, FeeEstimate, FeeMode,

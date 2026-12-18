@@ -1,60 +1,48 @@
-//! This module maintains the live `OFAccessibilityElement` map and runs two-phase notification syncs.
+//! This module maintains the live `OFAccessibilityElement` map and builds pure Rust sync plans.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use ofw_ui::{A11yEvent, A11ySnapshot, App, NodeId, States};
+use ofw_ui::{A11yEvent, A11yNode, A11ySnapshot, App, NodeId, States};
 
-use crate::a11y::notify;
-use crate::a11y::objc_ext::retain_owned;
-use crate::a11y::runtime::create_element;
-use crate::app::with_state_mut;
+use crate::a11y::action_tokens::{ActionTokens, CustomActionKind};
+use crate::a11y::actions::node_offers_custom_actions;
+pub(crate) use crate::a11y::notify_state::{PlannedPost, PostTarget, PrevA11yState};
+use crate::a11y::runtime::invalidate_element;
+use crate::a11y::tree::EffectiveTree;
 use crate::objc::{Id, OwnedObj, NIL};
 
-const AX_UI_ELEMENT_DESTROYED: &str = "AXUIElementDestroyed";
 const AX_LAYOUT_CHANGED: &str = "AXLayoutChanged";
 const MODAL_COALESCE_THRESHOLD: usize = 4;
 
-/// `SyncPlan` holds retained notification targets and retired elements ready to execute outside
-/// any `STATE` borrow.
+/// `SyncPlan` holds retired elements and logical notification targets executed outside `STATE`.
 pub(crate) struct SyncPlan {
-    posts: Vec<(OwnedObj, &'static str)>,
-    retired: Vec<OwnedObj>,
-    destroyed_ids: Vec<NodeId>,
-}
-
-impl SyncPlan {
-    /// `execute` posts every queued notification before dropping retired elements and releasing
-    /// them, returning the retired node identifiers to acknowledge in `App`.
-    pub(crate) fn execute(self) -> Vec<NodeId> {
-        let SyncPlan {
-            posts,
-            retired,
-            destroyed_ids,
-        } = self;
-        for (target, name) in &posts {
-            // SAFETY: Each target is retained inside `posts` until after posting finishes.
-            unsafe { notify::post_notification(target.as_ptr(), name) };
-        }
-        // Dropping `posts` and `retired` sends `release` strictly after destruction posts.
-        drop(posts);
-        drop(retired);
-        destroyed_ids
-    }
+    pub(crate) host_gen: u64,
+    pub(crate) sync_gen: u64,
+    pub(crate) allow_when_locked: bool,
+    pub(crate) posts: Vec<PlannedPost>,
+    pub(crate) retired: Vec<OwnedObj>,
+    pub(crate) destroyed_ids: Vec<NodeId>,
 }
 
 /// `A11yBridge` owns one retained `OFAccessibilityElement` per live non-root [`NodeId`].
 pub(crate) struct A11yBridge {
     elements: BTreeMap<NodeId, OwnedObj>,
+    actions: ActionTokens,
+    prev: PrevA11yState,
     was_locked: bool,
     had_modal: bool,
+    sync_gen: u64,
 }
 
 impl A11yBridge {
     pub(crate) fn new() -> A11yBridge {
         A11yBridge {
             elements: BTreeMap::new(),
+            actions: ActionTokens::default(),
+            prev: PrevA11yState::default(),
             was_locked: false,
             had_modal: false,
+            sync_gen: 0,
         }
     }
 
@@ -62,40 +50,78 @@ impl A11yBridge {
         self.elements.get(&id).map_or(NIL, OwnedObj::as_ptr)
     }
 
-    pub(crate) fn ensure_element(&mut self, id: NodeId) -> Id {
-        self.elements
-            .entry(id)
-            .or_insert_with(|| create_element(id))
-            .as_ptr()
+    pub(crate) fn sync_gen(&self) -> u64 {
+        self.sync_gen
     }
 
     pub(crate) fn len(&self) -> usize {
         self.elements.len()
     }
 
-    /// `prepare_sync` reconciles cached elements against `app`'s latest snapshot and collects
-    /// notifications to post once the caller drops any `STATE` borrow.
-    pub(crate) fn prepare_sync(&mut self, app: &mut App, view: Id) -> SyncPlan {
+    /// `sync_node_custom_actions` issues tokens for `active` on `node_id` and forgets the rest.
+    pub(crate) fn sync_node_custom_actions(
+        &mut self,
+        node_id: NodeId,
+        active: &[CustomActionKind],
+    ) -> Vec<u64> {
+        self.actions.sync_node(node_id, active)
+    }
+
+    pub(crate) fn lookup_custom_action(&self, token: u64) -> Option<(NodeId, CustomActionKind)> {
+        self.actions.lookup(token)
+    }
+
+    /// `missing_live_ids` lists non-root snapshot ids that have no cached element yet.
+    pub(crate) fn missing_live_ids(&self, snapshot: &A11ySnapshot) -> Vec<NodeId> {
+        snapshot
+            .nodes
+            .iter()
+            .map(|n| n.id)
+            .filter(|&id| id != snapshot.root && !self.elements.contains_key(&id))
+            .collect()
+    }
+
+    /// `install_created` stores `elem` for `id` if absent, returning `Some(elem)` as surplus to
+    /// drop outside any `STATE` borrow when `id` already exists.
+    pub(crate) fn install_created(&mut self, id: NodeId, elem: OwnedObj) -> Option<OwnedObj> {
+        if self.elements.contains_key(&id) {
+            return Some(elem);
+        }
+        self.elements.insert(id, elem);
+        None
+    }
+
+    /// `prepare_sync` reconciles cached elements against `app`'s latest snapshot using zero
+    /// Objective-C calls so callers never allocate, retain or release under `STATE` `RefMut`.
+    pub(crate) fn prepare_sync(&mut self, host_gen: u64, app: &mut App) -> SyncPlan {
         let events = app.take_a11y_events();
         let snapshot = app.a11y_snapshot();
         let destroyed_ids = collect_destroyed_ids(&events);
         if snapshot.locked {
-            return self.prepare_lock_teardown(view, destroyed_ids);
+            return self.prepare_lock_teardown(host_gen, destroyed_ids);
         }
-        self.prepare_unlocked_sync(&events, &snapshot, view, destroyed_ids)
+        self.prepare_unlocked_sync(host_gen, &events, &snapshot, destroyed_ids)
     }
 
-    /// `prepare_teardown` schedules destruction of every cached element when the window closes.
-    pub(crate) fn prepare_teardown(&mut self, app: &mut App) -> SyncPlan {
+    /// `prepare_lock_teardown_sync` retires cached elements for a step that saw a lock, marking
+    /// `was_locked` so the next unlocked sync restores layout and focus notices. It leaves the
+    /// step's events queued for that sync, which posts them and acknowledges destroyed nodes.
+    pub(crate) fn prepare_lock_teardown_sync(&mut self, host_gen: u64) -> SyncPlan {
+        self.prepare_lock_teardown(host_gen, Vec::new())
+    }
+
+    /// `prepare_teardown` retires every cached element without Objective-C messaging.
+    pub(crate) fn prepare_teardown(&mut self, host_gen: u64, app: &mut App) -> SyncPlan {
         let destroyed_ids = collect_destroyed_ids(&app.take_a11y_events());
-        let (mut posts, mut retired) = (Vec::new(), Vec::new());
-        for (_, elem) in std::mem::take(&mut self.elements) {
-            queue_retired(elem, &mut posts, &mut retired);
-        }
+        let retired = self.retire_all();
         self.was_locked = false;
         self.had_modal = false;
+        self.sync_gen = self.sync_gen.wrapping_add(1);
         SyncPlan {
-            posts,
+            host_gen,
+            sync_gen: self.sync_gen,
+            allow_when_locked: true,
+            posts: Vec::new(),
             retired,
             destroyed_ids,
         }
@@ -103,98 +129,96 @@ impl A11yBridge {
 
     fn prepare_unlocked_sync(
         &mut self,
+        host_gen: u64,
         events: &[A11yEvent],
         snapshot: &A11ySnapshot,
-        view: Id,
         destroyed_ids: Vec<NodeId>,
     ) -> SyncPlan {
-        let (mut posts, mut retired) = (Vec::new(), Vec::new());
-        let live = ensure_live_elements(&mut self.elements, snapshot);
-        self.retire_stale(&live, &mut posts, &mut retired);
+        let retired = self.retire_stale(&live_node_ids(snapshot));
+        self.prune_actions(snapshot);
         let has_modal = snapshot
             .nodes
             .iter()
             .any(|n| n.states.contains(States::MODAL));
         let coalesce = should_coalesce_state(events, self.had_modal, has_modal, self.was_locked);
-        if (self.was_locked || coalesce) && !view.is_null() {
-            // SAFETY: `view` is the live `OFWView` owned by `STATE`.
-            posts.push((unsafe { retain_owned(view) }, AX_LAYOUT_CHANGED));
-        }
-        notify::collect_event_posts(events, snapshot, &self.elements, view, coalesce, &mut posts);
+        let posts = self
+            .prev
+            .plan_posts(events, snapshot, self.was_locked, coalesce);
         self.was_locked = false;
         self.had_modal = has_modal;
+        self.sync_gen = self.sync_gen.wrapping_add(1);
         SyncPlan {
+            host_gen,
+            sync_gen: self.sync_gen,
+            allow_when_locked: false,
             posts,
             retired,
             destroyed_ids,
         }
     }
 
-    fn prepare_lock_teardown(&mut self, view: Id, destroyed_ids: Vec<NodeId>) -> SyncPlan {
-        let (mut posts, mut retired) = (Vec::new(), Vec::new());
-        for (_, elem) in std::mem::take(&mut self.elements) {
-            queue_retired(elem, &mut posts, &mut retired);
-        }
-        if (!self.was_locked || !retired.is_empty()) && !view.is_null() {
-            // SAFETY: `view` is the live `OFWView` owned by `STATE`.
-            posts.push((unsafe { retain_owned(view) }, AX_LAYOUT_CHANGED));
+    /// `prune_actions` forgets tokens for actions `accessibilityCustomActions` would no longer list.
+    fn prune_actions(&mut self, snapshot: &A11ySnapshot) {
+        let tree = EffectiveTree::build(snapshot);
+        let offers = |node: &A11yNode| node_offers_custom_actions(snapshot, &tree, node);
+        self.actions.prune(snapshot, offers);
+    }
+
+    fn prepare_lock_teardown(&mut self, host_gen: u64, destroyed_ids: Vec<NodeId>) -> SyncPlan {
+        let retired = self.retire_all();
+        let mut posts = Vec::new();
+        if !self.was_locked || !retired.is_empty() {
+            posts.push(PlannedPost::simple(PostTarget::View, AX_LAYOUT_CHANGED));
         }
         self.was_locked = true;
         self.had_modal = false;
+        self.sync_gen = self.sync_gen.wrapping_add(1);
         SyncPlan {
+            host_gen,
+            sync_gen: self.sync_gen,
+            allow_when_locked: true,
             posts,
             retired,
             destroyed_ids,
         }
     }
 
-    fn retire_stale(
-        &mut self,
-        live: &BTreeSet<NodeId>,
-        posts: &mut Vec<(OwnedObj, &'static str)>,
-        retired: &mut Vec<OwnedObj>,
-    ) {
+    fn retire_all(&mut self) -> Vec<OwnedObj> {
+        self.actions.clear();
+        self.prev.clear();
+        let mut retired = Vec::with_capacity(self.elements.len());
+        for (_, elem) in std::mem::take(&mut self.elements) {
+            invalidate_element(&elem);
+            retired.push(elem);
+        }
+        retired
+    }
+
+    fn retire_stale(&mut self, live: &BTreeSet<NodeId>) -> Vec<OwnedObj> {
         let stale: Vec<NodeId> = self
             .elements
             .keys()
             .copied()
             .filter(|id| !live.contains(id))
             .collect();
+        let mut retired = Vec::with_capacity(stale.len());
         for id in stale {
             if let Some(elem) = self.elements.remove(&id) {
-                queue_retired(elem, posts, retired);
+                invalidate_element(&elem);
+                retired.push(elem);
             }
         }
+        retired
     }
 }
 
-fn queue_retired(
-    elem: OwnedObj,
-    posts: &mut Vec<(OwnedObj, &'static str)>,
-    retired: &mut Vec<OwnedObj>,
-) {
-    // SAFETY: `elem` stays alive inside `retired` until after notifications post.
-    posts.push((
-        unsafe { retain_owned(elem.as_ptr()) },
-        AX_UI_ELEMENT_DESTROYED,
-    ));
-    retired.push(elem);
-}
-
-fn ensure_live_elements(
-    elements: &mut BTreeMap<NodeId, OwnedObj>,
-    snapshot: &A11ySnapshot,
-) -> BTreeSet<NodeId> {
-    let mut live = BTreeSet::new();
-    for node in &snapshot.nodes {
-        if node.id != snapshot.root {
-            live.insert(node.id);
-            elements
-                .entry(node.id)
-                .or_insert_with(|| create_element(node.id));
-        }
-    }
-    live
+fn live_node_ids(snapshot: &A11ySnapshot) -> BTreeSet<NodeId> {
+    snapshot
+        .nodes
+        .iter()
+        .map(|n| n.id)
+        .filter(|&id| id != snapshot.root)
+        .collect()
 }
 
 fn collect_destroyed_ids(events: &[A11yEvent]) -> Vec<NodeId> {
@@ -217,32 +241,9 @@ fn should_coalesce_state(
         .iter()
         .filter(|ev| matches!(ev, A11yEvent::StateChanged(_)))
         .count();
-    state_count > MODAL_COALESCE_THRESHOLD && (had_modal != has_modal || has_modal || was_locked)
+    state_count > MODAL_COALESCE_THRESHOLD && (had_modal != has_modal || was_locked)
 }
 
-/// `sync_live_state` syncs the main-thread `A11yBridge`, posts notifications outside `STATE`,
-/// and acknowledges retired node ids in `App`.
-pub(crate) fn sync_live_state() {
-    let plan = with_state_mut(|s| {
-        s.window_open
-            .then(|| s.a11y.prepare_sync(&mut s.app, s.view))
-    })
-    .flatten();
-    run_sync_plan(plan);
-}
-
-/// `teardown_live_state` destroys every cached element, posts destruction notifications outside
-/// `STATE`, and acknowledges retired node ids in `App`.
-pub(crate) fn teardown_live_state() {
-    let plan = with_state_mut(|s| s.a11y.prepare_teardown(&mut s.app));
-    run_sync_plan(plan);
-}
-
-fn run_sync_plan(plan: Option<SyncPlan>) {
-    if let Some(plan) = plan {
-        let destroyed = plan.execute();
-        if !destroyed.is_empty() {
-            with_state_mut(|s| s.app.release_destroyed_a11y(&destroyed));
-        }
-    }
-}
+#[cfg(test)]
+#[path = "bridge_tests.rs"]
+mod tests;

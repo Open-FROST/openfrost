@@ -12,8 +12,8 @@ use std::rc::Rc;
 use common::TestButton;
 use ofw_ui::widgets::table::Table;
 use ofw_ui::{
-    A11yAction, A11yBuilder, A11yNode, A11yResult, A11yValue, App, Column, Event, EventCx, Handled,
-    Key, LayoutCx, Mods, NodeId, PaintCx, Role, Size, States, Theme, Widget,
+    A11yAction, A11yBuilder, A11yNode, A11yResult, A11yValue, App, Column, Dialog, Event, EventCx,
+    Handled, Key, LayoutCx, Mods, NodeId, PaintCx, Role, Size, States, Theme, Widget,
 };
 use table_support::{key_press, make_app, sample_columns, table_of, TestModel, VIEWPORT};
 
@@ -190,4 +190,93 @@ fn stop_owned_by_a_modal_counts_only_when_its_widget_sits_inside() {
     assert!(!app.set_focus(Some(stop)).0);
     tab(&mut app);
     assert_eq!(app.focus(), None);
+}
+
+#[test]
+fn dialog_heading_takes_focus_when_only_a_blocked_owner_declares_stops() {
+    for blocked in [States::DISABLED, States::INACCESSIBLE] {
+        let (heading, stop) = (NodeId::next(), NodeId::next());
+        let owner = Stops {
+            id: NodeId::next(),
+            stops: vec![stop],
+            own: true,
+            own_states: blocked,
+        };
+        let mut dlg = Dialog::new(Column::new(), owner)
+            .heading_id(heading)
+            .title("Blocked");
+        let _ = dlg.open_from(None);
+        let app = App::new(Box::new(dlg), Theme::light());
+        let snap = app.a11y_snapshot();
+        let focusable = snap
+            .node(heading)
+            .unwrap()
+            .states
+            .contains(States::FOCUSABLE);
+        assert!(
+            focusable,
+            "{blocked:?}: the heading stayed out of the focus order"
+        );
+        assert_eq!(app.focus(), Some(heading), "{blocked:?}");
+    }
+}
+
+/// `Outer` wraps a dialog and also declares `stop`, a node inside the dialog's content.
+struct Outer {
+    id: NodeId,
+    stop: NodeId,
+    dialog: Dialog,
+}
+
+impl Widget for Outer {
+    fn id(&self) -> NodeId {
+        self.id
+    }
+    fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
+        self.dialog.layout(cx, max)
+    }
+    fn paint(&self, _cx: &mut PaintCx) {}
+    fn event(&mut self, _cx: &mut EventCx, _ev: &Event) -> Handled {
+        Handled::No
+    }
+    fn focus_stops(&self) -> Vec<NodeId> {
+        vec![self.stop]
+    }
+    fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
+        b.build_child(&self.dialog)
+    }
+    fn perform_a11y(&mut self, _id: NodeId, _a: A11yAction, _v: Option<A11yValue>) -> A11yResult {
+        A11yResult::Unsupported
+    }
+    fn children(&self) -> Vec<&dyn Widget> {
+        vec![&self.dialog]
+    }
+    fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
+        vec![&mut self.dialog]
+    }
+}
+
+#[test]
+fn dialog_heading_takes_focus_when_a_widget_outside_the_dialog_declares_its_stop() {
+    let (heading, stop) = (NodeId::next(), NodeId::next());
+    let inner = Stops {
+        id: NodeId::next(),
+        stops: vec![stop],
+        own: false,
+        own_states: States::EMPTY,
+    };
+    let mut dialog = Dialog::new(Column::new(), inner)
+        .heading_id(heading)
+        .title("Outer");
+    let _ = dialog.open_from(None);
+    let outer = Outer {
+        id: NodeId::next(),
+        stop,
+        dialog,
+    };
+    let app = App::new(Box::new(outer), Theme::light());
+    assert!(!app.is_locked());
+    let heading_node = app.a11y_snapshot().node(heading).cloned().unwrap();
+    assert!(heading_node.states.contains(States::FOCUSABLE));
+    assert_eq!(app.focus(), Some(heading));
 }

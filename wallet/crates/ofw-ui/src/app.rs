@@ -12,6 +12,8 @@ mod state;
 #[path = "app_wipe.rs"]
 mod wipe;
 
+use std::collections::BTreeSet;
+
 use ofw_font::GlyphCache;
 use ofw_raster::Canvas;
 
@@ -58,6 +60,7 @@ pub struct App {
     /// These records come from the last clean publish of the current root tree, so a composition
     /// cancel under a duplicate-id lock still finds its pre-lock owner widget.
     clean_records: Option<Records>,
+    retired_secure: BTreeSet<NodeId>,
     pointer_capture: Option<PointerCapture>,
     held_buttons: Vec<MouseButton>,
     cursor: Cursor,
@@ -95,6 +98,7 @@ impl App {
             id_map,
             snapshot,
             clean_records,
+            retired_secure: BTreeSet::new(),
             build,
             pointer_capture: None,
             held_buttons: Vec::new(),
@@ -114,7 +118,7 @@ impl App {
     /// root widget publishes its own `Window` node, that node's name stands.
     pub fn set_title(&mut self, title: impl Into<String>) {
         self.title = title.into();
-        self.publish_a11y(Vec::new());
+        self.publish_a11y(Vec::new(), false);
     }
 
     /// `resize` updates the logical viewport `size` and display `scale`, re-laying out the tree.
@@ -123,7 +127,7 @@ impl App {
         self.size = clamp_viewport(size, self.scale);
         self.canvas = allocate_canvas(self.size, self.scale);
         self.layout_tree();
-        self.publish_a11y(Vec::new());
+        self.publish_a11y(Vec::new(), true);
     }
 
     /// `handle` routes one input event through focus and widgets, returning platform effects.
@@ -229,9 +233,9 @@ impl App {
         };
         let fallback = focused_live
             .and_then(|id| self.snapshot.node(id))
-            .map(|node| (node.bounds, FocusRingStyle::Default));
-        if let Some((rect, style)) = focus_ring.or(fallback) {
-            paint_focus_ring(&mut self.canvas, rect, self.scale, &self.theme, style);
+            .map(|node| (node.bounds, node.clip, FocusRingStyle::Default));
+        if let Some((rect, clip, style)) = focus_ring.or(fallback) {
+            paint_focus_ring(&mut self.canvas, rect, clip, self.scale, &self.theme, style);
         }
         &self.canvas
     }

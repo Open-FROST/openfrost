@@ -10,6 +10,9 @@ impl TextField {
     pub(super) fn on_window_blur(&mut self, cx: &mut EventCx) -> Handled {
         self.dragging = false;
         if self.buf.preedit.take().is_some() {
+            if self.bump_edit() {
+                cx.request_layout(self);
+            }
             self.refresh_scroll(cx);
             cx.request_redraw(self);
         }
@@ -50,8 +53,8 @@ impl TextField {
         cx.request_focus(self, Some(self.id));
         cx.set_cursor(self, Cursor::Text);
         let pos = self.hit_offset_for_cx(cx, at.x);
-        if !self.read_only && self.buf.materialize_preedit() {
-            self.notify_change();
+        if !self.read_only && self.buf.materialize_preedit() && self.notify_change() {
+            cx.request_layout(self);
         }
         self.apply_click_selection(cx, pos, mods.shift, clicks);
         self.refresh_scroll(cx);

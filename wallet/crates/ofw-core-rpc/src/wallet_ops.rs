@@ -3,14 +3,14 @@
 use ofw_codec::hex;
 use ofw_json::{Number, Value};
 
-use crate::parse::{decode_non_empty_hex, parse_fee_estimate};
+use crate::parse::{decode_non_empty_hex, parse_fee_estimate, req_str};
 use crate::parse_tx::{parse_tx_entries, parse_utxos, parse_wallet_tx_raw};
 use crate::rescan::map_pruned_error;
 use crate::rpc::{encode_wallet_path, RpcLimits};
 use crate::transport::Connector;
 use crate::{
-    BlockHash, CoreRpcClient, CoreRpcError, CoreUtxo, FeeEstimate, FeeMode, Txid, WalletTxEntry,
-    WalletTxRaw,
+    BlockHash, CoreRpcClient, CoreRpcError, CoreUtxo, FeeEstimate, FeeMode, SinceBlock, Txid,
+    WalletTxEntry, WalletTxRaw,
 };
 
 /// Bitcoin Core `estimatesmartfee` accepts confirmation targets from 1 to 1008 blocks.
@@ -43,6 +43,42 @@ impl<C: Connector> CoreRpcClient<C> {
         let limits = self.limits();
         let value = self.call(&wallet_path, "listtransactions", params, limits)?;
         parse_tx_entries(&value)
+    }
+
+    /// `list_since_block` returns watch-only wallet transactions since `block_hash`, or all wallet
+    /// transactions when `block_hash` is `None`.
+    ///
+    /// Pass `include_change: true` to include internal change outputs, which Bitcoin Core emits as
+    /// paired `send` and `receive` entries for self-send consolidations.
+    ///
+    /// # Errors
+    ///
+    /// Invalid wallet names or `target_confirmations` outside `1..=i32::MAX` return
+    /// [`CoreRpcError::InvalidTarget`]. Malformed replies return [`CoreRpcError::InvalidResponse`].
+    /// Malformed amounts return [`CoreRpcError::AmountOverflow`].
+    pub fn list_since_block(
+        &mut self,
+        wallet: &str,
+        block_hash: Option<BlockHash>,
+        target_confirmations: u32,
+        include_removed: bool,
+        include_change: bool,
+    ) -> Result<SinceBlock, CoreRpcError> {
+        if target_confirmations == 0 || target_confirmations > i32::MAX as u32 {
+            return Err(CoreRpcError::InvalidTarget);
+        }
+        let wallet_path = encode_wallet_path(wallet)?;
+        let hash_arg = block_hash.map_or(Value::Null, |hash| Value::String(hash.to_hex()));
+        let params = vec![
+            hash_arg,
+            Value::Number(Number::from(u64::from(target_confirmations))),
+            Value::Bool(true),
+            Value::Bool(include_removed),
+            Value::Bool(include_change),
+        ];
+        let limits = self.limits();
+        let value = self.call(&wallet_path, "listsinceblock", params, limits)?;
+        parse_since_block(&value, include_removed)
     }
 
     /// `list_unspent` lists unspent wallet outputs between `min_conf` and `max_conf`
@@ -167,4 +203,28 @@ impl<C: Connector> CoreRpcClient<C> {
         };
         Txid::from_hex(&txid_hex)
     }
+}
+
+/// This parses a `listsinceblock` object strictly using the `listtransactions` entry parser.
+fn parse_since_block(value: &Value, include_removed: bool) -> Result<SinceBlock, CoreRpcError> {
+    let txs_val = value
+        .get("transactions")
+        .ok_or(CoreRpcError::InvalidResponse)?;
+    let transactions = parse_tx_entries(txs_val)?;
+    let removed = if include_removed {
+        let rem_val = value.get("removed").ok_or(CoreRpcError::InvalidResponse)?;
+        parse_tx_entries(rem_val)?
+    } else {
+        match value.get("removed") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(Value::Array(items)) if items.is_empty() => Vec::new(),
+            _ => return Err(CoreRpcError::InvalidResponse),
+        }
+    };
+    let last_block = BlockHash::from_hex(req_str(value, "lastblock")?)?;
+    Ok(SinceBlock {
+        transactions,
+        removed,
+        last_block,
+    })
 }

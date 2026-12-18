@@ -1,12 +1,14 @@
 //! This module queries [`A11ySnapshot`] text metadata for `NSTextInputClient` callbacks.
 
-use ofw_ui::{A11ySnapshot, Point, Rect, TextInfo};
+use ofw_ui::{A11yNode, A11ySnapshot, Point, Rect, States, TextInfo};
 
 use crate::text_input::{
-    scalar_offset_to_utf16, scalar_range_to_utf16, slice_utf16_range, ImeState, Utf16Range,
-    NS_NOT_FOUND,
+    scalar_offset_to_utf16, scalar_range_to_utf16, ImeState, Utf16Range, NS_NOT_FOUND,
 };
-use crate::text_input_utf16::{utf16_len, utf16_range_to_scalars};
+use crate::text_input_utf16::{utf16_byte_span, utf16_len, utf16_range_to_scalars};
+use crate::text_input_widths::{
+    scalar_range_to_utf16_widths, utf16_range_to_scalars_widths, PlainUtf16Widths,
+};
 
 const FALLBACK_CARET_HEIGHT: f32 = 20.0;
 
@@ -14,15 +16,31 @@ pub(crate) fn focused_node(snapshot: &A11ySnapshot) -> Option<&ofw_ui::A11yNode>
     snapshot.focus.and_then(|id| snapshot.node(id))
 }
 
-pub(crate) fn clamp_replacement_range(
+/// `rejects_preedit` reports whether `node`, which published no marked range, shows that it
+/// cannot take a preedit. A field that sets its text through an action shows it only when it
+/// publishes `TextInfo`, so an editable field without `TextInfo` may still take one.
+pub(crate) fn rejects_preedit(node: &A11yNode) -> bool {
+    (node.text.is_some() && node.actions.set_text) || cannot_edit(node)
+}
+
+/// `cannot_edit` reports whether `node` is not editable, read-only or disabled.
+pub(crate) fn cannot_edit(node: &A11yNode) -> bool {
+    !node.states.contains(States::EDITABLE)
+        || node.states.contains(States::READ_ONLY)
+        || node.states.contains(States::DISABLED)
+}
+
+pub(crate) fn clamp_replacement_range_with_widths(
     snapshot: &A11ySnapshot,
+    plain_widths: &PlainUtf16Widths,
+    marked: Option<&str>,
     replacement: Utf16Range,
 ) -> Option<(usize, usize)> {
     if replacement.location == NS_NOT_FOUND {
         return None;
     }
-    let info = focused_node(snapshot)?.text.as_ref()?;
-    Some(utf16_range_to_scalars(&info.value, replacement))
+    let widths = plain_widths.widths_for(snapshot, marked)?;
+    Some(utf16_range_to_scalars_widths(&widths, replacement))
 }
 
 /// `selected_range_from_snapshot` reads the focused field caret or selection in document offsets.
@@ -38,6 +56,22 @@ pub fn selected_range_from_snapshot(snapshot: &A11ySnapshot) -> Utf16Range {
     scalar_range_to_utf16(&info.value, span)
 }
 
+#[cfg(target_os = "macos")]
+pub(crate) fn selected_range_with_ime(snapshot: &A11ySnapshot, ime: &ImeState) -> Utf16Range {
+    let Some(info) = focused_node(snapshot).and_then(|n| n.text.as_ref()) else {
+        return Utf16Range::NOT_FOUND;
+    };
+    let span = if info.selection.0 < info.selection.1 {
+        info.selection
+    } else {
+        (info.caret, info.caret)
+    };
+    match ime.plain_widths.widths_for(snapshot, ime.marked_text()) {
+        Some(widths) => scalar_range_to_utf16_widths(&widths, span),
+        None => scalar_range_to_utf16(&info.value, span),
+    }
+}
+
 /// `marked_range_from_snapshot` reads the active marked range in UTF-16 document offsets.
 pub fn marked_range_from_snapshot(snapshot: &A11ySnapshot, ime: &ImeState) -> Utf16Range {
     let Some(marked) = ime.marked_text() else {
@@ -47,14 +81,34 @@ pub fn marked_range_from_snapshot(snapshot: &A11ySnapshot, ime: &ImeState) -> Ut
     let Some(info) = focused_node(snapshot).and_then(|n| n.text.as_ref()) else {
         return Utf16Range::new(0, len);
     };
+    let widths = ime.plain_widths.widths_for(snapshot, Some(marked));
     if let Some(range) = info.marked_range {
-        let utf16 = scalar_range_to_utf16(&info.value, range);
+        let utf16 = match &widths {
+            Some(w) => scalar_range_to_utf16_widths(w, range),
+            None => scalar_range_to_utf16(&info.value, range),
+        };
         if utf16.length > 0 {
             return utf16;
         }
     }
-    let caret = scalar_offset_to_utf16(&info.value, info.caret.min(info.scalar_len()));
+    let caret_scalar = info.caret.min(info.scalar_len());
+    let caret = match &widths {
+        Some(w) => scalar_range_to_utf16_widths(w, (caret_scalar, caret_scalar)).location,
+        None => scalar_offset_to_utf16(&info.value, caret_scalar),
+    };
     Utf16Range::new(caret, len)
+}
+
+/// `with_substring` lends `f` the focused field's text in `proposed` and the actual range. It
+/// borrows the text from `snapshot`, so no copy exists to wipe.
+pub fn with_substring<R>(
+    snapshot: &A11ySnapshot,
+    proposed: Utf16Range,
+    f: impl FnOnce(&str, Utf16Range) -> R,
+) -> Option<R> {
+    let info = focused_node(snapshot)?.text.as_ref()?;
+    let (bytes, got) = utf16_byte_span(&info.value, proposed)?;
+    Some(f(&info.value[bytes], got))
 }
 
 /// `substring_from_snapshot` returns the focused plain text field substring for `proposed`.
@@ -62,8 +116,7 @@ pub fn substring_from_snapshot(
     snapshot: &A11ySnapshot,
     proposed: Utf16Range,
 ) -> Option<(String, Utf16Range)> {
-    let info = focused_node(snapshot)?.text.as_ref()?;
-    slice_utf16_range(&info.value, proposed)
+    with_substring(snapshot, proposed, |text, got| (text.to_owned(), got))
 }
 
 /// `first_rect_from_snapshot` returns the first line's logical bounds and actual UTF-16 range.

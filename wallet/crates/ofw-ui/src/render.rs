@@ -12,11 +12,14 @@ use crate::widget::Widget;
 
 #[path = "render_glyph.rs"]
 mod glyph;
+#[path = "render_path.rs"]
+mod path;
 #[path = "render_scope.rs"]
 mod scope;
 
 #[cfg(test)]
 pub(crate) use self::glyph::{take_draw_glyph_calls, take_draw_text_calls};
+use self::path::to_i32_exact;
 pub(crate) use self::scope::PaintFocus;
 use self::scope::{PaintScope, Painting};
 
@@ -33,7 +36,8 @@ pub struct PaintCx<'a> {
     painting: Vec<Painting>,
     clip_depth: usize,
     clip_floor: usize,
-    focus_ring: Option<(Rect, FocusRingStyle)>,
+    clip_rects: Vec<Rect>,
+    focus_ring: Option<(Rect, Option<Rect>, FocusRingStyle)>,
 }
 
 impl<'a> PaintCx<'a> {
@@ -56,6 +60,7 @@ impl<'a> PaintCx<'a> {
             painting: Vec::new(),
             clip_depth: 0,
             clip_floor: 0,
+            clip_rects: Vec::new(),
             focus_ring: None,
         }
     }
@@ -180,28 +185,6 @@ impl<'a> PaintCx<'a> {
         }
     }
 
-    /// `push_clip` clips drawing to `rect` in local logical coordinates.
-    pub fn push_clip(&mut self, rect: Rect) {
-        let device = rect.translate(self.origin).to_device(self.scale);
-        self.canvas.push_clip(device);
-        self.clip_depth += 1;
-    }
-
-    /// `pop_clip` restores the previous clip rectangle within the active paint scope.
-    pub fn pop_clip(&mut self) {
-        if self.clip_depth > self.clip_floor {
-            self.canvas.pop_clip();
-            self.clip_depth -= 1;
-        }
-    }
-
-    fn unwind_clips(&mut self, target: usize) {
-        while self.clip_depth > target {
-            self.canvas.pop_clip();
-            self.clip_depth -= 1;
-        }
-    }
-
     /// `with_origin` shifts the drawing origin by `offset` while running `f`.
     pub fn with_origin(&mut self, offset: Point, f: impl FnOnce(&mut PaintCx<'_>)) {
         let scope = PaintScope::enter(self, None, offset);
@@ -219,7 +202,7 @@ impl<'a> PaintCx<'a> {
             child.paint(scope.cx);
         }
         if self.owns_focus(record, child.id()) && self.focus_ring.is_none() {
-            self.focus_ring = Some((window_rect, FocusRingStyle::Default));
+            self.record_window_focus_rect(window_rect, FocusRingStyle::Default);
         }
     }
 
@@ -249,17 +232,17 @@ impl<'a> PaintCx<'a> {
 
     /// `record_focus_rect` overrides the focus indicator bounds and style for the focused control.
     pub fn record_focus_rect(&mut self, local_rect: Rect, style: FocusRingStyle) {
-        self.focus_ring = Some((local_rect.translate(self.origin), style));
+        self.record_window_focus_rect(local_rect.translate(self.origin), style);
     }
 
-    pub(crate) fn focus_ring(&self) -> Option<(Rect, FocusRingStyle)> {
+    fn record_window_focus_rect(&mut self, window_rect: Rect, style: FocusRingStyle) {
+        let clip = self.active_clip();
+        let hidden = clip.is_some_and(|c| window_rect.intersect(c).is_none());
+        let rect = if hidden { Rect::ZERO } else { window_rect };
+        self.focus_ring = Some((rect, clip, style));
+    }
+
+    pub(crate) fn focus_ring(&self) -> Option<(Rect, Option<Rect>, FocusRingStyle)> {
         self.focus_ring
     }
-}
-
-fn to_i32_exact(value: f64) -> Option<i32> {
-    if !value.is_finite() || value < f64::from(i32::MIN) || value > f64::from(i32::MAX) {
-        return None;
-    }
-    Some(value as i32)
 }

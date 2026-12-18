@@ -12,25 +12,37 @@ use ofw_ui::{App, Size};
 pub mod a11y;
 pub mod effects;
 pub mod events;
+mod key_wipe;
 mod keycodes;
 pub mod menu;
 mod menu_bar;
 pub mod secure;
+pub mod secure_keys;
 pub mod text_input;
 mod text_input_batch;
 mod text_input_drive;
 mod text_input_key_down;
+mod text_input_pair;
 mod text_input_query;
+mod text_input_sync;
 mod text_input_utf16;
+mod text_input_widths;
+mod wipe;
 
 #[cfg(target_os = "macos")]
 mod app;
 #[cfg(target_os = "macos")]
 mod app_delegate;
 #[cfg(target_os = "macos")]
+mod app_effects;
+#[cfg(target_os = "macos")]
 mod app_host;
 #[cfg(target_os = "macos")]
 mod app_ime;
+#[cfg(target_os = "macos")]
+mod app_keys;
+#[cfg(target_os = "macos")]
+mod app_state;
 #[cfg(target_os = "macos")]
 mod cg;
 #[cfg(target_os = "macos")]
@@ -38,13 +50,19 @@ mod clipboard;
 #[cfg(target_os = "macos")]
 mod menu_mac;
 #[cfg(target_os = "macos")]
+mod menu_target;
+#[cfg(target_os = "macos")]
 mod objc;
 #[cfg(target_os = "macos")]
 mod objc_msg;
 #[cfg(target_os = "macos")]
+mod objc_str;
+#[cfg(target_os = "macos")]
 mod secure_mac;
 #[cfg(target_os = "macos")]
 mod text_input_mac;
+#[cfg(target_os = "macos")]
+mod text_input_mac_query;
 #[cfg(target_os = "macos")]
 mod text_input_ns;
 #[cfg(target_os = "macos")]
