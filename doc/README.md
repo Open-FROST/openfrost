@@ -49,7 +49,7 @@ These docs are for developers of wallet apps that coordinate FROST signers.
 - [protocol/nostr-coordination.md](protocol/nostr-coordination.md) is Draft 0.1 of the Nostr
   Coordination Protocol. Wallet apps at different sites use it for keygen, signatures and recovery
   over Nostr relays. [protocol/vectors/](protocol/vectors/README.md) holds its wire vectors.
-- [protocol/frost-psbt.md](protocol/frost-psbt.md) is Draft 0.2 of the FROST PSBT fields. An
+- [protocol/frost-psbt.md](protocol/frost-psbt.md) is Draft 0.3 of the FROST PSBT fields. An
   offline signer uses them to sign every input of a spend in one PSBT round trip.
 
 ## Design

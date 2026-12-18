@@ -64,7 +64,7 @@ lists the gaps.
 | --- | --- | --- | --- |
 | [Signer Protocol v1](protocol.md) | USB serial | The handshake and every core message | Not merged by Frostsnap |
 | Offline envelope | Animated QR codes or `.frost` files | Pairing, keygen, backups, restore and nonce top-ups | Planned |
-| [FROST PSBT fields](protocol/frost-psbt.md) | Animated QR codes or `.psbt` files | One signature round trip | Draft 0.2 |
+| [FROST PSBT fields](protocol/frost-psbt.md) | Animated QR codes or `.psbt` files | One signature round trip | Draft 0.3 |
 | [Nostr Coordination Protocol](protocol/nostr-coordination.md) | Nostr relays | Keygen, signatures and recovery between wallet apps | Draft 0.1 |
 
 ### Signer
@@ -94,7 +94,7 @@ carries its aggregate nonce, and under the signer's share index, its nonce refer
 signature share, as BIP 373's MuSig2 fields sit under a participant's key. The fields use
 proprietary type `0xFC` with the identifier `openfrost`, because no FROST PSBT standard exists
 yet. The signer refuses unknown fields. [protocol/frost-psbt.md](protocol/frost-psbt.md) is Draft
-0.2 of the spec, and its vectors come with the first implementation.
+0.3 of the spec, and its vectors come with the first implementation.
 
 ### Nostr
 
@@ -132,7 +132,7 @@ sequenceDiagram
   Note over S: The user confirms on the signer
   S->>S: Save the nonce state to storage
   S->>W: PSBT with a signature share
-  W->>W: Combine t shares and broadcast the transaction
+  W->>W: Combine a share from every chosen signer and broadcast
 ```
 
 A USB signer takes the same steps live, in Signer Protocol v1 or in Frostsnap's own protocol. The
