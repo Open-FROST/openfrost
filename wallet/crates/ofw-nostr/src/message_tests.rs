@@ -114,3 +114,41 @@ fn check_unpinned_task_encodings() {
     assert_eq!(event.tags, [["x"]]);
     assert_eq!(event.hash_bytes, [9; 32]);
 }
+
+#[test]
+fn check_local_owners() {
+    let mut bytes = vec![1];
+    let root = ChannelInitData::decode(&raw("ChannelInitData"))
+        .unwrap()
+        .0
+        .root_shared_key[0];
+    bytes.extend(root);
+    bytes.extend([9; 32]);
+    bytes.extend([0, 1, 1, 2]);
+    let owner = SpkOwner::decode(&bytes).unwrap().0;
+    assert_eq!(owner.encode().unwrap(), bytes);
+    let SpkOwner::Local { bip32_path, .. } = owner else {
+        panic!()
+    };
+    assert_eq!(bip32_path.address_index, 2);
+    bytes.pop();
+    bytes.extend([252, 0, 0, 0, 128]);
+    assert!(SpkOwner::decode(&bytes).is_err());
+    bytes.truncate(69);
+    bytes.push(1);
+    bytes[1] = 0;
+    assert!(SpkOwner::decode(&bytes).is_err());
+}
+
+#[test]
+fn check_outpoint_framing() {
+    let mut outpoint = vec![32];
+    outpoint.extend(0..32);
+    outpoint.push(2);
+    assert_eq!(
+        Outpoint::decode(&outpoint).unwrap().0.encode().unwrap(),
+        outpoint
+    );
+    outpoint[0] = 31;
+    assert!(Outpoint::decode(&outpoint).is_err());
+}
