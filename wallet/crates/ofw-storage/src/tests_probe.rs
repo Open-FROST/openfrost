@@ -137,8 +137,8 @@ fn probe_checks_named_items_and_neither_lists_nor_reads_a_secret() {
     assert_eq!(flags(probe), (true, Some(false)));
 }
 
-/// Turns a finished keychain wallet into one whose create stopped before the promotion.
-fn unpromoted_keychain_wallet(dir: &TestDir, kc: &mut MemoryKeychain) -> std::path::PathBuf {
+/// Leaves a wallet with only a leftover staging item and no live `pwslot` item.
+fn leftover_staging_wallet(dir: &TestDir, kc: &mut MemoryKeychain) -> std::path::PathBuf {
     let wdir = dir.wallet();
     let wallet = create_wallet(&wdir, CreateAuth::Keychain, kc, T0).unwrap();
     let live = pwslot_account(wallet.store_id(), wallet.slot_ids().unwrap()[0]);
@@ -158,8 +158,8 @@ fn unpromoted_keychain_wallet(dir: &TestDir, kc: &mut MemoryKeychain) -> std::pa
 fn probe_reports_an_unknown_fallback_unless_every_password_slot_has_its_item() {
     let dir = TestDir::new("probe-unknown");
     let mut kc = MemoryKeychain::new();
-    let staged = unpromoted_keychain_wallet(&dir, &mut kc);
-    assert_eq!(flags(probe_wallet(&staged, &kc).unwrap()), (true, None));
+    let staged = leftover_staging_wallet(&dir, &mut kc);
+    assert_eq!(flags(probe_wallet(&staged, &kc).unwrap()), (false, None));
 
     let password_dir = dir.0.join("password");
     let pass = pw("correct-horse-probe-3");
