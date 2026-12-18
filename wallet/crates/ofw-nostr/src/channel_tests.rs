@@ -91,11 +91,13 @@ fn rejected_links() {
 }
 
 #[test]
-fn misplaced_link_separator_preserves_total_length() {
+fn misplaced_link_separator_fails_before_binding_decode() {
     let digits = "ab".repeat(SECRET_LEN + size_of::<Id>());
     for offset in [SECRET_LEN * 2 - 2, SECRET_LEN * 2 + 2] {
         let (first, last) = digits.split_at(offset);
-        let url = format!("frostsnap://channel/{first}/{last}");
+        let body = format!("{first}/{last}");
+        assert_eq!(link::segments(&body), Err(Error::Link));
+        let url = format!("frostsnap://channel/{body}");
         assert_eq!(Link::parse(&url).unwrap_err(), Error::Link);
     }
 }

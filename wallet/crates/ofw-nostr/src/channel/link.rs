@@ -90,11 +90,7 @@ impl Link {
             return Err(Error::Link);
         }
         let body = input.strip_prefix(prefix).ok_or(Error::Link)?;
-        let (first, last) = body.split_once('/').ok_or(Error::Link)?;
-        // A misplaced slash could send secret digits into the public hex buffer.
-        if first.len() != SECRET_HEX || last.len() != BINDING_HEX {
-            return Err(Error::Link);
-        }
+        let (first, last) = segments(body)?;
         let bytes = hex::decode(last).map_err(|_| Error::Link)?;
         let host = || XOnlyPublicKey::from_slice(&bytes).map_err(|_| Error::Link);
         let binding = match flow {
@@ -120,6 +116,15 @@ impl Link {
         write!(link, "/{}", hex::encode(&last)).map_err(|_| Error::Limit)?;
         Ok(link)
     }
+}
+
+pub(super) fn segments(body: &str) -> Result<(&str, &str)> {
+    let (first, last) = body.split_once('/').ok_or(Error::Link)?;
+    // A misplaced slash could send secret digits into the public hex buffer.
+    if first.len() != SECRET_HEX || last.len() != BINDING_HEX {
+        return Err(Error::Link);
+    }
+    Ok((first, last))
 }
 
 fn read_secret(first: &str) -> Result<ChannelSecret> {
