@@ -270,8 +270,9 @@ grapheme during caret or selection conversion.
 Read-only addresses, transaction IDs and digests support character and word navigation. Visual
 ellipsis never truncates their accessible values.
 
-A secure password field exposes its role, name, required state, invalid state and caret events. The
-field never exposes its plaintext value or the password contents in announcements.
+A secure password field exposes its role, name, focus, required state and invalid state. It posts no
+caret or selection-offset notices, because a caret or selection position gives away the password's
+length. The field never exposes its plaintext value or the password contents in announcements.
 
 ### Tables
 
@@ -322,9 +323,10 @@ only for blocking errors, wrong-network data and security warnings.
 Announcements use fixed wallet templates with sanitized arguments. Transport code, Nostr events and
 imported files cannot supply an arbitrary announcement string.
 
-A signer transition produces speech such as `Signer 2, Office Phone, is now Signed. Three of five
-selected signers have returned signature responses. Two more responses are required.` The same
-transition updates the tile value and the status history and does not move focus.
+A signer transition produces speech such as `Signer 2 is now Signed. Three of five selected signers
+have returned signature responses. Two more responses are required.` The speech names the signer by
+its slot only, as the live announcement rules below require. The same transition updates the tile
+value and the status history and does not move focus.
 
 Repeated connection updates coalesce by node and transition. Signed and threshold transitions stay
 in the queue while superseded Waiting updates collapse. A queue overflow produces a concise summary

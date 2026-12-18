@@ -61,7 +61,8 @@ impl Widget for GateProbe {
         let size = Size::new(160.0, 32.0);
         let mut node = A11yNode::new(self.id, self.role, "Note", b.bounds(size));
         node.states = self.states;
-        node.actions.set_text = true;
+        // A read-only node lists no text action, as a read-only `TextField` does.
+        node.actions.set_text = !self.states.contains(States::READ_ONLY);
         node.text = Some(TextInfo {
             value: "abc".into(),
             ..TextInfo::default()
@@ -253,4 +254,20 @@ fn no_action_reaches_a_text_node_outside_the_open_modal() {
         assert_eq!(app.perform_a11y(id, action, None).0, A11yResult::Rejected);
     }
     assert_eq!(*calls.borrow(), 0);
+}
+
+#[test]
+fn static_text_takes_no_caret_or_selection_move_while_a_read_only_field_does() {
+    for (role, answer, reached) in [
+        (Role::Text, A11yResult::Unsupported, 0),
+        (Role::TextField, A11yResult::Handled, 2),
+    ] {
+        let (mut app, id, calls) = probe_app(role, States::READ_ONLY, false);
+        let listed = app.a11y_snapshot().node(id).unwrap().actions.set_text;
+        assert!(!listed, "a read-only {role:?} lists no text action");
+        for action in [A11yAction::SetCaret(1), A11yAction::SetSelection(0, 2)] {
+            assert_eq!(app.perform_a11y(id, action, None).0, answer, "{role:?}");
+        }
+        assert_eq!(*calls.borrow(), reached, "{role:?}");
+    }
 }

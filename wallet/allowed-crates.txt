@@ -68,3 +68,22 @@ syn 2.0.119  # zeroize_derive's build-time Rust parser
 unicode-ident 1.0.27  # proc-macro2's identifier tables
 rand_core 0.9.5  # the RNG traits hpke takes, fed only from the caller's entropy path
 rand_core 0.6.4  # the RNG traits of elliptic-curve, ff, group and crypto-bigint, with no features
+
+# ofw-wallet uses bitcoin from the frostsnap closure (decisions 25 and 27) for BIP-32 public
+# derivation, BIP-341 Taproot key tweaking, consensus transaction parsing and PoW header math,
+# without default features or RNG dependencies.
+bitcoin 0.32.8  # BIP-32, Taproot addresses, consensus transactions and PoW headers, frostsnap closure
+bitcoin-internals 0.3.0  # bitcoin's internal macros and helpers, frostsnap closure
+bitcoin-io 0.1.4  # bitcoin's I/O traits for consensus decoding, frostsnap closure
+bitcoin-units 0.1.2  # bitcoin's locktime, block height and amount types, frostsnap closure
+bitcoin_hashes 0.14.1  # SHA-256, RIPEMD-160 and tagged Taproot hashes for bitcoin, frostsnap closure
+base58ck 0.1.0  # Base58Check encoding for BIP-32 extended keys, frostsnap closure
+bech32 0.11.1  # Bech32 and Bech32m encoding for SegWit and Taproot addresses, frostsnap closure
+hex-conservative 0.2.2  # hex formatting and decoding for bitcoin_hashes, frostsnap closure
+arrayvec 0.7.6  # stack buffers for hex-conservative, frostsnap closure
+hex_lit 0.1.1  # compile-time hex constants in bitcoin, frostsnap closure
+secp256k1 0.29.1  # Rust bindings to libsecp256k1 for BIP-32 and Taproot tweaks, frostsnap closure
+secp256k1-sys 0.10.1  # vendored C libsecp256k1 for secp256k1, frostsnap closure
+cc 1.2.60  # build-time C compiler driver for secp256k1-sys, frostsnap closure
+find-msvc-tools 0.1.9  # cc's build-time Windows toolchain discovery, frostsnap closure
+shlex 1.3.0  # cc's build-time compiler flag quoting, frostsnap closure

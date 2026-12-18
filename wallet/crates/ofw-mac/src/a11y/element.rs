@@ -4,9 +4,11 @@ use std::ffi::{c_void, CStr};
 
 use ofw_ui::{A11yNode, A11yValue, Role, States};
 
+use crate::a11y::element_set::on_set_value;
 use crate::a11y::map;
 use crate::a11y::objc_ext::{ns_number_f64, ns_number_i64, ns_number_int, ns_string_autoreleased};
 use crate::a11y::runtime::{add_methods, with_live_node};
+use crate::a11y::value::{extract_exposed_value, range_limits, value_description, ExposedValue};
 use crate::objc::{catch_panic, Bool, Class, Id, Sel, ENC_BOOL_0, NIL, NO, YES};
 
 const IDENTITY_METHODS: &[(&CStr, *const c_void, &CStr)] = &[
@@ -25,6 +27,11 @@ const IDENTITY_METHODS: &[(&CStr, *const c_void, &CStr)] = &[
     (c"accessibilityLabel", on_label as *const c_void, c"@@:"),
     (c"accessibilityTitle", on_title as *const c_void, c"@@:"),
     (c"accessibilityValue", on_value as *const c_void, c"@@:"),
+    (
+        c"setAccessibilityValue:",
+        on_set_value as *const c_void,
+        c"v@:@",
+    ),
     (
         c"accessibilityValueDescription",
         on_value_desc as *const c_void,
@@ -62,13 +69,6 @@ pub(crate) fn uses_title(role: Role) -> bool {
             | Role::RadioMenuItem
             | Role::ColumnHeader
             | Role::Link
-    )
-}
-
-pub(crate) fn is_checkable(role: Role) -> bool {
-    matches!(
-        role,
-        Role::CheckBox | Role::RadioButton | Role::CheckMenuItem | Role::RadioMenuItem
     )
 }
 
@@ -132,58 +132,24 @@ extern "C" fn on_title(this: Id, _cmd: Sel) -> Id {
 
 extern "C" fn on_value(this: Id, _cmd: Sel) -> Id {
     catch_panic(NIL, || {
-        with_live_node(this, |_, _, node| value_to_ns(node)).unwrap_or(NIL)
-    })
-}
-
-fn value_to_ns(node: &A11yNode) -> Id {
-    if matches!(node.role, Role::SecureTextField | Role::ColumnHeader) {
-        return NIL;
-    }
-    let numeric = matches!(
-        node.role,
-        Role::Slider | Role::SpinButton | Role::ProgressBar
-    );
-    match &node.value {
-        Some(A11yValue::Text(text)) => ns_string_autoreleased(text),
-        Some(A11yValue::Int { value, .. }) if numeric => value.map(ns_number_i64).unwrap_or(NIL),
-        Some(A11yValue::Int { text, .. }) => ns_string_autoreleased(text),
-        Some(A11yValue::Bool(checked)) => check_state_number(node.states, *checked),
-        Some(A11yValue::Range { value, .. }) => value
-            .filter(|v| v.is_finite())
-            .map(ns_number_f64)
-            .unwrap_or(NIL),
-        None if is_checkable(node.role) => {
-            check_state_number(node.states, node.states.contains(States::CHECKED))
+        let value = with_live_node(this, |_, _, node| extract_exposed_value(node)).flatten();
+        match value {
+            Some(ExposedValue::Text(text)) => ns_string_autoreleased(&text),
+            Some(ExposedValue::I64(num)) => ns_number_i64(num),
+            Some(ExposedValue::Int(num)) => ns_number_int(num),
+            Some(ExposedValue::F64(num)) => ns_number_f64(num),
+            None => NIL,
         }
-        None => NIL,
-    }
-}
-
-fn check_state_number(states: States, checked: bool) -> Id {
-    if states.contains(States::MIXED) {
-        ns_number_int(2)
-    } else if checked {
-        ns_number_int(1)
-    } else {
-        ns_number_int(0)
-    }
+    })
 }
 
 extern "C" fn on_value_desc(this: Id, _cmd: Sel) -> Id {
     catch_panic(NIL, || {
         let desc = with_live_node(this, |_, _, node| {
-            if node.role == Role::SecureTextField {
-                return None;
-            }
-            match &node.value {
-                Some(A11yValue::Int { text, .. } | A11yValue::Range { text, .. })
-                    if !text.is_empty() =>
-                {
-                    Some(text.clone())
-                }
-                _ => None,
-            }
+            let plain = node.role != Role::SecureTextField;
+            plain
+                .then(|| value_description(node).map(str::to_owned))
+                .flatten()
         })
         .flatten();
         desc.as_deref().map(ns_string_autoreleased).unwrap_or(NIL)
@@ -200,16 +166,9 @@ extern "C" fn on_max_value(this: Id, _cmd: Sel) -> Id {
 
 fn range_bound(this: Id, is_min: bool) -> Id {
     let val = with_live_node(this, |_, _, node| {
-        if node.role == Role::SecureTextField {
-            return None;
-        }
-        match node.value {
-            Some(A11yValue::Range { min, max, .. }) => {
-                let bound = if is_min { min } else { max };
-                bound.is_finite().then_some(bound)
-            }
-            _ => None,
-        }
+        let [min, max] = range_limits(node);
+        let bound = if is_min { min } else { max };
+        bound.filter(|_| node.role != Role::SecureTextField)
     })
     .flatten();
     val.map(ns_number_f64).unwrap_or(NIL)

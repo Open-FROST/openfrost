@@ -5,7 +5,7 @@
 use ofw_mac::effects::is_secure_focus;
 use ofw_mac::secure::{CarbonHost, RecoveryHost, SecureInputState, CARBON_NO_ERR};
 use ofw_mac::text_input::{sync_focus_state, ImeDriverHost, ImeState, TextInputHost};
-use ofw_ui::{A11ySnapshot, App, AppEffect, Column, Event, Handled, NodeId, Theme};
+use ofw_ui::{A11ySnapshot, App, AppEffect, Column, Event, Handled, NodeId, Theme, Widget};
 
 use super::probe::{Probe, MENU_ITEM};
 
@@ -20,6 +20,14 @@ pub struct ProbeHost {
     pub nested: Option<Nested>,
     /// This count records each call that discards the native input context's marked text.
     pub discards: usize,
+    /// When set, this many `with_ime` calls run before the next one panics. It panics before it
+    /// runs its closure, as a native host does when it cannot borrow its state, or after, when
+    /// `ime_panic_after_closure` is set.
+    pub ime_calls_before_panic: Option<usize>,
+    /// This flag moves the panic of `ime_calls_before_panic` after the closure ran.
+    pub ime_panic_after_closure: bool,
+    /// This count records each `with_ime` call, the one that panics included.
+    pub ime_calls: usize,
 }
 
 impl ProbeHost {
@@ -29,7 +37,12 @@ impl ProbeHost {
         for probe in probes {
             col = col.push(probe);
         }
-        let mut app = App::new(Box::new(col), Theme::light());
+        ProbeHost::with_root(Box::new(col), focus)
+    }
+
+    /// `with_root` mounts `root` and focuses `focus`.
+    pub fn with_root(root: Box<dyn Widget>, focus: NodeId) -> ProbeHost {
+        let mut app = App::new(root, Theme::light());
         assert!(app.set_focus(Some(focus)).0);
         let mut secure = SecureInputState::new();
         secure.set_window_key(true);
@@ -39,6 +52,9 @@ impl ProbeHost {
             secure,
             nested: None,
             discards: 0,
+            ime_calls_before_panic: None,
+            ime_panic_after_closure: false,
+            ime_calls: 0,
         }
     }
 
@@ -72,16 +88,16 @@ impl TextInputHost for ProbeHost {
     fn focus_changes(&self) -> u64 {
         self.app.focus_changes()
     }
-    fn dispatch(&mut self, ev: Event) -> Handled {
-        let (handled, effects) = self.app.handle_event(ev);
+    fn dispatch_mut(&mut self, ev: &mut Event) -> Handled {
+        let (handled, effects) = self.app.handle_event_mut(ev);
         self.settle(effects);
         if let Some(nested) = self.nested.take() {
             nested(self);
         }
         handled
     }
-    fn deliver_to(&mut self, id: NodeId, ev: Event) -> Handled {
-        let (handled, effects) = self.app.deliver_to(id, ev);
+    fn deliver_to_mut(&mut self, id: NodeId, ev: &mut Event) -> Handled {
+        let (handled, effects) = self.app.deliver_to_mut(id, ev);
         self.settle(effects);
         handled
     }
@@ -96,7 +112,18 @@ impl TextInputHost for ProbeHost {
 
 impl ImeDriverHost for ProbeHost {
     fn with_ime<R>(&mut self, f: impl FnOnce(&mut ImeState) -> R) -> R {
-        f(&mut self.ime)
+        self.ime_calls += 1;
+        let fails = self.ime_calls_before_panic == Some(0);
+        if let Some(left) = self.ime_calls_before_panic.as_mut() {
+            *left = left.saturating_sub(1);
+        }
+        assert!(
+            !fails || self.ime_panic_after_closure,
+            "the IME state is borrowed"
+        );
+        let out = f(&mut self.ime);
+        assert!(!fails, "the host fails after the IME step ran");
+        out
     }
 }
 

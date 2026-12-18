@@ -2,8 +2,8 @@
 
 This page covers the macOS platform layer in `wallet/crates/ofw-mac`. The crate hosts an `ofw-ui`
 application inside a native AppKit window. It depends only on `ofw-ui` and links AppKit,
-Foundation, CoreGraphics and Carbon through handwritten FFI. Along with `ofw-os`, `ofw-mac` is one
-of the two wallet crates that may use `unsafe` code.
+Foundation, CoreGraphics and Carbon through handwritten FFI. Along with `ofw-os` and `ofw-tls`,
+`ofw-mac` is one of the wallet crates that use `unsafe` code for platform FFI.
 
 Pure translation modules build on every target, so Linux builds pass and tests verify input, menus
 and secure-input state without a window. AppKit, CoreGraphics and Carbon modules compile only on
@@ -21,29 +21,54 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   `objc_allocateClassPair`, `class_addMethod`, `objc_getProtocol`, `class_addProtocol`,
   `objc_registerClassPair`, `objc_autoreleasePoolPush` and `objc_autoreleasePoolPop`.
 - `objc_msg.rs` holds shared non-variadic `objc_msgSend` and `objc_msgSendSuper` wrappers, while
-  `objc.rs`, `menu_mac.rs` and `clipboard.rs` cast `objc_msgSend` for local selectors.
+  `objc.rs`, `menu_mac.rs`, `menu_target.rs` and `clipboard.rs` cast `objc_msgSend` for local
+  selectors.
 - On `aarch64`, `objc_msgSend` returns `NSRect` in floating-point registers `d0` through `d3`,
   while `x86_64` calls `objc_msgSend_stret`.
-- `from_ns_string` reads UTF-8 bytes from `NSData` through `dataUsingEncoding:`, so strings keep
-  embedded NUL characters.
-- Every `unsafe` block carries a `// SAFETY:` comment, and cross-module functions that dereference
-  or message caller pointers are `unsafe fn` with `# Safety` contracts.
+- `objc_str.rs` holds `ns_string` and `from_ns_string`. `from_ns_string` copies UTF-8 bytes through
+  `getBytes:maxLength:usedLength:encoding:options:range:remainingRange:` into a wipeable byte
+  buffer. It keeps embedded NUL bytes and returns `None` on unpaired UTF-16 surrogates or on
+  strings whose UTF-8 copy could pass 16 MiB.
+- `wipe.rs` holds wipe-on-drop guards that zero temporary keyboard, paste and IME text buffers.
+  `EventBatch` wipes its undelivered events on drop, so a rejected, aborted or unwound batch never
+  frees typed text unwiped. Every event guard calls `key_wipe::wipe_event`, which overwrites the
+  character of a character or space key and its modifiers with volatile stores, then runs
+  `Event::wipe_text`, so the batch, delivery and unwind guards free no typed keystroke either.
+  `ofw-ui` forbids `unsafe`, so its own clearing of those fields is a best effort. `WipeOptEvent`
+  owns the translated key in `keyDown:`, `keyUp:`, `plan_key_down` and `finish_key_down`, so the
+  original keystroke is wiped too when a press is refused, a release drops, a key is suppressed,
+  or a step unwinds.
+- A host routes an event in place. `TextInputHost::dispatch_mut` and `deliver_to_mut`, and
+  `EffectHost::deliver_to_opener_mut`, are the methods a host must implement, and the caller owns
+  and wipes the event. The by-value `dispatch`, `deliver_to` and `deliver_to_opener` hold the event
+  in a `WipeEventGuard` and call them, so no host moves text out of a caller's guard, and a host
+  that drops an event still leaves it wiped. `app::dispatch_event_mut` wipes on every path, also
+  with no `AppState`.
+- Every `unsafe` block carries a `// SAFETY:` comment. Cross-module FFI functions that dereference
+  caller pointers are `unsafe fn` with `# Safety` contracts. Internal `a11y` runtime helpers verify
+  object class and bridge membership on live main-thread proxies.
 - `OwnedObj` pairs retained allocations with `release` on drop, and `AutoreleasePool` balances
   temporary Objective-C pools.
 
 ## Window
 
-- `app.rs`, `app_host.rs`, `app_delegate.rs` and `app_ime.rs` start `NSApplication` on the main
-  thread with regular activation policy and run the event loop.
+- `app.rs`, `app_state.rs`, `app_host.rs`, `app_effects.rs`, `app_delegate.rs`, `app_ime.rs` and
+  `app_keys.rs` start `NSApplication` on the main thread with regular activation policy and run
+  the event loop.
 - Main-thread `AppState` lives in a `RefCell`. Callbacks drop every borrow before calling AppKit,
-  so nested callbacks never alias.
+  and accessibility entry points use fallible borrows so re-entrant calls fail closed.
 - `window.rs` builds a resizable `NSWindow` with `setContentMinSize:` sanitized through
   `sanitize_min_window_size` to match the initial frame rule, sets `OFWWindowDelegate`, and calls
   `makeFirstResponder:` through a `BOOL`-returning wrapper while discarding the returned `BOOL`.
 - Window resize and `windowDidChangeBackingProperties:` calls update `App::resize` with the logical
   view size and active `backingScaleFactor`.
-- `windowDidBecomeKey:` and `windowDidResignKey:` deliver `Event::FocusWindow` and update the
-  secure-input state. Losing key status also discards any active IME composition.
+- `windowDidBecomeKey:` and `windowDidResignKey:` deliver `Event::FocusWindow` and update
+  secure-input state. Losing key status or application activity aborts pending plain text,
+  advances the secure-key focus generation and discards any active IME composition. Held secure
+  keys stay tracked until `keyUp:`, so none repeats or releases after the switch.
+- `mark_window_closed` marks the window closed, advances the lifecycle generation, clears IME, menu
+  and secure-key state, tears down accessibility elements and gates closed-window callbacks. It
+  runs on `windowWillClose:` and `applicationWillTerminate:`.
 
 ## Drawing
 
@@ -74,16 +99,46 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   and `sanitize_backing_scale` clamps positive finite scales to `[0.25, 8.0]` so extreme scales
   never trigger repeated relayouts.
 - Notched mouse wheel ticks scale by 24 logical points per line, while precise trackpad deltas pass
-  unchanged.
+  unscaled. `translate_scroll_deltas` negates AppKit vertical deltas so downward scrolling moves
+  toolkit tables forward.
 - `view_input.rs` wires pointer callbacks on `OFWView` through an `NSTrackingArea` and ignores
   mouse buttons above `2` on both presses and drags.
 
 ## Text
 
-- `text_input.rs`, `text_input_batch.rs`, `text_input_drive.rs`, `text_input_key_down.rs`,
-  `text_input_query.rs` and `text_input_utf16.rs` hold the platform-free `ImeState` machine, batch
-  delivery, the `keyDown:` bracket, snapshot queries and UTF-16 converters.
-- `text_input_mac.rs` and `text_input_ns.rs` attach the `NSTextInputClient` protocol to `OFWView`.
+- `text_input.rs`, `text_input_batch.rs`, `text_input_sync.rs`, `text_input_drive.rs` and
+  `text_input_pair.rs` hold the platform-free `ImeState` machine and batch delivery.
+  `text_input_key_down.rs`, `text_input_query.rs`, `text_input_widths.rs` and `text_input_utf16.rs`
+  hold the `keyDown:` bracket, UTF-16 offset tracking and snapshot queries.
+- `text_input_mac.rs`, `text_input_mac_query.rs` and `text_input_ns.rs` attach the
+  `NSTextInputClient` protocol to `OFWView` and gate callbacks on the live open view.
+- `extract_text_arg` preserves failed UTF-8 conversion as `None` so invalid text never becomes a
+  destructive empty edit. `PlainUtf16Widths` keeps plain UTF-16 replacement offsets aligned across
+  display sanitization.
+- A commit keeps the owner of its composition until the driver has dispatched the commit's
+  events, and then forgets it. A panic in the widget's commit handler therefore still cancels that
+  owner's preedit, while a later panic cancels nothing. An Edit command goes out in one batch with
+  the commit before it, so a panic in the command's handler cancels the owner's preedit too. The
+  commit already ended that preedit, so the empty `Event::ImePreedit` changes nothing.
+- `reconcile_post_preedit` and `sync_same_node_marked` align host marked text with widget
+  materialization and `max_chars` truncation. A node that publishes no marked range and cannot take
+  a preedit ends the composition and discards the native marked text: a node that is not editable, a
+  read-only or disabled field, and a field that publishes `TextInfo` and sets its text through an
+  action. An editable field without `TextInfo` keeps its composition, and there a replacement of
+  exactly the marked range commits it, since the marked range is the only range such a field
+  reports. Any other replacement range there names no text: it inserts and commits nothing, wipes
+  the marked text and leaves no composition, as `insert_replacement` does for a range it cannot
+  resolve. Marked text stored while no widget had focus is discarded the same way. A field that
+  turns read-only, disabled or not editable while it composes ends the composition at the next sync:
+  the driver wipes the marked text, cancels the field's preedit with an empty `Event::ImePreedit`
+  and discards the native marked text. It never commits, since the field could not take the text.
+  Panic recovery first clears `ImeState`, keeps the owner of the composition it held, and then
+  cancels that owner's widget preedit.
+- After the batch of a `setMarkedText:`, the driver syncs `ImeState` with the snapshot, as the
+  native host does after every event. A replacement that moves focus therefore ends the
+  composition it left behind, and its owner gets an empty `Event::ImePreedit`. A newer composition
+  on the new focus stays.
+- `unmarkText` returns at once when no marked text is active without flushing buffered plain text.
 - `keyDown:` routes `⌘X`, `⌘C`, `⌘V` and `⌘A` through the Edit menu path and calls
   `interpretKeyEvents:` without holding a state borrow. Only `begin_key_down` and the end of the
   outermost `keyDown:` reset key-down tracking.
@@ -113,9 +168,11 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   aborted at once. The press stays aborted if the field turns plain later.
 - A composition belongs to the node that held focus when the composition started. When focus moves,
   the window resigns key status, focus rests on a secure field, or the focused node's role changes
-  to `SecureTextField`, `ofw-mac` cancels the owner's preedit through `App::cancel_composition`.
-  It then clears `ImeState`, calls `discardMarkedText` and emits nothing to any new focus. The
-  cancel reaches the owner even behind a modal or while the window is locked.
+  to `SecureTextField`, `ofw-mac` first clears `ImeState` and keeps the owner of the composition
+  it held. It then cancels that owner's preedit through `App::cancel_composition`, calls
+  `discardMarkedText` and emits nothing to any new focus. The cancel callback therefore runs with
+  the host composition already cleared. The cancel reaches the owner even behind a modal or while
+  the window is locked.
   `TextInputHost::cancel_composition` carries it, and the AppKit host applies its effects.
 - Active preedit updates emit `Event::ImePreedit` and suppress raw `Event::Key` events.
   `unmarkText` accepts the marked text as `Event::ImeCommit`.
@@ -124,6 +181,11 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
 - When a callback flushes buffered plain text before a replacement or commit, `text_input_drive.rs`
   delivers that flushed `Event::Text` first and reads the fresh snapshot before converting the next
   UTF-16 range.
+- Typed and marked text leaves its `WipeString` only inside `ImeDriverHost::with_ime`, and the
+  events a step returns enter their `EventBatch` or `WipeEvents` inside that same closure, so a host
+  that unwinds before or after it runs the closure still wipes the text. `clean_typed_text` and
+  the buffer of pending key text size their copies up front, so no growing buffer frees part of
+  the text unwiped.
 - Replacement ranges clamp to the focused field's published text and emit `Event::ImeReplace`, and
   `setMarkedText:` with a range sends an empty `ImeReplace` before `ImePreedit`.
 - `utf16_range_to_scalars` converts ranges for replacements, `firstRectForCharacterRange:` and
@@ -133,7 +195,12 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   `selectedRange`. `markedRange` always agrees with `hasMarkedText`, falling back to the caret or
   `0` with the composition's UTF-16 length when the snapshot lacks a nonempty `marked_range`.
 - With published text, `selectedRange` and `markedRange` return UTF-16 document offsets, and
-  `attributedSubstringForProposedRange:actualRange:` slices UTF-16 character boundaries.
+  `attributedSubstringForProposedRange:actualRange:` slices UTF-16 character boundaries. It takes
+  the snapshot out of `STATE` and builds the `NSString` from a slice borrowed from that snapshot
+  through `with_substring`, so `ofw-mac` makes no copy of the text. `App::a11y_snapshot` still
+  returns a full clone of the snapshot, and that clone, which holds the field's published text and
+  any composition it shows, drops unwiped after every query, as after every other snapshot read.
+  Only `ofw-ui` can remove that copy, with a borrowed snapshot accessor.
 - `firstRectForCharacterRange:actualRange:` accepts a zero-width caret, writes the clamped
   `actualRange`, returns the first line's rectangle for multi-line ranges, and falls back when a
   cell or union rectangle overflows finite `f32` bounds.
@@ -147,6 +214,9 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
 
 - While the focused node is a `SecureTextField`, `keyDown:` skips `interpretKeyEvents:`, discards
   any active composition, and delivers an `EventBatch` of `Event::Key` and printable `Event::Text`.
+  `run_key_down` hands the event's characters to the plan only when `press_types_text` judges the
+  key code and modifier flags as typing, so a shortcut or a named key other than Space adds no
+  `Event::Text`, also when it does not translate or when its repeat reports a character.
 - `effects::is_secure_focus` calls `A11ySnapshot::is_secure_focus`, so the host and `ofw-ui` agree.
   It also holds while the snapshot is locked. `ofw-ui` locks the window after an ambiguous build:
   one that gives one id to two nodes, one whose seal would remove the root or a modal node, or one
@@ -158,14 +228,82 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   `Event::Text` never reaches a widget on the other side.
 - The space bar sends `Key::Space` and `Event::Text`. `ofw-ui` stops `Key::Space` at the secure
   field like a character key, so no ancestor sees the press or drops the typed space. Every other
-  named key reports a control or function-key character and sends no `Event::Text`.
-- `secure.rs` holds `SecureInputState`, which reconciles desired secure-input state from current
-  focus, key-window, app-active and open flags against the last confirmed Carbon state in
-  `secure_mac.rs`.
-- Carbon `EnableSecureEventInput` and `DisableSecureEventInput` run only on a mismatch, before
-  calls such as `interpretKeyEvents:` and `discardMarkedText` that can re-enter AppKit.
-- `SecureInputState` checks each Carbon `OSStatus`, records the state only after `noErr`, and
-  retries any failed call at the next event.
+  named key sends no `Event::Text`.
+- Secure key admission is decided once, at the press, and recorded on the press. `app_keys.rs` makes
+  the one tracker call for every keyboard entry point. Admission reads a `KeyPress` from the event
+  itself: the key code, the modifiers from `modifierFlags` and `isARepeat`, never the translated
+  character. `keyDown:` plans the press first, then `admit_key_down` reconciles Carbon and judges a
+  fresh press once. `press_types_text` counts every key without Command or Control as typing unless
+  it is a named key other than Space, so a dead key or a key with no ANSI character needs confirmed
+  secure input too; the press's direct secure batch must also pass `filter_direct_batch`. The
+  verdict and the event's modifiers are stored on the press by `SecureKeyTracker::admit_press`; a
+  refused batch drops there, wiped. A menu key equivalent never reaches `keyDown:`. Every menu item
+  the app builds therefore targets `OFWMenuTarget`, which passes `NSApp.currentEvent` and the item's
+  action to `run_menu_action`. That function makes the same tracker call when the event is a
+  key-down and runs the action only if the press is admitted, inside a `keyDown:` bracket as a
+  nested `keyDown:` runs, so the command stops every event batch in flight and aborts a press it
+  interrupts. With the window closed the action runs alone. A mouse choice, or any other event, runs
+  the action outside any bracket and records nothing; the event type is checked before any key-only
+  selector. `run_menu_action` and `HeadlessA11y::choose_menu_item` are `unsafe fn`s whose callers
+  pass null or a live `NSEvent`; a `compile_fail` doctest proves safe code cannot call the headless
+  one. A menu key equivalent is judged by its key code and modifiers alone, so one that translates
+  to no character fails closed. `keyUp:` calls only `SecureKeyTracker::follow` with
+  `KeyFollow::Release`, for every release, also one whose key no longer translates, so the release
+  always ends its press; only a translated release is dispatched.
+- AppKit can deliver a key equivalent to a menu item in these places, and each one makes the tracker
+  call: a menu bar command (`menuBarItemChosen:`), a standard action (the target answers the
+  action's own AppKit selector, such as `performZoom:`, then forwards it to `NSApp` or the responder
+  chain with `sendAction:to:from:`), and a context menu item (`contextMenuItemChosen:`). AppKit
+  inserts items of its own that never reach the target, such as the window list and the window
+  tiling items in the Window menu, Start Dictation and Emoji & Symbols in the Edit menu, and the
+  Help menu's search field. Their presses go untracked. A repeat with no record still drops while a
+  secure field has focus, so the one gap is a shortcut pressed in a secure field whose key, held
+  after its modifiers lift, repeats into a plain field that gained focus. That key typed nothing
+  into the secure field. A key equivalent that the menu tracking loop of an open context menu takes
+  is tracked only if AppKit then reports that key-down as `NSApp.currentEvent`; otherwise it runs as
+  a mouse choice.
+- `secure_keys.rs` holds `SecureKeyTracker`, which tracks physical `keyCode` values for secure
+  presses, with the modifiers each held and whether it was admitted. `follow` judges a repeat
+  and a release by that record alone and never reads live Carbon state: each follows its press
+  only if the press was admitted, the secure field where the key went down still has focus, the
+  focus generation has not moved, and it holds no Command or Control the press did not hold. A
+  repeat must also keep the Command and Control the press held, so it neither turns typing into a
+  shortcut nor a shortcut into typing. A release may lack them, since the user can lift a modifier
+  first. So a press that unconfirmed secure input refused stays refused when Carbon confirms
+  while the key is held, and a shortcut's release still reaches the field it went down in. Carbon
+  cannot turn off while a key is held without a blur, a deactivation or a focus change, and each
+  of those advances the generation, so a recorded admission never outlives its protection. The
+  focus generation advances on every `App::focus_changes` step, window blur, app deactivation and
+  panic recovery. So an AppKit auto-repeat `keyDown:` (`isARepeat`) of a tracked key dispatches
+  only in its own field, and holding Backspace in a password field repeats. Once focus has
+  changed even once since the press, neither its repeats nor its `keyUp:` dispatch, wherever focus
+  now rests, even back in the same field or in a remounted widget that reuses its node id. The
+  tracking stays until `keyUp:`, so a held key neither types into another field nor leaks its
+  release. A refused repeat's batch drops wiped. A fresh press after `keyUp:` types normally, and
+  a fresh press in a secure field replaces a stale or refused entry left by a release that
+  AppKit swallowed. Window blur, app deactivation and panic recovery keep the tracking; only
+  window close clears it. A key that went down outside secure focus has no tracking. While focus
+  is secure, its auto-repeat and its `keyUp:` drop, and the repeat records nothing.
+- `secure.rs` holds `SecureInputState`, initialized from `NSApplication.isActive`. It reconciles
+  desired secure-input state from focus, key-window, app-active and open flags against confirmed
+  Carbon state in `secure_mac.rs`.
+- Direct secure typing stops while `EnableSecureEventInput` is unconfirmed: `allows_direct_event`
+  refuses a press that types text or a character or space key without Command or Control, and
+  its repeats and release follow that refusal. `deliver_direct_secure` delivers only batches that
+  admission let through and filters nothing again. Failed `DisableSecureEventInput` calls
+  schedule bounded main-thread retries through `OFWAppDelegate`.
+- `app_effects.rs` validates window, lock, key-window, app-active, modal-scope and paste-target
+  eligibility before reading `NSPasteboard`. It revalidates after the read and wipes the string on
+  any change. `Role::SecureTextField` paste stays fail-closed until `ofw-ui` publishes paste
+  eligibility on `A11yNode`.
+- `EffectBatch::from_step` captures transient mid-step locks across `sync_focus_state`, and
+  `run_effect_batch` stops trailing effects and clears the menu opener when a popup locks or closes
+  the window. Until the batch exists, a step's effects sit in `WipeEffects`, so a composition
+  cancel that unwinds still wipes their clipboard text. Panic recovery and the `TextInputHost`
+  implementation on `App` drop the effects they do not run through `WipeEffects` too.
+  `run_effects` puts the effects in their batch before it asks the host for secure focus and lock
+  state, so a query that unwinds still wipes their clipboard text. `run_effect_batch` asks for
+  the lock state and the lifecycle generation before it takes the next effect out of its guard.
 - `effects.rs` records whether a `SecureTextField` held focus before or after `App` produced an
   `EffectBatch` and drops `AppEffect::Clipboard` as a second guard behind `ofw-ui`, keeping that
   event-time check across nested context-menu run loops.
@@ -177,12 +315,17 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
 - `menu_bar.rs` builds the default macOS menu bar with App, File, Edit, View, Window and Help
   menus.
 - Only the built-in menu bar carries `MenuAction::Standard` and `MenuAction::MenuBar` actions.
-- Standard macOS actions target `NSApp` or the responder chain, while `MenuBar` items invoke
-  `menuBarItemChosen:` on `OFWMenuTarget`.
+- Every item targets `OFWMenuTarget` in `menu_target.rs`. A standard item keeps its AppKit
+  selector, which the target answers and forwards to `NSApp` or the responder chain after key
+  admission, while `MenuBar` items invoke `menuBarItemChosen:`.
 - Cut, Copy, Select All and Settings send `⌘X`, `⌘C`, `⌘A` and `⌘,` as `Event::Key`, while Edit
-  Paste sends `Event::Paste` when the pasteboard holds text. Every Edit menu command commits active
-  marked text first, matching `unmarkText`. A press can refuse that commit, as during an aborted
-  outer `keyDown:`. Marked text then stays, and the command delivers nothing.
+  Paste sends `Event::Paste` when the pasteboard holds text. An eligible paste whose pasteboard
+  lists no string type reads as empty text, so it still commits marked text. A pasteboard string
+  that cannot be read, because it never arrives, as when its provider times out, or because it is
+  past the 16 MiB copy cap or holds an unpaired UTF-16 surrogate, refuses the paste: the command
+  never runs, and marked text stays. Every Edit menu command commits active marked text first,
+  matching `unmarkText`. A press can refuse that commit, as during an aborted outer `keyDown:`.
+  Marked text then stays, and the command delivers nothing.
 - The commit and the Edit command go out as one `EventBatch` from the focused node. A commit that
   moves focus, turns the field secure, changes marked text or runs a nested `keyDown:` stops the
   command, even when focus comes back. A composition that focus left behind ends the press, and
@@ -206,50 +349,109 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
 ## Clipboard
 
 - `clipboard.rs` reads and writes plain UTF-8 strings through `NSPasteboard.generalPasteboard` with
-  `NSPasteboardTypeString`.
+  `NSPasteboardTypeString`. A read tells a pasteboard that lists no string type, `Ok(None)`, from a
+  missing pasteboard, a listed string that `stringForType:` does not return and a string it cannot
+  convert, `Err(PasteReadFailed)`. It checks the listed types before it reads the string, and it
+  reads `changeCount` before and after both probes: a read during which the pasteboard changed
+  owner gives `Err(PasteReadFailed)`, and the string it got drops wiped. A unit test drives
+  `read_consistent` with a pasteboard double whose owner changes during the string read.
 - `AppEffect::Clipboard` writes the string to the pasteboard unless `ofw-ui` or `EffectBatch`
-  recorded secure focus for the event that produced the batch.
+  recorded secure focus for the event that produced the batch. The string is wiped after the
+  write, when the guard blocks it, when the batch is dropped unrun, when a host unwinds with
+  effects still queued and when a step unwinds or a host discards effects before any batch exists.
 - Edit Paste and `⌘V` send `Event::Paste` with the pasteboard string, send nothing when the
-  pasteboard is empty, and never send `Event::Text`.
+  pasteboard is empty, and never send `Event::Text`. `menu_command_event` and `menu_action_event`
+  wipe pasteboard text that a command other than a non-empty paste leaves unused.
 
 ## Accessibility
 
-- `a11y/map.rs` maps all 34 toolkit roles, screen frames, hit tests, announcement priorities and
-  `A11yEvent` notifications without `unsafe` code. Hit testing skips subtrees under inaccessible or
-  clipped containers.
+- `a11y/map.rs` and `a11y/tree.rs` map all 34 toolkit roles, screen frames, announcement priorities
+  and one reciprocal effective hierarchy without `unsafe` code. In-canvas `Role::Dialog` and
+  `Role::AlertDialog` map to `AXGroup` with `AXDialog` and `AXSystemDialog` subroles. `tree.rs`
+  prunes `INACCESSIBLE` containers, attaches under its owner each `relations.owns` target that the
+  physical walk from the root does not reach, and defines modal scope. The modal scope holds the
+  last `MODAL` node and its physical and owned descendants, never a physical ancestor of the
+  modal. Effective focus is the active descendant or, when the tree hides that descendant, the
+  focused container. `map.rs` applies root clipping during hit testing and prunes clipped
+  subtrees.
 - `a11y/runtime.rs` registers `OFAccessibilityElement` on `NSAccessibilityElement`, adds the
-  `_ofw_node_id` ivar, attaches the `NSAccessibility` protocol and calls
-  `NSAccessibilitySetMayContainProtectedContent(YES)`.
-- Every element callback verifies `object_getClass` before reading `_ofw_node_id` and returns a
-  fallback value on dead, locked, modal-hidden (`States::INACCESSIBLE`) or foreign objects.
-- `a11y/bridge.rs` retains one `OFAccessibilityElement` per live non-root node so VoiceOver cursor
-  identity survives relayout and modal closures.
-- Two-phase sync drops the `STATE` borrow before posting notifications, posts `AXUIElementDestroyed`
-  before sending `release` and acknowledges retired ids afterward.
-- When `A11ySnapshot::locked` turns true or the window closes, the bridge destroys every cached
-  element and clears canvas children and focus. `finish_host_step` runs that teardown at once on
-  lock without waiting for `drawRect:`.
-- `EffectBatch::from_snapshots`, `run_effects` and `MacEffectHost::announce` suppress spoken
-  announcements while the window is locked or closed.
-- `a11y/canvas.rs` installs `isAccessibilityElement`, `accessibilityRole`, `accessibilityChildren`,
-  `accessibilityFocusedUIElement` and `accessibilityHitTest:` on `OFWView`.
-- `a11y/element.rs`, `a11y/element_state.rs`, `a11y/actions.rs` and `a11y/allowed.rs` expose
-  attributes, actions, `setAccessibilityExpanded:`, `isAccessibilitySelectorAllowed:` and
-  `accessibilityIsAttributeSettable:`. Unimplemented setters return `NO`, and disabled or
-  inaccessible nodes block action and selection setters.
+  `_ofw_node_id` ivar and attaches the `NSAccessibility` protocol. `enable_protected_content` caches
+  only a successful `YES` from `NSAccessibilitySetMayContainProtectedContent` so earlier failures
+  retry.
+- `with_live_node` checks object class, open unlocked state, effective-tree membership and
+  `state.a11y.element(id) == this`. Retired proxies zero `_ofw_node_id` so reused node ids never
+  revive stale proxies.
+- `a11y/bridge.rs`, `a11y/bridge_alloc.rs`, `a11y/bridge_sync.rs` and `a11y/bridge_target.rs`
+  allocate, retain, release, revalidate and post strictly outside `STATE` borrows and serialize
+  sync plans so re-entrant syncs never overlap. Before each post, `bridge_target.rs` checks the
+  live snapshot again. A stale host, sync generation or lock aborts the plan. A target that left
+  the effective tree, a secure-field content notice or a focus notice for a node that no longer
+  holds focus skips only that post. A sync that hits its pass limit keeps its dirty flag for the
+  next sync.
+- Any host step that saw a lock, even one that ends unlocked, retires every element and keeps the
+  bridge's locked flag. A step that ends unlocked leaves its events queued, and the next unlocked
+  sync posts them. A step that ends locked drains its events and only acknowledges its destroyed
+  nodes to `App`, so events do not pile up while the window stays locked. The next unlocked sync
+  then rebuilds the elements, posts `AXLayoutChanged` and the queued events, and always re-announces
+  focus, on `NSApplication` when nothing has focus.
+- `a11y/canvas.rs` verifies `state.view == this` on every view callback. `HeadlessA11y` requires
+  the main thread, refuses replacing live `AppState`, suppresses live side effects and marks closed
+  on drop.
+- `a11y/allowed.rs` uses an explicit selector allowlist that denies unrecognized inherited text and
+  action selectors, modal-ancestor mutations and unsupported `AXColumns` aliases. Rows, list
+  items, cells, row headers, menu items and radio buttons answer `isAccessibilitySelected`.
+- `a11y/custom_action.rs` registers `OFWCustomAction` to dispatch custom actions by stable token
+  and `item.id` instead of localized name, and adds a toggle-selection action on press-and-toggle
+  rows. `a11y/action_tokens.rs` keys tokens by node and action kind, so a widget action id never
+  collides with the toggle item. A bridge sync ends a token when its node stops offering the action
+  or no longer passes the check that gates `accessibilityCustomActions` (effective tree, enabled,
+  modal scope), so an old `OFWCustomAction` stays inert after the action or its hidden container
+  comes back, once a sync saw it gone. A token survives a hide and a return between two syncs, and
+  every perform checks the live node, its eligibility and its current actions again.
+- `a11y/element.rs`, `a11y/element_set.rs`, `a11y/element_state.rs` and `a11y/value.rs` expose
+  plain `TextInfo` values, bounded `setAccessibilityValue:`, normalized radio selection and
+  `accessibilitySelectedChildren`. A radio's explicit Boolean value decides its selection, as it
+  decides its value.
 - `Role::SecureTextField` reports `AXSecureTextField` and `isAccessibilityProtectedContent` as
-  `YES`, returns `nil` for value and text getters and blocks every text selector. It also drops
-  value, state, text, caret, selection and composition notifications.
-- `Role::ColumnHeader` suppresses `accessibilityValue` and exposes sort order through
-  `accessibilitySortDirection`.
-- `a11y/table.rs` and `a11y/table_item.rs` expose logical table counts, headers, sort directions,
-  selected rows and on-demand `accessibilityCellForColumn:row:` materialization through
-  `ScrollToRow`.
-- `a11y/text.rs` and `a11y/text_geom.rs` expose UTF-16 character counts, slices, selection ranges,
-  caret lines, hit ranges and bounded range frames without splitting surrogate pairs.
-- `a11y/notify.rs` refines table events to `AXRowCountChanged` and `AXSelectedRowsChanged`,
-  coalesces modal state floods and posts `AXAnnouncementRequested` on
-  `NSApplication.sharedApplication`.
+  `YES`, returns `nil` for value and text getters and blocks every text selector and selection or
+  value notification. This is a deliberate choice: a caret offset or selection range in a password
+  field gives its length, since typing moves the caret one place per character and leaves it at
+  the end. So a secure field posts no `AXSelectedTextChanged` for caret or selection events, and
+  `accessibilitySelectedTextRange` returns `NSNotFound`. Its role, name, focus, required and
+  invalid states still reach VoiceOver. `doc/design/wallet-accessibility.md` specifies the same:
+  a secure field posts no caret or selection-offset notices.
+- `a11y/table.rs` and `a11y/table_item.rs` retain `this` across `ScrollToRow`, exclude empty status
+  rows from data rows, check nonempty bounds for `AXVisibleRows` and expose
+  `accessibilitySelectedCells`.
+- `a11y/text.rs` and `a11y/text_geom.rs` support CRLF, CR and LF lines, composed grapheme clusters,
+  clip intersection and bounded range frames without whole-node fallback on empty geometry.
+  `setAccessibilitySelectedTextRange:` widens a caret or selection to composed character
+  boundaries, so it never splits a base character from its marks.
+- `a11y/notify.rs`, `a11y/notify_state.rs`, `a11y/notify_value.rs` and `a11y/notify_sel.rs` diff
+  effective focus (targeting `NSApplication` when cleared), exposed values, logical row counts,
+  container selections and layout geometry with `AXUIElementsKey`. `AXValueChanged` posts only
+  for a node exposed in both syncs whose exposed value differs, whether an event named the change
+  or not, as when a node gains or loses its text. The value counts what `accessibilityValue`,
+  `accessibilityValueDescription`, `accessibilityMinValue` and `accessibilityMaxValue` expose,
+  and the `TextInfo` text the string-for-range getters read, each on its own. A description, a
+  range limit or text behind an unchanged explicit value that changes alone posts too. A column
+  header exposes no `AXValue`, only a description and limits, so a change of those posts
+  `AXValueChanged`, while a change of its sort direction only adds it to the `AXLayoutChanged`
+  elements. A node that enters or comes back into the tree, as the controls
+  behind a closed modal do, gets the layout notice and no value notice. The first sync, at
+  startup or after an unlock, has no previous values: it posts `AXValueChanged` for each queued
+  value or text event, also one that removed the value, and for a queued state event only when
+  the states set the value, as a check box's do, but never for a column header, whose queued
+  value event most likely names a sort. A container that enters the tree with
+  nothing selected posts no selection notice, also when a selection made and undone before the
+  sync left its events queued. A table's selected rows and cells are the ones
+  `accessibilitySelectedRows` and `accessibilitySelectedCells` list, its physical data rows and
+  their cells, so an owns relation alone posts no selection notice. A queued selection event
+  names the table only for a data row of that table or a cell or row header that one of its data
+  rows holds directly, so a header row or a row header outside every data row posts no table
+  selection notice when it is selected or deselected. A node whose bounds,
+  effective parent, clip or sort direction changes joins the `AXLayoutChanged` elements, and so
+  does the surviving parent of a removed node.
 
 ## Example
 
@@ -280,7 +482,9 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   `SecureTextField`, stale compositions at the start of a key press and presses pinned on a secure
   field. They also cover batches that stop when focus leaves and returns or when marked text
   changes. Further cases cover panic recovery inside a key press, nested key presses and `Key`
-  suppression of trailing `Text`. `tests/common` holds the shared `Probe` widget and `ProbeHost`.
+  suppression of trailing `Text`. `tests/event_batch.rs` also checks that a replacement that moves
+  focus ends the composition it left behind, so the next field gets its first character.
+  `tests/common` holds the shared `Probe` widget and `ProbeHost`.
 - `tests/ime_cancel_blocked.rs` verifies that a composition discarded behind a modal or by a lock
   still cancels its owner.
 - `tests/ime.rs`, `tests/ime_client.rs`, `tests/ime_ownership.rs` and `tests/ime_ranges.rs` verify
@@ -289,17 +493,137 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
 - `tests/edit_command_batch.rs` verifies that a commit which turns the field secure, moves focus
   away and back or starts a nested composition stops the Edit command. It also covers the input
   context discard and a stale composition at the press. A commit that an aborted outer press
-  refuses delivers no command.
+  refuses delivers no command. A paste whose pasteboard holds no text, or empty text, still
+  commits the composition, and a paste whose pasteboard text cannot be read keeps it.
 - `tests/a11y_map.rs` verifies all 34 role mappings, coordinate flips, priority levels, event
-  notifications and hit-test subtree pruning on every target.
-- `tests/a11y_elements.rs`, `tests/a11y_isolation.rs` and `tests/a11y_table_text.rs` query live
-  `OFAccessibilityElement` proxies and an offscreen `OFWView` without opening a window. They check
-  pointer identity across relayout, destruction cleanup, secure-field hiding, custom actions,
-  1,000-row virtualized tables and UTF-16 surrogate ranges. They also check AppKit
-  `NSAccessibilityEntryPoint` attributes and settability, locked-window teardown, modal isolation,
-  offscreen frame flips and `setAccessibilityExpanded:`.
+  notifications and hit-test subtree pruning on every target. Each fixture passes
+  `A11ySnapshot::validate`.
+- `tests/a11y_elements.rs`, `tests/a11y_isolation.rs`, `tests/a11y_table_text.rs`,
+  `tests/a11y_hardening.rs`, `tests/a11y_semantics.rs` and `tests/a11y_semantics_text.rs` run on
+  the macOS main thread with `harness = false` and query live `OFAccessibilityElement` proxies
+  without opening a window. They cover table UAF retention, retired proxy non-revival, canvas
+  isolation, selector allowlists, stable custom action ids, modal-owned hierarchy, status rows,
+  capabilities, text geometry and unlock notifications. Their runner in `tests/common/a11y_main.rs`
+  accepts libtest filters, `--exact`, `--skip`, `--list` and `--ignored`, ignores
+  `--test-threads` and both `--nocapture` spellings, rejects unknown flags and prints
+  libtest-style counts. `tests/runner_args.rs` tests that parser, which lives in
+  `tests/common/runner_args.rs`. `HeadlessA11y::take_posted_notifications` returns the notices
+  that reached live targets, and `HeadlessA11y::set_active` runs the same window and app
+  activation helpers in `app.rs` that the window and app delegates run.
+  `HeadlessA11y::set_app_active` runs the app helper alone, as when the window stays key, and
+  `HeadlessA11y::set_window_key` runs the window helper alone, as when the app stays active.
+- `tests/secure_key_repeat.rs` runs on the main thread with `harness = false`. It sends real
+  `NSEvent` key presses to the headless view. It checks that a held Backspace repeats and releases
+  in its own secure field, that auto-repeat stays dropped after focus leaves, after focus leaves and
+  comes back, after a blur and after panic recovery, and that the release stays dropped after a
+  return, a blur or a recovery, also when recovery leaves focus in the same field. A character
+  press that unconfirmed secure input refused releases nothing, and a Control shortcut it let
+  through still releases after Control lifts. `tests/common/ns_keys.rs` builds the key and mouse
+  events and mounts the probe fields. It also checks that the repeat and the release of a key that
+  went down in a plain field never reach a secure field that gains focus. Its blur tests start
+  from an active host and assert both activation flags, so each blur is a real change.
+  `tests/secure_key_codes.rs` runs the same way with `kVK_ISO_Section`, a key outside the ANSI
+  table. It checks that a dead press under unconfirmed Carbon never types on its repeat, that a
+  Command dead press never types on a repeat after Command lifts, with Carbon off or on, nor on
+  a repeat that still holds Command and reports `§`. With Carbon confirmed, a Command press of the
+  key that reports `§` types nothing. An F1 repeat that reports `a` with Option types nothing
+  either. It also checks that a release that no longer translates still ends its press, and that
+  a menu key equivalent that does not translate runs nothing.
+  `tests/secure_key_admission.rs` runs the same way. It checks that a press refused while Carbon
+  was off stays refused, in repeat and release, after `set_active(true)` confirms Carbon; that an
+  admitted press ends at a blur of the app and window, of the app alone and of the window alone,
+  each started from an active host; that a menu key equivalent chosen through
+  `HeadlessA11y::choose_menu_item` is tracked, so its letter held after Command lifts never types
+  into a field that gains focus; and that a mouse menu choice runs its command and tracks nothing,
+  checked by a repeat and a release with no fresh press, which a tracked press would stop. Every
+  check reads the typed text and its `Event::Text` count, not only the key events.
+  `HeadlessA11y::choose_menu_item` builds the real item and has `NSApp` send its action to its
+  target, with `current_event` reading the event the test passes. `tests/menu_key_routes.rs`
+  checks the standard and context routes the same way: Zoom chosen by a key equivalent is tracked
+  and reaches the `NSApp` delegate, the last stop of a nil-targeted action; a refused press never
+  reaches it; a mouse choice does; a context item chosen by a key equivalent runs its command,
+  which moves focus, and its key never follows into the new focus; and a context item chosen by
+  Return inside a secure press, through `HeadlessA11y::script_context_choice`, runs its command
+  and stops the press, so its trailing `Event::Text` never lands.
+- `tests/key_wipe.rs` installs its own global allocator, which searches every block freed during
+  a run for the four bytes of a typed `Key::Char`. It checks that a dropped batch, a batch the
+  secure typing filter refuses, and a delivered batch whose key is handled free no typed key. A
+  mutation that skips `Event::wipe_text` still passes, so the volatile stores alone clear the key.
+  Run it optimized too, with `cargo test --release --test key_wipe`.
+- `tests/batch_wipe.rs`, `tests/step_wipe.rs`, `tests/ime_driver_wipe.rs`, `tests/paste_wipe.rs` and
+  `tests/query_wipe.rs` install the global allocator in `tests/common/wipe_scan.rs`, which allocates
+  nothing itself and runs two checks. The first tracks the buffers `secret_string` registered, which
+  are live, fully initialized marker strings. When one is freed, on any thread, it compares the
+  buffer with the marker and drops the registration in the same step. A test thread holds at most 8
+  registrations, and one that needs more fails. `secret_is_live` reports a secret registered during
+  the run that is not freed yet, one a step kept after it ended. The second check runs while
+  `frees_unwiped_secret` runs, one run at a time, so a hit belongs to the run that saw it. Before a
+  block freed on any thread goes back to `System`, it searches the block for the marker, which
+  catches a plain copy dropped unwiped. The block is still owned at that point, and C's `memmem`
+  reads it as `unsigned char`, so padding or spare capacity that Rust left uninitialized is no
+  undefined behavior. Neither check sees a copy on the stack or in registers, a copy that is never
+  freed or is freed after the run, or a copy wiped only in part. The host cases type into `Sink` in
+  `tests/common/sink.rs`, a field that keeps and publishes no copy of the text, so no copy outlives
+  a scan and turns up in another test's scan. `batch_wipe.rs` proves that the scanner sees an
+  unwiped copy of a secret and a secret freed unwiped on another thread, that `EventBatch` wipes
+  typed text on drop, on unwind and when secure filtering rejects the batch, that `run_effect_batch`
+  and `EffectBatch` wipe clipboard text when written, blocked, dropped or left queued by an
+  unwinding host, and that the `App` text input host wipes the clipboard text it discards. It also
+  proves that `run_effects` and `run_effect_batch` wipe clipboard text when a host query unwinds,
+  that menu commands wipe pasteboard text they do not paste, and that a text input host or an effect
+  host wipes text it routes or drops. `step_wipe.rs` runs on the main thread with `harness = false`
+  and proves the wipe when a composition cancel unwinds a step and when panic recovery discards a
+  cancel's effects, and that neither keeps the text alive. `ime_driver_wipe.rs` counts the
+  `with_ime` calls of a clean insert, preedit, flush, key-press end, commit and Edit command through
+  `ProbeHost::ime_calls`. It then lets each of those calls unwind in turn, through
+  `ProbeHost::ime_calls_before_panic`, once before and once after the call ran its closure, checks
+  that the call unwound, runs the panic recovery, and proves that the driver wipes the text, that no
+  secret stays live and that `ImeState` keeps no marked copy, which the scan never sees freed. Its
+  field keeps and publishes no copy of the text. It also proves that buffered key text keeps the
+  first fragment in its own buffer, then wipes and frees that buffer when the append outgrows it,
+  that the key press then sends both fragments exactly and in order, compared byte for byte with
+  a stack copy and wiped inside the scan, and that the scanner fails a test holding more secrets
+  than it tracks.
+  `paste_wipe.rs` proves that a pasteboard read whose paste token changed during the read wipes the
+  text it read and keeps none of it. `query_wipe.rs` proves that `with_substring` lends the text and
+  frees no copy of it: the field holds the marker between a prefix and a suffix, and the query asks
+  for exactly the marker, so any copy of the requested slice holds the whole marker the scan
+  finds; the lent slice has the address and length of the snapshot's own text there, so a lent
+  copy fails even when it is wiped. It reads a snapshot taken
+  before the scan, since the scan would see the clone `App::a11y_snapshot` drops. `step_wipe.rs`
+  also checks that the native substring callback returns the text and the actual range it lends.
+- `tests/mac_hardening.rs` verifies keystroke wiping, pasteboard checks and Carbon failure gating.
+  `tests/secure_key_tracker.rs` checks that a secure repeat keeps its press's Command and Control,
+  that a release drops after a focus move, a role change, a field change or an added modifier,
+  each on its own, and that a refused press neither repeats nor releases until a fresh admitted
+  press replaces it. `tests/paste_modal_scope.rs` checks on validated snapshots that a
+  paste reaches a field inside the modal or owned by it, and no other field, and that a modal
+  owning its own ancestor does not widen the scope. `tests/mac_hardening_ime.rs` and
+  `tests/mac_hardening_lock.rs` verify IME re-entrancy, blur abort, `max_chars` reconciliation,
+  UTF-16 display mapping, transient locks and scroll direction. A widget that panics on the commit
+  the driver sends still gets its preedit cancelled by the recovery.
+  `tests/mac_hardening_ime_edits.rs` drives a host that syncs after every event and checks that
+  marked text with no focused owner, in a full field or in a field that turns read-only or not
+  editable ends, that a replacement of the marked range commits in a field without `TextInfo`
+  while any other range, also one with the marked length and another start, ends the composition
+  and inserts nothing there, even after a later `unmarkText`, that an editable field without
+  `TextInfo` keeps and commits its composition, also when it sets its text through an action, and
+  that a finished commit forgets its owner. `tests/headless_activation.rs` runs on the main thread
+  with `harness = false` and checks that `HeadlessA11y::set_active` cancels a composition and sends
+  both `FocusWindow` events, and that app deactivation alone, with the window still key, cancels it
+  too. Each test activates the host first, since it starts inactive, and reads
+  `HeadlessA11y::is_window_key` and `is_app_active` after every step.
 - The ignored `voiceover_sees_the_demo` test in `tests/a11y_voiceover.rs` launches the `window`
   example and queries `AXWindows` through `ApplicationServices`.
-- Unit tests in `objc.rs`, `cg.rs`, `view.rs`, `a11y/runtime.rs` and `a11y/notify_tests.rs` verify
+- Unit tests in `objc.rs`, `cg.rs`, `view.rs`, `a11y/runtime.rs`, `a11y/notify_tests.rs`,
+  `a11y/notify_diff_tests.rs`, `a11y/notify_role_tests.rs`, `a11y/bridge_tests.rs` and
+  `a11y/bridge_target_tests.rs` verify
   `NSString` NUL round-trips, panic catching, sRGB blitting and `acceptsFirstMouse:`. They also
-  verify foreign-object rejection and secure notification scrubbing.
+  verify foreign-object rejection, secure notification scrubbing, value, focus and layout
+  diffing, unlock event delivery and token pruning for hidden nodes. `a11y/notify_role_tests.rs`
+  checks that a queued selection of a stray row header or header row, selected and deselected,
+  names no table, and that a data row and its cell still do. `a11y/bridge_target_tests.rs`
+  checks that each post is checked again at delivery against the live effective tree, secure
+  fields and the live focus. The notification tests build their snapshots through
+  `a11y/notify_fixtures.rs`, which checks each fixture with `A11ySnapshot::validate`, and the
+  delivery tests validate theirs too.

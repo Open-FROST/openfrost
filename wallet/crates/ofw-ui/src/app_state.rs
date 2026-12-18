@@ -3,11 +3,12 @@
 
 use super::publish::Change;
 use super::App;
-use crate::access::{A11yAction, A11yKey, A11yResult, A11yValue, NodeId, NodeIdMap};
+use crate::access::{A11yAction, A11yKey, A11yResult, A11ySnapshot, A11yValue, NodeId, NodeIdMap};
+use crate::access_diff::DiffResult;
 use crate::action_scope::{ActionMeta, ActionScopeGuard};
 use crate::app_queues::push_redraw;
 use crate::app_route::perform_along;
-use crate::app_secure::SecureView;
+use crate::app_secure::{filter_clipboard_effects, scrub_text_events, SecureView, TaggedEffect};
 use crate::event::{AppEffect, Cursor};
 use crate::geometry::{Point, Size};
 use crate::theme::Theme;
@@ -29,7 +30,7 @@ impl App {
         self.pending_cursor_reset = true;
         self.host_cursor_stale = true;
         self.layout_tree();
-        self.publish_a11y(Vec::new());
+        self.publish_a11y(Vec::new(), true);
     }
 
     /// `secure_view` records what the published snapshot says about secure input.
@@ -38,6 +39,33 @@ impl App {
             focus: self.snapshot.is_secure_focus(),
             widgets: self.build.secure_widgets.clone(),
         }
+    }
+
+    pub(super) fn filter_effects(
+        &self,
+        tagged: Vec<TaggedEffect>,
+        before: &SecureView,
+    ) -> Vec<AppEffect> {
+        let after = (&self.secure_view(), &self.build.records);
+        filter_clipboard_effects(tagged, &self.id_map, before, after)
+    }
+
+    pub(super) fn count_secure_turn(&mut self, next: &A11ySnapshot) {
+        if self.snapshot.is_secure_focus() != next.is_secure_focus() {
+            self.focus.count_change();
+        }
+    }
+
+    pub(super) fn commit_snapshot(&mut self, mut next: A11ySnapshot, diff: DiffResult) {
+        for id in diff.destroyed {
+            self.id_map.retire(id);
+        }
+        let mut pending = std::mem::take(&mut self.snapshot.events);
+        pending.extend(diff.events);
+        // A password shown as plain text and then hidden must not keep its typed text queued.
+        scrub_text_events(&mut pending, &next);
+        next.events = pending;
+        self.snapshot = next;
     }
 
     /// `cancel_owner` finds the widget that should receive a composition cancel for `live`. Any
@@ -102,11 +130,14 @@ impl App {
 
     /// `release_destroyed_a11y` notifies the identifier map that the bridge released `ids`. A
     /// destroyed id stays reserved until this call, so the bridge acknowledges each `Destroyed`
-    /// event, even one whose element it never created.
+    /// event, even one whose element it never created. A removed secure widget's id stops
+    /// wiping late events here too.
     pub fn release_destroyed_a11y(&mut self, ids: &[NodeId]) {
         for &id in ids {
+            self.forget_released_secure(id);
             self.id_map.release(id);
         }
+        self.forget_unheld_secure();
     }
 
     /// `id_for_key` returns the persistent [`NodeId`] mapped to `key` in this application's map.
@@ -138,7 +169,7 @@ impl App {
     pub fn set_theme(&mut self, theme: Theme) {
         self.theme = theme;
         self.layout_tree();
-        self.publish_a11y(Vec::new());
+        self.publish_a11y(Vec::new(), true);
     }
 
     /// `root` returns a shared reference to the root widget.
@@ -154,7 +185,7 @@ impl App {
         self.clean_records = None;
         // The capturing widget left with the old tree, even if a new widget reuses its id.
         self.drop_live_capture();
-        self.sync_tree()
+        self.sync_tree(true)
     }
 
     pub(super) fn run_a11y_action(
@@ -194,6 +225,6 @@ impl App {
         f: impl FnOnce(&mut dyn Widget, &mut NodeIdMap),
     ) -> Vec<AppEffect> {
         f(self.root.as_mut(), &mut self.id_map);
-        self.sync_tree()
+        self.sync_tree(false)
     }
 }

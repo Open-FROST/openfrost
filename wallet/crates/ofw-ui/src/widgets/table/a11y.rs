@@ -3,9 +3,10 @@
 use ofw_font::display_safe;
 
 use super::a11y_actions::A11yTarget;
-use super::{Table, MAX_A11Y_NAME_CHARS};
+use super::{Table, MAX_A11Y_NAME_CHARS, SET_COLUMN_WIDTH_ACTION};
 use crate::access::{
-    A11yBuilder, A11yKey, A11yNode, A11yValue, NodeId, Role, SortDirection, States, TableInfo,
+    A11yBuilder, A11yKey, A11yNode, A11yValue, CustomAction, NodeId, Role, SortDirection, States,
+    TableInfo,
 };
 use crate::geometry::Rect;
 
@@ -94,6 +95,12 @@ impl Table {
         node.actions.press = visible && col.sortable;
         node.actions.increment = visible;
         node.actions.decrement = visible;
+        if visible && self.on_header_width_request.is_some() {
+            node.actions.custom.push(CustomAction {
+                id: SET_COLUMN_WIDTH_ACTION.to_string(),
+                name: "Set column width".to_string(),
+            });
+        }
         node.value = col.sortable.then(|| sort_value(sort_dir)).flatten();
         node.table_info = Some(make_table_info(
             self.model.rows(),

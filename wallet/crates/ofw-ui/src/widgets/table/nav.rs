@@ -33,6 +33,9 @@ impl Table {
         }
         let last = self.columns.len() - 1;
         self.active_header = self.active_header.min(last);
+        if is_context_menu_shortcut(key, mods) {
+            return self.request_header_width_from_key(cx);
+        }
         if mods.alt && !mods.ctrl && !mods.cmd && !mods.shift {
             let delta = match key {
                 Key::Left => -KEYBOARD_RESIZE_STEP,

@@ -205,8 +205,16 @@ fn ime_replace_moving_focus_drops_trailing_preedit() {
         Utf16Range::new(0, 1),
     );
     assert_eq!(app.focus(), Some(id_b));
-    assert_eq!(seen_a.borrow().len(), 1);
+    assert!(matches!(seen_a.borrow()[0], Event::ImeReplace { .. }));
     assert!(seen_b.borrow().is_empty());
+    assert!(!ime.has_marked_text(), "the left composition ends");
+    let cancel = Event::ImePreedit {
+        text: String::new(),
+        caret: 0,
+    };
+    assert_eq!(seen_a.borrow()[1..], [cancel]);
+    drive_insert_text(&mut app, &mut ime, "x".into(), Utf16Range::NOT_FOUND);
+    assert_eq!(*seen_b.borrow(), vec![Event::Text("x".into())]);
 }
 
 #[test]

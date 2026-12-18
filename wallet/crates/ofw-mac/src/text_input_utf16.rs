@@ -1,5 +1,7 @@
 //! This module holds `Utf16Range` and UTF-16 to Unicode scalar offset conversions.
 
+use std::ops::Range;
+
 /// This constant matches Foundation's `NSNotFound` (`NSIntegerMax`) on 64-bit platforms.
 pub const NS_NOT_FOUND: usize = isize::MAX as usize;
 
@@ -78,17 +80,25 @@ pub fn scalar_range_to_utf16(text: &str, range: (usize, usize)) -> Utf16Range {
     Utf16Range::new(start, end.saturating_sub(start))
 }
 
-/// `slice_utf16_range` slices `text` by `proposed`, clamping and snapping to scalar boundaries.
+/// `slice_utf16_range` copies the part of `text` that `proposed` names, clamped and snapped to
+/// scalar boundaries, into an exactly sized string.
 pub fn slice_utf16_range(text: &str, proposed: Utf16Range) -> Option<(String, Utf16Range)> {
+    utf16_byte_span(text, proposed).map(|(bytes, got)| (text[bytes].to_owned(), got))
+}
+
+/// `utf16_byte_span` resolves `proposed` in `text` to a byte range and the actual UTF-16 range,
+/// clamping and snapping to scalar boundaries.
+pub fn utf16_byte_span(text: &str, proposed: Utf16Range) -> Option<(Range<usize>, Utf16Range)> {
     let total = utf16_len(text);
     if proposed.location == NS_NOT_FOUND || proposed.location > total {
         return None;
     }
     let span = utf16_range_to_scalars(text, proposed);
-    let slice: String = text
-        .chars()
-        .skip(span.0)
-        .take(span.1.saturating_sub(span.0))
-        .collect();
-    Some((slice, scalar_range_to_utf16(text, span)))
+    let byte_at = |scalar: usize| {
+        text.char_indices()
+            .nth(scalar)
+            .map_or(text.len(), |(at, _)| at)
+    };
+    let bytes = byte_at(span.0)..byte_at(span.1.max(span.0));
+    Some((bytes, scalar_range_to_utf16(text, span)))
 }

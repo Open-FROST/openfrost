@@ -2,14 +2,13 @@
 
 use std::ffi::{c_void, CStr};
 
-use ofw_ui::States;
-
 use crate::a11y::map;
 use crate::a11y::objc_ext::{
     ns_array, ns_empty_array, ns_string_autoreleased, retain_autorelease, ENC_HIT_TEST,
 };
 use crate::a11y::runtime::{add_methods, child_element_ptrs, element_ptr_for};
-use crate::app::with_state;
+use crate::a11y::tree::{effective_focus, EffectiveTree};
+use crate::app::try_with_state;
 use crate::objc::{catch_panic, Bool, Class, Id, NSPoint, Sel, ENC_BOOL_0, NIL, NO};
 use crate::text_input_ns::screen_point_to_view;
 
@@ -54,17 +53,20 @@ extern "C" fn on_view_role(_this: Id, _cmd: Sel) -> Id {
     catch_panic(NIL, || ns_string_autoreleased("AXGroup"))
 }
 
-extern "C" fn on_view_children(_this: Id, _cmd: Sel) -> Id {
+extern "C" fn on_view_children(this: Id, _cmd: Sel) -> Id {
     catch_panic(NIL, || {
-        let child_ids = with_state(|state| {
-            if !state.window_open {
+        if this.is_null() {
+            return ns_empty_array();
+        }
+        let child_ids = try_with_state(|state| {
+            if !state.window_open || state.view != this {
                 return None;
             }
             let snapshot = state.app.a11y_snapshot();
             if snapshot.locked {
                 return None;
             }
-            snapshot.node(snapshot.root).map(|r| r.children.clone())
+            Some(EffectiveTree::build(&snapshot).root_children().to_vec())
         })
         .flatten();
         let Some(ids) = child_ids else {
@@ -76,22 +78,17 @@ extern "C" fn on_view_children(_this: Id, _cmd: Sel) -> Id {
     })
 }
 
-extern "C" fn on_view_focused(_this: Id, _cmd: Sel) -> Id {
+extern "C" fn on_view_focused(this: Id, _cmd: Sel) -> Id {
     catch_panic(NIL, || {
-        let target = with_state(|state| {
-            if !state.window_open {
+        if this.is_null() {
+            return NIL;
+        }
+        let target = try_with_state(|state| {
+            if !state.window_open || state.view != this {
                 return None;
             }
             let snapshot = state.app.a11y_snapshot();
-            if snapshot.locked {
-                return None;
-            }
-            let id = snapshot.active_descendant.or(snapshot.focus)?;
-            if id == snapshot.root {
-                return None;
-            }
-            let node = snapshot.node(id)?;
-            (!node.states.contains(States::INACCESSIBLE)).then_some(id)
+            effective_focus(&snapshot)
         })
         .flatten();
         target.map(element_ptr_for).unwrap_or(NIL)
@@ -103,19 +100,21 @@ extern "C" fn on_view_hit_test(this: Id, _cmd: Sel, point: NSPoint) -> Id {
         if this.is_null() {
             return NIL;
         }
+        let matches_view =
+            try_with_state(|state| state.window_open && state.view == this) == Some(true);
+        if !matches_view {
+            return NIL;
+        }
         // SAFETY: `this` is the live receiving `OFWView`.
         let Some(local) = (unsafe { screen_point_to_view(this, point) }) else {
             return NIL;
         };
-        let lookup = with_state(|state| {
-            if !state.window_open {
+        let lookup = try_with_state(|state| {
+            if !state.window_open || state.view != this {
                 return None;
             }
             let snapshot = state.app.a11y_snapshot();
-            if snapshot.locked {
-                return None;
-            }
-            Some(map::hit(&snapshot, local))
+            (!snapshot.locked).then(|| map::hit(&snapshot, local))
         })
         .flatten();
         match lookup {
