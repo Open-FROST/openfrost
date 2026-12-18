@@ -1,0 +1,181 @@
+//! Section 2 derivation and section 4 transport. A channel retains its
+//! binding for creation checks even when two flows share a key schedule.
+
+use crate::{
+    event::{Draft, Event, Id, Identity},
+    nip44::ConversationKey,
+    Error, Random, Result,
+};
+use ofw_codec::{base64, hex};
+use ofw_secret::{wipe, Secret};
+use secp256k1::XOnlyPublicKey;
+use sha2::{Digest, Sha256};
+
+mod link;
+pub use link::{Binding, Flow, Link};
+
+const SECRET_LEN: usize = 16;
+const OUTER: u16 = 4;
+const DAY: u64 = 86400;
+const MAX_SEND: usize = 65408;
+
+pub struct ChannelSecret(Secret);
+crate::redact!(ChannelSecret);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Scope {
+    Keygen(XOnlyPublicKey),
+    Recovery(XOnlyPublicKey),
+    Signing(Option<Id>),
+    Protocol,
+}
+
+impl Scope {
+    fn lifetime(self) -> Option<u64> {
+        match self {
+            Self::Keygen(_) | Self::Protocol => Some(DAY),
+            Self::Recovery(_) => Some(30 * DAY),
+            Self::Signing(_) => None,
+        }
+    }
+}
+
+struct ChannelKeys {
+    id: Id,
+    shared: ConversationKey,
+}
+crate::redact!(ChannelKeys);
+
+pub struct Channel {
+    keys: ChannelKeys,
+    scope: Scope,
+}
+crate::redact!(Channel);
+
+fn prefix_hash(prefix: &'static [u8], secret: &[u8], host: &[u8]) -> [u8; 32] {
+    Sha256::new()
+        .chain_update([prefix.len() as u8])
+        .chain_update(prefix)
+        .chain_update(secret)
+        .chain_update(host)
+        .finalize()
+        .into()
+}
+
+impl ChannelSecret {
+    pub fn generate(rng: &mut Random<'_>) -> Result<Self> {
+        let mut secret = Secret::zeroed(SECRET_LEN);
+        rng(secret.as_mut_bytes()).map_err(|_| Error::Entropy)?;
+        Ok(Self(secret))
+    }
+
+    pub fn from_bytes(secret: &[u8; SECRET_LEN]) -> Self {
+        Self(Secret::from_bytes(secret))
+    }
+
+    pub fn signing(access_structure_id: &[u8; 32]) -> Self {
+        let mut hash = prefix_hash(b"NOSTR_CHANNEL_SECRET/6", access_structure_id, &[]);
+        let secret = Self(Secret::from_bytes(&hash[..SECRET_LEN]));
+        wipe(&mut hash);
+        secret
+    }
+
+    pub fn channel(&self, scope: Scope) -> Channel {
+        let secret = self.0.as_bytes();
+        let (id, mut shared) = match scope {
+            Scope::Keygen(host) | Scope::Recovery(host) => (
+                prefix_hash(b"NOSTR_LOBBY_CHANNEL_ID/1", secret, &host.serialize()),
+                prefix_hash(b"NOSTR_LOBBY_SHARED_SECRET/1", secret, &host.serialize()),
+            ),
+            Scope::Signing(_) | Scope::Protocol => (
+                prefix_hash(b"NOSTR_CHANNEL_ID", secret, &[]),
+                prefix_hash(b"NOSTR_CHANNEL_SHARED_SECRET", secret, &[]),
+            ),
+        };
+        let keys = ChannelKeys {
+            id,
+            shared: ConversationKey::from_bytes(&shared),
+        };
+        wipe(&mut shared);
+        Channel { keys, scope }
+    }
+}
+
+impl Channel {
+    pub fn id(&self) -> Id {
+        self.keys.id
+    }
+    pub fn scope(&self) -> Scope {
+        self.scope
+    }
+
+    pub fn filter(&self) -> String {
+        format!(
+            r##"{{"kinds":[{OUTER}],"#h":["{}"]}}"##,
+            hex::encode(&self.id())
+        )
+    }
+
+    /// Use a new outer identity and nonce even when sending the same event again.
+    pub fn seal(&self, inner: &Event, now: u64, rng: &mut Random<'_>) -> Result<Event> {
+        let mut tags = vec![vec!["h".into(), hex::encode(&self.id())]];
+        if let Some(ttl) = self.scope.lifetime() {
+            let until = now.checked_add(ttl).ok_or(Error::Limit)?;
+            tags.push(vec!["expiration".into(), until.to_string()]);
+        }
+        let mut plain = inner.json().into_bytes();
+        if plain.len() > MAX_SEND {
+            wipe(&mut plain);
+            return Err(Error::Limit);
+        }
+        let encrypted = self.keys.shared.encrypt(&plain, rng);
+        wipe(&mut plain);
+        let content = base64::encode(&encrypted?);
+        let draft = Draft {
+            kind: OUTER,
+            created_at: now,
+            tags,
+            content,
+        };
+        Identity::generate(rng)?.sign(draft, rng)
+    }
+
+    /// Verify both layers. The caller can check expiration on relay delivery.
+    pub fn open(&self, json: &[u8]) -> Result<Event> {
+        self.decrypt(&Event::parse(json)?)
+    }
+
+    pub fn decrypt(&self, outer: &Event) -> Result<Event> {
+        self.expiration(outer)?;
+        let plain = self.keys.shared.decrypt_text(&outer.draft().content)?;
+        Event::parse(plain.as_bytes())
+    }
+
+    /// A relay can rewrap the same content with another expiration or none.
+    pub fn expiration(&self, outer: &Event) -> Result<Option<u64>> {
+        let mut matched = false;
+        let mut expiration = None;
+        for tag in &outer.draft().tags {
+            match tag.as_slice() {
+                [name, id] if name == "h" && !matched && *id == hex::encode(&self.id()) => {
+                    matched = true
+                }
+                [name, time] if name == "expiration" && expiration.is_none() => {
+                    if !time.bytes().all(|b| b.is_ascii_digit()) {
+                        return Err(Error::Event);
+                    }
+                    expiration = Some(time.parse().map_err(|_| Error::Event)?);
+                }
+                _ => return Err(Error::Event),
+            }
+        }
+        if !matched || outer.draft().kind != OUTER {
+            return Err(Error::Event);
+        }
+        Ok(expiration)
+    }
+}
+
+#[cfg(test)]
+#[path = "channel_tests.rs"]
+mod tests;
