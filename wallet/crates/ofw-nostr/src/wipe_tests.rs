@@ -38,6 +38,43 @@ fn assert_wiped(expected: &[u8]) {
 }
 
 #[test]
+fn recovery_point_wipes_on_success_and_truncated_post() {
+    let mut bytes = raw("SharePost");
+    let end = bytes.len() - size_of::<bool>();
+    let point = bytes[end - size_of::<Point>()..end].to_vec();
+    watch::take();
+    drop(SharePost::decode(&bytes).unwrap());
+    assert_wiped(&point);
+    bytes.pop();
+    assert!(SharePost::decode(&bytes).is_err());
+    assert_wiped(&point);
+}
+
+#[test]
+fn master_app_key_wipes_in_inputs_outputs_and_invalid_paths() {
+    let (data, _) = ChannelInitData::decode(&raw("ChannelInitData")).unwrap();
+    let mut key = data.root_shared_key[0].to_vec();
+    key.extend([9; 32]);
+    let mut owner = vec![1];
+    owner.extend(&key);
+    owner.extend([0, 1, 1, 2]);
+    let mut input = vec![32];
+    input.extend([0; 32]);
+    input.extend([0, 1]);
+    input.extend(&owner);
+    input.push(0);
+    let output = [&[1][..], &owner].concat();
+    watch::take();
+    drop(Input::decode(&input).unwrap());
+    assert_wiped(&key);
+    drop(Output::decode(&output).unwrap());
+    assert_wiped(&key);
+    owner.pop();
+    assert!(SpkOwner::decode(&owner).is_err());
+    assert_wiped(&key);
+}
+
+#[test]
 fn binary_success_and_decode_error_wipe() {
     let mut data = raw("SigningMessage::Request");
     watch::take();

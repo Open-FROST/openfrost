@@ -3,6 +3,47 @@ use crate::Encoded;
 use ofw_secret::Secret;
 use std::ops::Deref;
 
+// At threshold one, either point is an entire public polynomial.
+macro_rules! protected_point {
+    ($(#[$doc:meta])* $name:ident, $len:expr, $zero:expr) => {
+        $(#[$doc])*
+        #[cfg_attr(test, derive(PartialEq))]
+        pub struct $name(Encoded);
+        crate::redact!($name);
+
+        impl $name {
+            /// Validate the point and copy the borrowed bytes into wiping storage.
+            pub fn from_bytes(bytes: &[u8; $len]) -> Result<Self> {
+                point(&bytes[..size_of::<Point>()], $zero)?;
+                Ok(Self(Encoded(Secret::from_bytes(bytes))))
+            }
+
+            /// Borrow the wire bytes without copying them.
+            pub fn as_bytes(&self) -> &[u8; $len] {
+                self.0.as_ref().try_into().expect("fixed length at construction")
+            }
+        }
+
+        impl Wire for $name {
+            fn read(r: &mut Reader<'_>) -> Result<Self> {
+                Self::from_bytes(r.take($len)?.try_into().map_err(|_| Error::Message)?)
+            }
+            fn write(&self, w: &mut Writer) -> Result<()> {
+                w.append(self.as_bytes())
+            }
+        }
+    };
+}
+
+protected_point!(
+    /// Recovery share image in compressed form, including the zero point.
+    SharePoint, 33, true
+);
+protected_point!(
+    /// Compressed master application key followed by its chain code.
+    MasterAppKey, 65, false
+);
+
 /// Compressed root coefficients, in polynomial order. Anyone with this
 /// polynomial can derive the signing channel secret.
 pub struct RootPolynomial(Encoded);

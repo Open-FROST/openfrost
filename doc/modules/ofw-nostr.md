@@ -33,11 +33,20 @@ writes on normal return, errors and panic unwinding.
 | Channel shared secret | `Temporary` guards the 32-byte hash during derivation. The channel uses a copy directly as its NIP-44 conversation key. A `ConversationKey` owns that `Secret` until the channel drops. |
 | Invite conversation key | ECDH and HKDF produce a 64-byte point and a 32-byte extracted key. Separate `Temporary` guards wipe both when `ecdh` exits. The returned `ConversationKey` holds a `Secret` for the invite operation or until its caller drops the key. |
 | Root polynomial | The coefficients grant access to the channel. `RootPolynomial` holds them in a `Secret` until the creation drops, including on a later decode failure. |
+| Recovery share image | `SharePoint` owns a 33-byte `Secret` until the share image drops. |
+| Master application key | `MasterAppKey` owns a 65-byte `Secret` for the point and chain code in each local transaction input or output. Dropping the owner wipes the copy. |
 | Access structure id | `Temporary` guards the 32-byte digest until `access_structure_id` returns a copy in a `Secret`. The signing derivation, wallet check or external caller drops that copy. `Wallet` keeps only a comparison hash for its lifetime. |
 | Coordinator randomness | A signing request owns 32 bytes in a `Randomness` backed by a `Secret`. That copy lasts until the request drops. Encodings and decrypted events have separate copies. |
 | NIP-44 message keys | Each encryption or decryption expands one 76-byte `Secret` for the call. It holds a 32-byte ChaCha20 key, a 12-byte nonce and a 32-byte HMAC key. ChaCha20 wipes its state and stream buffer on drop. |
 
 ### Plaintext copies
+
+At threshold one, the recovery share image gives the entire root polynomial.
+The master application point gives the entire application polynomial. Either
+point lets its holder derive the access structure id and signing channel
+secret. The decoder copies these fields directly into wiping storage, even
+when a later field fails. Use `from_bytes` to import either field and
+`as_bytes` to borrow its contents.
 
 `Wire::encode` returns binary `Encoded` data. `Wire::content`, `Draft::content`
 and `Event::json` use `Text`. Both wrappers own a `Secret`, redact debug

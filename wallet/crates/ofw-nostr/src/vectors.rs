@@ -163,7 +163,7 @@ fn share(v: &Value) -> SharePost {
         device_kind: device_kind(string(v, "device_kind")),
         share_image: ShareImage {
             index: index(field(image, "index")),
-            image: bytes(image, "image"),
+            image: SharePoint::from_bytes(&bytes(image, "image")).unwrap(),
         },
         needs_consolidation: *field(v, "needs_consolidation") == Value::Bool(true),
     }

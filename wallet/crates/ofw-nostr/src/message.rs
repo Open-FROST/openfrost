@@ -55,7 +55,7 @@ macro_rules! variants {
 }
 
 mod polynomial;
-pub use polynomial::RootPolynomial;
+pub use polynomial::{MasterAppKey, RootPolynomial, SharePoint};
 mod lobby;
 mod signing;
 pub use lobby::*;

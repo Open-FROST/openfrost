@@ -224,15 +224,12 @@ variants!(
         /// Use a script derived by this wallet.
         1 => Local {
             /// Compressed master application key and chain code.
-            master_appkey: [u8;65],
+            master_appkey: MasterAppKey,
             /// Path from the master application key.
             bip32_path: BitcoinBip32Path,
         },
-    },
-    |o:&SpkOwner|match o {
-    SpkOwner::Foreign{..}=>Ok(()),
-    SpkOwner::Local{master_appkey,..}=>point(&master_appkey[..33],false),
-});
+    }
+);
 
 variants!(
 /// The address branch of a Bitcoin account.

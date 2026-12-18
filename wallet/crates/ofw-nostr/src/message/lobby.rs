@@ -34,12 +34,9 @@ record!(
         /// Positive share index.
         index: ShareIndex,
         /// Public point for the share.
-        image: Point,
+        image: SharePoint,
     },
-    |s: &ShareImage| {
-        small_index(&s.index)?;
-        point(&s.image, true)
-    }
+    |s: &ShareImage| small_index(&s.index)
 );
 record!(
 /// The information a recovery participant supplies for one device.
