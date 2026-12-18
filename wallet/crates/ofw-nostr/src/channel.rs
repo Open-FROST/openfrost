@@ -153,7 +153,6 @@ impl Channel {
         Identity::generate(rng)?.sign(draft, rng)
     }
 
-    /// Verify both layers. The caller can check expiration on relay delivery.
     /// Verify the outer JSON and return the authenticated inner event.
     pub fn open(&self, json: &[u8]) -> Result<Event> {
         self.decrypt(&Event::parse(json)?)
@@ -161,33 +160,38 @@ impl Channel {
 
     /// Check a verified envelope against this channel, decrypt it and verify the inner signature.
     pub fn decrypt(&self, outer: &Event) -> Result<Event> {
-        self.expiration(outer)?;
+        self.check_envelope(outer)?;
         let plain = self.keys.shared.decrypt_text(&outer.draft().content)?;
         Event::parse(plain.as_bytes())
     }
 
+    /// Return the first valid decimal expiration for this channel, if any.
     /// A relay can rewrap the same content with another expiration or none.
     pub fn expiration(&self, outer: &Event) -> Result<Option<u64>> {
-        let id = hex::encode(&self.id());
-        let mut matched = false;
-        let mut expiration = None;
-        for tag in &outer.draft().tags {
-            match tag.as_slice() {
-                [name, value, ..] if name == "h" && *value == id => matched = true,
-                [name, time, ..] if name == "expiration" && expiration.is_none() => {
-                    if !time.bytes().all(|b| b.is_ascii_digit()) {
-                        return Err(Error::Event);
-                    }
-                    expiration = Some(time.parse().map_err(|_| Error::Event)?);
-                }
-                [name, ..] if name == "expiration" => return Err(Error::Event),
-                _ => (),
+        self.check_envelope(outer)?;
+        Ok(outer.draft().tags.iter().find_map(|tag| {
+            let [name, time, ..] = tag.as_slice() else {
+                return None;
+            };
+            if name == "expiration" && time.bytes().all(|b| b.is_ascii_digit()) {
+                time.parse().ok()
+            } else {
+                None
             }
-        }
-        if !matched || outer.draft().kind != OUTER {
+        }))
+    }
+
+    fn check_envelope(&self, outer: &Event) -> Result<()> {
+        let id = hex::encode(&self.id());
+        let draft = outer.draft();
+        let matched = draft
+            .tags
+            .iter()
+            .any(|tag| matches!(tag.as_slice(), [name, value, ..] if name == "h" && *value == id));
+        if !matched || draft.kind != OUTER {
             return Err(Error::Event);
         }
-        Ok(expiration)
+        Ok(())
     }
 }
 

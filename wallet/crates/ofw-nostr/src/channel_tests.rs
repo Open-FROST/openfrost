@@ -208,3 +208,39 @@ fn unrelated_tags_and_extra_elements_do_not_change_the_inner_event() {
     assert_eq!(c.expiration(&copy).unwrap(), Some(123));
     assert_eq!(c.decrypt(&copy).unwrap().id(), original.id());
 }
+
+fn expiration_tag(time: Option<&str>) -> Vec<String> {
+    let mut tag = vec!["expiration".into()];
+    tag.extend(time.map(String::from));
+    tag
+}
+
+#[test]
+fn expiration_is_advisory_and_uses_the_first_valid_decimal() {
+    let channel = ChannelSecret::from_bytes(&[2; 16]).channel(Scope::Signing(None));
+    let original = inner(1);
+    let outer = channel.seal(&original, 0, &mut fill).unwrap();
+    let signer = Identity::generate(&mut fill).unwrap();
+    let overflow = "18446744073709551616";
+    for (times, expected) in [
+        (vec![None], None),
+        (vec![Some("none")], None),
+        (vec![Some("")], None),
+        (vec![Some("12"), Some("13")], Some(12)),
+        (vec![None, Some("none"), Some("012")], Some(12)),
+        (vec![Some("+1"), Some(overflow), Some("0")], Some(0)),
+    ] {
+        let mut tags = outer.draft().tags.clone();
+        tags.extend(times.into_iter().map(expiration_tag));
+        let content = outer.draft().content.as_str().into();
+        let draft = Draft {
+            kind: OUTER,
+            created_at: 1,
+            tags,
+            content,
+        };
+        let copy = signer.sign(draft, &mut fill).unwrap();
+        assert_eq!(channel.decrypt(&copy).unwrap().id(), original.id());
+        assert_eq!(channel.expiration(&copy), Ok(expected));
+    }
+}

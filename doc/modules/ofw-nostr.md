@@ -77,7 +77,11 @@ A successful wire decode does not authorize a signer, transaction or task.
 - Event JSON has a local limit of 128 KiB, 32,768 values and three container
   levels. The parser requires the seven NIP-01 fields. The outer event needs
   at least one matching `h` tag. Unknown tags and extra elements are ignored.
-  The wallet requires an unambiguous decimal expiration if one is present.
+  Expiration never blocks decryption. The advisory helper uses the first
+  `expiration` value made of ASCII digits that fits in a `u64`. It skips
+  malformed values and ignores later tags. The `nostr` 0.44.8 reader tries
+  only the first tag with that name, requires exactly two elements and
+  accepts a leading plus sign.
 - Channel sends allow 1 through 65,408 plaintext bytes. Receivers allow the
   full two-byte NIP-44 length through 65,535. They recognize a leading `#`
   as an unsupported version and check the 132 to 87,472 byte Base64 range
