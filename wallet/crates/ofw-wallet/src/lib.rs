@@ -58,3 +58,6 @@ pub use units::{
     format_btc, format_sats, parse_amount, parse_btc_to_sats, parse_sats, AmountUnit, FeeRate,
     COINBASE_MATURITY, MAX_MONEY, MAX_SANE_FEERATE_SAT_PER_KVB, SATS_PER_BTC,
 };
+
+#[cfg(test)]
+mod sync;
