@@ -1,6 +1,7 @@
 //! Stateless creation checks. The signing channel itself must come from
 //! the wallet's trusted access structure id or from the pinned link.
 use crate::{
+    buffer::Temporary,
     channel::{Channel, ChannelSecret, Scope},
     message::{ChannelInitData, KeyPurpose, ParticipantShares, ShareIndex},
     wire::Wire,
@@ -121,10 +122,8 @@ impl ChannelInitData {
         for coefficient in rest {
             hash.update(coefficient);
         }
-        let mut id: [u8; 32] = hash.finalize().into();
-        let secret = Secret::from_bytes(&id);
-        wipe(&mut id);
-        Ok(secret)
+        let id = Temporary(hash.finalize());
+        Ok(Secret::from_bytes(&id.0))
     }
 }
 

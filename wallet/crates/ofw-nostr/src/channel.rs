@@ -2,12 +2,13 @@
 //! binding for creation checks even when two flows share a key schedule.
 
 use crate::{
+    buffer::Temporary,
     event::{Draft, Event, Id, Identity},
     nip44::ConversationKey,
     Error, Random, Result,
 };
 use ofw_codec::{base64, hex};
-use ofw_secret::{wipe, Secret};
+use ofw_secret::Secret;
 use secp256k1::XOnlyPublicKey;
 use sha2::{Digest, Sha256};
 
@@ -85,30 +86,35 @@ impl ChannelSecret {
 
     /// Derive the shared secret for the given access structure.
     pub fn signing(access_structure_id: &[u8; 32]) -> Self {
-        let mut hash = prefix_hash(b"NOSTR_CHANNEL_SECRET/6", access_structure_id, &[]);
-        let secret = Self(Secret::from_bytes(&hash[..SECRET_LEN]));
-        wipe(&mut hash);
-        secret
+        let hash = Temporary(prefix_hash(
+            b"NOSTR_CHANNEL_SECRET/6",
+            access_structure_id,
+            &[],
+        ));
+        Self(Secret::from_bytes(&hash.0[..SECRET_LEN]))
     }
 
     /// Derive the relay id and encryption key for this scope.
     pub fn channel(&self, scope: Scope) -> Channel {
         let secret = self.0.as_bytes();
-        let (id, mut shared) = match scope {
+        let (id, shared) = match scope {
             Scope::Keygen(host) | Scope::Recovery(host) => (
                 prefix_hash(b"NOSTR_LOBBY_CHANNEL_ID/1", secret, &host.serialize()),
-                prefix_hash(b"NOSTR_LOBBY_SHARED_SECRET/1", secret, &host.serialize()),
+                Temporary(prefix_hash(
+                    b"NOSTR_LOBBY_SHARED_SECRET/1",
+                    secret,
+                    &host.serialize(),
+                )),
             ),
             Scope::Signing(_) | Scope::Protocol => (
                 prefix_hash(b"NOSTR_CHANNEL_ID", secret, &[]),
-                prefix_hash(b"NOSTR_CHANNEL_SHARED_SECRET", secret, &[]),
+                Temporary(prefix_hash(b"NOSTR_CHANNEL_SHARED_SECRET", secret, &[])),
             ),
         };
         let keys = ChannelKeys {
             id,
-            shared: ConversationKey::from_bytes(&shared),
+            shared: ConversationKey::from_bytes(&shared.0),
         };
-        wipe(&mut shared);
         Channel { keys, scope }
     }
 }
