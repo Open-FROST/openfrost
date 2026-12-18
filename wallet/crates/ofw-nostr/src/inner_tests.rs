@@ -168,6 +168,12 @@ fn host_or_leader_must_sign_lobby_creation() {
 #[test]
 fn pin_and_wallet_checks_are_independent() {
     let data = ChannelInitData::decode(&raw("ChannelInitData")).unwrap().0;
+    let access = data.access_structure_id().unwrap();
+    let wallet = Wallet::new(
+        access.as_bytes().try_into().unwrap(),
+        data.purpose,
+        Owners::Known(&[]),
+    );
     let secret = data.signing_secret().unwrap();
     let c = secret.channel(Scope::Signing(None));
     let other = identity(1);
@@ -181,10 +187,6 @@ fn pin_and_wallet_checks_are_independent() {
     let event = c.sign_inner(&msg, Author::Throwaway, 1, &mut fill).unwrap();
     assert_ne!(event.author(), other.public_key());
     assert!(c.read_inner(&event, None).is_err());
-    let wallet = Wallet {
-        purpose: KeyPurpose::Bitcoin(Network::Bitcoin),
-        owners: Owners::Known(&[]),
-    };
     assert!(c.read_inner(&event, Some(&wallet)).is_ok());
     let pinned = secret.channel(Scope::Signing(Some(event.id())));
     assert!(pinned.read_inner(&event, None).is_ok());

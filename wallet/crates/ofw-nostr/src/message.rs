@@ -145,9 +145,14 @@ fn check_creation(init: &ChannelInitData) -> Result<()> {
     for (i, coefficient) in init.root_shared_key.iter().enumerate() {
         point(coefficient, i != 0)?;
     }
+    check_participants(&init.participants)
+}
+
+pub(crate) fn check_participants(participants: &[ParticipantShares]) -> Result<()> {
     let mut members = BTreeSet::new();
     let mut indices = BTreeSet::new();
-    for member in &init.participants {
+    for member in participants {
+        member.check()?;
         require(members.insert(member.pubkey))?;
         for index in &member.share_indices {
             require(indices.insert(*index))?;

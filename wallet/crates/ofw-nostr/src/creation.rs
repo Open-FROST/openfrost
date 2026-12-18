@@ -7,7 +7,7 @@ use crate::{
     Error, Result,
 };
 use hmac::{Hmac, Mac};
-use ofw_secret::wipe;
+use ofw_secret::{wipe, Secret};
 use secp256k1::{PublicKey, Scalar, Secp256k1, SecretKey};
 use sha2::{Digest, Sha256, Sha512};
 use std::collections::{BTreeMap, BTreeSet};
@@ -16,6 +16,7 @@ const ACCESS_TAG: &[u8] = b"ACCESS_STRUCTURE_ID";
 const APP_CHILD: u32 = 0;
 
 pub struct Wallet<'a> {
+    access_hash: [u8; 32],
     pub purpose: KeyPurpose,
     pub owners: Owners<'a>,
 }
@@ -27,9 +28,25 @@ pub enum Owners<'a> {
     Known(&'a [ParticipantShares]),
 }
 
-impl Wallet<'_> {
+impl<'a> Wallet<'a> {
+    /// Retain a digest for comparison, since the access id itself grants
+    /// access to the channel. The signing secret uses only half a digest.
+    pub fn new(access_id: &[u8; 32], purpose: KeyPurpose, owners: Owners<'a>) -> Self {
+        Self {
+            access_hash: Sha256::digest(access_id).into(),
+            purpose,
+            owners,
+        }
+    }
+
     fn matches(&self, init: &ChannelInitData) -> bool {
         if self.purpose != init.purpose {
+            return false;
+        }
+        let expected = match self.owners {
+            Owners::Known(entries) | Owners::Exact(entries) => entries,
+        };
+        if crate::message::check_participants(expected).is_err() {
             return false;
         }
         let actual = roster(&init.participants);
@@ -65,12 +82,16 @@ impl Channel {
         let Scope::Signing(pin) = self.scope() else {
             return Err(Error::Event);
         };
-        let derived = data.signing_secret()?.channel(self.scope());
+        let access = data.access_structure_id()?;
+        let id = access.as_bytes().try_into().map_err(|_| Error::Key)?;
+        let derived = ChannelSecret::signing(id).channel(self.scope());
         if self.id() != derived.id() {
             return Err(Error::Key);
         }
         match wallet {
-            Some(w) if w.matches(data) => Ok(()),
+            Some(w) if w.access_hash == <[u8; 32]>::from(Sha256::digest(id)) && w.matches(data) => {
+                Ok(())
+            }
             None if pin.is_some() => Ok(()),
             _ => Err(Error::Event),
         }
@@ -78,8 +99,15 @@ impl Channel {
 }
 
 impl ChannelInitData {
-    /// Move the constant term to m/0. No count precedes the coefficients.
     pub fn signing_secret(&self) -> Result<ChannelSecret> {
+        let id = self.access_structure_id()?;
+        Ok(ChannelSecret::signing(
+            id.as_bytes().try_into().map_err(|_| Error::Key)?,
+        ))
+    }
+
+    /// Move the constant term to m/0. No count precedes the coefficients.
+    pub fn access_structure_id(&self) -> Result<Secret> {
         self.check()?;
         let (root, rest) = self.root_shared_key.split_first().ok_or(Error::Key)?;
         let key = PublicKey::from_slice(root).map_err(|_| Error::Key)?;
@@ -94,7 +122,7 @@ impl ChannelInitData {
             hash.update(coefficient);
         }
         let mut id: [u8; 32] = hash.finalize().into();
-        let secret = ChannelSecret::signing(&id);
+        let secret = Secret::from_bytes(&id);
         wipe(&mut id);
         Ok(secret)
     }

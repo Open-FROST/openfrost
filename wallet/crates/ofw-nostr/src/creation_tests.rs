@@ -14,10 +14,9 @@ fn derive_channel_and_check_owner_lists() {
     let mut data = init();
     let channel = data.signing_secret().unwrap().channel(Scope::Signing(None));
     let mut expected = init();
-    let wallet = Wallet {
-        purpose: expected.purpose,
-        owners: Owners::Exact(&expected.participants),
-    };
+    let access = expected.access_structure_id().unwrap();
+    let id = access.as_bytes().try_into().unwrap();
+    let wallet = Wallet::new(id, expected.purpose, Owners::Exact(&expected.participants));
     assert!(channel.check_wallet(&data, Some(&wallet)).is_ok());
     data.participants.reverse();
     data.key_name.clear();
@@ -25,10 +24,7 @@ fn derive_channel_and_check_owner_lists() {
     data.participants.pop();
     assert!(channel.check_wallet(&data, Some(&wallet)).is_err());
     expected.participants.remove(0);
-    let partial = Wallet {
-        purpose: expected.purpose,
-        owners: Owners::Known(&expected.participants),
-    };
+    let partial = Wallet::new(id, expected.purpose, Owners::Known(&expected.participants));
     assert!(channel.check_wallet(&init(), Some(&partial)).is_ok());
     data.participants[0].pubkey = [7; 32];
     assert!(channel.check_wallet(&data, Some(&partial)).is_err());
@@ -68,4 +64,40 @@ fn invites_use_ecdh_and_the_selected_recipient() {
     assert_eq!(channel.id(), secret.channel(Scope::Protocol).id());
     assert!(invite.open(&host, peer.public_key()).is_err());
     assert!(invite.open(&peer, peer.public_key()).is_err());
+}
+
+#[test]
+fn inconsistent_saved_assignments_are_not_collapsed() {
+    let data = init();
+    let channel = data.signing_secret().unwrap().channel(Scope::Signing(None));
+    let mut saved = init().participants;
+    let duplicate = ParticipantShares {
+        pubkey: saved[0].pubkey,
+        share_indices: vec![],
+    };
+    saved.insert(0, duplicate);
+    let access = data.access_structure_id().unwrap();
+    let wallet = Wallet::new(
+        access.as_bytes().try_into().unwrap(),
+        data.purpose,
+        Owners::Exact(&saved),
+    );
+    assert!(channel.check_wallet(&data, Some(&wallet)).is_err());
+}
+#[test]
+fn check_the_full_wallet_id_even_when_the_link_matches() {
+    let data = init();
+    let channel = data
+        .signing_secret()
+        .unwrap()
+        .channel(Scope::Signing(Some([5; 32])));
+    let wrong = Wallet::new(&[0; 32], data.purpose, Owners::Exact(&data.participants));
+    assert!(channel.check_wallet(&data, Some(&wrong)).is_err());
+    let id = data.access_structure_id().unwrap();
+    let wallet = Wallet::new(
+        id.as_bytes().try_into().unwrap(),
+        data.purpose,
+        Owners::Known(&[]),
+    );
+    assert!(channel.check_wallet(&data, Some(&wallet)).is_ok());
 }
