@@ -89,3 +89,82 @@ fn i1_restore_rejects_a_partial_suffix_below_a_different_tip() {
         WalletError::InvalidSnapshot
     );
 }
+
+fn reward(value: u64) -> VerifiedTx {
+    payment(&[OutPoint::null()], value, own(), 0)
+}
+
+#[test]
+fn i3_one_block_hash_cannot_pay_two_coinbases_at_different_heights() {
+    let entries = vec![
+        confirmed(reward(50), 1),
+        StoredTx::core_confirmed(reward(60), 2, hash(1)),
+    ];
+    let mut state = wallet();
+    let before = state.to_snapshot_bytes();
+    assert_eq!(
+        state.apply_sync_update(core(COINBASE_MATURITY + 1, entries)),
+        Err(WalletError::InvalidTransaction)
+    );
+    assert_eq!(state.to_snapshot_bytes(), before);
+}
+
+#[test]
+fn i1_restore_rejects_one_block_hash_at_different_heights() {
+    let mut state = wallet();
+    let entries = vec![confirmed(reward(50), 1), confirmed(reward(60), 2)];
+    state
+        .apply_sync_update(core(COINBASE_MATURITY + 1, entries))
+        .unwrap();
+    let mut bytes = roundtrip(&state).to_snapshot_bytes();
+    let old = hash(2).to_byte_array();
+    let at = bytes.windows(old.len()).rposition(|w| w == old).unwrap();
+    bytes[at..at + old.len()].copy_from_slice(hash(1).as_byte_array());
+    assert_eq!(
+        WalletState::from_snapshot_bytes(&bytes, NET).unwrap_err(),
+        WalletError::InvalidTransaction
+    );
+}
+
+#[test]
+fn i3_one_block_hash_cannot_reappear_in_a_later_tip_or_anchor() {
+    let mut state = wallet();
+    state
+        .apply_sync_update(core(2, vec![confirmed(received(1), 1)]))
+        .unwrap();
+    let before = state.to_snapshot_bytes();
+    for update in [
+        SyncUpdate::core((3, hash(1)), vec![]),
+        core(3, vec![StoredTx::core_confirmed(received(2), 2, hash(1))]),
+        core(3, vec![StoredTx::core_confirmed(received(3), 2, hash(3))]),
+    ] {
+        assert_eq!(
+            state.apply_sync_update(update),
+            Err(WalletError::InvalidTransaction)
+        );
+        assert_eq!(state.to_snapshot_bytes(), before);
+    }
+}
+
+#[test]
+fn i3_one_block_hash_in_retained_headers_cannot_move_to_another_height() {
+    let headers = chain(3, 1);
+    let mut state = wallet();
+    state
+        .apply_sync_update(SyncUpdate::headers(headers.clone(), 2, vec![]))
+        .unwrap();
+    let before = state.to_snapshot_bytes();
+    for height in [0, 1, 3] {
+        let known = headers.hash_at(height).unwrap();
+        let tx = StoredTx::core_confirmed(received(1), 4, known);
+        assert_eq!(
+            state.apply_sync_update(core(5, vec![tx])),
+            Err(WalletError::InvalidTransaction)
+        );
+        assert_eq!(
+            state.apply_sync_update(SyncUpdate::core((5, known), vec![])),
+            Err(WalletError::InvalidSnapshot)
+        );
+        assert_eq!(state.to_snapshot_bytes(), before);
+    }
+}

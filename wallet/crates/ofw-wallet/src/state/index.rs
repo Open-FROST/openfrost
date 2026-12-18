@@ -6,16 +6,40 @@ use bitcoin::{BlockHash, OutPoint, Script, TxOut};
 
 use crate::{StoredTx, TxAnchor, WalletError, WalletState, COINBASE_MATURITY, MAX_MONEY};
 
-impl WalletState {
-    pub(super) fn validate_index(&self) -> Result<(), WalletError> {
-        let (height, hash) = self.tip;
-        if height == u64::MAX
-            || height < self.headers.tip().0
-            || self.headers.hash_at(height).is_some_and(|h| h != hash)
-        {
+#[derive(Default)]
+struct Blocks {
+    by_height: BTreeMap<u64, BlockHash>,
+    by_hash: BTreeMap<BlockHash, u64>,
+}
+
+impl Blocks {
+    fn from_chain(wallet: &WalletState) -> Result<Self, WalletError> {
+        let mut blocks = Self::default();
+        let headers = &wallet.headers;
+        let (height, hash) = wallet.tip;
+        if height == u64::MAX || height < headers.tip().0 {
             return Err(WalletError::InvalidSnapshot);
         }
-        let mut blocks = BTreeMap::from([(height, hash)]);
+        blocks.record(height, hash);
+        for h in headers.checkpoint().height()..=headers.tip().0 {
+            let hash = headers.hash_at(h).ok_or(WalletError::InvalidSnapshot)?;
+            if !blocks.record(h, hash) {
+                return Err(WalletError::InvalidSnapshot);
+            }
+        }
+        Ok(blocks)
+    }
+
+    // Multiple transactions may name a block. Neither side of its identity can change.
+    fn record(&mut self, height: u64, hash: BlockHash) -> bool {
+        *self.by_height.entry(height).or_insert(hash) == hash
+            && *self.by_hash.entry(hash).or_insert(height) == height
+    }
+}
+
+impl WalletState {
+    pub(super) fn validate_index(&self) -> Result<(), WalletError> {
+        let mut blocks = Blocks::from_chain(self)?;
         let mut positions = BTreeSet::new();
         for record in self.txs.values() {
             self.validate_status(record, &mut blocks, &mut positions)?;
@@ -29,7 +53,7 @@ impl WalletState {
     fn validate_status(
         &self,
         record: &StoredTx,
-        blocks: &mut BTreeMap<u64, BlockHash>,
+        blocks: &mut Blocks,
         positions: &mut BTreeSet<(u64, u64)>,
     ) -> Result<(), WalletError> {
         let coinbase = record.verified.is_coinbase();
@@ -51,20 +75,11 @@ impl WalletState {
         &self,
         anchor: TxAnchor,
         coinbase: bool,
-        blocks: &mut BTreeMap<u64, BlockHash>,
+        blocks: &mut Blocks,
         positions: &mut BTreeSet<(u64, u64)>,
     ) -> Result<(), WalletError> {
         let h = anchor.height;
-        if (h == 0 && !coinbase)
-            || h > self.tip.0
-            || self
-                .headers
-                .hash_at(h)
-                .is_some_and(|b| b != anchor.block_hash)
-            || blocks
-                .insert(h, anchor.block_hash)
-                .is_some_and(|b| b != anchor.block_hash)
-        {
+        if (h == 0 && !coinbase) || h > self.tip.0 || !blocks.record(h, anchor.block_hash) {
             return Err(WalletError::InvalidTransaction);
         }
         if let Some(tx_index) = anchor.position(coinbase) {

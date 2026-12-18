@@ -24,8 +24,9 @@ Every invariant below holds after every sync, poll, drain, or error call.
 - **I1 (Snapshot validity and cap).** `to_snapshot_bytes().len()` stays within `MAX_SNAPSHOT_BYTES`
   (`16 MiB`), and `from_snapshot_bytes` round-trips identically. A retained header suffix
   must end at the wallet tip. Only a chain reduced to its checkpoint may trail the wallet.
-  Equal heights require equal hashes, every anchor matches stored headers within
-  `tip_height`, and no unconfirmed non-conflicted coinbase exists.
+  Across the tip, retained headers, checkpoint and anchors, each height has one hash and
+  each hash has one height. No anchor exceeds `tip_height`. No unconfirmed non-conflicted
+  coinbase exists.
 - **I2 (Tip floor across backends).** `tip_height` stays in `[checkpoint.height, u64::MAX - 1]`.
   No backend regresses `tip_height` below `wallet.tip().0` except through a verified reorg.
   Switching backends never lowers `wallet.tip().0`.
