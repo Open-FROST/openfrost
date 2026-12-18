@@ -39,6 +39,42 @@ fn derive_channel_and_check_owner_lists() {
 }
 
 #[test]
+fn exact_owners_ignore_coordinators_without_shares() {
+    let data = init();
+    let channel = data.signing_secret().unwrap().channel(Scope::Signing(None));
+    let access = data.access_structure_id().unwrap();
+    let id = access.as_bytes().try_into().unwrap();
+    let mut extra = init();
+    extra.participants.push(ParticipantShares {
+        pubkey: [7; 32],
+        share_indices: vec![],
+    });
+    let saved = Wallet::new(id, data.purpose, Owners::Exact(&data.participants));
+    assert!(channel.check_wallet(&extra, Some(&saved)).is_ok());
+    let saved = Wallet::new(id, data.purpose, Owners::Exact(&extra.participants));
+    assert!(channel.check_wallet(&data, Some(&saved)).is_ok());
+}
+
+#[test]
+fn moving_a_saved_share_to_another_key_fails_both_owner_checks() {
+    let data = init();
+    let channel = data.signing_secret().unwrap().channel(Scope::Signing(None));
+    let access = data.access_structure_id().unwrap();
+    let id = access.as_bytes().try_into().unwrap();
+    let mut moved = init();
+    let index = moved.participants[0].share_indices.pop().unwrap();
+    moved.participants[1].share_indices.push(index);
+    moved.check().unwrap();
+    for owners in [
+        Owners::Exact(&data.participants),
+        Owners::Known(&data.participants[..1]),
+    ] {
+        let wallet = Wallet::new(id, data.purpose, owners);
+        assert!(channel.check_wallet(&moved, Some(&wallet)).is_err());
+    }
+}
+
+#[test]
 fn reject_duplicate_owners_and_zero_root() {
     let mut data = init();
     data.participants[0].pubkey = data.participants[1].pubkey;

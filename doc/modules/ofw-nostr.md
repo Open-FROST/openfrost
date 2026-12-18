@@ -49,7 +49,10 @@ libraries do not promise to erase every internal HKDF or HMAC state.
 3. Use `Channel::receive` to verify both events, decrypt, check the channel
    and interpret the message. For an existing wallet, supply `Wallet::new`
    with its trusted access structure id, purpose and owner expectations.
-   Creators use `Owners::Exact`. Other members use `Owners::Known`.
+   Creators use `Owners::Exact` to check every share index and its owner.
+   Other members use `Owners::Known` to check their saved assignments.
+   Coordinators without shares do not affect either comparison. Repeated
+   keys or share indices invalidate the list.
    Without a wallet, signing-channel creation requires a matching pin.
 4. A relay reader can parse an `Event`, check `Channel::expiration`, then call
    `Channel::decrypt` and `Channel::read_inner`. Expiration is advisory. A

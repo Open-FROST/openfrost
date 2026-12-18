@@ -2,7 +2,7 @@
 //! the wallet's trusted access structure id or from the pinned link.
 use crate::{
     channel::{Channel, ChannelSecret, Scope},
-    message::{ChannelInitData, KeyPurpose, ParticipantShares},
+    message::{ChannelInitData, KeyPurpose, ParticipantShares, ShareIndex},
     wire::Wire,
     Error, Result,
 };
@@ -10,7 +10,7 @@ use hmac::{Hmac, Mac};
 use ofw_secret::{wipe, Secret};
 use secp256k1::{PublicKey, Scalar, Secp256k1, SecretKey};
 use sha2::{Digest, Sha256, Sha512};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 const ACCESS_TAG: &[u8] = b"ACCESS_STRUCTURE_ID";
 const APP_CHILD: u32 = 0;
@@ -26,7 +26,7 @@ pub struct Wallet<'a> {
 
 /// Owner checks available to creators and other members.
 pub enum Owners<'a> {
-    /// A creator requires the full map, including coordinators without devices.
+    /// A creator requires exactly the same share indices assigned to the same keys.
     Exact(&'a [ParticipantShares]),
     /// Other members require only their saved assignments.
     Known(&'a [ParticipantShares]),
@@ -53,26 +53,21 @@ impl<'a> Wallet<'a> {
         if crate::message::check_participants(expected).is_err() {
             return false;
         }
+        let expected = roster(expected);
         let actual = roster(&init.participants);
         match self.owners {
-            Owners::Exact(entries) => roster(entries) == actual,
-            Owners::Known(entries) => entries.iter().all(|p| {
-                p.share_indices.iter().all(|index| {
-                    actual
-                        .get(&p.pubkey)
-                        .is_some_and(|indices| indices.contains(index))
-                })
-            }),
+            Owners::Exact(_) => expected == actual,
+            Owners::Known(_) => expected
+                .iter()
+                .all(|(index, key)| actual.get(index) == Some(key)),
         }
     }
 }
 
-type Roster = BTreeMap<[u8; 32], BTreeSet<[u8; 32]>>;
-
-fn roster(entries: &[ParticipantShares]) -> Roster {
+fn roster(entries: &[ParticipantShares]) -> BTreeMap<ShareIndex, [u8; 32]> {
     entries
         .iter()
-        .map(|p| (p.pubkey, p.share_indices.iter().copied().collect()))
+        .flat_map(|p| p.share_indices.iter().map(move |index| (*index, p.pubkey)))
         .collect()
 }
 
