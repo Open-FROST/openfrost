@@ -28,13 +28,16 @@ fn inputs(tx: &StoredTx) -> impl Iterator<Item = OutPoint> + '_ {
 
 impl WalletState {
     pub(super) fn relevant(&self, entry: &StoredTx) -> bool {
-        inputs(entry).any(|op| self.owns(op))
-            || entry
-                .verified
-                .transaction()
-                .output
-                .iter()
-                .any(|o| self.derivation.locate_script(&o.script_pubkey).is_some())
+        inputs(entry).any(|op| self.owns(op)) || self.pays_wallet(entry)
+    }
+
+    pub(super) fn pays_wallet(&self, entry: &StoredTx) -> bool {
+        entry
+            .verified
+            .transaction()
+            .output
+            .iter()
+            .any(|o| self.derivation.locate_script(&o.script_pubkey).is_some())
     }
 
     fn spenders(&self) -> BTreeMap<OutPoint, Vec<Txid>> {

@@ -104,7 +104,7 @@ impl StoredTx {
         self.anchor
     }
 
-    /// Reports whether the backend marked the transaction conflicted.
+    /// Reports a backend conflict or a claim invalidated by later evidence.
     pub fn server_conflicted(&self) -> bool {
         self.server_conflicted
     }

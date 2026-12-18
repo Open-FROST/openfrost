@@ -7,6 +7,7 @@ mod history;
 mod index;
 mod snapshot;
 mod tx;
+mod value;
 
 use std::collections::BTreeMap;
 use std::fmt;

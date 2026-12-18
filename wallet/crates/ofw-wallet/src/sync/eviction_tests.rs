@@ -34,10 +34,13 @@ fn i8_wallet_spends_broadcasts_labeled_and_trusted_transactions_survive() {
     let mut state = wallet();
     let parent = received(1);
     let child = payment(&[first(&parent)], 50, own(), 0);
+    let funding = received(2);
+    let change = payment(&[first(&funding)], 40, own(), 0);
     let mut batch = vec![
+        confirmed(funding, 1),
         confirmed(parent, 1),
         pending(child),
-        StoredTx::pending(received(2), true, true),
+        StoredTx::pending(change, true, true),
     ];
     state.replace_labels(protected_labels()).unwrap();
     batch.extend([
@@ -53,7 +56,8 @@ fn i8_wallet_spends_broadcasts_labeled_and_trusted_transactions_survive() {
         state.apply_sync_update(update).unwrap().warnings,
         warning(1)
     );
-    assert_eq!(roundtrip(&state).txs().len(), 6);
+    assert_eq!(roundtrip(&state).txs().len(), 7);
+    assert_eq!(state.balance().trusted_pending_sats, 40);
     assert!(!state.txs().contains_key(&received(6).txid()));
 }
 

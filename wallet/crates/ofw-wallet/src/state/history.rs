@@ -11,6 +11,11 @@ use crate::{WalletError, COINBASE_MATURITY, MAX_MONEY};
 
 impl WalletState {
     pub(super) fn rebuild(&mut self) -> Result<(), WalletError> {
+        let (views, spent) = self.resolve()?;
+        self.finish(views, &spent)
+    }
+
+    pub(super) fn resolve(&self) -> Result<(Views, BTreeSet<OutPoint>), WalletError> {
         let mut views = Views::default();
         let mut spent = BTreeSet::new();
         let mut order = Order::new(self);
@@ -21,7 +26,15 @@ impl WalletState {
         if views.summaries.len() != self.txs.len() {
             return Err(WalletError::InvalidTransaction);
         }
-        self.collect_coins(&mut views, &spent)?;
+        Ok((views, spent))
+    }
+
+    pub(super) fn finish(
+        &mut self,
+        mut views: Views,
+        spent: &BTreeSet<OutPoint>,
+    ) -> Result<(), WalletError> {
+        self.collect_coins(&mut views, spent)?;
         views.summaries.retain(|id, _| self.relevant(&self.txs[id]));
         self.views = views;
         Ok(())

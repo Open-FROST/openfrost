@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 
 use bitcoin::{Address, ScriptBuf, Txid};
 
+use super::Views;
 use crate::{
     Bip329Type, SyncReport, SyncUpdate, SyncWarning, WalletError, WalletState, MAX_SNAPSHOT_BYTES,
 };
@@ -13,26 +14,66 @@ impl WalletState {
         &mut self,
         update: &SyncUpdate,
     ) -> Result<SyncReport, WalletError> {
-        let remove = self.evictions(update);
-        let count = remove.len();
-        if count == 0 {
-            self.check_size()?;
-            return Ok(SyncReport::default());
+        let (mut views, mut spent) = self.resolve()?;
+        let mut count = self.evict(update, &views);
+        if count > 0 {
+            (views, spent) = self.resolve()?;
         }
-        for id in remove {
-            self.txs.remove(&id);
+        let excess = self.excess_value(&views)?;
+        if !excess.is_empty() {
+            self.retain_conflicts(&excess, &views);
+            for id in excess {
+                self.txs.get_mut(&id).expect("pending claim").disconnect();
+            }
+            self.filter_relevant();
+            let (revised, _) = self.resolve()?;
+            count += self.evict(update, &revised);
+            (views, spent) = self.resolve()?;
         }
-        self.filter_relevant();
         self.check_size()?;
-        self.rebuild()?;
-        Ok(SyncReport {
-            warnings: vec![SyncWarning::EvictedUntrusted { count }],
-        })
+        self.finish(views, &spent)?;
+        let mut report = SyncReport::default();
+        if count > 0 {
+            report
+                .warnings
+                .push(SyncWarning::EvictedUntrusted { count });
+        }
+        Ok(report)
     }
 
-    fn evictions(&self, update: &SyncUpdate) -> Vec<Txid> {
+    fn evict(&mut self, update: &SyncUpdate, views: &Views) -> usize {
+        let remove = self.evictions(update, views);
+        if !remove.is_empty() {
+            self.retain_conflicts(&remove, views);
+            self.txs.retain(|id, _| !remove.contains(id));
+            self.filter_relevant();
+        }
+        remove.len()
+    }
+
+    /// Persist a losing decision if we are about to lose its parent or winning rival.
+    fn retain_conflicts(&mut self, removed: &BTreeSet<Txid>, views: &Views) {
+        let released: BTreeSet<_> = removed
+            .iter()
+            .filter(|&id| !views.summaries[id].conflicted)
+            .flat_map(|id| &self.txs[id].verified.transaction().input)
+            .map(|i| i.previous_output)
+            .collect();
+        for (id, record) in &mut self.txs {
+            if !views.summaries[id].conflicted || removed.contains(id) {
+                continue;
+            }
+            if record.verified.transaction().input.iter().any(|i| {
+                removed.contains(&i.previous_output.txid) || released.contains(&i.previous_output)
+            }) {
+                record.disconnect();
+            }
+        }
+    }
+
+    fn evictions(&self, update: &SyncUpdate, views: &Views) -> BTreeSet<Txid> {
         let mut size = self.snapshot_len();
-        let protected = self.protected(update);
+        let protected = self.protected(update, views);
         let eligible = self
             .txs
             .keys()
@@ -42,37 +83,49 @@ impl WalletState {
             .clone()
             .map(|id| self.txs[&id].verified.raw_bytes().len())
             .sum();
-        let mut remove = Vec::new();
+        let mut remove = BTreeSet::new();
         for id in eligible {
             if pending <= update.max_untrusted_bytes && size <= MAX_SNAPSHOT_BYTES {
                 break;
             }
             pending -= self.txs[&id].verified.raw_bytes().len();
             size -= self.txs[&id].snapshot_len();
-            remove.push(id);
+            remove.insert(id);
         }
         remove
     }
 
-    fn protected(&self, update: &SyncUpdate) -> BTreeSet<Txid> {
+    fn protected(&self, update: &SyncUpdate, views: &Views) -> BTreeSet<Txid> {
         let mut keep = self.labeled_transactions();
         for (&id, record) in &self.txs {
-            if record.anchor.is_some()
-                || record.source_trusted
-                || update.broadcast_txids.contains(&id)
-                || record
+            let summary = &views.summaries[&id];
+            let live_spend = !summary.conflicted
+                && record
                     .verified
                     .transaction()
                     .input
                     .iter()
-                    .any(|i| self.owns(i.previous_output))
-            {
+                    .any(|i| self.owns(i.previous_output));
+            if summary.trusted || update.broadcast_txids.contains(&id) || live_spend {
                 keep.insert(id);
             }
         }
+        self.keep_funding(&mut keep, views);
+        keep
+    }
+
+    fn keep_funding(&self, keep: &mut BTreeSet<Txid>, views: &Views) {
         // Losing the parent would turn a known wallet spend into an unknown input on reload.
         let mut todo: Vec<_> = keep.iter().copied().collect();
         while let Some(id) = todo.pop() {
+            let Some(summary) = views.summaries.get(&id) else {
+                continue;
+            };
+            // A protected outgoing transaction with no change needs its funding
+            // record even when conflicted. Otherwise it disappears from wallet history.
+            if summary.conflicted && self.pays_wallet(&self.txs[&id]) {
+                continue;
+            }
             if let Some(record) = self.txs.get(&id) {
                 for input in &record.verified.transaction().input {
                     let parent = input.previous_output.txid;
@@ -82,7 +135,6 @@ impl WalletState {
                 }
             }
         }
-        keep
     }
 
     fn labeled_transactions(&self) -> BTreeSet<Txid> {

@@ -13,6 +13,8 @@ mod graph_tests;
 #[cfg(test)]
 mod invariants;
 #[cfg(test)]
+mod limit_tests;
+#[cfg(test)]
 mod tests_fault;
 
 use std::collections::BTreeSet;

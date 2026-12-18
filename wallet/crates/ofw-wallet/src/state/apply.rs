@@ -43,7 +43,6 @@ impl WalletState {
         } else {
             next.headers = HeaderChain::new(next.headers.checkpoint());
         }
-        next.rebuild()?;
         let report = next.enforce_limits(&update)?;
         *self = next;
         Ok(report)

@@ -174,13 +174,19 @@ a missing active confirmation in a server response before building this batch.
   A conflicted transaction passes the conflict to its children. Local trust in pending change
   requires active mempool status, source trust and only trusted wallet inputs. Frozen outputs
   and immature coinbases contribute no spendable value.
-- `state/eviction.rs` applies I8. It protects confirmed and source-trusted entries, wallet spends,
+- `state/eviction.rs` applies I8. It protects confirmed and locally trusted entries, live wallet spends,
   broadcast txids, transactions with transaction, input, output or address labels, and explicit
-  output flags. It also keeps the ancestors of these records, so a retained wallet spend still
-  has its funding record. It counts eligible raw bytes and the exact bytes of the whole wallet.
+  output flags. It retains funding records needed to identify protected spends. A conflicted
+  spend has no automatic protection. Before removing a winner or parent the wallet records
+  any conflict a retained transaction would lose. It counts eligible raw bytes and the exact
+  bytes of the whole wallet.
   It removes transactions in ascending txid order, rebuilds the views and reports one
   `SyncWarning::EvictedUntrusted` with the count. If protected history still exceeds 16 MiB,
   the update fails with `WalletError::SnapshotFull` and leaves the previous state intact.
+- `state/value.rs` sums net flows in signed 128-bit integers after byte eviction. An impossible
+  confirmed balance fails the batch. If pending claims push the wallet over `MAX_MONEY`, the
+  wallet marks the largest untrusted net gains and their descendants conflicted until the
+  balance fits. Their parents remain eligible for credit. It then rechecks the byte budgets.
 
 ## Snapshot format, version 1
 
@@ -202,7 +208,7 @@ The fields below occur once, in this order.
    A 32-bit header count precedes the contiguous 80-byte headers after the checkpoint.
 4. A 32-bit transaction count, then records in ascending `bitcoin::Txid` order. Each record has
    the txid, raw transaction byte field and one status byte. Status 0 adds active mempool and
-   source trust flags, each a byte of 0 or 1. Status 1 means conflicted. Status 2 adds a
+   source trust flags, each a byte of 0 or 1. Status 1 records a backend or persistent local conflict. Status 2 adds a
    Core-confirmed block reference. Status 3 adds a 64-bit SPV transaction index and the block
    reference.
 5. A byte field containing the canonical BIP-329 JSON Lines export. Label suggestion order is

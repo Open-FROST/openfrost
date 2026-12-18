@@ -37,8 +37,8 @@ Every invariant below holds after every sync, poll, drain, or error call.
   Known positions in a block are unique and put parents before children.
 - **I4 (Header chain and MTP continuity).** `headers.checkpoint` advances only inside a full commit,
   stays 2016-aligned, and retains `>= max(2016, max_reorg_depth)` blocks plus ten pre-checkpoint
-  `prior_times`. Every Core update resets the suffix, even at the same tip, and keeps `prior_times`. Electrum forward and
-  fork validation both enforce the two-hour wall-clock future bound.
+  `prior_times`. Every Core update resets the suffix, even at the same tip, and keeps `prior_times`.
+  Electrum forward and fork validation both enforce the two-hour wall-clock future bound.
 - **I5 (Atomic commit boundary).** Sync stages state and cache diffs on clones and verifies every
   cap, consensus rule, compaction step, and exact snapshot length. Sync then swaps `WalletState` and
   commits caches together. Any error leaves `WalletState` and committed caches unchanged.
@@ -57,9 +57,19 @@ Every invariant below holds after every sync, poll, drain, or error call.
   source trust and descending txid. A lower-ranked spend waits for the stronger spend and
   its parents. A loser on one input releases its other inputs. If contradictory preferences
   stall the graph, take the strongest spend whose parents have resolved.
+  Local trust in pending change requires source trust, active mempool status and only trusted
+  wallet inputs. If confirmed value exceeds `MAX_MONEY`, fail closed. If untrusted claims take
+  the total over the limit, quarantine the largest positive net claim first, breaking ties by
+  descending txid. Include its live descendants and repeat until the balance fits. This is
+  a deterministic policy for inconsistent claims. Only later evidence can establish which
+  receipts are genuine.
 - **I8 (Snapshot-cap survivability).** Sync limits the raw bytes of untrusted, unconfirmed
-  transactions eligible for eviction (default `2 MiB`). Never evict a transaction that spends a
-  wallet coin, is in `broadcast_txids`, or has a label. Evict eligible transactions in ascending
+  transactions eligible for eviction (default `2 MiB`). Keep locally trusted history, live
+  wallet spends, broadcasts, labeled records and explicit output flags. Retain the funding
+  evidence needed to identify protected spends. A source trust flag alone gives no protection.
+  A losing spend is eligible unless independently protected. Before removing a winner or parent,
+  persist any resulting conflict that a retained record would otherwise lose. This also applies
+  when quarantining excess value. Evict eligible transactions in ascending
   `txid` order until both the raw byte budget and the exact `16 MiB` snapshot cap hold. Report the
   number evicted in a `SyncReport` warning. If the snapshot still exceeds the cap, return
   `SnapshotFull` and leave the wallet unchanged.
@@ -81,8 +91,9 @@ Every invariant below holds after every sync, poll, drain, or error call.
 
 1. Stage backend responses and verify proofs and consensus on clones while `WalletState` stays untouched.
 2. Apply reorg clears, transaction updates (preserving `tx_index`), and derivation expansion to the cloned `WalletState`.
-3. Compact `HeaderChain` for Electrum or reset post-checkpoint headers while keeping `prior_times` for Core, then rebuild derived views.
-4. Enforce `I8` untrusted dust caps and verify exact `candidate.to_snapshot_bytes().len() <= MAX_SNAPSHOT_BYTES`.
+3. Compact `HeaderChain` for Electrum or reset post-checkpoint headers while keeping `prior_times` for Core, then resolve conflicts and local trust.
+4. Apply I8 before summing pending value. Quarantine excess claims under I7 and recheck I8
+   if protection changed. Rebuild coins and balances and verify the exact snapshot size.
 5. Swap `*wallet = candidate`, commit adapter caches (`CoreSession` or `ElectrumSession`), clear delivered warnings and notifications, and return `SyncReport`.
 
 ### Core RPC commit rule (`C1` to `C5`)
