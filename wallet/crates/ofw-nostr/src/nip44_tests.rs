@@ -141,6 +141,19 @@ fn raw_invites_are_binary_and_the_version_is_mandatory() {
 }
 
 #[test]
+fn nonzero_padding_fails_even_at_the_expected_length() {
+    let mut data = [0; LENGTH + BLOCK];
+    data[..LENGTH].copy_from_slice(&1u16.to_be_bytes());
+    data[LENGTH] = b'x';
+    assert_eq!(unpad(&data).unwrap().as_bytes(), b"x");
+    for index in LENGTH + 1..data.len() {
+        data[index] = 1;
+        assert_eq!(unpad(&data).unwrap_err(), Error::Payload);
+        data[index] = 0;
+    }
+}
+
+#[test]
 fn text_size_and_version_errors_are_distinct() {
     let key = ConversationKey::from_bytes(&[0; 32]);
     assert_eq!(key.decrypt_text("Ag==").unwrap_err(), Error::Limit);

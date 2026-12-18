@@ -1272,11 +1272,18 @@ draft describes the same wire format and rules as those libraries. A coordinator
 draft can share a wallet with a Frostsnap coordinator built on those libraries. Either side can host
 the keygen, request a signature or lead the recovery.
 
-Two receiver checks in the draft are stricter than Frostsnap's code at `6d2173fd`. Frostsnap's
-receiver doesn't yet reject a NIP-44 payload whose version byte isn't `0x02`
-([section 4](#encryption)). It doesn't yet reject a shared address index of `2^31` or more
-([section 7](#addresses)). Honest senders never write either one, so the two implementations still
-interoperate.
+OpenFROST applies these receiver checks to malformed input. Honest senders use the same wire
+format in both implementations.
+
+- **NIP-44.** OpenFROST requires version `0x02` and rejects any nonzero padding byte
+  ([section 4](#encryption)). Frostsnap's `nostr 0.44.8` checks the padded length but skips
+  the individual padding bytes. Its v2 reader also skips the version check.
+- **Addresses.** OpenFROST rejects a shared address index of `2^31` or more
+  ([section 7](#addresses)). Frostsnap at `6d2173fd` accepts these indices.
+- **Chat replies.** When the first `e` tag is malformed, OpenFROST keeps the chat message
+  without a reply reference, even if a later tag is valid ([section 5](#tags)).
+  Frostsnap's channel receiver follows the same rule. Its pending message display for a
+  local send uses the first valid id and can take a later tag instead.
 
 OpenFROST also checks the shortest varint width and the spelling of an unsigned event id on
 decode. Frostsnap uses bincode's decoder and a string field for the id. Its normal encoder and

@@ -160,8 +160,10 @@ A successful wire decode does not authorize a signer, transaction or task.
   repeats within a single `ParticipantShares`. Signing keys and link hosts must
   parse as curve points. Stage 2 must validate registration ids, membership,
   invite selection, proof validity, tasks and wallet ownership before use.
-- Draft 0.1 requires a version byte of 2 and normal address indices below
-  2³¹. Both checks are stricter than Frostsnap at `6d2173fd`.
+- The receiver checks version 2, zero padding and normal address indices
+  below 2³¹. Chat replies use only the first `e` tag. See the
+  [compatibility notes](../protocol/nostr-coordination.md#12-compatibility)
+  for the differences from Frostsnap at `6d2173fd`.
 
 ## Coverage by section
 
@@ -179,7 +181,7 @@ A successful wire decode does not authorize a signer, transaction or task.
 | 10. History | Stage 2 | Relay reads, retries, replay, deduplication and persistence. |
 | 11. Security | Stage 2 | Input bounds, signature checks and secret redaction are covered. Sealed storage, signer checks and protocol guarantees remain. |
 | 12. Compatibility | Stage 2 | The draft's stricter checks are covered. Live Frostsnap interoperability remains. |
-| 13. Open questions | Not planned | No speculative wire changes. Secret redaction and the two receiver checks apply now. |
+| 13. Open questions | Not planned | No speculative wire changes. Secret redaction and the receiver checks apply now. |
 | 14. Vectors | Covered | All channel, link, message and profile cases. |
 
 ## Tests

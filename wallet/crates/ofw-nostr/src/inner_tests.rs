@@ -117,11 +117,13 @@ fn chat_and_reply_tags() {
 fn only_the_first_reply_tag_counts() {
     let key = identity(1);
     let c = channel(Scope::Signing(None));
-    let tags = vec![vec!["e".into()], tag(4)];
-    assert!(read(c.scope(), 42, "hello", tags)
-        .unwrap()
-        .references
-        .is_empty());
+    for bad in [vec!["e".into()], vec!["e".into(), "invalid".into()]] {
+        let tags = vec![bad, tag(4)];
+        assert!(read(c.scope(), 42, "hello", tags)
+            .unwrap()
+            .references
+            .is_empty());
+    }
     assert!(read(Scope::Keygen(key.public_key()), 42, "", vec![]).is_err());
     assert!(read(c.scope(), 9001, "Aw==", vec![]).is_err());
     assert_eq!(
