@@ -34,11 +34,11 @@ in place.
    the wallet. `ofw-keyslot` holds the keyslot code that the wallet and the phone signer will
    share.
 3. **PSBT-style signing.** Give every offline signer one round trip for each signature, by
-   animated UR `crypto-psbt` QR codes or by `.psbt` files, like Coldcard with Sparrow. Nonces come
+   animated UR `psbt` QR codes or by `.psbt` files, like Coldcard with Sparrow. Nonces come
    from pre-committed nonce streams, so a signature needs no separate nonce exchange. The FROST data
    travels in OpenFROST PSBT fields, modelled on BIP 373's MuSig2 fields. The fields use proprietary
    type `0xFC` with the prefix `openfrost` until a FROST PSBT standard exists.
-   [protocol/frost-psbt.md](protocol/frost-psbt.md) is Draft 0.1 of the open spec. Implement it
+   [protocol/frost-psbt.md](protocol/frost-psbt.md) is Draft 0.2 of the open spec. Implement it
    in the signer core and the wallet, and publish its vectors. Pairing, keygen, backups, restore and nonce
    top-ups stay in the offline envelope.
 4. **The phone setup program.** Set up each phone for one role, as a signer or as a wallet. Make
