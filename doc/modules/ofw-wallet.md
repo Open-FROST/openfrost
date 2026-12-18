@@ -34,8 +34,9 @@ order, recovery rules and fault tests.
   configured gap limit (`1..=1_000`). A hard ceiling of `65_536` addresses per keychain blocks
   unbounded growth. Static descriptors allow only one reveal without reuse, and `check_address`
   answers ownership without mutating caches.
-- **`tx_verify.rs`.** `verify_raw_tx` decodes consensus transactions without trailing bytes and
-  refuses 64-byte non-witness `base_size()` payloads (CVE-2017-12842). It enforces
+- **`tx_verify.rs`.** `verify_raw_tx` decodes the entire transaction without trailing bytes.
+  Its canonical consensus serialization must match the input byte for byte.
+  The verifier refuses 64-byte non-witness `base_size()` payloads (CVE-2017-12842). It enforces
   `base_size() <= 1_000_000`, `weight() <= 4_000_000`, no duplicate inputs, valid coinbase scripts,
   and sums within `MAX_MONEY`. Accepted transactions wrap `tx.compute_txid()` in `VerifiedTx`.
 - **`header_chain/`.** `HeaderChain` anchors at a 2016-block-aligned `Checkpoint`. `apply_headers`
@@ -219,10 +220,10 @@ The fields below occur once, in this order.
    transient. Freeze flags persist with the labels.
 
 Restore rejects inputs over 16 MiB before parsing. It bounds the transaction count by the space
-left for records and checks the label export limits before JSON decoding. Every decoded raw
-transaction must reproduce the supplied bytes by consensus serialization. It checks the network, replays headers,
-verifies each raw transaction against its txid, rechecks the index, and imports the labels.
-It requires an identical re-encoding. It rebuilds balances, summaries and UTXOs. Stored
+left for records and checks the label export limits before JSON decoding. Restore checks
+the network, replays headers and calls `verify_raw_tx` with each transaction's stored txid.
+It rechecks the index, imports the labels and requires an identical snapshot re-encoding.
+It checks the confirmed total before rebuilding balances and UTXOs. Stored
 checkpoint data, historical proof results and backend observations rely on authentication.
 The snapshot omits Merkle branches, session caches and unfinished work.
 

@@ -9,8 +9,9 @@
 //!
 //! The crate holds no private keys or seeds. It refuses secret key material in descriptors, BIP-21
 //! URIs, BIP-329 labels, and wallet cards.
-//! Every raw transaction passes consensus decoding, CVE-2017-12842 64-byte base-size refusal,
-//! txid verification, and `MAX_MONEY` checks before the crate wraps it as `VerifiedTx`.
+//! [`verify_raw_tx`] decodes each transaction and requires its canonical consensus serialization
+//! to match the input byte for byte. It rejects a 64-byte base size (CVE-2017-12842), checks
+//! the expected txid when supplied and enforces `MAX_MONEY` before returning a [`VerifiedTx`].
 //!
 //! # Privacy in logs
 //!
