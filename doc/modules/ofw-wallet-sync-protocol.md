@@ -49,7 +49,14 @@ Every invariant below holds after every sync, poll, drain, or error call.
   coinbase parents, out-of-bounds known-parent `vout` values, `MAX_MONEY` overflow, and known-input
   inflation before relevance filtering. Local trust requires `active_mempool == true`. Reorg-cleared
   anchors become `server_conflicted = true`, `active_mempool = false`, and `source_trusted = false`
-  unless restored in the same commit.
+  unless restored in the same commit. Retain foreign parent and rival evidence for wallet
+  transactions. A late parent can disprove a stored pending receipt even if the server repeats
+  the receipt. Quarantine it as conflicted history and propagate that conflict to descendants.
+  Fresh invalid live claims still fail the batch. Historical conflicts never claim inputs.
+  For each contested input, consider confirmed spends first, then active mempool status,
+  source trust and descending txid. A lower-ranked spend waits for the stronger spend and
+  its parents. A loser on one input releases its other inputs. If contradictory preferences
+  stall the graph, take the strongest spend whose parents have resolved.
 - **I8 (Snapshot-cap survivability).** Sync limits the raw bytes of untrusted, unconfirmed
   transactions eligible for eviction (default `2 MiB`). Never evict a transaction that spends a
   wallet coin, is in `broadcast_txids`, or has a label. Evict eligible transactions in ascending

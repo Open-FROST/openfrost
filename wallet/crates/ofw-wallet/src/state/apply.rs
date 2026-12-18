@@ -34,6 +34,7 @@ impl WalletState {
         if let Some(chain) = update.headers.take() {
             next.headers = chain;
         }
+        next.invalidate_stale_spends(self);
         next.validate_index()?;
         next.expand_scripts()?;
         next.filter_relevant();
@@ -108,7 +109,6 @@ impl WalletState {
             }
             self.txs.insert(id, record);
         }
-        self.invalidate_stale_spends(&seen);
         Ok(())
     }
 }

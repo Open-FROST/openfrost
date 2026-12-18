@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use bitcoin::{BlockHash, OutPoint, Script, TxOut, Txid};
+use bitcoin::{BlockHash, OutPoint, Script, TxOut};
 
 use crate::{StoredTx, TxAnchor, WalletError, WalletState, COINBASE_MATURITY, MAX_MONEY};
 
@@ -19,7 +19,7 @@ impl WalletState {
         let mut positions = BTreeSet::new();
         for record in self.txs.values() {
             self.validate_status(record, &mut blocks, &mut positions)?;
-            if !record.verified.is_coinbase() {
+            if !record.server_conflicted && !record.verified.is_coinbase() {
                 self.validate_inputs(record)?;
             }
         }
@@ -107,20 +107,16 @@ impl WalletState {
         Ok(())
     }
 
-    /// A previously valid pending spend can lose coinbase maturity on a fork. Invalidate it
-    /// only after merging all replacements. Fresh backend claims still have to pass validation.
-    pub(super) fn invalidate_stale_spends(&mut self, incoming: &BTreeSet<Txid>) {
+    /// A newly discovered parent may disprove an older receipt. Keep the invalid record
+    /// as conflict evidence. Fresh live claims still have to pass the full index check.
+    pub(super) fn invalidate_stale_spends(&mut self, previous: &Self) {
         let mut stale = Vec::new();
         for (&id, child) in &self.txs {
-            if child.anchor.is_some() || incoming.contains(&id) {
+            if child.anchor.is_some() || child.server_conflicted || !previous.txs.contains_key(&id)
+            {
                 continue;
             }
-            let invalid = child.verified.transaction().input.iter().any(|input| {
-                self.txs
-                    .get(&input.previous_output.txid)
-                    .is_some_and(|parent| self.check_parent(child, parent).is_err())
-            });
-            if invalid {
+            if self.validate_inputs(child).is_err() {
                 stale.push(id);
             }
         }
@@ -130,9 +126,6 @@ impl WalletState {
     }
 
     fn check_parent(&self, child: &StoredTx, parent: &StoredTx) -> Result<(), WalletError> {
-        if child.server_conflicted {
-            return Ok(());
-        }
         let Some(anchor) = parent.anchor else {
             if child.anchor.is_some() || parent.verified.is_coinbase() {
                 return Err(WalletError::InvalidTransaction);
@@ -175,21 +168,5 @@ impl WalletState {
     pub(super) fn owns(&self, op: OutPoint) -> bool {
         self.output(op)
             .is_some_and(|out| self.derivation.locate_script(&out.script_pubkey).is_some())
-    }
-
-    pub(super) fn filter_relevant(&mut self) {
-        let mut keep = BTreeSet::new();
-        for (&id, entry) in &self.txs {
-            let tx = entry.verified.transaction();
-            if tx
-                .output
-                .iter()
-                .any(|o| self.derivation.locate_script(&o.script_pubkey).is_some())
-                || tx.input.iter().any(|i| self.owns(i.previous_output))
-            {
-                keep.insert(id);
-            }
-        }
-        self.txs.retain(|id, _| keep.contains(id));
     }
 }

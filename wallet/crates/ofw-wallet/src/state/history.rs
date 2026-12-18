@@ -1,65 +1,13 @@
 //! Resolve parents before their children. Confirmed transactions claim inputs first.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
+
+use super::graph::Order;
 
 use bitcoin::{OutPoint, Txid};
 
 use super::{Balance, TxSummary, Views, WalletState, WalletUtxo};
 use crate::{WalletError, COINBASE_MATURITY, MAX_MONEY};
-
-#[derive(Default)]
-struct Order {
-    children: BTreeMap<Txid, Vec<Txid>>,
-    waiting: BTreeMap<Txid, usize>,
-    ready: BTreeSet<(bool, bool, bool, Txid)>,
-}
-
-impl Order {
-    fn new(wallet: &WalletState) -> Self {
-        let mut order = Self::default();
-        for (&id, record) in &wallet.txs {
-            let mut waiting = 0;
-            for input in &record.verified.transaction().input {
-                let parent = input.previous_output.txid;
-                if wallet.txs.contains_key(&parent) {
-                    order.children.entry(parent).or_default().push(id);
-                    waiting += 1;
-                }
-            }
-            if waiting == 0 {
-                order.queue(wallet, id);
-            } else {
-                order.waiting.insert(id, waiting);
-            }
-        }
-        order
-    }
-
-    fn queue(&mut self, wallet: &WalletState, id: Txid) {
-        let record = &wallet.txs[&id];
-        self.ready.insert((
-            record.anchor.is_some(),
-            record.active_mempool,
-            record.source_trusted,
-            id,
-        ));
-    }
-
-    fn next(&mut self, wallet: &WalletState) -> Option<Txid> {
-        let (_, _, _, id) = self.ready.pop_last()?;
-        for child in self.children.remove(&id).unwrap_or_default() {
-            let count = self
-                .waiting
-                .get_mut(&child)
-                .expect("each edge has a waiting child");
-            *count -= 1;
-            if *count == 0 {
-                self.queue(wallet, child);
-            }
-        }
-        Some(id)
-    }
-}
 
 impl WalletState {
     pub(super) fn rebuild(&mut self) -> Result<(), WalletError> {
@@ -74,6 +22,7 @@ impl WalletState {
             return Err(WalletError::InvalidTransaction);
         }
         self.collect_coins(&mut views, &spent)?;
+        views.summaries.retain(|id, _| self.relevant(&self.txs[id]));
         self.views = views;
         Ok(())
     }
@@ -160,7 +109,8 @@ impl WalletState {
             .filter(|o| self.derivation.locate_script(&o.script_pubkey).is_some());
         summary.trusted &= owned.is_some() && parent.is_some_and(|p| p.trusted);
         if let Some(out) = owned {
-            summary.spent_sats += out.value.to_sat();
+            // Quarantined history can include inconsistent input sums.
+            summary.spent_sats = summary.spent_sats.saturating_add(out.value.to_sat());
         }
     }
 

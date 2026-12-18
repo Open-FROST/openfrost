@@ -165,8 +165,12 @@ a missing active confirmation in a server response before building this batch.
   It follows newly derived scripts until no further output extends either branch. A disconnected
   transaction loses its anchor, mempool status and trust. It stays conflicted unless the same
   batch restores it.
-- `state/history.rs` processes parents before children. Of the ready transactions, confirmed
-  spends claim inputs first. Then active mempool status, source trust and txid break ties.
+- `state/graph.rs` retains foreign ancestors and competing spends as evidence. These entries
+  stay out of the wallet history view. A late parent can invalidate an old unconfirmed claim
+  without stopping sync. Its record then serves only as conflict evidence.
+- `state/history.rs` processes parents before children. Contenders for one input wait for
+  higher-ranked spends even when those spends still need parents. Confirmation, active mempool
+  status, source trust and descending txid determine the order.
   A conflicted transaction passes the conflict to its children. Local trust in pending change
   requires active mempool status, source trust and only trusted wallet inputs. Frozen outputs
   and immature coinbases contribute no spendable value.

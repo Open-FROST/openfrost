@@ -9,6 +9,8 @@ mod eviction_tests;
 #[cfg(test)]
 mod fixtures;
 #[cfg(test)]
+mod graph_tests;
+#[cfg(test)]
 mod invariants;
 #[cfg(test)]
 mod tests_fault;

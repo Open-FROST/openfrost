@@ -2,6 +2,7 @@
 
 mod apply;
 mod eviction;
+mod graph;
 mod history;
 mod index;
 mod snapshot;
@@ -141,7 +142,7 @@ impl WalletState {
         &self.headers
     }
 
-    /// Borrows the verified transaction index in txid order.
+    /// Borrows the verified transaction index, including foreign evidence, in txid order.
     pub fn txs(&self) -> &BTreeMap<Txid, StoredTx> {
         &self.txs
     }
@@ -151,7 +152,7 @@ impl WalletState {
         &self.views.utxos
     }
 
-    /// Borrows the summaries, including conflicted transactions.
+    /// Borrows wallet summaries, including conflicts. Foreign evidence has no wallet row.
     pub fn transactions(&self) -> &BTreeMap<Txid, TxSummary> {
         &self.views.summaries
     }

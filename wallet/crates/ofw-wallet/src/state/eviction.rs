@@ -22,6 +22,7 @@ impl WalletState {
         for id in remove {
             self.txs.remove(&id);
         }
+        self.filter_relevant();
         self.check_size()?;
         self.rebuild()?;
         Ok(SyncReport {
