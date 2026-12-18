@@ -21,8 +21,9 @@ fill the whole slice on success. An entropy failure stops the operation.
 
 Keep links, access structure ids, root keys, sign tasks and decrypted events
 out of logs. `ofw_secret::Secret` wipes its entire fixed heap allocation on
-drop. `Temporary` wipes the bytes it guards on the stack. Both use volatile
-writes on normal return, errors and panic unwinding.
+drop. `Temporary` guards stack arrays and the original heap buffer in
+`Text::from(String)`. Both use volatile writes on normal return, errors
+and panic unwinding.
 
 | Secret | Storage and lifetime |
 | --- | --- |
@@ -43,7 +44,9 @@ writes on normal return, errors and panic unwinding.
 At threshold one, the recovery share image gives the entire root polynomial.
 The master application point gives the entire application polynomial. Either
 point lets its holder derive the access structure id and signing channel
-secret. The decoder copies these fields directly into wiping storage, even
+secret. During access id derivation, `Temporary` wipes the serialized
+application point after the hash borrows its bytes.
+The decoder copies these fields directly into wiping storage, even
 when a later field fails. Use `from_bytes` to import either field and
 `as_bytes` to borrow its contents.
 

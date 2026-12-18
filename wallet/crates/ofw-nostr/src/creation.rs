@@ -115,10 +115,11 @@ impl ChannelInitData {
         let app = key
             .add_exp_tweak(&Secp256k1::verification_only(), &app_tweak(root)?)
             .map_err(|_| Error::Key)?;
+        let serialized = Temporary(app.serialize());
         let mut hash = Sha256::new()
             .chain_update([ACCESS_TAG.len() as u8])
             .chain_update(ACCESS_TAG)
-            .chain_update(app.serialize());
+            .chain_update(serialized.0.as_slice());
         for coefficient in rest {
             hash.update(coefficient);
         }

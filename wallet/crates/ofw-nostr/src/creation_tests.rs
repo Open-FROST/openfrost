@@ -153,6 +153,23 @@ fn check_the_full_wallet_id_even_when_the_link_matches() {
 }
 
 #[test]
+fn threshold_one_uses_the_application_point_alone() {
+    use ofw_codec::hex;
+    let mut data = init();
+    // Keep only the published constant 42·G. The application point is (42 + tweak)·G.
+    data.root_shared_key = RootPolynomial::new(&data.root_shared_key[..1]);
+    assert_eq!(
+        hex::encode(data.access_structure_id().unwrap().as_bytes()),
+        "489625c73c473a908075b6b926cdce7c3f1ce16f67c1e65e8d2ddc7a8fdc2908"
+    );
+    let channel = data.signing_secret().unwrap().channel(Scope::Signing(None));
+    assert_eq!(
+        hex::encode(&channel.id()),
+        "a7990ed01e850ee1e9bc279badee8cb6b2413f5336ad28f59f273a74e611bcb4"
+    );
+}
+
+#[test]
 fn published_polynomial_derives_the_expected_channel() {
     use ofw_codec::hex;
     let data = init();
