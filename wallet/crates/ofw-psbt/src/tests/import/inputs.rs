@@ -143,6 +143,7 @@ fn cumulative_foreign_amounts_cannot_exceed_the_supply_or_wrap() {
         reject(&p, Error::Amount);
     }
 }
+
 #[test]
 fn a_default_taproot_signature_cannot_carry_an_explicit_zero_byte() {
     let mut p = proposal();

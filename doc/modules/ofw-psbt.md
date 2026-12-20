@@ -1,0 +1,115 @@
+# ofw-psbt
+
+[`ofw-psbt`](../../wallet/crates/ofw-psbt) handles standard version 0 PSBTs for
+one-key `tr()` wallets. It uses the `bitcoin` crate for [BIP 174](https://bips.dev/174/)
+maps, [BIP 371](https://bips.dev/371/) Taproot fields and
+[BIP 341](https://bips.dev/341/) key-path signature hashes. It holds no signing
+keys. The signer protocol, draft OpenFROST fields, file I/O, clipboard access,
+QR display and broadcast sit outside this crate.
+
+## Build
+
+Call `build` with the wallet descriptor, an
+[`ofw-select`](ofw-select.md) selection, a trusted slice of `WalletCoin`,
+recipient scripts, the optional change child and the chosen lock time.
+Each wallet coin pairs a selector coin with its receive or change branch and
+child index. The wallet supplies the actual payment scripts in recipient order.
+The selector knows only their lengths and classes. The caller must bind each
+script to the intended recipient and network before selecting coins.
+
+The builder matches coins by outpoint in wire order. It rejects duplicate
+snapshot entries, missing or frozen picks, mismatched values, inconsistent
+outputs, and differences in the selected payment total, fee or signed weight.
+The transaction uses version 2 and sequence `0xfffffffd` for every input.
+That sequence signals replacement and leaves absolute lock time enabled.
+
+Each input carries `witness_utxo`, `tap_internal_key` and one
+`tap_key_origins` entry with no leaf hashes. The builder omits
+`non_witness_utxo`. It appends change only when the selection includes it
+and the caller provides a child on the internal branch. Only change receives
+output key metadata.
+
+The wallet exposes its key origin and public derivation suffix in the canonical
+single-branch descriptor. The builder preserves hardened origin steps, appends
+the actual public suffix and child, and compares the resulting Taproot program
+with [`DerivationState::script_at`](ofw-wallet.md). The wallet's derivation cap
+applies. A master extended key can supply its own fingerprint. Other extended
+keys and fixed keys need an explicit origin. Fixed keys support external
+index zero only.
+
+## Import and review
+
+Build an `Import` with a complete snapshot of unspent coins, including frozen
+ones. Supply the expected lock time and, when known, the expected change child.
+Use `parse` for bytes from a file or decoded QR message. Use `parse_base64`
+for strict padded text without whitespace.
+
+| Input | Limit |
+| --- | --- |
+| Binary PSBT | `MAX_PSBT_BYTES`, 1,048,576 bytes |
+| Base64 | `MAX_BASE64_BYTES`, 1,398,104 bytes, subject to the binary cap |
+| Animated QR | [`ofw-qr`](ofw-qr.md) limits the payload to 65,536 bytes |
+
+The reader checks lengths before decoding. It rejects truncated or trailing
+data, nonminimal CompactSize types, [version 2 fields](https://bips.dev/370/)
+and incompatible network families in global extended keys. A PSBT has no
+general network tag. Scripts alone cannot identify a network. Only the caller
+can bind a packet to the correct wallet and chain.
+
+The unsigned transaction goes through `ofw_wallet::verify_raw_tx`. Every input
+needs a witness UTXO or a previous transaction that passes the wallet checks
+and matches the outpoint. When both appear they must agree. The reader checks
+the money supply bounds on both totals and rejects a negative fee.
+
+A known outpoint identifies a wallet input even if the sender removes its
+origin. A finalized wallet input is always an error. Each wallet input needs
+the exact amount, derived script, internal key and complete origin. The reader
+refuses script-path data and any explicit sighash other than default. A wallet
+fingerprint on an unknown outpoint also fails. The reader treats a fingerprint
+as a claim that requires proof. Other inputs stay visible as foreign.
+
+Only one verified internal output may count as change. Its key, script, origin
+and child must agree. An expected child requires the matching change output.
+Without a pinned child the reader checks the child claimed in the packet.
+Every other output stays visible as a payment, including unmarked outputs
+and verified receive addresses.
+
+Show all `Review` payments, change, fee and warnings before asking for
+signatures. The fee rate is the fee times 1,000 divided by signed virtual
+bytes, rounded down. The size includes one default signature for each owned
+input. Completed foreign inputs contribute their actual final data.
+An unfinished foreign input uses a key-path estimate and raises
+`EstimatedRate`. Foreign amounts are untrusted. Check them independently.
+The review also flags unexpected transaction settings, extra globals, input
+or output extensions, existing key signatures and high fees. The wallet
+preserves unknown and proprietary fields without interpreting them.
+
+## Signing and extraction
+
+Keep the immutable `Reviewed` object through approval. Use `review().owned_inputs`
+for the signature order. `with_signatures` checks one 64-byte BIP-340 signature
+per wallet input against the reviewed output key and the default sighash over
+all previous outputs. It returns a PSBT with `tap_key_sig` for handoff to other
+signers. Existing signatures must match the supplied signatures.
+
+`finalize` performs the same checks, writes each one-item `final_script_witness`
+and removes the wallet input's temporary signing fields. It preserves UTXOs,
+extensions and foreign maps. Foreign inputs need final spending data.
+The crate checks its presence and leaves foreign script execution and chain
+validation to the caller and node. A foreign-only packet supports review only.
+
+Extraction retains the Bitcoin library's fee guard and runs the wallet's raw
+transaction checks again. `Finalized::transaction().raw_bytes()` gives the
+network bytes. `Finalized::psbt()` gives the finalized packet. Any error leaves
+the reviewed packet intact.
+
+## Export
+
+`Export::new` checks that serialization preserves the PSBT's maps and fits the
+binary cap. Use `bytes()` for a file, `base64()` for clipboard text or
+`qr(fragment_bytes)` for an `ofw_qr::ur::UrEncoder`. Call `next_part()` for
+each frame. The encoder uses `ur:psbt` and reports fragment and payload errors.
+Export checks encoding. Wallet approval still goes through `Import`.
+
+PSBTs expose spending history, key paths and possibly unknown extension data.
+Keep raw packets, base64 and QR frames out of logs.

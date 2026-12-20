@@ -1,0 +1,193 @@
+use super::finalize::{packet, sign, signing_wallet, verify};
+use super::*;
+use crate::{Error, Export, Import, MAX_PSBT_BYTES};
+use bitcoin::Psbt;
+use ofw_qr::ur::{Received, UrDecoder, UrEncodeError, UrType, MAX_PAYLOAD_LEN};
+
+fn scan(export: &Export) -> Vec<u8> {
+    let mut decoder = UrDecoder::new();
+    let mut encoder = export.qr(80).unwrap();
+    assert!(encoder.fragment_count() > 1);
+    for _ in 0..encoder.fragment_count() {
+        let part = encoder.next_part();
+        assert!(part.starts_with("UR:PSBT/"));
+        if let Received::Complete(found) = decoder.receive(part.as_bytes()).unwrap() {
+            assert_eq!(found.ur_type, UrType::Psbt);
+            return found.payload;
+        }
+    }
+    panic!("missing payload after one complete pass");
+}
+
+#[test]
+fn build_export_import_sign_finalize_extract_and_verify_each_transport() {
+    let p = packet(1);
+    let export = Export::new(&p).unwrap();
+    let descriptor = signing_wallet(1);
+    let snapshot = coins();
+    let reader = Import {
+        wallet: &descriptor,
+        coins: &snapshot,
+        lock_time: lock(),
+        change_index: Some(12),
+    };
+    let qr = scan(&export);
+    assert_eq!(qr, export.bytes());
+    let file = reader.parse(export.bytes()).unwrap();
+    let text = reader.parse_base64(&export.base64()).unwrap();
+    let camera = reader.parse(&qr).unwrap();
+    for reviewed in [file, text, camera] {
+        assert_eq!(reviewed.psbt(), &p);
+        finish(&reviewed, &reader);
+    }
+}
+
+fn finish(reviewed: &crate::Reviewed, reader: &Import<'_>) {
+    let signatures = [sign(reviewed, 1, 0, true), sign(reviewed, 1, 1, true)];
+    let done = reviewed.finalize(&signatures).unwrap();
+    let exported = Export::new(done.psbt()).unwrap();
+    let finalized = Psbt::deserialize(exported.bytes()).unwrap();
+    assert_eq!(&finalized, done.psbt());
+    let tx = finalized.extract_tx().unwrap();
+    assert_eq!(&tx, done.transaction().transaction());
+    verify(&tx, reviewed);
+    assert_eq!(
+        reader.parse(exported.bytes()).err(),
+        Some(Error::FinalizedInput(0))
+    );
+}
+
+fn padded(size: usize) -> Psbt {
+    let mut p = proposal();
+    let key = bitcoin::psbt::raw::Key {
+        type_value: 0x55,
+        key: vec![],
+    };
+    p.unknown.insert(key.clone(), vec![0; size]);
+    let excess = p.serialize().len() - size;
+    p.unknown.get_mut(&key).unwrap().truncate(size - excess);
+    // Crossing a CompactSize boundary shortens the length prefix itself.
+    let remaining = size - p.serialize().len();
+    p.unknown.get_mut(&key).unwrap().extend(vec![0; remaining]);
+    assert_eq!(p.serialize().len(), size);
+    p
+}
+
+#[test]
+fn file_and_clipboard_caps_are_independent_of_qr_capacity() {
+    let p = padded(MAX_PSBT_BYTES);
+    let export = Export::new(&p).unwrap();
+    let reader = Import {
+        wallet: &wallet(),
+        coins: &coins(),
+        lock_time: lock(),
+        change_index: Some(12),
+    };
+    assert_eq!(reader.parse_base64(&export.base64()).unwrap().psbt(), &p);
+    assert_eq!(export.qr(200).err(), Some(UrEncodeError::TooLarge));
+    assert_eq!(
+        Export::new(&padded(MAX_PSBT_BYTES + 1)).err(),
+        Some(Error::TooLarge)
+    );
+}
+
+#[test]
+fn use_qr_limits_and_report_fragment_errors() {
+    let export = Export::new(&padded(MAX_PAYLOAD_LEN)).unwrap();
+    assert!(export.qr(200).is_ok());
+    assert_eq!(export.qr(0).err(), Some(UrEncodeError::FragmentTooShort));
+    let export = Export::new(&padded(MAX_PAYLOAD_LEN + 1)).unwrap();
+    assert_eq!(export.qr(200).err(), Some(UrEncodeError::TooLarge));
+}
+
+#[test]
+fn stop_before_export_if_the_maps_or_version_are_inconsistent() {
+    let mut p = proposal();
+    p.version = 2;
+    assert_eq!(Export::new(&p).err(), Some(Error::Encoding));
+    p.version = 0;
+    p.inputs.pop();
+    assert_eq!(Export::new(&p).err(), Some(Error::Encoding));
+    let mut p = proposal();
+    p.outputs.push(Default::default());
+    assert_eq!(Export::new(&p).err(), Some(Error::Encoding));
+}
+
+fn two_recipients() -> [Recipient; 2] {
+    let first = Recipient {
+        script: ofw_select::Script::Witness(22),
+        value: 12_000,
+    };
+    let second = Recipient {
+        script: ofw_select::Script::Legacy(25),
+        value: 7_750,
+    };
+    [first, second]
+}
+
+#[test]
+fn multiple_payments_keep_their_values_and_order_without_change() {
+    let [first, second] = two_recipients();
+    let legacy =
+        bitcoin::ScriptBuf::new_p2pkh(&"abababababababababababababababababababab".parse().unwrap());
+    let scripts = [payee(), legacy];
+    let rate = FeeRate::from_sat_per_kvb(1000).unwrap();
+    let s = manual(&coins().map(|c| c.coin), &[first, second], rate).unwrap();
+    assert_eq!(s.change(), None);
+    let p = crate::build(&signing_wallet(1), &s, &coins(), &scripts, None, lock()).unwrap();
+    let export = Export::new(&p).unwrap();
+    let reader = Import {
+        wallet: &signing_wallet(1),
+        coins: &coins(),
+        lock_time: lock(),
+        change_index: None,
+    };
+    let r = reader.parse(export.bytes()).unwrap();
+    assert!(r.review().change.is_none());
+    assert_eq!(r.review().recipients.len(), 2);
+    for (payment, script) in r.review().recipients.iter().zip(scripts) {
+        assert_eq!(payment.output.script_pubkey, script);
+    }
+    assert_eq!(r.review().recipients[0].output.value.to_sat(), first.value);
+    assert_eq!(r.review().recipients[1].output.value.to_sat(), second.value);
+    finish(&r, &reader);
+}
+
+#[test]
+fn fixed_keys_and_master_xpubs_export_their_actual_origins() {
+    use bitcoin::bip32::{Xpriv, Xpub};
+    use bitcoin::secp256k1::Secp256k1;
+    let master = Xpriv::new_master(bitcoin::NetworkKind::Main, &[7; 32]).unwrap();
+    let xpub = Xpub::from_priv(&Secp256k1::new(), &master);
+    let fp = xpub.fingerprint();
+    for (body, path) in [
+        (format!("tr({xpub}/*)"), "m/0"),
+        (format!("tr([{fp}]{})", xpub.to_x_only_pub()), "m"),
+        (format!("tr([{fp}]{})", xpub.public_key), "m"),
+    ] {
+        let d = descriptor(&body);
+        let reviewed = single_input(&d);
+        let map = &reviewed.psbt().inputs[0];
+        let origin = &map.tap_key_origins[&map.tap_internal_key.unwrap()].1;
+        assert_eq!(origin, &(fp, path.parse().unwrap()));
+    }
+}
+
+fn single_input(wallet: &WalletDescriptor) -> crate::Reviewed {
+    let mut picked = coins()[0];
+    picked.index = 0;
+    let recipient = Recipient {
+        value: 9800,
+        script: ofw_select::Script::Witness(22),
+    };
+    let rate = FeeRate::from_sat_per_kvb(1000).unwrap();
+    let s = manual(&[picked.coin], &[recipient], rate).unwrap();
+    let packet = crate::build(wallet, &s, &[picked], &[payee()], None, lock()).unwrap();
+    let reader = Import {
+        wallet,
+        coins: &[picked],
+        lock_time: lock(),
+        change_index: None,
+    };
+    reader.parse(Export::new(&packet).unwrap().bytes()).unwrap()
+}

@@ -1,4 +1,8 @@
 mod build;
+mod change;
+mod export;
+mod finalize;
+mod import;
 
 use bitcoin::absolute::LockTime;
 use bitcoin::{Script, ScriptBuf};
@@ -74,6 +78,3 @@ fn proposal() -> bitcoin::Psbt {
     )
     .unwrap()
 }
-mod change;
-mod finalize;
-mod import;
