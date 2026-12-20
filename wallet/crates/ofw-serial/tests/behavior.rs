@@ -158,3 +158,43 @@ fn a_peer_xoff_does_not_block_the_first_write() {
     pair.master.write_all(&[XOFF]).unwrap();
     assert_first_write(&mut pair);
 }
+
+#[test]
+fn opening_discards_input_from_the_previous_session() {
+    let mut pair = Pair::new();
+    let mut settings = attributes(&pair);
+    settings.c_lflag &= !libc::ECHO;
+    apply(&pair, &settings);
+    pair.master.write_all(b"old\n").unwrap();
+    let mut ready = libc::pollfd {
+        fd: pair.slave.as_raw_fd(),
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    const GUARD_MS: libc::c_int = 1000;
+    // SAFETY: ready is writable and the slave remains open through this bounded poll.
+    let rc = unsafe { libc::poll(&mut ready, 1, GUARD_MS) };
+    assert_eq!(rc, 1);
+    assert_ne!(ready.revents & libc::POLLIN, 0);
+
+    let mut port = open(&pair.path).unwrap();
+    pair.master.write_all(b"x").unwrap();
+    let mut reply = [0];
+    let deadline = Instant::now() + Duration::from_secs(1);
+    assert_eq!(port.read(&mut reply, deadline).unwrap(), 1);
+    assert_eq!(reply, *b"x");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn opening_discards_stopped_output_before_resuming() {
+    let mut pair = Pair::new();
+    // SAFETY: the slave is open and TCOOFF suspends its output.
+    let rc = unsafe { libc::tcflow(pair.slave.as_raw_fd(), libc::TCOOFF) };
+    assert_eq!(rc, 0);
+    // SAFETY: the live slave takes an integer flag argument to F_SETFL.
+    let rc = unsafe { libc::fcntl(pair.slave.as_raw_fd(), libc::F_SETFL, libc::O_NONBLOCK) };
+    assert_eq!(rc, 0);
+    pair.slave.write_all(b"old").unwrap();
+    assert_first_write(&mut pair);
+}

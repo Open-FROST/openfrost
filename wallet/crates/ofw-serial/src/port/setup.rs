@@ -117,10 +117,16 @@ fn verify(wanted: &libc::termios, actual: &libc::termios) -> Result<(), Error> {
 
 fn raw_mode(fd: RawFd) -> Result<(), Error> {
     let settings = requested(attributes(fd)?)?;
+    // Changing IXON can restart output. Discard the previous session's bytes first.
+    // SAFETY: the port owns fd and TCOFLUSH discards queued output.
+    check(unsafe { libc::tcflush(fd, libc::TCOFLUSH) })?;
     // SAFETY: fd is live and settings stays initialized through the synchronous call.
     check(unsafe { libc::tcsetattr(fd, libc::TCSANOW, &settings) })?;
     // A driver can report success after applying only part of the request.
     verify(&settings, &attributes(fd)?)?;
+    // The old discipline could still echo or translate incoming bytes during setup.
+    // SAFETY: the port owns fd and TCIOFLUSH selects both terminal queues.
+    check(unsafe { libc::tcflush(fd, libc::TCIOFLUSH) })?;
     // Disabling flow control does not undo an earlier output stop.
     // SAFETY: the port owns fd and TCOON resumes output without sending a control byte.
     check(unsafe { libc::tcflow(fd, libc::TCOON) })
