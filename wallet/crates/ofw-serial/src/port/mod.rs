@@ -9,6 +9,9 @@ use std::os::fd::AsRawFd;
 use std::path::Path;
 use std::time::Instant;
 
+// Keep a continuously draining peer from holding one write for an entire message.
+const MAX_WRITE: usize = 256;
+
 /// An exclusive raw serial port. Dropping it releases exclusivity and closes the descriptor.
 #[derive(Debug)]
 pub struct Port {
@@ -47,12 +50,13 @@ impl Port {
     }
 
     /// Writes one chunk, returning the number accepted by the driver. Empty input returns zero.
-    /// Retry the unwritten suffix with the same deadline to bound the entire message.
+    /// Each attempt submits at most 256 bytes. Retry the suffix with the same deadline.
     pub fn write(&mut self, bytes: &[u8], deadline: Instant) -> Result<usize, Error> {
         if bytes.is_empty() {
             return Ok(0);
         }
-        self.transfer(libc::POLLOUT, deadline, |file| file.write(bytes))
+        let chunk = &bytes[..bytes.len().min(MAX_WRITE)];
+        self.transfer(libc::POLLOUT, deadline, |file| file.write(chunk))
     }
 
     fn transfer(

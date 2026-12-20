@@ -94,3 +94,24 @@ fn master_reads_cannot_block_past_the_test_guard() {
     assert!(flags >= 0);
     assert_ne!(flags & libc::O_NONBLOCK, 0);
 }
+
+#[test]
+fn a_draining_peer_still_gets_a_bounded_write() {
+    const CHUNK: usize = 256;
+    const MESSAGE: usize = 1024 * CHUNK;
+    let mut pair = Pair::new();
+    let mut port = open(&pair.path).unwrap();
+    let data = vec![b'x'; MESSAGE];
+    let mut reply = vec![0; MESSAGE];
+    let deadline = Instant::now() + LIMIT;
+    std::thread::scope(|scope| {
+        scope.spawn(|| common::read_reply(&mut pair.master, &mut reply, deadline));
+        let mut remaining = &data[..];
+        while !remaining.is_empty() {
+            let n = port.write(remaining, deadline).unwrap();
+            assert!((1..=CHUNK).contains(&n), "accepted {n} bytes");
+            remaining = &remaining[n..];
+        }
+    });
+    assert_eq!(reply, data);
+}

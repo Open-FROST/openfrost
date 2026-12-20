@@ -48,7 +48,7 @@ control operation can still carry bytes.
 
 `Port::read(&mut buffer, deadline)` and `Port::write(bytes, deadline)` take an absolute
 `std::time::Instant` and return the number of bytes transferred in one chunk. Empty slices
-return zero immediately. A read fits in the supplied slice. A write can accept a prefix.
+return zero immediately. A read fits in the supplied slice. A write submits at most 256 bytes.
 Advance by the returned count and pass the same deadline for the rest of the message. A write
 reports acceptance by the driver. The caller handles acknowledgments.
 
@@ -56,7 +56,8 @@ reports acceptance by the driver. The caller handles acknowledgments.
 The descriptor stays nonblocking and the port checks the time again before transferring bytes.
 An expired nonempty operation returns `Error::Timeout`. A missing device, hangup or EOF gives
 `Error::Disconnected`. Other errors distinguish a busy device, an invalid path, a nonterminal,
-an IOKit registry failure or an underlying I/O error. The OS scheduler can delay any return.
+an IOKit registry failure or an underlying I/O error. Scheduling or driver work can delay return
+even for a short nonblocking transfer.
 
 ## Tests
 
