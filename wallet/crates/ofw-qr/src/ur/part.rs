@@ -8,21 +8,12 @@ use super::fountain_encoder::{join_fragments, FountainPart};
 use super::parse::{
     check_ascii_ur_scheme, parse_multipart_body, parse_ur_type, split_path, ActiveType, PathBody,
 };
-use super::{UrError, UrMessage, UrType, MAX_PART_LEN};
+use super::{UrError, UrMessage, MAX_PART_LEN};
 
-/// The UR type, sequence length, message length and checksum of an animation.
-/// This identifies a stream for routing only. The checksum cannot authenticate a reply.
+/// The UR type, sequence length, message length, checksum and fragment length
+/// shared by an animation. The checksum cannot authenticate a reply.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StreamKey {
-    ur_type: UrType,
-    seq_len: usize,
-    message_len: usize,
-    checksum: u32,
-}
-
-// Peeling also requires the same fragment width throughout the stream.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) struct MessageIdentity {
     pub(super) ur_type: ActiveType,
     pub(super) meta: MessageMeta,
 }
@@ -30,20 +21,14 @@ pub(super) struct MessageIdentity {
 /// A validated part of an animation with more than one fragment.
 /// Pass this to [`super::UrDecoder::receive_fragment`] after choosing a decoder.
 pub struct UrFragment {
-    pub(super) identity: MessageIdentity,
+    pub(super) identity: StreamKey,
     pub(super) part: FountainPart,
 }
 
 impl UrFragment {
     /// Identifies the animation independently of sequence number and letter case.
     pub fn key(&self) -> StreamKey {
-        let meta = self.identity.meta;
-        StreamKey {
-            ur_type: self.identity.ur_type.into_public_or_default(),
-            seq_len: meta.seq_len,
-            message_len: meta.message_len,
-            checksum: meta.checksum,
-        }
+        self.identity
     }
 }
 
@@ -77,7 +62,7 @@ impl UrPart {
             PathBody::Multi(seq, body) => {
                 let (part, meta) = parse_multipart_body(seq, body)?;
                 if meta.seq_len > 1 {
-                    let identity = MessageIdentity { ur_type, meta };
+                    let identity = StreamKey { ur_type, meta };
                     return Ok(Self::Fragment(UrFragment { identity, part }));
                 }
                 single_fragment(&part, meta)?

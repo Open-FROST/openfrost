@@ -85,10 +85,11 @@ fountain-coded multipart streams (BCR-2024-001).
   scanner whether a multipart message still exists after a standalone completion or an error.
 - **Routing concurrent scans.** `UrPart::parse` runs the same validation once, before a
   caller selects a decoder. It returns a complete standalone message or a validated
-  `UrFragment`. Its `key()` groups parts by type, sequence length, message length and checksum.
-  Feed fragments to the matching decoder with `UrDecoder::receive_fragment`. It rejects a
-  different key or fragment width without advancing the switch count. `mixed_store_len()`
-  reports retained mixed equations, which can grow before a new fragment is solved.
+  `UrFragment`. Its `key()` uses the decoder's full identity, including the UR type, sequence
+  length, message length, checksum and fragment length. Feed fragments to the matching
+  decoder with `UrDecoder::receive_fragment`. It rejects a different key without advancing
+  the switch count. `mixed_store_len()` reports retained mixed equations, which can grow
+  before a new fragment is solved.
   The checksum is a routing hint. Callers still validate the completed message.
 - **Duplicate replies.** `UrMessage::fingerprint` hashes the lowercase UR type, a zero byte and
   the decoded payload with SHA-256. A scanner can recognize a repeated reply across different

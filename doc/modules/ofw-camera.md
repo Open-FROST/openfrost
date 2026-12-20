@@ -45,8 +45,9 @@ frame. A code later in the same frame needs another sighting.
 
 Each animation has its own `UrDecoder`. The scanner uses `UrPart::parse` to check each part
 before choosing a decoder. The stream key consists of the UR type, sequence length, message
-length and checksum. A part with the wrong fragment width for that key leaves its decoder
-intact. A failed reassembly removes only the affected decoder.
+length, checksum and fragment length. Two encodings of the same message can use different
+fragment lengths even with the same part count. They get separate decoders. A failed
+reassembly removes only the affected decoder.
 
 The scanner holds at most four unfinished animations (`MAX_STREAMS`). Before starting a
 fifth it drops the stream that made progress least recently. A solved fragment or an increase

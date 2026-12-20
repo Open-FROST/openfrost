@@ -21,11 +21,12 @@ fn forged(seq: u32, count: u32, len: u32, checksum: u32, data: &[u8]) -> String 
 }
 
 #[test]
-fn routing_uses_only_the_four_stream_fields() {
+fn routing_matches_the_decoder_identity_including_fragment_width() {
     let first = forged(1, 2, 100, 123, &[1; 50]);
     let key = fragment(&first).key();
     assert_eq!(key, fragment(&first.to_ascii_lowercase()).key());
-    assert_eq!(key, fragment(&forged(2, 2, 100, 123, &[2; 60])).key());
+    assert_eq!(key, fragment(&forged(2, 2, 100, 123, &[2; 50])).key());
+    assert_ne!(key, fragment(&forged(1, 2, 100, 123, &[1; 60])).key());
     for other in [
         first.replace("PSBT", "CRYPTO-PSBT"),
         forged(1, 3, 100, 123, &[1; 34]),

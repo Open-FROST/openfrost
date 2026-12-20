@@ -4,18 +4,17 @@ use std::fmt;
 
 use super::cbor::decode_message_bytes;
 use super::fountain_decoder::{FountainDecoder, FountainOutcome};
-use super::part::MessageIdentity;
-use super::{Received, UrError, UrFragment, UrMessage, UrPart, SWITCH_AFTER_PARTS};
+use super::{Received, StreamKey, UrError, UrFragment, UrMessage, UrPart, SWITCH_AFTER_PARTS};
 
 #[derive(Clone, Copy)]
 struct PendingSwitch {
-    identity: MessageIdentity,
+    identity: StreamKey,
     seen_seq_nums: [u32; SWITCH_AFTER_PARTS],
     seen: usize,
 }
 
 impl PendingSwitch {
-    fn new(identity: MessageIdentity, seq_num: u32) -> Self {
+    fn new(identity: StreamKey, seq_num: u32) -> Self {
         let mut seen_seq_nums = [0u32; SWITCH_AFTER_PARTS];
         if let Some(first) = seen_seq_nums.first_mut() {
             *first = seq_num;
@@ -46,7 +45,7 @@ impl PendingSwitch {
 }
 
 struct ActiveMessage {
-    identity: MessageIdentity,
+    identity: StreamKey,
     fountain: FountainDecoder,
 }
 
@@ -148,7 +147,7 @@ impl UrDecoder {
 
     /// Feeds a parsed fragment to a decoder dedicated to one stream.
     ///
-    /// A different stream or fragment width returns [`UrError::OtherMessage`] without
+    /// A different stream key returns [`UrError::OtherMessage`] without
     /// counting toward a switch. A matching part clears any pending switch. As with
     /// [`Self::receive`], completion or failed reassembly resets this decoder.
     pub fn receive_fragment(&mut self, fragment: UrFragment) -> Result<Received, UrError> {
@@ -161,7 +160,7 @@ impl UrDecoder {
         self.ingest_active(fragment)
     }
 
-    fn accept_or_switch(&mut self, identity: MessageIdentity, seq_num: u32) -> bool {
+    fn accept_or_switch(&mut self, identity: StreamKey, seq_num: u32) -> bool {
         let Some(active) = &self.active else {
             self.pending_switch = None;
             return true;

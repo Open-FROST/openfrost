@@ -132,3 +132,28 @@ fn the_same_payload_with_a_different_fragment_count_is_another_stream() {
         [1; SHORT]
     );
 }
+
+#[test]
+fn a_part_of_another_width_cannot_capture_the_animation() {
+    // The same 52-byte CBOR message in two 30-byte parts instead of two 26-byte parts.
+    let wide = [
+        "UR:PSBT/1-2/LPADAOCSEECYRNTYOEGAHDCKHDEYADADADADADADADADADADADADADADADADADADADADADADADADADADADADASZMRYJT",
+        "UR:PSBT/2-2/LPAOAOCSEECYRNTYOEGAHDCKADADADADADADADADADADADADADADADADADADADADADADAEAEAEAEAEAEAEAEETDMFTCM",
+    ];
+    let real = parts(1, SHORT);
+    for together in [false, true] {
+        let mut scanner = Scanner::new();
+        if together {
+            assert!(scanner.receive_frame(&[wide[0], &real[0]]).is_none());
+        } else {
+            assert!(scanner.receive_frame(&wide[..1]).is_none());
+            assert!(scanner.receive_frame(&real[..1]).is_none());
+        }
+        let reply = scanner.receive_frame(&real[1..]).expect("26-byte stream");
+        assert_eq!(reply.payload, [1; SHORT]);
+        assert_eq!(scanner.progress().streams, 1);
+        let other = scanner.receive_frame(&wide[1..]).expect("30-byte stream");
+        assert_eq!(other, reply);
+        assert_eq!(scanner.progress().streams, 0);
+    }
+}

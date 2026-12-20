@@ -170,7 +170,7 @@ impl Scanner {
                 return Some(message);
             }
             Ok(Received::Partial(progress)) => self.record(index, progress, mixed),
-            // A width mismatch leaves the stream intact. Failed reassembly clears only it.
+            // Failed reassembly clears only the affected decoder.
             Err(_) if !stream.decoder.has_active() => {
                 self.streams.remove(index);
                 self.winner_parts = None;
