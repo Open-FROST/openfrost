@@ -9,7 +9,7 @@ use crate::access::{A11yKey, A11yValue, NodeId};
 use crate::widgets::sats::format_grouped_u64;
 use crate::widgets::signer_name;
 
-fn block_progress(current: u64, target: u64) -> String {
+pub(super) fn block_progress(current: u64, target: u64) -> String {
     let current = format_grouped_u64(current);
     let target = format_grouped_u64(target);
     format!("Block {current} of {target}")
@@ -26,21 +26,6 @@ impl BackendStatus {
             _ => None,
         }
     }
-}
-
-/// The platform effect and the snapshot event drain independently. Compare the latest heights
-/// with the last pair each drain saw, so a burst of updates leaves just one announcement.
-pub(super) fn progress_change(
-    last: &mut Option<(u64, u64)>,
-    backend: &BackendStatus,
-) -> Option<crate::Announcement> {
-    let now = backend.progress();
-    if *last == now {
-        return None;
-    }
-    *last = now;
-    let (current, target) = now?;
-    Some(crate::Announcement::polite(block_progress(current, target)))
 }
 
 impl StatusBar {

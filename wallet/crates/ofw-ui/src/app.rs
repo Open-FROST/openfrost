@@ -57,6 +57,7 @@ pub struct App {
     /// goes with `snapshot`, so the clipboard guard, the keyboard gate and accessibility actions
     /// read the same publish.
     build: BuildRecord,
+    speech: state::LiveSpeech,
     /// These records come from the last clean publish of the current root tree, so a composition
     /// cancel under a duplicate-id lock still finds its pre-lock owner widget.
     clean_records: Option<Records>,
@@ -99,6 +100,7 @@ impl App {
             snapshot,
             clean_records,
             retired_secure: BTreeSet::new(),
+            speech: state::LiveSpeech::new(&build.records),
             build,
             pointer_capture: None,
             held_buttons: Vec::new(),

@@ -14,7 +14,42 @@ use crate::geometry::{Point, Size};
 use crate::theme::Theme;
 use crate::widget::Widget;
 
+/// The first publish sets the baseline. Remember covered updates as well so
+/// dismissing a dialog never replays background progress.
+pub(super) struct LiveSpeech {
+    last: std::collections::BTreeMap<NodeId, crate::Announcement>,
+    changed: Vec<crate::Announcement>,
+}
+
+impl LiveSpeech {
+    pub(super) fn new(records: &crate::access_record::Records) -> Self {
+        Self {
+            last: records.speech.clone(),
+            changed: Vec::new(),
+        }
+    }
+}
+
 impl App {
+    pub(super) fn collect_live_speech(
+        &mut self,
+        next: &A11ySnapshot,
+        events: &mut Vec<crate::A11yEvent>,
+    ) {
+        let speech = &mut self.speech;
+        speech.changed.clear();
+        for (&id, message) in &self.build.records.speech {
+            if speech.last.get(&id) != Some(message)
+                && self.snapshot.node(id).is_some()
+                && crate::app_a11y_gate::can_deliver_to(next, id)
+            {
+                speech.changed.push(message.clone());
+                events.push(crate::A11yEvent::Announcement(message.clone()));
+            }
+        }
+        speech.last.clone_from(&self.build.records.speech);
+    }
+
     /// `republish` lays out the widget tree and refreshes the published snapshot without draining
     /// widget effect queues, recovering consistent focus and node state after a caught panic.
     ///
@@ -47,7 +82,9 @@ impl App {
         before: &SecureView,
     ) -> Vec<AppEffect> {
         let after = (&self.secure_view(), &self.build.records);
-        filter_clipboard_effects(tagged, &self.id_map, before, after)
+        let mut effects = filter_clipboard_effects(tagged, &self.id_map, before, after);
+        effects.extend(self.speech.changed.iter().cloned().map(AppEffect::Announce));
+        effects
     }
 
     pub(super) fn count_secure_turn(&mut self, next: &A11ySnapshot) {

@@ -217,6 +217,11 @@ impl<'a> A11yBuilder<'a> {
         NodeId::next()
     }
 
+    /// Compare the region only after the final build has resolved modal visibility.
+    pub(crate) fn announce_change(&mut self, id: NodeId, speech: crate::Announcement) {
+        let _ = self.records.speech.insert(id, speech);
+    }
+
     /// `rollback` drops nodes, publications and records emitted since the checkpoint, keeping
     /// `ambiguous` sticky if already set.
     pub(super) fn rollback(

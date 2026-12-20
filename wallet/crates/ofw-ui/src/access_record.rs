@@ -45,6 +45,8 @@ pub(crate) struct WidgetRecord {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Records {
     widgets: Vec<WidgetRecord>,
+    /// Routine speech belongs to the live region that published it.
+    pub(crate) speech: BTreeMap<NodeId, crate::Announcement>,
     publisher: BTreeMap<NodeId, usize>,
     declarer: BTreeMap<NodeId, usize>,
 }

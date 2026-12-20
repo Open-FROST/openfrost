@@ -245,3 +245,53 @@ fn over_cap_balance_is_invalid() {
         })
     );
 }
+
+fn assert_quiet(app: &mut App, effects: &[ofw_ui::AppEffect]) {
+    assert!(!effects
+        .iter()
+        .any(|fx| matches!(fx, ofw_ui::AppEffect::Announce(_))));
+    assert!(!app
+        .take_a11y_events()
+        .iter()
+        .any(|ev| matches!(ev, ofw_ui::A11yEvent::Announcement(_))));
+}
+
+#[test]
+fn sync_setup_is_the_initial_baseline_for_the_first_event() {
+    use ofw_ui::{Event, Mods, Point};
+    let mut bar = StatusBar::new(BackendStatus::Offline {
+        name: "Core".into(),
+    });
+    bar.set_backend(syncing(812_400));
+    let mut app = App::new(Box::new(bar), Theme::light());
+    app.resize(Size::new(640.0, 48.0), 1.0);
+    let before = app.a11y_snapshot().revision;
+    let effects = app.handle(Event::MouseMove {
+        at: Point::new(1.0, 1.0),
+        mods: Mods::NONE,
+    });
+    assert_quiet(&mut app, &effects);
+    assert_eq!(app.a11y_snapshot().revision, before);
+}
+
+#[test]
+fn sync_behind_a_dialog_stays_quiet_even_after_dismissal() {
+    use ofw_ui::Dialog;
+    use std::any::Any;
+    let mut dlg = Dialog::new(StatusBar::new(syncing(100)), Button::new("OK"));
+    let _ = dlg.open_from(None);
+    let mut app = App::new(Box::new(dlg), Theme::light());
+    let effects = app.update_root(|root, _| {
+        let dlg = (root as &mut dyn Any).downcast_mut::<Dialog>().unwrap();
+        let bar = (dlg.background_mut() as &mut dyn Any)
+            .downcast_mut::<StatusBar>()
+            .unwrap();
+        bar.set_backend(syncing(101));
+    });
+    assert_quiet(&mut app, &effects);
+    let effects = app.update_root(|root, _| {
+        let dlg = (root as &mut dyn Any).downcast_mut::<Dialog>().unwrap();
+        let _ = dlg.close();
+    });
+    assert_quiet(&mut app, &effects);
+}

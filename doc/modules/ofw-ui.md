@@ -676,8 +676,10 @@ chrome widgets.
 - **StatusBar.** `widgets/status_bar.rs` implements a polite `Role::StatusBar` live region on light
   surface tokens. It publishes representable counts as `A11yValue::Int` and falls back to
   `A11yValue::Text` above `i64::MAX`. The sync value and polite announcement both include the
-  unit, as in `Block 812,400 of 870,000`. Only changed heights speak. Several updates before a
-  drain announce the latest pair once. Leaving sync drops pending progress.
+  unit, as in `Block 812,400 of 870,000`. The first snapshot establishes the baseline. The app
+  compares heights on the final publish and sends the latest change once to each channel.
+  A covered status bar updates its baseline silently. Dismissing a modal never replays its
+  progress. Leaving sync drops pending progress.
   A slot names one signer. Only its first entry shows. Its presence group keeps its node when
   other slots move or disappear.
   Presence groups use distinct shapes and words and names capped at 160 scalars. Backend
