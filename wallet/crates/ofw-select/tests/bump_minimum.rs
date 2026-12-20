@@ -46,3 +46,27 @@ fn a_confirmed_top_up_can_rescue_a_short_replacement() {
     assert_eq!(paid.outputs[1].value, 544);
     assert!(paid.outputs[1].is_change);
 }
+
+#[test]
+fn an_original_below_the_stripped_minimum_is_already_invalid() {
+    for frozen in [false, true] {
+        let old = Original {
+            inputs: &[Coin {
+                frozen,
+                ..coin(0, 1_081)
+            }],
+            recipients: &[Recipient {
+                script: Script::Witness(4),
+                ..pay(1_000)
+            }],
+            tx: TxFee {
+                fee: 81,
+                weight: 324,
+            },
+        };
+        for extra in [&[][..], &[coin(1, 1_000)][..]] {
+            let got = rbf(old, &[], extra, rate(1_000), rate(100));
+            assert_eq!(got, Err(BumpError::Selection(Error::TooSmall)));
+        }
+    }
+}

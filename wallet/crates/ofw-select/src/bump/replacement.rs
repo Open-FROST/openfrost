@@ -40,6 +40,7 @@ impl Original<'_> {
         {
             return Err(BumpError::InvalidOriginal);
         }
+        crate::weight::check_minimum(self.inputs.len(), self.tx.weight)?;
         Ok(())
     }
 }

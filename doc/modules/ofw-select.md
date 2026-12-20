@@ -143,7 +143,7 @@ still reports frozen required inputs in their original order.
 rate and an incremental relay rate. Supply each descendant once. Include all original
 inputs and the fee and weight of the full signed transaction. List the original recipients
 in order and omit the wallet's change. The selector infers any P2TR change from the
-balance and checks the original weight.
+balance and checks the original weight and the 65-byte minimum stripped size.
 
 A frozen original input blocks replacement. Required inputs and additional coins must
 have distinct outpoints. The wallet reuses each recipient script at its original index.
