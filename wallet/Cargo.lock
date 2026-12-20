@@ -520,6 +520,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "ofw-select"
+version = "0.1.0"
+
+[[package]]
 name = "ofw-serial"
 version = "0.1.0"
 dependencies = [
