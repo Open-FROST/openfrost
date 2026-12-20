@@ -24,4 +24,27 @@ timeouts before each read, write and flush. This covers WebSocket replies to con
 The driver also checks buffered TLS reads. Any failed operation ends the connection.
 `read` accepts only text and returns the wiping `ofw_nostr::Text` wrapper.
 The frame and message limits both use `ofw_nostr::relay::MAX_FRAME` (129 KiB).
-The WebSocket client bounds each read to 1,024 frames.
+The WebSocket client bounds each message to 1,024 frames, including leading controls.
+
+## One relay
+
+Call `Worker::start` with the endpoint and a fast monotonic clock returning a `Duration`.
+Wait for `Update::Connected` with `recv_timeout`. Use the included `Link` for this connection only.
+Call `Link::send` with a client message and its absolute deadline on that clock.
+A successful enqueue leaves delivery and acceptance open. Use fresh subscription ids.
+Read `Reply` and `Expired` updates in order. The worker sends CLOSE for expired subscriptions.
+It checks timeouts before accepting a reply and skips late or unrelated replies.
+
+Each queue holds 16 items. A full command queue rejects the new request.
+A full output queue ends the worker. Read the terminal error after the buffered updates.
+The session holds at most 64 open subscriptions, count requests and publications in total.
+A malformed reply, conflicting request, missed send deadline or session overflow ends the connection.
+Binary data gives `Error::Binary`. Oversized frames and messages give `Error::TooLarge`.
+Treat outstanding work as unsettled on disconnect.
+
+The worker polls every 25 ms when quiet and after each standalone ping or pong.
+A partial TLS record or WebSocket message has at most two seconds to finish.
+An earlier session deadline shortens that read. A partial read timeout ends the connection.
+Call `request_stop` to signal shutdown. `stop` and drop also join the thread.
+The worker tries a normal close on a usable socket. It abandons an interrupted frame.
+A TCP connect or system trust check already in progress can delay the join.

@@ -5,12 +5,18 @@ use std::{
     cell::Cell,
     io::{self, Read, Write},
     net::{SocketAddr, TcpStream},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
     time::{Duration, Instant},
 };
 
 // Limit each write to one TLS record so partial progress cannot prolong
 // a large socket write indefinitely.
 const WRITE_CHUNK: usize = 16 * 1024;
+const STOP_POLL: Duration = Duration::from_millis(50);
+pub(crate) type Stop = Arc<AtomicBool>;
 
 pub(crate) fn remaining(deadline: Instant) -> io::Result<Duration> {
     deadline
@@ -22,76 +28,125 @@ pub(crate) fn remaining(deadline: Instant) -> io::Result<Duration> {
 pub(crate) struct Tcp {
     socket: TcpStream,
     deadline: Cell<Instant>,
+    idle: Cell<Option<Instant>>,
+    stop: Option<Stop>,
+    closing: Cell<bool>,
 }
 
 impl Tcp {
-    pub(crate) fn open(addr: SocketAddr, deadline: Instant) -> io::Result<Self> {
+    pub(crate) fn open(
+        addr: SocketAddr,
+        deadline: Instant,
+        stop: Option<Stop>,
+    ) -> io::Result<Self> {
         let socket = TcpStream::connect_timeout(&addr, remaining(deadline)?)?;
         socket.set_nodelay(true)?;
         Ok(Self {
             socket,
             deadline: Cell::new(deadline),
+            idle: Cell::new(None),
+            stop,
+            closing: Cell::new(false),
         })
     }
 
-    fn budget(&self) -> io::Result<Duration> {
-        remaining(self.deadline.get())
+    // Slice worker waits so a stop can interrupt a stalled TLS record.
+    // Retry here, before a short wait can reach the framing layers.
+    fn attempt<T>(
+        &self,
+        mut op: impl FnMut(&TcpStream, Duration) -> io::Result<T>,
+    ) -> io::Result<T> {
+        let idle = self.idle.get();
+        let end = idle.unwrap_or(self.deadline.get());
+        loop {
+            let mut wait = remaining(end)?;
+            if let Some(stop) = &self.stop {
+                if idle.is_none() && !self.closing.get() && stop.load(Ordering::Acquire) {
+                    return Err(io::ErrorKind::ConnectionAborted.into());
+                }
+                wait = wait.min(STOP_POLL);
+            }
+            match op(&self.socket, wait) {
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+                    ) =>
+                {
+                    continue
+                }
+                result => return result,
+            }
+        }
     }
 }
 
 impl Read for Tcp {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        self.socket.set_read_timeout(Some(self.budget()?))?;
-        self.socket.read(buf).map_err(timeout)
+        let n = self.attempt(|mut socket, wait| {
+            socket.set_read_timeout(Some(wait))?;
+            socket.read(buf)
+        })?;
+        // An incomplete record must finish within the original deadline.
+        self.idle.set(None);
+        Ok(n)
     }
 }
 
 impl Write for Tcp {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.socket.set_write_timeout(Some(self.budget()?))?;
-        self.socket
-            .write(&buf[..buf.len().min(WRITE_CHUNK)])
-            .map_err(timeout)
+        self.attempt(|mut socket, wait| {
+            socket.set_write_timeout(Some(wait))?;
+            socket.write(&buf[..buf.len().min(WRITE_CHUNK)])
+        })
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        self.socket.set_write_timeout(Some(self.budget()?))?;
-        self.socket.flush().map_err(timeout)?;
-        self.budget().map(|_| ())
+        self.attempt(|mut socket, wait| {
+            socket.set_write_timeout(Some(wait))?;
+            socket.flush()
+        })?;
+        remaining(self.deadline.get()).map(|_| ())
     }
 }
 
-fn timeout(e: io::Error) -> io::Error {
-    if e.kind() == io::ErrorKind::TimedOut {
-        io::ErrorKind::WouldBlock.into()
-    } else {
-        e
-    }
-}
-
-/// Check the same deadline when TLS already holds buffered plaintext.
 pub(crate) struct Wire(pub(crate) TlsStream<Tcp>);
 
 impl Wire {
     pub(crate) fn until(&self, deadline: Instant) {
         self.0.get_ref().deadline.set(deadline);
     }
+
+    pub(crate) fn poll_until(&self, idle: Instant) {
+        self.0.get_ref().idle.set(Some(idle));
+    }
+
+    pub(crate) fn was_idle(&self) -> bool {
+        self.0.get_ref().idle.take().is_some()
+    }
+
+    pub(crate) fn closing(&self) {
+        self.0.get_ref().closing.set(true);
+    }
 }
 
 impl Read for Wire {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        self.0.get_ref().budget()?;
-        self.0.read(buf)
+        remaining(self.0.get_ref().deadline.get())?;
+        let n = self.0.read(buf)?;
+        // TLS may have buffered these bytes during an earlier read.
+        self.0.get_ref().idle.set(None);
+        Ok(n)
     }
 }
 
 impl Write for Wire {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.0.get_ref().budget()?;
+        remaining(self.0.get_ref().deadline.get())?;
         self.0.write(buf)
     }
     fn flush(&mut self) -> io::Result<()> {
-        self.0.get_ref().budget()?;
+        remaining(self.0.get_ref().deadline.get())?;
         self.0.flush()
     }
 }

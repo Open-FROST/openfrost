@@ -31,6 +31,13 @@
 //! client answers the server's close frame, a failed write is ignored, and `read` gives the
 //! close. When the client sends a close frame for a protocol error, a failed write is ignored,
 //! and `read` gives the protocol error.
+//!
+//! [`WebSocket::read_step`] lets the caller service outgoing work after each leading
+//! ping or pong. It shares the frame budget with subsequent reads. It keeps the same
+//! deadline rules. A timeout before its first byte returns `Ok(None)` and permits reuse.
+//! A timeout after any byte, between fragments or during a pong fails the connection.
+//! The two close writes above still leave the socket closed. Callers using a buffered
+//! transport must also enforce a deadline on any partial transport record.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]

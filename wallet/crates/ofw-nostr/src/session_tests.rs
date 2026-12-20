@@ -130,3 +130,20 @@ fn caller_deadlines_expire_once_and_only_unfinished_requests_need_close() {
     assert_eq!(s.eose("b"), Some(true));
     assert!(s.tick(DUE).is_empty());
 }
+
+#[test]
+fn prepared_requests_own_the_frame_and_respect_the_session_bound() {
+    use crate::session::Prepared;
+    let mut session = Session::default();
+    let request = Prepared::new(Client::Req("page", Filter::new(&channel()))).unwrap();
+    let frame = session.send_prepared(request, DUE, 1).unwrap();
+    assert!(frame.starts_with(r#"["REQ","page","#));
+    let count = Prepared::new(Client::Count("other", Filter::new(&channel()))).unwrap();
+    assert_eq!(
+        session.send_prepared(count, DUE, 1).unwrap_err(),
+        Error::Limit
+    );
+    let close = Prepared::new(Client::Close("page")).unwrap();
+    session.send_prepared(close, DUE, 1).unwrap();
+    assert!(session.tick(DUE).is_empty());
+}

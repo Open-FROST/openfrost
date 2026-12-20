@@ -25,6 +25,12 @@ pub enum Error {
     Binary,
     /// A frame or message exceeded the relay limit.
     TooLarge,
+    /// An outgoing request or relay reply failed a session check.
+    Protocol(ofw_nostr::Error),
+    /// A bounded channel filled. A full output channel terminates the worker.
+    Full,
+    /// The worker thread panicked.
+    Worker,
 }
 
 impl fmt::Display for Error {

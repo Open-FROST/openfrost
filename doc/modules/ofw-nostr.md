@@ -135,6 +135,12 @@ as one frame. Call `tick` before delivering frames at the same instant.
 Forward each timeout to the matching read or publication. Send the CLOSE
 frame that comes with a subscription timeout.
 
+For a worker queue, use `Prepared::new` to own the frame and its correlation key.
+Pass it to `Session::send_prepared` with a limit on pending work.
+Live subscriptions count toward the limit. Replacements and closes still work at capacity.
+Use `next_deadline` to bound the wait for a reply.
+The [relay driver](ofw-nostr-net.md) handles these steps.
+
 `receive` accepts one relay frame. It verifies event signatures and checks
 the request id. EOSE ends the wait for stored events. The subscription
 stays open for live events until CLOSE or CLOSED. A new REQ under the same

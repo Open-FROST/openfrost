@@ -49,3 +49,39 @@ pub fn upgrade(tls: &mut ServerTls) {
     let head=format!("HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Accept: {accept}\r\n\r\n");
     tls.write_all(head.as_bytes()).unwrap();
 }
+
+pub fn text(tls: &mut ServerTls, s: &str) {
+    let mut frame = vec![0x81];
+    if s.len() < 126 {
+        frame.push(s.len() as u8);
+    } else {
+        frame.push(126);
+        frame.extend_from_slice(&u16::try_from(s.len()).unwrap().to_be_bytes());
+    }
+    frame.extend_from_slice(s.as_bytes());
+    tls.write_all(&frame).unwrap();
+}
+
+pub fn request(tls: &mut ServerTls, opcode: u8) -> Vec<u8> {
+    let mut head = [0; 2];
+    exact(tls, &mut head);
+    assert_eq!(head[0], 0x80 | opcode);
+    assert_ne!(head[1] & 0x80, 0);
+    let len = match head[1] & 0x7f {
+        127 => panic!("oversized test request"),
+        126 => {
+            let mut size = [0; 2];
+            exact(tls, &mut size);
+            usize::from(u16::from_be_bytes(size))
+        }
+        n => usize::from(n),
+    };
+    let mut mask = [0; 4];
+    exact(tls, &mut mask);
+    let mut data = vec![0; len];
+    exact(tls, &mut data);
+    for (i, b) in data.iter_mut().enumerate() {
+        *b ^= mask[i % mask.len()];
+    }
+    data
+}

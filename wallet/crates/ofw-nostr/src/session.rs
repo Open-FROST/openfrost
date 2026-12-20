@@ -7,6 +7,35 @@ use crate::{
 };
 use std::{collections::BTreeMap, time::Duration};
 
+/// A request for a bounded worker queue. The frame owns its bytes.
+/// No borrowed filter, signing key or channel crosses the queue.
+pub struct Prepared {
+    frame: Text,
+    operation: Operation,
+}
+crate::redact!(Prepared);
+
+enum Operation {
+    Publish(Id),
+    Subscribe(String),
+    Count(String),
+    Close(String),
+}
+
+impl Prepared {
+    /// Encode and validate before copying the bounded correlation key.
+    pub fn new(message: Client<'_>) -> Result<Self> {
+        let frame = message.encode()?;
+        let operation = match message {
+            Client::Event(e) => Operation::Publish(e.id()),
+            Client::Req(id, _) => Operation::Subscribe(id.into()),
+            Client::Count(id, _) => Operation::Count(id.into()),
+            Client::Close(id) => Operation::Close(id.into()),
+        };
+        Ok(Self { frame, operation })
+    }
+}
+
 enum Query {
     Stored(Duration),
     Live,
@@ -35,23 +64,46 @@ impl Session {
     /// Encode and record a request. The absolute deadline covers EOSE, COUNT
     /// or OK. A new REQ with the same id replaces the old subscription.
     pub fn send(&mut self, message: Client<'_>, deadline: Duration) -> Result<Text> {
-        let frame = message.encode()?;
-        match message {
-            Client::Event(e) if !self.pending(&e.id()) => {
-                self.waiting.insert(e.id(), deadline);
+        self.send_prepared(Prepared::new(message)?, deadline, usize::MAX)
+    }
+
+    /// Register a queued frame. At capacity only replacements and closes can succeed.
+    pub fn send_prepared(
+        &mut self,
+        request: Prepared,
+        deadline: Duration,
+        limit: usize,
+    ) -> Result<Text> {
+        use Operation::*;
+        let room = self.queries.len() + self.waiting.len() < limit;
+        match request.operation {
+            Publish(id) if !self.pending(&id) && room => {
+                self.waiting.insert(id, deadline);
             }
-            Client::Req(id, _) if !matches!(self.queries.get(id), Some(Query::Count(_))) => {
-                self.queries.insert(id.into(), Query::Stored(deadline));
+            Subscribe(id)
+                if self.eose(&id).is_some() || (room && !self.queries.contains_key(&id)) =>
+            {
+                self.queries.insert(id, Query::Stored(deadline));
             }
-            Client::Count(id, _) if !self.queries.contains_key(id) => {
-                self.queries.insert(id.into(), Query::Count(deadline));
+            Count(id) if !self.queries.contains_key(&id) && room => {
+                self.queries.insert(id, Query::Count(deadline));
             }
-            Client::Close(id) if self.eose(id).is_some() => {
-                self.queries.remove(id);
+            Close(id) if self.eose(&id).is_some() => {
+                self.queries.remove(&id);
             }
+            _ if !room => return Err(Error::Limit),
             _ => return Err(Error::Unexpected),
         }
-        Ok(frame)
+        Ok(request.frame)
+    }
+
+    /// Bound the next blocking operation by the earliest pending timeout.
+    pub fn next_deadline(&self) -> Option<Duration> {
+        let queries = self.queries.values().filter_map(|query| match query {
+            Query::Count(due) | Query::Stored(due) => Some(*due),
+            Query::Live => None,
+        });
+        queries.chain(self.waiting.values().copied()).min()
     }
 
     /// Whether this subscription has seen EOSE. None for missing ids and counts.

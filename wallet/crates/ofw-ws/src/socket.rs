@@ -17,6 +17,8 @@ pub struct WebSocket<S> {
     limits: Limits,
     /// A close frame went out, so no other message may follow. Pongs are still sent.
     sent_close: bool,
+    /// Leading control frames count even if a step returned between them.
+    leading: usize,
     /// The server's close frame came in, or the connection failed, so nothing more is read.
     closed: bool,
 }
@@ -30,6 +32,7 @@ impl<S: Read + Write> WebSocket<S> {
             stream,
             limits,
             sent_close: false,
+            leading: 0,
             closed: false,
         }
     }
@@ -70,12 +73,31 @@ impl<S: Read + Write> WebSocket<S> {
     /// write of the close frame for a protocol error is ignored too, and `read` gives the
     /// protocol error.
     pub fn read(&mut self) -> Result<Message, WsError> {
+        self.receive(false)?.ok_or(WsError::TooManyFrames)
+    }
+
+    /// Read one message or handle one leading ping or pong and return `Ok(None)`.
+    /// After a fragment, continue through control frames until the message ends.
+    /// Consecutive steps and [`read`](Self::read) share the frame limit until then.
+    ///
+    /// Only a timeout (`TimedOut` or `WouldBlock`) before the first byte of a step
+    /// returns `Ok(None)` and leaves the socket usable. Any later timeout poisons
+    /// the socket, even between fragments or while writing or flushing a pong.
+    /// Close and protocol errors keep the outcomes documented for `read`.
+    /// The same absolute [deadline rules](crate) apply to all I/O.
+    pub fn read_step(&mut self) -> Result<Option<Message>, WsError> {
+        self.receive(true)
+    }
+
+    fn receive(&mut self, step: bool) -> Result<Option<Message>, WsError> {
         if self.closed {
             return Err(WsError::Closed);
         }
-        let message = self.read_message();
-        if let Err(error) = &message {
-            self.fail(error);
+        let message = self.read_message(step);
+        match &message {
+            Err(error) => self.fail(error),
+            Ok(Some(_)) => self.leading = 0,
+            Ok(None) => {}
         }
         message
     }
@@ -125,31 +147,52 @@ impl<S: Read + Write> WebSocket<S> {
 
     /// `read_message` takes frames until a whole message or a close arrives, and fails after
     /// `max_frames` frames with neither.
-    fn read_message(&mut self) -> Result<Message, WsError> {
-        let mut started: Option<(Opcode, Vec<u8>)> = None;
-        for _ in 0..self.limits.max_frames {
-            let header = read_header(&mut self.stream)?;
+    fn read_message(&mut self, step: bool) -> Result<Option<Message>, WsError> {
+        let mut started = None;
+        for _ in self.leading..self.limits.max_frames {
+            let pause = step && started.is_none();
+            let Some(header) = self.header(pause)? else {
+                return Ok(None);
+            };
             let limit = payload_limit(&header, started.as_ref(), self.limits)?;
             let payload = read_payload(&mut self.stream, header.length, limit)?;
             let (kind, mut data) = match header.opcode {
-                // RFC 6455 section 5.5.2 asks for a pong until the server's close arrives, even
-                // after the client's own close.
-                Opcode::Ping => {
-                    self.write(Opcode::Pong, &payload)?;
+                Opcode::Ping | Opcode::Pong => {
+                    if self.control(header.opcode, &payload, pause)? {
+                        return Ok(None);
+                    }
                     continue;
                 }
-                Opcode::Pong => continue,
-                Opcode::Close => return self.receive_close(&payload),
+                Opcode::Close => return self.receive_close(&payload).map(Some),
                 Opcode::Continuation => started.take().ok_or(WsError::BadFragment)?,
                 Opcode::Text | Opcode::Binary => (header.opcode, Vec::new()),
             };
             append(&mut data, payload, self.limits.max_message)?;
             if header.fin {
-                return finish(kind, data);
+                return finish(kind, data).map(Some);
             }
             started = Some((kind, data));
         }
         Err(WsError::TooManyFrames)
+    }
+
+    fn header(&mut self, pause: bool) -> Result<Option<Header>, WsError> {
+        if pause {
+            crate::frame::step_header(&mut self.stream)
+        } else {
+            read_header(&mut self.stream).map(Some)
+        }
+    }
+
+    fn control(&mut self, opcode: Opcode, payload: &[u8], pause: bool) -> Result<bool, WsError> {
+        // RFC 6455 requires pongs even after the client's own close.
+        if opcode == Opcode::Ping {
+            self.write(Opcode::Pong, payload)?;
+        }
+        if pause {
+            self.leading += 1;
+        }
+        Ok(pause && self.leading < self.limits.max_frames)
     }
 
     fn receive_close(&mut self, payload: &[u8]) -> Result<Message, WsError> {

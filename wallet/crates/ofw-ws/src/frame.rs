@@ -217,3 +217,20 @@ pub(crate) fn read_exact<R: Read>(stream: &mut R, buf: &mut [u8]) -> Result<(), 
         _ => WsError::Io(error),
     })
 }
+
+/// Only the very first byte can time out without losing alignment.
+pub(crate) fn step_header<R: Read>(stream: &mut R) -> Result<Option<Header>, WsError> {
+    let mut first = [0];
+    match read_exact(stream, &mut first) {
+        Ok(()) => read_header(&mut first.as_slice().chain(stream)).map(Some),
+        Err(WsError::Io(e))
+            if matches!(
+                e.kind(),
+                io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+            ) =>
+        {
+            Ok(None)
+        }
+        Err(e) => Err(e),
+    }
+}
