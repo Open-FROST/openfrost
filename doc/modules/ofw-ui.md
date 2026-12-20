@@ -870,6 +870,7 @@ chrome widgets.
 - `tests/access_more/serialization.rs` checks optional metadata and string escaping in canonical JSON.
   `tests/sync_republish.rs` checks recovered sync speech on focus changes and newer updates.
 - `widgets/tx_diagram/side_box.rs` bounds the number of width checks for a long script.
+  `widgets/tx_diagram/a11y_identifiers.rs` checks empty cells at a zero paint limit.
   `widgets/tx_diagram/a11y_details.rs` checks that unchanged warnings skip hashing.
   `tests/tx_support/warning_edges.rs` checks warning cells and ink at narrow card widths.
   `tests/tx_support/identifier_edges.rs` checks blanks, hidden breaks, accents and part boundaries.
