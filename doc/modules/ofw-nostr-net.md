@@ -48,3 +48,24 @@ An earlier session deadline shortens that read. A partial read timeout ends the 
 Call `request_stop` to signal shutdown. `stop` and drop also join the thread.
 The worker tries a normal close on a usable socket. It abandons an interrupted frame.
 A TCP connect or system trust check already in progress can delay the join.
+
+## Several relays
+
+`Pool::start` takes up to 16 endpoints, a shared monotonic clock and a fallible random source.
+Use a prompt source such as `ofw_os::random_bytes`. Each call must fill the entire slice.
+The pool serializes draws. Each relay has its own thread, queues and retry timer.
+Use `worker(index)` in endpoint order. Poll with `recv_timeout(Duration::ZERO)` when servicing several workers.
+
+A failed attempt or broken connection gives `Update::Retry` with its cause and delay.
+The retry window starts at 250 ms and doubles to a maximum of 30 seconds.
+Each delay falls in the upper half of its window. A connection lasting 30 seconds resets the window.
+A failed random draw, unsupported platform or full output queue stops that worker.
+On reconnect, use the new link. Resubmit work explicitly. The pool never replays a publication.
+
+The pool emits `Update::Unreachable` once after two seconds without a connection, including time between attempts.
+Keep calling `history::Read::tick` on the read's own clock. It decides when a connecting peer becomes unreachable.
+Call `Read::failed` for a lost connection during a pending query. Later retries cannot complete that query.
+Only apply `Read::connected` to a peer still connecting for that read.
+The pool does not advance history or change a relay's access refusal rules.
+
+`Pool::stop` signals all workers before joining them. Shutdown interrupts retry waits.

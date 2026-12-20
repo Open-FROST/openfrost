@@ -50,6 +50,16 @@ pub enum Update {
     Reply(Relay),
     /// The worker sends any necessary subscription CLOSE itself.
     Expired(Timeout),
+    /// A pool attempt ended. Retire any outstanding work on the previous link.
+    Retry {
+        /// The cause of this disconnect or failed attempt.
+        error: Error,
+        /// Time until the next attempt, including jitter.
+        after: Duration,
+    },
+    /// The pool has had no connection for two seconds. Apply the history
+    /// read's own clock to connecting peers. A lost active query still failed.
+    Unreachable,
 }
 
 pub(crate) struct Control {

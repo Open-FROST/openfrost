@@ -38,7 +38,17 @@ pub(crate) fn run(
     if control.stopped() {
         return Ok(());
     }
-    let connection = result?;
+    drive(result?, clock, control)
+}
+
+pub(crate) fn drive(
+    connection: Connection,
+    clock: &dyn Fn() -> Duration,
+    control: &Control,
+) -> Result<(), Error> {
+    if control.stopped() {
+        return Ok(());
+    }
     let (tx, commands) = mpsc::sync_channel(QUEUE_SIZE);
     control.emit(Update::Connected(Link(tx)))?;
     Pump {

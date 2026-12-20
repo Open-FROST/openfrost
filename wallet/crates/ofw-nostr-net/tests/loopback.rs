@@ -5,5 +5,6 @@
 #[path = "../../ofw-tls/tests/common/mod.rs"]
 mod common;
 mod connection;
+mod pool;
 mod pump;
 mod relay;

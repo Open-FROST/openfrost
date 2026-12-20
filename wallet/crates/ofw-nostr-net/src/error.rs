@@ -31,6 +31,10 @@ pub enum Error {
     Full,
     /// The worker thread panicked.
     Worker,
+    /// A pool exceeded its worker limit.
+    TooManyRelays,
+    /// The caller's random source failed while scheduling a retry.
+    Entropy,
 }
 
 impl fmt::Display for Error {
