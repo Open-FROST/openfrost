@@ -74,7 +74,8 @@ Advance by the returned count and pass the same deadline for the rest of the mes
 reports acceptance by the driver. The caller handles acknowledgments.
 
 `poll` waits for readiness. Interrupts and stale readiness retry against the original deadline.
-In the last millisecond, the port sleeps for up to 100 microseconds after each empty poll.
+In the last millisecond, the port makes one sleep request of up to 100 microseconds after each empty poll.
+If a signal interrupts this sleep, the port checks the original deadline again.
 This limits CPU use and can delay noticing a byte until the next attempt. The descriptor stays
 nonblocking and the port checks the time again before transferring bytes. Scheduling or driver
 work can delay return even for a short transfer.

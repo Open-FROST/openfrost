@@ -158,9 +158,35 @@ fn wait_until(
         if millis == 0 {
             // poll cannot sleep for a fraction of a millisecond. Avoid a tight retry loop.
             let left = deadline.saturating_duration_since(Instant::now());
-            std::thread::sleep(left.min(FINAL_RETRY));
+            pause_once(left, sleep)?;
         }
     }
+}
+
+fn pause_once(
+    left: Duration,
+    sleep: impl FnOnce(&libc::timespec) -> io::Result<()>,
+) -> Result<(), Error> {
+    if left.is_zero() {
+        return Ok(());
+    }
+    let request = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: left.min(FINAL_RETRY).subsec_nanos() as libc::c_long,
+    };
+    match sleep(&request) {
+        // The next poll recomputes the time left, including time spent in signal handlers.
+        Err(e) if e.kind() == io::ErrorKind::Interrupted => Ok(()),
+        result => result.map_err(Error::port),
+    }
+}
+
+fn sleep(request: &libc::timespec) -> io::Result<()> {
+    // SAFETY: request stays live through the call. A null output discards any time left.
+    if unsafe { libc::nanosleep(request, std::ptr::null_mut()) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -206,6 +232,26 @@ mod tests {
             poll.revents = libc::POLLOUT | flag;
             assert!(matches!(ready(&poll), Err(Error::Disconnected)));
         }
+    }
+
+    #[test]
+    fn final_pause_returns_to_the_deadline_after_one_interruption() {
+        let mut calls = 0;
+        pause_once(FINAL_RETRY * 2, |request| {
+            calls += 1;
+            assert_eq!(request.tv_sec, 0);
+            assert_eq!(request.tv_nsec as u128, FINAL_RETRY.as_nanos());
+            Err(io::Error::from_raw_os_error(libc::EINTR))
+        })
+        .unwrap();
+        assert_eq!(calls, 1);
+        let left = FINAL_RETRY / 2;
+        let result = pause_once(left, |request| {
+            assert_eq!(request.tv_nsec as u128, left.as_nanos());
+            Err(io::Error::from_raw_os_error(libc::EINVAL))
+        });
+        assert!(matches!(result, Err(Error::Io(e)) if e.raw_os_error()==Some(libc::EINVAL)));
+        pause_once(Duration::ZERO, |_| panic!("expired")).unwrap();
     }
 
     #[test]
