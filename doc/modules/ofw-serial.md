@@ -62,9 +62,10 @@ It accepts only `N_TTY`. Other disciplines, including `N_NULL`, give `Error::Set
 The port never switches disciplines. `TIOCSETD` can wait indefinitely for output to drain,
 even on a nonblocking descriptor.
 
-Linux can hold echoes outside both terminal queues. The kernel may write saved echoes once
-after open, even for input a previous opener consumed with `ECHO` on. The port still opens
-and resumes output. The framing layer must tolerate leading noise. Frostsnap resynchronizes
+Linux can hold echoes outside both terminal queues. The kernel may write saved echoes after
+open, even for input a previous opener consumed with `ECHO` on, and it promises no limit on
+how many. A setup that fails can also release output that a previous opener stopped. The port
+still opens and resumes output. The framing layer must tolerate leading noise. Frostsnap resynchronizes
 on its magic bytes.
 
 The line uses raw 19,200 baud, eight data bits, no parity and one stop bit. The port disables
@@ -108,7 +109,7 @@ The macOS tests also check CoreFoundation conversion at byte
 boundaries. Pseudo-terminal pairs from `openpty` exercise raw binary data, short reads, exclusive
 open, reopening after drop, idle and expired deadlines, backpressure and peer closure.
 A Linux test stops output and consumes a line with echo on before the next open.
-It accepts one saved echo before the first write and checks that the second write arrives cleanly.
+It accepts saved echoes before the first write and checks that the second write arrives cleanly.
 
 The separate [serial discovery fuzz target](../../wallet-tools/fuzz/fuzz_targets/serial_discovery.rs)
 checks tty names, macOS callout paths, bounded text and hexadecimal identifiers. The `fuzzing`
