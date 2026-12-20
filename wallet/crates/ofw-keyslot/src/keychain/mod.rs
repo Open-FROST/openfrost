@@ -3,6 +3,7 @@
 mod adapter;
 mod cleanup;
 pub use adapter::{DesktopKeystore, Keychain};
+pub(crate) use cleanup::{removed_item, ItemId};
 
 use crate::entropy::{draw_array, Draw, Entropy, EntropyError};
 use crate::format::{FactorEntry, FactorKind, FactorParams};

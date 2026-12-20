@@ -70,7 +70,7 @@ fn step_seven_checks_the_removed_item_and_locks_on_failure() {
             store.replace(env, &mut rng, fresh, old, &ONLY)
         })
         .unwrap_err();
-    assert_eq!(err, ChangeError::Cleanup(CleanupIssue::AliasStillPresent));
+    assert_retirement_reported(err, &items, CleanupIssue::AliasStillPresent);
     assert!(store.is_locked());
     assert_eq!(items.values.len(), 2);
     assert_eq!(
@@ -214,7 +214,7 @@ fn replacement_requires_the_native_adapter_before_staging() {
     missing_retirement_adapter(true);
 }
 
-fn replace_with_listing_fault(
+fn replace_with_fault(
     fault: impl FnOnce(&FakeWorld, &Store),
 ) -> (FakeWorld, Items, Store, Result<SlotId, ChangeError>) {
     let world = FakeWorld::new();
@@ -231,21 +231,17 @@ fn replace_with_listing_fault(
     (world, items, store, result)
 }
 
-fn state_listing_call() -> usize {
-    let (world, _, _, result) = replace_with_listing_fault(|_, _| {});
+fn replacement_call(name: &str) -> usize {
+    let (world, _, _, result) = replace_with_fault(|_, _| {});
     result.unwrap();
-    world
-        .calls()
-        .iter()
-        .position(|op| *op == "root.states")
-        .unwrap()
+    world.calls().iter().position(|op| *op == name).unwrap()
 }
 
 #[test]
 fn failed_state_listing_still_retires_only_the_removed_item() {
-    let at = state_listing_call();
+    let at = replacement_call("root.states");
     let (world, items, store, result) =
-        replace_with_listing_fault(|world, _| world.set_fail_once_at(Some(at)));
+        replace_with_fault(|world, _| world.set_fail_once_at(Some(at)));
     assert!(matches!(
         result,
         Err(ChangeError::Cleanup(CleanupIssue::Io(_)))
@@ -262,8 +258,8 @@ fn failed_state_listing_still_retires_only_the_removed_item() {
 
 #[test]
 fn failed_state_listing_rechecks_ownership_before_retiring_an_item() {
-    let at = state_listing_call();
-    let (world, items, store, result) = replace_with_listing_fault(|world, store| {
+    let at = replacement_call("root.states");
+    let (world, items, store, result) = replace_with_fault(|world, store| {
         world.set_fail_once_at(Some(at));
         world.set_swap_at(Some(crate::fakes::WorldSwap {
             at,
@@ -271,9 +267,30 @@ fn failed_state_listing_rechecks_ownership_before_retiring_an_item() {
             ..Default::default()
         }));
     });
-    assert_eq!(result, Err(ChangeError::Cleanup(CleanupIssue::BelowFloor)));
+    assert_retirement_reported(result.unwrap_err(), &items, CleanupIssue::BelowFloor);
     assert!(store.is_locked());
     assert!(!world.calls().contains(&"floor.raise"));
     assert!(items.deleted.is_empty());
     assert_eq!(items.values.len(), 2);
+}
+
+fn assert_retirement_reported(err: ChangeError, items: &Items, issue: CleanupIssue) {
+    let ChangeError::KeychainPending { cause, .. } = err else {
+        panic!("missing retired keychain identity in {err:?}");
+    };
+    assert_eq!(cause, KeychainPendingCause::Cleanup(issue));
+    assert_eq!(err.keychain_names().unwrap(), items.deposited[0].0);
+}
+
+#[test]
+fn failed_adoption_reports_the_old_item() {
+    let at = replacement_call("states.adopt");
+    let (_, items, store, result) = replace_with_fault(|w, _| w.set_fail_once_at(Some(at)));
+    let err = result.unwrap_err();
+    let ChangeError::KeychainPending { cause, .. } = err else {
+        panic!("{err:?}")
+    };
+    assert_eq!(cause, KeychainPendingCause::Damaged(crate::StateError::Io));
+    assert_eq!(err.keychain_names().unwrap(), items.deposited[0].0);
+    assert!(items.deleted.is_empty() && store.is_locked());
 }

@@ -122,7 +122,8 @@ keyrings reject this kind, and phone enrollment refuses it before any draw or pl
   deposit must leave no new item. The crate drops the secret immediately after the call.
   Before committing, enrollment opens the parsed candidate using a fresh `Keychain::read`.
   A failed read or wrap aborts enrollment. Only a successful deposit qualifies for guarded
-  rollback.
+  rollback. If staging unwinds, the crate attempts guarded rollback, locks the interrupted
+  session and resumes the panic. Once rename starts, a panic leaves every item in place.
 - **Unlock.** The crate lends the adapter a fresh 32-byte `Secret` buffer. The adapter checks
   the binary length before allocating or copying. It fills the buffer only for an exact match.
   It returns the actual length or an error. The crate checks the length before passing the
@@ -141,9 +142,13 @@ keyrings reject this kind, and phone enrollment refuses it before any draw or pl
   sweep native accounts. A failed rollback that cannot confirm deletion returns
   `ChangeError::KeychainRollback` with the public store id, slot id, salt and cleanup error.
   The cause records the staging or write failure, or is absent for a final create floor refusal.
-  For crashes, refused guards, uncertain commits and failed step 7, the caller needs its own
-  record of the names and proof that the item can be retired. Reopening cannot recover those
-  names from a keyring that omits the slot.
+  A guard refusal or uncertain commit after deposit returns `ChangeError::KeychainPending`
+  with the new item's identity and a `KeychainPendingCause`. Its `Damaged` and `Cleanup`
+  cases instead name the old item when adoption failed or step 7 could not verify retirement.
+  Both errors expose the account and tag through `ChangeError::keychain_names()`.
+  Resolve the commit and check ownership across copies before deleting any item.
+  For crashes or panics, the adapter needs its own record. Reopening cannot recover names
+  from a keyring that omits the slot.
 - **Platform boundary.** The caller implements `Keychain` for the unlock service
   `org.openfrost.wallet.unlock`. Only the new factor secret may cross outward at deposit.
   The adapter releases any platform buffers promptly. The crate makes no OS keychain calls.
@@ -299,7 +304,9 @@ keyrings reject this kind, and phone enrollment refuses it before any draw or pl
   same re-checks and deletes nothing if a keyring appeared (`ChangeError::StoreExists`) or can't be
   read. A `create` that fails with `ChangeError::Damaged` or `ChangeError::Cleanup` committed the
   new store although it returns no handle, so the caller opens the store instead of creating again.
-- **Errors and locking.** The crate deletes state or a platform key by name only when the
+- **Errors and locking.** The errors below describe the underlying failures. When a native
+  item needs recovery, `KeychainPending` carries the same cause and locking rules.
+  The crate deletes state or a platform key by name only when the
   authenticated keyring this session holds still matches `<root>/keyring` byte for byte (still
   absent for `create`) and, for an open desktop store, the floor is readable and not above its
   generation. One guard, `verify_owner` (`commit.rs`), checks both before the leftover erase in
@@ -658,7 +665,8 @@ Later phases extend this foundation without changing format 1.
   rereads, combined password slots, add, replace and remove. They check that an uncertain
   rename preserves the item. Two roots share an adapter and floor in the pending enrollment
   test. Other tests check deletion by exact name, refusal without an adapter, failed rollback,
-  and buffer wipes during a panic in the draw, deposit or read.
+  recovery names for both new and retired items, and guarded rollback during unwinding.
+  A panic during rename leaves both items intact.
 - Platform tests cover root syncs after `start` and rollback, failed renames and absent-alias
   deletion. They also cover `DirRoot` exclusive locking and non-file `keyring.tmp` removal
   (directories with files and Unix sockets).
@@ -674,6 +682,7 @@ Later phases extend this foundation without changing format 1.
   both at `Root`, `Keystore`, `Keychain` and `VersionFloor`. The mixed desktop test checks one
   deposit per enrollment across create and replace, then reopens the new slot. It scans the
   serialized entries and all names passed to deposit, read, delete and the presence check.
+  SHA-256 and HMAC state stay in wiping guards and finalize directly into `Secret` buffers.
   Secrets checked include passwords, master keys, state keys, sender keys and IKM, slot-set
   keys, recipient keys, factor outputs, binding
   answers, slot seeds, slot private keys, wrap ephemeral IKM and derived HPKE ephemeral private

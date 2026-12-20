@@ -12,7 +12,7 @@ use crate::store::{FloorCheckError, Store};
 /// Artifacts created during an in-progress change, deleted on any pre-rename failure.
 #[derive(Default)]
 pub(crate) struct Created {
-    pub(crate) new_keychain: Option<(StoreId, crate::SlotId, crate::Salt)>,
+    pub(crate) new_keychain: Option<crate::keychain::ItemId>,
     pub(crate) new_factor_aliases: Vec<String>,
     pub(crate) new_binding_alias: Option<String>,
     pub(crate) new_state_dir: Option<String>,
@@ -33,7 +33,7 @@ impl Created {
             operation(env, owner.as_deref_mut(), &mut created)
         }));
         match result {
-            Ok(result) => result,
+            Ok(result) => result.map_err(|err| err.with_pending_item(created.new_keychain)),
             Err(payload) => {
                 if !created.rollback_disarmed {
                     let _ = catch_unwind(AssertUnwindSafe(|| {
@@ -199,7 +199,7 @@ fn keyring_unchanged(env: &mut Env<'_>, previous_keyring: Option<&[u8]>) -> bool
 pub(crate) fn finish_rekey_step_seven(
     store: &mut Store,
     env: &mut Env<'_>,
-    retired: Option<&crate::KeychainNames>,
+    retired: &mut Option<crate::keychain::ItemId>,
 ) -> Result<(), ChangeError> {
     let first_err = match run_cleanup_deletions(store, env, retired) {
         PlanStep::Abort(err) => {

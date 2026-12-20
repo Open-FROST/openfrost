@@ -1,18 +1,20 @@
 //! Wallet copies share a service. Only an explicit removal identifies a native item to retire.
 
-use super::{keychain_names, KeychainNames};
-use crate::{CleanupError, FactorKind, KeyError, Keyring, Keystore, SlotId};
+use super::KeychainNames;
+use crate::{CleanupError, FactorKind, KeyError, Keyring, Keystore, Salt, SlotId, StoreId};
+
+pub(crate) type ItemId = (StoreId, SlotId, Salt);
+
+pub(crate) fn removed_item(kr: &Keyring, id: SlotId) -> Option<ItemId> {
+    let slot = kr.slots().iter().find(|slot| slot.id == id)?;
+    let entry = slot
+        .entries
+        .iter()
+        .find(|entry| entry.kind == FactorKind::Keychain)?;
+    Some((kr.header().store_id, id, entry.salt))
+}
 
 impl KeychainNames {
-    pub(crate) fn removed(kr: &Keyring, id: SlotId) -> Option<Self> {
-        let slot = kr.slots().iter().find(|slot| slot.id == id)?;
-        let entry = slot
-            .entries
-            .iter()
-            .find(|entry| entry.kind == FactorKind::Keychain)?;
-        Some(keychain_names(kr.header().store_id, id, entry.salt))
-    }
-
     pub(crate) fn delete_verified(&self, keys: &mut dyn Keystore) -> Result<(), CleanupError> {
         let adapter = keys
             .keychain()

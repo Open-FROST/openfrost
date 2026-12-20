@@ -32,7 +32,8 @@ mod wipe;
 mod wrap;
 
 pub use change::{
-    ChangeCause, ChangeError, CleanupIssue, NewFactor, NewSlot, Rekey, SlotConfigError,
+    ChangeCause, ChangeError, CleanupIssue, KeychainPendingCause, NewFactor, NewSlot, Rekey,
+    SlotConfigError,
 };
 pub use cleanup::CleanupError;
 pub use derive::{bind_message, factor_message, BIND_MESSAGE_LEN, FACTOR_MESSAGE_LEN};

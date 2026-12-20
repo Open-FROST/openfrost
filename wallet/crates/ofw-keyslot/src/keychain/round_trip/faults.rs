@@ -165,7 +165,8 @@ fn keychain_uncertain_rename_preserves_the_item_but_wipes_both_buffers() {
             Store::create(e, &mut rng, Platform::Desktop, &ONLY)
         })
         .unwrap_err();
-    assert!(matches!(err, ChangeError::Uncertain(_)));
+    let cause = super::pending::assert_deposit_reported(err, &items);
+    assert!(matches!(cause, KeychainPendingCause::Uncertain(_)));
     assert!(items.deleted.is_empty());
     assert_eq!(items.values.len(), 1);
     assert_wiped(1);

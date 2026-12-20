@@ -47,7 +47,7 @@ mod tests_step7;
 mod tests_unreadable;
 mod types;
 
-pub use error::{ChangeCause, ChangeError, CleanupIssue, SlotConfigError};
+pub use error::{ChangeCause, ChangeError, CleanupIssue, KeychainPendingCause, SlotConfigError};
 pub use types::{NewFactor, NewSlot, Rekey};
 
 use enroll::validate_new_slot;
@@ -73,7 +73,8 @@ impl Store {
     ///
     /// [`ChangeError::Damaged`] and [`ChangeError::Cleanup`] come after the commit, so the new
     /// store exists on disk although no handle returns. After [`ChangeError::Uncertain`] it may
-    /// exist. The caller then runs [`crate::start`], opens the store with [`Store::open`] when a
+    /// exist. [`ChangeError::KeychainPending`] names a new item left after a guard refusal
+    /// or an uncertain commit. The caller then runs [`crate::start`], opens the store with [`Store::open`] when a
     /// keyring exists, and creates again only on an empty root, because a second `create` refuses
     /// with [`ChangeError::StoreExists`].
     pub fn create(
@@ -238,8 +239,8 @@ impl Store {
         &self,
         env: &mut Env<'_>,
         exclude: Option<SlotId>,
-    ) -> Result<Option<crate::KeychainNames>, ChangeError> {
-        let retired = exclude.and_then(|id| crate::KeychainNames::removed(self.keyring(), id));
+    ) -> Result<Option<crate::keychain::ItemId>, ChangeError> {
+        let retired = exclude.and_then(|id| crate::keychain::removed_item(self.keyring(), id));
         if retired.is_some() && env.keystore.keychain().is_none() {
             let cause = ChangeCause::Keystore(crate::KeyError::Unavailable);
             return Err(ChangeError::NotCommitted(cause));
@@ -256,7 +257,7 @@ impl Store {
         enroll_new: Option<&NewSlot<'_>>,
     ) -> Result<Option<SlotId>, ChangeError> {
         self.require_on_disk(env)?;
-        let retired = self.retired_item(env, exclude)?;
+        let mut retired = self.retired_item(env, exclude)?;
         let (_, parsed, slot_set, new_mk, state_key, new_id) = self.stage_and_commit(
             env,
             |store, env, created| {
@@ -266,11 +267,12 @@ impl Store {
         )?;
         if let Err(err) = env.states.adopt(next_gen, &state_key) {
             self.lock();
-            return Err(ChangeError::Damaged(err));
+            return Err(ChangeError::Damaged(err).with_pending_item(retired));
         }
         drop(state_key);
         self.replace_state(parsed, slot_set, Some(new_mk));
-        finish_rekey_step_seven(self, env, retired.as_ref())?;
+        finish_rekey_step_seven(self, env, &mut retired)
+            .map_err(|err| err.with_pending_item(retired))?;
         // Step 7 swept and verified every leftover the open's cleanup may have left behind.
         self.set_cleanup_issue(None);
         Ok(new_id)

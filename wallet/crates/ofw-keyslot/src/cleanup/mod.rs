@@ -106,7 +106,7 @@ impl Store {
         self.require_disk_for_cleanup(env)?;
         env.root.sync_keyring().map_err(CleanupError::Sync)?;
         env.root.sync_root().map_err(CleanupError::Sync)?;
-        let delete_err = match run_cleanup_deletions(self, env, None) {
+        let delete_err = match run_cleanup_deletions(self, env, &mut None) {
             PlanStep::Abort(err) => {
                 self.lock();
                 return Err(err);
@@ -182,11 +182,11 @@ pub(crate) fn list_cleanup_plan(
 pub(crate) fn run_cleanup_deletions(
     store: &Store,
     env: &mut Env<'_>,
-    retired: Option<&crate::KeychainNames>,
+    retired: &mut Option<crate::keychain::ItemId>,
 ) -> PlanStep {
     // The authenticated old slot identifies the retired item even if listing states fails.
     let plan = list_cleanup_plan(store.keyring(), env);
-    if let (Err(err), None) = (&plan, retired) {
+    if let (Err(err), None) = (&plan, *retired) {
         return PlanStep::Done(Some(*err));
     }
     match store.check_desktop_floor(env) {
@@ -200,9 +200,10 @@ pub(crate) fn run_cleanup_deletions(
         Err(err) => return PlanStep::Abort(CleanupError::Io(err)),
     }
     let mut issue = plan.map_or_else(Some, |plan| apply_and_verify_plan(env, &plan));
-    if let Some(names) = retired {
-        if let Err(err) = names.delete_verified(env.keystore) {
-            record_err(&mut issue, err);
+    if let Some((id, slot, salt)) = *retired {
+        match crate::keychain_names(id, slot, salt).delete_verified(env.keystore) {
+            Ok(()) => *retired = None,
+            Err(err) => record_err(&mut issue, err),
         }
     }
     PlanStep::Done(issue)

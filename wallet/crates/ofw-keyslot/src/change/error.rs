@@ -1,5 +1,8 @@
 //! This module defines error types for store changes and enrollment.
 
+mod pending;
+pub use pending::KeychainPendingCause;
+
 use core::fmt;
 
 use crate::entropy::EntropyError;
@@ -187,6 +190,19 @@ pub enum ChangeError {
         /// The staging or write failure, or `None` for a refused final creation floor check.
         cause: Option<ChangeCause>,
     },
+    /// A guard refused deletion, the commit is uncertain or the old item may remain.
+    /// Use [`ChangeError::keychain_names`] for recovery. Resolve ownership and commit
+    /// state before deleting anything. The item may still open a live store.
+    KeychainPending {
+        /// The item's store.
+        store: crate::StoreId,
+        /// The item's slot.
+        slot: crate::SlotId,
+        /// The factor salt for that slot.
+        salt: crate::Salt,
+        /// Why the item needs attention and whether it belongs to the old slot.
+        cause: KeychainPendingCause,
+    },
     /// Reading `keyring` failed before the commit, or in the rollback after a failed
     /// `replace_keyring` whose read-back still showed the old keyring. The change couldn't check
     /// that this session still owns the store, so it left all artifacts in place and locked
@@ -200,7 +216,7 @@ pub enum ChangeError {
     Damaged(StateError),
     /// The new keyring committed and switched in memory, while step 7 cleanup or raising the floor
     /// failed and the session locked. The next unlock retries state, phone keys and floor.
-    /// The caller handles any remaining native item using the old slot's public names.
+    /// An unconfirmed native retirement gives [`ChangeError::KeychainPending`] instead.
     Cleanup(CleanupIssue),
 }
 
@@ -221,10 +237,10 @@ impl fmt::Display for ChangeError {
             Self::InvalidSlot(err) => return err.fmt(f),
             Self::NotCommitted(cause) => return write!(f, "change did not commit, {cause}"),
             Self::KeychainRollback { issue, .. } => {
-                return write!(
-                    f,
-                    "change did not commit, keychain rollback failed, {issue}"
-                )
+                return write!(f, "no commit, keychain rollback failed, {issue}")
+            }
+            Self::KeychainPending { cause, .. } => {
+                return write!(f, "keychain item pending, {cause}")
             }
             Self::KeyringUnreadable(err) => {
                 return write!(f, "the keyring on disk can't be read, {err}")

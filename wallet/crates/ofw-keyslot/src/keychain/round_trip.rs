@@ -3,8 +3,8 @@ use crate::keychain::fake::{watch_drops, Items};
 use crate::keys::KEY_LEN;
 use crate::{
     keychain_names, ChangeCause, ChangeError, Draw, EntropyError, FactorKind, FactorParams,
-    FormatError, Inputs, KeyError, Keyring, MissingFloor, NewFactor, NewSlot, OpenError, Password,
-    Platform, SlotConfigError, Store, HEADER_LEN,
+    FormatError, Inputs, KeyError, KeychainPendingCause, Keyring, MissingFloor, NewFactor, NewSlot,
+    OpenError, Password, Platform, SlotConfigError, Store, HEADER_LEN,
 };
 use ofw_secret::{watch, Secret};
 
@@ -235,4 +235,5 @@ fn fail_draw(rng: &mut ScriptedEntropy, draw: Draw) {
 mod cleanup;
 mod entropy;
 mod faults;
+mod pending;
 mod rollback;
