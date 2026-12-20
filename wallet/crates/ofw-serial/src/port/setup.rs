@@ -124,8 +124,6 @@ fn raw_mode(fd: RawFd) -> Result<(), Error> {
     // Changing IXON can restart output. Discard the previous session's bytes first.
     // SAFETY: the port owns fd and TCOFLUSH discards queued output.
     check(|| unsafe { libc::tcflush(fd, libc::TCOFLUSH) })?;
-    #[cfg(target_os = "linux")]
-    linux::restart(fd)?;
     // SAFETY: fd is live and settings stays initialized through the synchronous call.
     check(|| unsafe { libc::tcsetattr(fd, libc::TCSANOW, &settings) })?;
     // A driver can report success after applying only part of the request.

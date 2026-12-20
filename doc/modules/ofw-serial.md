@@ -56,12 +56,15 @@ On drop, including after a setup error, the port requests release of exclusivity
 `Port::release_failures()` counts failed releases across the process. Another open descriptor
 can keep the device exclusive after a failure.
 
-On Linux the port checks the active line discipline before changing the terminal. It returns
-`Error::SettingsRejected` if the discipline differs from `N_TTY`.
-Linux keeps pending echoes outside both terminal queues. The port disables echo while it keeps the old flow control.
-After flushing output, it switches to `N_NULL` and back to `N_TTY` to discard those echoes.
-It checks the restored discipline before changing flow control. A failed switch or check stops the open.
-If restoration fails, another open descriptor can keep the terminal in `N_NULL`.
+On Linux the port reads the active line discipline with `TIOCGETD` before changing the terminal.
+It accepts only `N_TTY`. Other disciplines, including `N_NULL`, give `Error::SettingsRejected`.
+The port never switches disciplines. `TIOCSETD` can wait indefinitely for output to drain,
+even on a nonblocking descriptor.
+
+Linux can hold echoes outside both terminal queues. The kernel may write saved echoes once
+after open, even for input a previous opener consumed with `ECHO` on. The port still opens
+and resumes output. The framing layer must tolerate leading noise. Frostsnap resynchronizes
+on its magic bytes.
 
 The line uses raw 19,200 baud, eight data bits, no parity and one stop bit. The port disables
 software and hardware flow control and hangup on close. It clears input, output and local
@@ -99,7 +102,8 @@ checks distinct sorted paths. The test retries an invalidated scan up to twice.
 The macOS tests also check CoreFoundation conversion at byte
 boundaries. Pseudo-terminal pairs from `openpty` exercise raw binary data, short reads, exclusive
 open, reopening after drop, idle and expired deadlines, backpressure and peer closure.
-A Linux test stops output and queues a terminal echo before opening the port.
+A Linux test stops output and consumes a line with echo on before the next open.
+It accepts one saved echo before the first write and checks that the second write arrives cleanly.
 
 The separate [serial discovery fuzz target](../../wallet-tools/fuzz/fuzz_targets/serial_discovery.rs)
 checks tty names, macOS callout paths, bounded text and hexadecimal identifiers. The `fuzzing`

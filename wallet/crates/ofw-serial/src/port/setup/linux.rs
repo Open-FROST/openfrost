@@ -1,21 +1,23 @@
-//! Linux keeps pending echoes in the line discipline, outside both terminal queues.
+//! Query the Linux line discipline without switching it. A switch can wait
+//! indefinitely for the transmitter to drain even on a nonblocking descriptor.
 #[cfg(target_os = "linux")]
 use super::{attributes, check, RawFd};
 use crate::Error;
 
-// These are the Linux UAPI line numbers in linux/tty.h.
+// Linux UAPI line numbers come from linux/tty.h.
 const N_TTY: libc::c_int = 0;
-const N_NULL: libc::c_int = 27;
 
 #[cfg(target_os = "linux")]
 pub(super) fn check_discipline(fd: RawFd) -> Result<(), Error> {
-    let mut line: libc::c_int = -1;
-    // SAFETY: fd is live and TIOCGETD writes one int into line.
-    check(|| unsafe { libc::ioctl(fd, libc::TIOCGETD as _, &mut line as *mut libc::c_int) })?;
-    require_n_tty(line)
+    require_n_tty(|line| {
+        // SAFETY: fd is live and TIOCGETD writes one int into line.
+        check(|| unsafe { libc::ioctl(fd, libc::TIOCGETD as _, line as *mut libc::c_int) })
+    })
 }
 
-fn require_n_tty(line: libc::c_int) -> Result<(), Error> {
+fn require_n_tty(read: impl FnOnce(&mut libc::c_int) -> Result<(), Error>) -> Result<(), Error> {
+    let mut line = -1;
+    read(&mut line)?;
     // Raw flags cannot turn a packet discipline such as SLIP into a byte stream.
     if line != N_TTY {
         return Err(Error::SettingsRejected);
@@ -25,8 +27,8 @@ fn require_n_tty(line: libc::c_int) -> Result<(), Error> {
 
 #[cfg(target_os = "linux")]
 pub(super) fn silence(fd: RawFd, mut old: libc::termios) -> Result<(), Error> {
-    // Clearing IXON can release pending echoes. Keep flow control in place until
-    // the old discipline is gone. Its replacement must start with echo disabled.
+    // Stop new echoes before flushing the driver queue. Disabling IXON
+    // before the flush can restart stopped output.
     let echo = libc::ECHO | libc::ECHONL;
     if old.c_lflag & echo != 0 {
         old.c_lflag &= !echo;
@@ -39,57 +41,33 @@ pub(super) fn silence(fd: RawFd, mut old: libc::termios) -> Result<(), Error> {
     Ok(())
 }
 
-#[cfg(target_os = "linux")]
-pub(super) fn restart(fd: RawFd) -> Result<(), Error> {
-    reset_echoes(|line| {
-        // SAFETY: the port owns fd and TIOCSETD reads one initialized integer.
-        check(|| unsafe { libc::ioctl(fd, libc::TIOCSETD as _, &line as *const libc::c_int) })
-    })?;
-    check_discipline(fd)
-}
-
-fn reset_echoes(mut select: impl FnMut(libc::c_int) -> Result<(), Error>) -> Result<(), Error> {
-    // Selecting N_TTY twice keeps the old buffer. N_NULL discards the old
-    // discipline without interpreting incoming bytes as a different protocol.
-    select(N_NULL)?;
-    select(N_TTY)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn pending_echoes_require_a_fresh_linux_line_discipline() {
-        let mut changes = Vec::new();
-        reset_echoes(|line| {
-            changes.push(line);
+    fn the_linux_discipline_check_only_needs_a_read() {
+        require_n_tty(|line| {
+            *line = N_TTY;
             Ok(())
         })
         .unwrap();
-        assert_eq!(changes, [N_NULL, N_TTY]);
-        for failed in [N_NULL, N_TTY] {
-            changes.clear();
-            let result = reset_echoes(|line| {
-                changes.push(line);
-                if line == failed {
-                    Err(Error::SettingsRejected)
-                } else {
-                    Ok(())
-                }
-            });
-            assert!(matches!(result, Err(Error::SettingsRejected)));
-            assert_eq!(changes.last(), Some(&failed));
-        }
+        let failed = require_n_tty(|_| Err(Error::Disconnected));
+        assert!(matches!(failed, Err(Error::Disconnected)));
+        let missing = require_n_tty(|_| Ok(()));
+        assert!(matches!(missing, Err(Error::SettingsRejected)));
     }
 
     #[test]
     fn incompatible_linux_line_discipline_is_rejected() {
         const N_SLIP: libc::c_int = 1;
-        assert!(matches!(
-            require_n_tty(N_SLIP),
-            Err(Error::SettingsRejected)
-        ));
-        require_n_tty(0).unwrap();
+        const N_NULL: libc::c_int = 27;
+        for discipline in [N_SLIP, N_NULL] {
+            let result = require_n_tty(|line| {
+                *line = discipline;
+                Ok(())
+            });
+            assert!(matches!(result, Err(Error::SettingsRejected)));
+        }
     }
 }
