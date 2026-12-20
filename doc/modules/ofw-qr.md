@@ -43,7 +43,7 @@ fountain-coded multipart streams (BCR-2024-001).
   `Xoshiro256::next_int` and `RandomSampler::select` clamp the `2^-54` float edge case where
   division rounds to `1.0`. This SHA-256 seed belongs to the wire format and is no source of
   randomness.
-- **Decoder checks (`decoder.rs`, `parse.rs`).** `UrDecoder::receive` checks each part in strict
+- **Decoder checks (`decoder.rs`, `part.rs`, `parse.rs`).** `UrDecoder::receive` checks each part in strict
   order before heavier work runs.
   1. It refuses inputs longer than `MAX_PART_LEN` (4,296 bytes) with `UrError::TooLong`.
   2. It refuses non-ASCII bytes or inputs lacking a case-insensitive `ur:` prefix with
@@ -83,6 +83,13 @@ fountain-coded multipart streams (BCR-2024-001).
   `UrDecoder::reset` clears the decoder for the following scan. Repeating the previous `seqNum`
   returns current progress without running the part chooser. `UrDecoder::has_active` tells a
   scanner whether a multipart message still exists after a standalone completion or an error.
+- **Routing concurrent scans.** `UrPart::parse` runs the same validation once, before a
+  caller selects a decoder. It returns a complete standalone message or a validated
+  `UrFragment`. Its `key()` groups parts by type, sequence length, message length and checksum.
+  Feed fragments to the matching decoder with `UrDecoder::receive_fragment`. It rejects a
+  different key or fragment width without advancing the switch count. `mixed_store_len()`
+  reports retained mixed equations, which can grow before a new fragment is solved.
+  The checksum is a routing hint. Callers still validate the completed message.
 - **Duplicate replies.** `UrMessage::fingerprint` hashes the lowercase UR type, a zero byte and
   the decoded payload with SHA-256. A scanner can recognize a repeated reply across different
   fragment sizes without retaining its payload. The caller still validates the exchange.
@@ -311,7 +318,8 @@ buffers. Each buffer wipes its allocation when it drops, including on unwind.
   case folding, foreign-part rejection and changed fragment lengths. They also check distinct
   8-part switching, repeated or alternating static foreign parts, forged and valid `1-1`
   multiparts and single-part scans leaving multipart state intact. `ur_scanning.rs` checks
-  `has_active()` and verifies that fingerprints include both type and payload. Further tests check
+  `has_active()` and verifies that fingerprints include both type and payload. `ur_routing.rs`
+  checks part validation, stream keys, width mismatches and mixed counts. Further tests check
   strict error precedence, non-canonical CBOR, bad padding, bad checksums and `Debug` redaction.
 - **Scan unit and integration tests (`src/scan/*.rs`, `tests/scan_*.rs`, `tests/common_qr/mod.rs`).**
   A unit test checks all four full-frame buffers for wipe guards. Other tests check

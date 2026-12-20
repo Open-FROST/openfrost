@@ -85,6 +85,7 @@ mod encoder;
 mod fountain_decoder;
 mod fountain_encoder;
 mod parse;
+mod part;
 mod sampler;
 mod xoshiro256;
 
@@ -99,6 +100,7 @@ mod tests_ur_vectors;
 
 pub use decoder::UrDecoder;
 pub use encoder::UrEncoder;
+pub use part::{StreamKey, UrFragment, UrPart};
 
 use std::fmt;
 
