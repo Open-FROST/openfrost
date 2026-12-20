@@ -22,7 +22,7 @@ fn keychain_failed_secret_draw_has_no_external_effects() {
 }
 
 #[test]
-fn keychain_deposit_error_never_deletes_a_preexisting_item() {
+fn keychain_write_refusal_skips_read_and_delete() {
     let _checks = watch_drops();
     let mut items = Items {
         fail_write: true,
@@ -36,6 +36,38 @@ fn keychain_deposit_error_never_deletes_a_preexisting_item() {
     );
     assert_eq!(items.deposited.len(), 1);
     assert!(items.reads.is_empty() && items.deleted.is_empty());
+    assert_wiped(1);
+}
+
+#[test]
+fn keychain_deposit_collision_preserves_the_original_item() {
+    let _checks = watch_drops();
+    let (_, mut items, _) = setup();
+    let names = items.deposited[0].0.clone();
+    assert!(items.values[names.account()].as_bytes() == MATERIAL);
+    items.reads.clear();
+    items.deposited.clear();
+    let world = FakeWorld::new();
+    let mut rng = ScriptedEntropy::new();
+    let err = items
+        .run(&world, |e| {
+            Store::create(e, &mut rng, Platform::Desktop, &ONLY)
+        })
+        .unwrap_err();
+    let cause = ChangeCause::Keystore(KeyError::Unavailable);
+    assert_eq!(err, ChangeError::NotCommitted(cause));
+    let (_, attempted) = rng
+        .drawn()
+        .iter()
+        .find(|(d, _)| *d == Draw::KeychainSecret)
+        .unwrap();
+    assert!(attempted.as_bytes() != MATERIAL);
+    assert_eq!(items.deposited.len(), 1);
+    assert_eq!(items.deposited[0].0, names);
+    assert!(items.reads.is_empty() && items.deleted.is_empty());
+    assert_eq!(items.values.len(), 1);
+    assert!(items.values[names.account()].as_bytes() == MATERIAL);
+    assert!(world.0.borrow().durable_keyring.is_none());
     assert_wiped(1);
 }
 
