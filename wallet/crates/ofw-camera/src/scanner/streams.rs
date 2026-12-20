@@ -245,3 +245,24 @@ fn failed_reassembly_preserves_the_last_winner() {
         }
     }
 }
+
+#[test]
+fn a_nonconsecutive_repeat_can_supply_a_new_equation() {
+    let mut scanner = Scanner::new();
+    let mut source = animation(1, 100);
+    let parts: Vec<_> = (1..=11).map(|_| source.next_part()).collect();
+    for seq in [8, 11, 5] {
+        assert!(scanner.receive_frame(&[&parts[seq - 1]]).is_none());
+    }
+    assert_eq!(scanner.streams[0].decoder.mixed_store_len(), 3);
+    let original = scanner.streams[0].key;
+    assert!(feed(&mut scanner, &mut animation(2, SHORT)).is_none());
+    // Repeating part 5 changes nothing. With the intervening equations,
+    // part 8 now reduces to a fourth equation and refreshes this stream.
+    assert!(scanner.receive_frame(&[&parts[4]]).is_none());
+    assert_eq!(scanner.streams[0].key, original);
+    assert!(scanner.receive_frame(&[&parts[7]]).is_none());
+    assert_eq!(scanner.streams[1].key, original);
+    assert_eq!(scanner.streams[1].decoder.mixed_store_len(), 4);
+    assert_eq!(scanner.streams[1].fragments.fragments_known, 0);
+}

@@ -51,8 +51,9 @@ reassembly removes only the affected decoder.
 
 The scanner holds at most four unfinished animations (`MAX_STREAMS`). Before starting a
 fifth it drops the stream that made progress least recently. A solved fragment or an increase
-in stored mixed equations counts as progress. Repeated sightings leave the eviction order
-unchanged. Four other streams can displace a reply between useful parts. Each decoder keeps
+in stored mixed equations counts as progress. A repeat leaves the eviction order unchanged
+unless it makes progress. After intervening parts, it can reduce to a new equation.
+Four other streams can displace a reply between useful parts. Each decoder keeps
 the [ofw-qr limits](ofw-qr.md#ur-codes-srcur) of 1,024 fragments and up to 4,096 mixed
 equations. At most four such stores exist at once. Standalone replies use no decoder slot.
 

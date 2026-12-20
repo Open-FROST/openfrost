@@ -57,7 +57,7 @@ struct Stream {
 /// in reader order. The other decoders can still finish on later frames.
 #[derive(Default)]
 pub struct Scanner {
-    // Oldest progress first. A repeated sighting cannot postpone eviction.
+    // Oldest progress first. A repeat can contribute a new mixed equation.
     streams: Vec<Stream>,
     // Keep only keys, oldest sighting first. These never occupy a decoder slot.
     completed: Vec<Completed>,
