@@ -62,12 +62,10 @@ impl TextField {
         let text_x = bounds.x + PAD_X - self.scroll_x;
         let (cells, _) = measure_cells(font, &safe, self.last_font_pt);
         let mut char_bounds = Vec::with_capacity(cells.len());
-        let clip = super::paint::content_clip(bounds);
         let mut base = Rect::ZERO;
         for (x, w) in cells {
             if w > 0.0 {
-                let cell = Rect::new(text_x + x, text_y, w, line_h);
-                base = cell.intersect(clip).unwrap_or(Rect::ZERO);
+                base = Rect::new(text_x + x, text_y, w, line_h);
             }
             char_bounds.push(base);
         }

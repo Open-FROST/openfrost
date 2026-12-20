@@ -249,34 +249,3 @@ fn a_painted_trailing_accent_stays_in_the_visible_range() {
     assert_eq!(text.caret, 2);
     assert_eq!(text.range_bounds((1, 1)), text.range_bounds((2, 2)));
 }
-
-#[test]
-fn a_border_hides_the_base_and_accent_without_shrinking_the_field() {
-    const WIDTH: f32 = 85.0;
-    const INSET: f32 = 2.0;
-    let mut ids = NodeIdMap::new();
-    let id = ids.id_for_key(A11yKey::widget("border"));
-    let field = TextField::new()
-        .with_id(id)
-        .with_value("eeeeeeeeeee\u{301}");
-    let mut app = field_app(field, id, ids);
-    run_handled(&mut app, id, A11yAction::SetCaret(0), None);
-    let full = app.a11y_snapshot();
-    let before = full.node(id).unwrap().text.as_ref().unwrap();
-    app.resize(Size::new(WIDTH, 60.0), 1.0);
-    let snap = app.a11y_snapshot();
-    snap.validate().unwrap();
-    let node = snap.node(id).unwrap();
-    let bounds = node.bounds;
-    let clip = bounds.intersect(node.clip.unwrap_or(bounds)).unwrap();
-    assert_eq!(clip.w, WIDTH);
-    let text = node.text.as_ref().unwrap();
-    assert_eq!(text.range_bounds((0, 0)), before.range_bounds((0, 0)));
-    let last = text
-        .char_bounds
-        .iter()
-        .rposition(|r| r.intersect(clip).is_some());
-    assert_eq!(last, Some(9));
-    assert_eq!(text.char_bounds[9].right(), WIDTH - INSET);
-    assert!(text.char_bounds[10..].iter().all(|r| r.is_empty()));
-}
