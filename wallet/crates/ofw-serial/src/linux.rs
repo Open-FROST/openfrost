@@ -1,12 +1,10 @@
 //! Resolve tty links under sysfs. Each port can disappear between any two reads.
 
-use super::{text, Error, PortInfo, MAX_ENTRIES, MAX_PARENTS, MAX_TEXT};
+use super::fields::sysfs::{attribute, tty_name, usb_id, HEX_DIGITS};
+use super::{Error, PortInfo, MAX_ENTRIES, MAX_PARENTS, MAX_TEXT};
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::Path;
-
-const HEX_DIGITS: usize = 4;
-const MAX_INDEX_DIGITS: usize = 10;
 
 pub(super) fn list(sys: &Path) -> Result<Vec<PortInfo>, Error> {
     let root = fs::canonicalize(sys).map_err(Error::Io)?;
@@ -26,17 +24,6 @@ pub(super) fn list(sys: &Path) -> Result<Vec<PortInfo>, Error> {
         }
     }
     Ok(ports)
-}
-
-pub(super) fn tty_name(name: &str) -> Option<&str> {
-    let index = name
-        .strip_prefix("ttyACM")
-        .or_else(|| name.strip_prefix("ttyUSB"))?;
-    if !(1..=MAX_INDEX_DIGITS).contains(&index.len()) || !index.bytes().all(|b| b.is_ascii_digit())
-    {
-        return None;
-    }
-    Some(name)
 }
 
 fn inspect(root: &Path, tty_entry: &Path, tty: &str) -> Option<PortInfo> {
@@ -71,19 +58,4 @@ fn read(dir: &Path, field: &str, limit: usize) -> Option<String> {
         .read_to_end(&mut raw)
         .ok()?;
     attribute(&raw, limit).map(str::to_owned)
-}
-
-pub(super) fn attribute(bytes: &[u8], limit: usize) -> Option<&str> {
-    let raw = bytes.strip_suffix(b"\n").unwrap_or(bytes);
-    if raw.len() > limit {
-        return None;
-    }
-    text(std::str::from_utf8(raw).ok()?)
-}
-
-pub(super) fn usb_id(value: &str) -> Option<u16> {
-    if value.len() != HEX_DIGITS || !value.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return None;
-    }
-    u16::from_str_radix(value, 16).ok()
 }

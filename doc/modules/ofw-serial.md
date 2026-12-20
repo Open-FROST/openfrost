@@ -1,0 +1,67 @@
+# ofw-serial
+
+[`ofw-serial`](../../wallet/crates/ofw-serial/) discovers USB serial ports and transfers bytes on
+macOS and Linux. The caller supplies message framing, signer identification and the protocol.
+This crate has one dependency, the wallet's pinned `libc`.
+
+## Finding a signer
+
+`list_ports()` returns a path-sorted snapshot with one `PortInfo` per USB callout path. Each
+entry has a `path`, `vendor_id` and `product_id`. The `serial_number` and `product_name` fields
+are optional. A missing or invalid USB id skips that device. Missing or malformed descriptive
+text leaves the corresponding optional field empty.
+
+`list_signer_ports()` keeps entries where `PortInfo::is_known_signer()` recognizes the pair of
+USB ids. The initial table contains Frostsnap's `0x303a` vendor and `0x1001` product. A product
+name alone never selects a port. A device can claim any of these values. The wallet still needs
+to establish the signer's identity after opening it.
+
+- On macOS the crate matches IOKit's `IOSerialBSDClient` services and reads `IOCalloutDevice`.
+  It accepts a single `/dev/cu.*` component with a nonempty suffix. It walks the service plane
+  to the first `IOUSBHostDevice` or `IOUSBDevice` ancestor. There it reads `idVendor`,
+  `idProduct`, `USB Serial Number` and `USB Product Name`. It checks CoreFoundation types
+  before conversion. The matching call consumes the dictionary. Each other owned object has a
+  guard that releases it on every return path.
+- On Linux the crate scans `/sys/class/tty` for `ttyACM` or `ttyUSB` followed by one to ten
+  decimal digits. It follows the `device` link and walks toward the sysfs root, looking for the
+  nearest USB device. It reads four hex digits from each id attribute and optional text from
+  `product` and `serial`. The device node uses the same tty name under `/dev`.
+- A scan accepts at most 4,096 registry clients or tty directory entries and walks at most 32
+  levels per device. A longer listing returns `Error::ScanLimit`. Descriptor strings and macOS
+  callout paths must fit 255 UTF-8 bytes and contain no control characters. A sysfs read allows
+  one trailing line feed and one extra byte to detect overflow. Truncated fields are discarded.
+
+## Opening and transferring bytes
+
+`open(path)` takes an absolute terminal path and returns a `Port`. The system opens it
+nonblocking with `O_NOCTTY`, `O_CLOEXEC` and `O_NOFOLLOW`. An advisory lock also protects
+against a second wallet open on terminals that accept `TIOCEXCL` without enforcing it.
+Exclusive access does not revoke handles another process already holds. The port releases
+`TIOCEXCL` and closes its descriptor on drop, including on a setup error after locking.
+
+The line uses raw 19,200 baud, eight data bits, no parity and one stop bit. The port disables
+software and hardware flow control and hangup on close. It requests DTR and RTS together once
+for CDC-ACM. Terminals that lack this modem control operation can still carry bytes.
+
+`Port::read(&mut buffer, deadline)` and `Port::write(bytes, deadline)` take an absolute
+`std::time::Instant` and return the number of bytes transferred in one chunk. Empty slices
+return zero immediately. A read fits in the supplied slice. A write can accept a prefix.
+Advance by the returned count and pass the same deadline for the rest of the message. A write
+reports acceptance by the driver. The caller handles acknowledgments.
+
+`poll` waits for readiness. Interrupts and stale readiness retry against the original deadline.
+The descriptor stays nonblocking and the port checks the time again before transferring bytes.
+An expired nonempty operation returns `Error::Timeout`. A missing device, hangup or EOF gives
+`Error::Disconnected`. Other errors distinguish a busy device, an invalid path, a nonterminal,
+an IOKit registry failure or an underlying I/O error. The OS scheduler can delay any return.
+
+## Tests
+
+Synthetic sysfs trees and typed property maps exercise discovery on both hosts. A native scan
+checks distinct sorted paths. The macOS tests also check CoreFoundation conversion at byte
+boundaries. Pseudo-terminal pairs from `openpty` exercise raw binary data, short reads, exclusive
+open, reopening after drop, idle and expired deadlines, backpressure and peer closure.
+
+The separate [serial discovery fuzz target](../../wallet-tools/fuzz/fuzz_targets/serial_discovery.rs)
+checks tty names, macOS callout paths, bounded text and hexadecimal identifiers. The `fuzzing`
+feature exposes these parsers without doing any device I/O.

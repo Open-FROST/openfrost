@@ -1,4 +1,4 @@
-use crate::PortInfo;
+use crate::{fields::callout, PortInfo};
 use std::collections::BTreeMap;
 
 pub(super) const CALLOUT: &str = "IOCalloutDevice";
@@ -26,14 +26,6 @@ fn string<'a>(props: &'a Properties, key: &str) -> Option<&'a str> {
         Property::Text(s) => super::text(s),
         _ => None,
     }
-}
-
-pub(super) fn callout(value: &str) -> Option<&str> {
-    let suffix = super::text(value)?.strip_prefix("/dev/cu.")?;
-    if suffix.is_empty() || suffix.contains('/') {
-        return None;
-    }
-    Some(value)
 }
 
 pub(super) fn parse(props: &Properties) -> Option<PortInfo> {

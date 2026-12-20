@@ -112,7 +112,9 @@ and the tree schema.
 - **2, watch-only.** Phase 2 shows real signet data from Bitcoin Core or Electrum, with the
   wallet's storage key in the keychain.
 - **3, signers.** Phase 3 connects Frostsnap devices over USB and phone signers by QR, with
-  keygen, the Signers view and a restore from devices.
+  keygen, the Signers view and a restore from devices. [`ofw-serial`](modules/ofw-serial.md)
+  discovers candidate USB ports and carries bytes on macOS and Linux. The wallet still needs
+  Frostsnap framing and the signer protocol.
 - **4, send.** Phase 4 builds, signs and broadcasts transactions, with coin control, PSBTs,
   labels, RBF and CPFP.
 - **5, remote.** Phase 5 finishes the animated QR codes and wallet-side files for offline

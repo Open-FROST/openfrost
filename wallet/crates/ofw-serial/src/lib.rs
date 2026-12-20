@@ -30,6 +30,18 @@ mod properties;
 mod discovery_tests;
 
 mod error;
+mod fields;
+
+/// Access to the same string parsers on both hosts for the separate fuzz workspace.
+#[cfg(feature = "fuzzing")]
+#[doc(hidden)]
+pub mod fuzzing {
+    pub use super::fields::{
+        callout,
+        sysfs::{attribute, tty_name, usb_id},
+    };
+}
+
 mod port;
 mod signer;
 pub use error::Error;
