@@ -1,0 +1,132 @@
+//! BIP 141 weight accounting for BIP 341 key-path spends.
+
+use crate::{add_money, money, Error, Recipient, Script, MAX_MONEY};
+
+pub(crate) const WU_PER_BYTE: u64 = 4;
+const VBYTES_PER_KVB: u128 = 1_000;
+const VERSION_AND_LOCKTIME_BYTES: u64 = 8;
+const MARKER_AND_FLAG_WEIGHT: u64 = 2;
+const SMALL_COUNT_BYTES: u64 = 1;
+const COUNT_FIELDS: u64 = 2;
+const STRIPPED_INPUT_BYTES: u64 = 41;
+const DEFAULT_SIGNATURE_BYTES: u64 = 64;
+const WITNESS_COUNT_AND_LENGTH: u64 = 2;
+const AMOUNT_BYTES: u64 = 8;
+pub(crate) const P2TR_SCRIPT_BYTES: u64 = 34;
+
+/// Version, locktime, two one-byte counts, SegWit marker and flag.
+pub const TX_OVERHEAD_WEIGHT: u64 = (VERSION_AND_LOCKTIME_BYTES + COUNT_FIELDS * SMALL_COUNT_BYTES)
+    * WU_PER_BYTE
+    + MARKER_AND_FLAG_WEIGHT;
+/// An outpoint, empty scriptSig, sequence and one default-sighash signature.
+pub const KEY_PATH_INPUT_WEIGHT: u64 =
+    STRIPPED_INPUT_BYTES * WU_PER_BYTE + WITNESS_COUNT_AND_LENGTH + DEFAULT_SIGNATURE_BYTES;
+/// Amount, one-byte length and 34-byte scriptPubKey.
+pub const P2TR_OUTPUT_WEIGHT: u64 =
+    (AMOUNT_BYTES + SMALL_COUNT_BYTES + P2TR_SCRIPT_BYTES) * WU_PER_BYTE;
+
+/// A positive integer rate in satoshis per 1,000 virtual bytes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FeeRate(u64);
+
+impl FeeRate {
+    /// Uses the same rate range as the wallet's fee estimates.
+    pub fn from_sat_per_kvb(rate: u64) -> Result<Self, Error> {
+        if !(1..=MAX_MONEY).contains(&rate) {
+            return Err(Error::InvalidFeeRate);
+        }
+        Ok(Self(rate))
+    }
+
+    /// Returns satoshis per 1,000 virtual bytes.
+    pub const fn sat_per_kvb(self) -> u64 {
+        self.0
+    }
+
+    /// Rounds weight up to whole virtual bytes, then rounds the fee up to whole satoshis.
+    pub fn fee_for_weight(self, weight: u64) -> Result<u64, Error> {
+        let vbytes = weight.div_ceil(WU_PER_BYTE);
+        let product = u128::from(vbytes)
+            .checked_mul(self.0.into())
+            .ok_or(Error::Overflow)?;
+        let fee = product.div_ceil(VBYTES_PER_KVB);
+        money(u64::try_from(fee).map_err(|_| Error::Overflow)?)
+    }
+}
+
+// CompactSize prefixes the value with a tag for the three wider encodings.
+fn compact_size(value: u64) -> u64 {
+    match value {
+        0..=0xfc => SMALL_COUNT_BYTES,
+        0xfd..=0xffff => 3,
+        0x1_0000..=0xffff_ffff => 5,
+        _ => 9,
+    }
+}
+
+/// Weight of a serialized output including its amount and CompactSize script length.
+pub fn output_weight(script: Script) -> Result<u64, Error> {
+    let len = script.byte_len();
+    len.checked_add(compact_size(len))
+        .and_then(|size| size.checked_add(AMOUNT_BYTES))
+        .and_then(|size| size.checked_mul(WU_PER_BYTE))
+        .ok_or(Error::Overflow)
+}
+
+fn extra_count_weight(count: u64) -> Result<u64, Error> {
+    compact_size(count)
+        .checked_sub(SMALL_COUNT_BYTES)
+        .and_then(|bytes| bytes.checked_mul(WU_PER_BYTE))
+        .ok_or(Error::Overflow)
+}
+
+/// Total weight with the stated input count, recipients and optional P2TR change.
+/// Includes extra CompactSize bytes for large input and output counts.
+pub fn transaction_weight(
+    inputs: u64,
+    recipients: &[Recipient],
+    change: bool,
+) -> Result<u64, Error> {
+    Payments::new(recipients)?.weight(inputs, change)
+}
+
+// Sum output weights once. Subset search only changes the input count and change bit.
+pub(crate) struct Payments {
+    count: u64,
+    outputs: u64,
+}
+
+impl Payments {
+    pub(crate) fn new(recipients: &[Recipient]) -> Result<Self, Error> {
+        let count = u64::try_from(recipients.len()).map_err(|_| Error::Overflow)?;
+        let mut amount = 0;
+        let mut outputs = 0_u64;
+        for recipient in recipients {
+            amount = add_money(amount, money(recipient.value)?)?;
+            outputs = outputs
+                .checked_add(output_weight(recipient.script)?)
+                .ok_or(Error::Overflow)?;
+        }
+        Ok(Self { count, outputs })
+    }
+
+    pub(crate) fn weight(&self, inputs: u64, change: bool) -> Result<u64, Error> {
+        let count = self
+            .count
+            .checked_add(u64::from(change))
+            .ok_or(Error::Overflow)?;
+        let parts = [
+            TX_OVERHEAD_WEIGHT,
+            extra_count_weight(inputs)?,
+            extra_count_weight(count)?,
+            inputs
+                .checked_mul(KEY_PATH_INPUT_WEIGHT)
+                .ok_or(Error::Overflow)?,
+            self.outputs,
+            if change { P2TR_OUTPUT_WEIGHT } else { 0 },
+        ];
+        parts.into_iter().try_fold(0_u64, |sum, part| {
+            sum.checked_add(part).ok_or(Error::Overflow)
+        })
+    }
+}

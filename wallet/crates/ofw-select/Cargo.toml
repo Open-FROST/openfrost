@@ -1,0 +1,7 @@
+[package]
+name = "ofw-select"
+description = "Selects coins and estimates fees for key-path Taproot payments"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
