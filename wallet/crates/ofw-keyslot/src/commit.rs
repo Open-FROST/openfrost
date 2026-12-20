@@ -1,5 +1,7 @@
 //! Atomic keyring commit, pre-rename rollback and post-commit deletion checks.
 
+mod recovery;
+
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 
 use crate::change::{ChangeCause, ChangeError, CleanupIssue};
@@ -43,29 +45,13 @@ impl Created {
         match result {
             Ok(result) => result.map_err(|err| err.with_pending_item(created.new_keychain)),
             Err(payload) => {
-                created.recover(env, owner.as_deref());
-                if let Some(store) = owner {
+                // The ownership guard needs only the public keyring and floor.
+                if let Some(store) = owner.as_deref_mut() {
                     store.lock();
                 }
+                created.recover(env, owner.as_deref());
                 resume_unwind(payload)
             }
-        }
-    }
-
-    fn recover(&mut self, env: &mut Env<'_>, owner: Option<&Store>) {
-        if matches!(self.recovery, Recovery::All) {
-            let rollback = catch_unwind(AssertUnwindSafe(|| self.rollback(env, owner, None)));
-            // A returned error includes guard refusals. Only a panic permits another attempt.
-            if rollback.is_ok() {
-                return;
-            }
-        }
-        if matches!(self.recovery, Recovery::NativeOnly) && self.new_keychain.is_some() {
-            // Cleanup may have run arbitrary platform code since the last ownership check.
-            let _ = catch_unwind(AssertUnwindSafe(|| {
-                verify_owner(env, owner)?;
-                self.delete_native(env, None)
-            }));
         }
     }
 

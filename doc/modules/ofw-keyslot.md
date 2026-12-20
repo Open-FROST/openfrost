@@ -122,10 +122,11 @@ keyrings reject this kind, and phone enrollment refuses it before any draw or pl
   deposit must leave no new item. The crate drops the secret immediately after the call.
   Before committing, enrollment opens the parsed candidate using a fresh `Keychain::read`.
   A failed read or wrap aborts enrollment. Only a successful deposit qualifies for guarded
-  rollback. If staging unwinds, the crate attempts guarded rollback, locks the interrupted
-  session and resumes the panic. If rollback itself panics, the crate checks ownership again.
+  rollback. If staging unwinds, the crate locks the interrupted session before guarded rollback.
+  A returned rollback error ends recovery. If rollback itself panics, the crate checks ownership again.
   If that check passes, the crate makes one more attempt to delete a pending native item and verify its absence.
   It never repeats file or alias cleanup. A failed or panicking retry leaves recovery to the adapter.
+  The crate resumes the original panic even if dropping a secondary panic payload also panics.
   The crate disables rollback before rename. Only a failed rename with an unchanged keyring on read-back permits rollback again.
 - **Unlock.** The crate lends the adapter a fresh 32-byte `Secret` buffer. The adapter checks
   the binary length before allocating or copying. It fills the buffer only for an exact match.

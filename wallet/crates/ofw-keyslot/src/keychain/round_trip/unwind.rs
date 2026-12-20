@@ -16,7 +16,7 @@ fn assert_panic<T>(outcome: std::thread::Result<T>, message: &str) {
 
 fn interrupted_replace(
     expected: &str,
-    inject: impl FnOnce(&FakeWorld, &Store, &mut Items),
+    inject: impl FnOnce(&FakeWorld, &mut Store, &mut Items),
 ) -> (FakeWorld, Items) {
     let world = FakeWorld::new();
     let mut rng = ScriptedEntropy::new();
@@ -32,7 +32,7 @@ fn interrupted_replace(
         .unwrap();
     world.clear_calls();
     world.0.borrow_mut().panic_sync_root = true;
-    inject(&world, &store, &mut items);
+    inject(&world, &mut store, &mut items);
     let result = catch_unwind(AssertUnwindSafe(|| {
         items.run(&world, |e| store.replace(e, &mut rng, fresh, old, &ONLY))
     }));
@@ -167,4 +167,60 @@ fn a_panicking_native_retry_cannot_replace_the_first_panic() {
     });
     assert_eq!(items.deleted, [items.deposited[1].0.clone()]);
     assert_eq!(items.values.len(), 2);
+}
+
+struct BadDrop;
+
+impl Drop for BadDrop {
+    fn drop(&mut self) {
+        panic!("secondary panic payload dropped");
+    }
+}
+
+#[test]
+fn a_panicking_payload_cannot_preempt_the_native_retry() {
+    let (world, items) = interrupted_replace("read unwound", |w, _, i| {
+        w.0.borrow_mut().panic_sync_root = false;
+        i.panic_read = true;
+        i.before_delete = Some(Box::new(|| std::panic::panic_any(BadDrop)));
+    });
+    let new = &items.deposited[1].0;
+    assert_eq!(items.deleted, [new.clone(), new.clone()]);
+    assert!(!items.values.contains_key(new.account()));
+    assert!(world
+        .calls()
+        .ends_with(&["floor.read", "root.read_keyring"]));
+}
+
+#[test]
+fn a_panicking_retry_payload_cannot_replace_the_first_panic() {
+    let (_, items) = interrupted_replace("read unwound", |_, _, i| {
+        i.panic_read = true;
+        i.before_delete = Some(Box::new(|| std::panic::panic_any(BadDrop)));
+    });
+    assert_eq!(items.deleted, [items.deposited[1].0.clone()]);
+    assert_eq!(items.values.len(), 2);
+}
+
+#[test]
+fn recovery_sees_wiped_secrets_and_stops_on_a_returned_error() {
+    use std::{cell::Cell, rc::Rc};
+    let wiped = Rc::new(Cell::new(false));
+    let observed = wiped.clone();
+    let (_, items) = interrupted_replace("read unwound", |w, s, i| {
+        w.0.borrow_mut().panic_sync_root = false;
+        let hooks = s.record_secret_drops();
+        i.panic_read = true;
+        i.fail_delete = true;
+        i.before_delete = Some(Box::new(move || {
+            observed.set(hooks.iter().all(|hook| {
+                let snap = hook.lock().unwrap();
+                snap.as_ref()
+                    .is_some_and(|drop| drop.len == 0 && drop.bytes.iter().all(|&b| b == 0))
+            }));
+        }));
+    });
+    assert_eq!(items.deleted, [items.deposited[1].0.clone()]);
+    assert_eq!(items.values.len(), 2);
+    assert!(wiped.get());
 }
