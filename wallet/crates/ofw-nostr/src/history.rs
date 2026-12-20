@@ -29,7 +29,7 @@ pub enum Fault {
     Timeout,
     /// Wrong kind or channel.
     Filter,
-    /// An event exceeded the requested upper timestamp.
+    /// An event exceeded the page bound or came after an older event.
     Newer,
     /// Page or retained batch too large.
     Limit,

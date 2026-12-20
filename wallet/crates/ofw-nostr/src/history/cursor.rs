@@ -135,7 +135,7 @@ impl Cursor {
             .ok_or(Fault::Limit)?;
         self.received += 1;
         let time = event.draft().created_at;
-        if until.is_some_and(|end| time > end) {
+        if until.is_some_and(|end| time > end) || self.oldest.is_some_and(|last| time > last) {
             return Err(Fault::Newer);
         }
         channel.check_envelope(event).map_err(|_| Fault::Filter)?;
@@ -149,7 +149,7 @@ impl Cursor {
             self.oldest = Some(time);
             self.ids.clear();
         }
-        if self.oldest == Some(time) && !self.ids.contains(&id) {
+        if !self.ids.contains(&id) {
             if self.ids.len() >= MAX_EVENTS {
                 return Err(Fault::Limit);
             }

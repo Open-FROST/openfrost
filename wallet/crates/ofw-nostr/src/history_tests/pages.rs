@@ -210,3 +210,28 @@ fn retained_json_stays_within_32_mib_across_relays() {
     assert_eq!(batch.events().count(), max);
     assert!(!batch.complete());
 }
+
+#[test]
+fn page_order_rejects_ascending_history_even_with_a_full_peer() {
+    let c = channel();
+    let mut s = Script::new(&c);
+    s.connect(1);
+    s.end(1);
+    s.connect(0);
+    s.event(0, &signed(4, 1, "old"));
+    s.event(0, &signed(4, 1000, "reject"));
+    assert_eq!(s.read.status(0), Some(Status::Failed(Fault::Newer)));
+    assert!(!s.finish().complete());
+}
+
+#[test]
+fn page_order_checks_the_previous_event_even_below_until() {
+    let c = channel();
+    let mut s = Script::new(&c);
+    s.connect(0);
+    s.event(0, &signed(4, 10, ""));
+    s.end(0);
+    s.event(0, &signed(4, 5, ""));
+    s.event(0, &signed(4, 6, ""));
+    assert_eq!(s.read.status(0), Some(Status::Failed(Fault::Newer)));
+}
