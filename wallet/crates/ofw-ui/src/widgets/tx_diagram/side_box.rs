@@ -90,36 +90,89 @@ fn fit_ends(font: &Font<'_>, text: &mut String, len: usize, pt: f32, width: f32)
         text.clear();
         return (0, 0);
     }
-    if layout_line(font, text, pt).width <= width {
+    // The prefix fitter stops at the first overflow, even for a very long script.
+    let mut best = ellipsize(font, text, pt, width);
+    if best == *text {
         return (len, 0);
     }
-    let chars: Vec<_> = text.chars().collect();
-    *text = ellipsize(font, text, pt, width);
-    let mut ends = (text.chars().count().saturating_sub(1), 0);
-    for keep in MIN_END_CHARS..len.div_ceil(2) {
-        let (candidate, kept) = joined_ends(font, &chars, keep);
+    let mut ends = (best.chars().count().saturating_sub(1), 0);
+    search_ends(len, |keep| {
+        let (candidate, kept) = joined_ends(font, text, keep);
         if layout_line(font, &candidate, pt).width > width {
-            break;
+            return false;
         }
-        *text = candidate;
+        best = candidate;
         ends = kept;
-    }
+        true
+    });
+    *text = best;
     ends
+}
+
+/// Double until a candidate overflows, then bisect. A narrow box only needs
+/// short candidates, regardless of the length of the omitted middle.
+fn search_ends(len: usize, mut fits: impl FnMut(usize) -> bool) {
+    let mut low = MIN_END_CHARS;
+    let mut high = len.div_ceil(2);
+    let mut probe = low;
+    while probe < high && fits(probe) {
+        low = probe + 1;
+        probe *= 2;
+    }
+    high = high.min(probe);
+    while low < high {
+        let mid = low + (high - low) / 2;
+        if fits(mid) {
+            low = mid + 1;
+        } else {
+            high = mid;
+        }
+    }
 }
 
 /// A mark belongs to its base, never to the inserted ellipsis. Move both cuts
 /// past zero-advance marks and keep the resulting source lengths separately.
-fn joined_ends(font: &Font<'_>, chars: &[char], keep: usize) -> (String, (usize, usize)) {
-    let after_marks = |i: usize| {
-        let marks = chars[i..]
-            .iter()
-            .take_while(|&&c| font.advance(font.glyph(c)) == 0.0);
-        i + marks.count()
-    };
-    let head = after_marks(keep);
-    let tail = after_marks(chars.len() - keep);
-    let mut text: String = chars[..head].iter().collect();
+fn joined_ends(font: &Font<'_>, raw: &str, keep: usize) -> (String, (usize, usize)) {
+    #[cfg(test)]
+    tests::CHECKS.set(tests::CHECKS.get() + 1);
+    let mark = |c| font.advance(font.glyph(c)) == 0.0;
+    let mut chars = raw.chars();
+    let mut text: String = chars.by_ref().take(keep).collect();
+    text.extend(chars.take_while(|&c| mark(c)));
+    let head = text.chars().count();
+    let tail = raw
+        .char_indices()
+        .nth_back(keep - 1)
+        .map_or("", |(i, _)| &raw[i..]);
+    let tail = tail.trim_start_matches(mark);
     text.push('…');
-    text.extend(&chars[tail..]);
-    (text, (head, chars.len() - tail))
+    text.push_str(tail);
+    (text, (head, tail.chars().count()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Fonts, Theme};
+
+    thread_local! {
+        pub(super) static CHECKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    #[test]
+    fn long_script_needs_only_logarithmic_fit_checks() {
+        const WIDTH: f32 = 8192.0;
+        let fonts = Fonts::bundled();
+        let font = fonts.for_style(TextStyle::Small);
+        let pt = Theme::light().font_size(TextStyle::Small);
+        let len = super::super::model::MAX_SCRIPT_CHARS;
+        let mut text = "a".repeat(len);
+        CHECKS.set(0);
+        let (head, tail) = fit_ends(font, &mut text, len, pt, WIDTH);
+        let checks = CHECKS.get();
+        assert!(checks <= 2 * len.ilog2() as usize, "{checks} fit checks");
+        assert_eq!(head, tail);
+        assert!(layout_line(font, &text, pt).width <= WIDTH);
+        assert!(layout_line(font, &format!("a{text}a"), pt).width > WIDTH);
+    }
 }
