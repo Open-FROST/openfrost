@@ -41,7 +41,7 @@ impl std::error::Error for SlotConfigError {}
 pub enum ChangeCause {
     /// Drawing randomness from [`crate::Entropy`] failed.
     Entropy(EntropyError),
-    /// The phone hardware keystore failed.
+    /// A platform factor or hardware key operation failed.
     Keystore(KeyError),
     /// A root filesystem operation failed before the rename.
     Io(IoError),

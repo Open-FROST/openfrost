@@ -1,5 +1,8 @@
 //! Native desktop keychain factors and their public item names.
 
+mod adapter;
+pub use adapter::{DesktopKeystore, Keychain};
+
 use crate::entropy::{draw_array, Draw, Entropy, EntropyError};
 use crate::format::{FactorEntry, FactorKind, FactorParams};
 use crate::keys::{FactorOutput, Salt, SlotId, StoreId, KEY_LEN};
@@ -70,5 +73,9 @@ pub fn derive_keychain_output(secret: Secret) -> Result<FactorOutput, KeyError> 
     Ok(FactorOutput::from_secret(secret))
 }
 
+#[cfg(test)]
+pub(crate) mod fake;
+#[cfg(test)]
+mod round_trip;
 #[cfg(test)]
 mod tests;

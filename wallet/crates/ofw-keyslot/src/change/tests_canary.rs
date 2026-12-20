@@ -7,6 +7,8 @@
 //! and cannot be recomputed here without writing HPKE ourselves, so those internal intermediates
 //! are outside this boundary canary.
 
+mod keychain;
+
 use hmac::{Hmac, Mac};
 use hpke::kem::{DhP256HkdfSha256, Kem};
 use hpke::Serializable;

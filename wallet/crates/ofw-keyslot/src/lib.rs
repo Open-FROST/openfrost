@@ -1,8 +1,7 @@
 //! Keyslots that seal one master key to every slot of factors, for the wallet and the phone signer.
 //!
-//! This crate implements design 24 without security keys, Touch ID or OS keychain adapters. Those
-//! factors are parsed and checked when they appear in format 1 keyrings, and refused when opened
-//! or enrolled in this build.
+//! Desktop keychain factors use a caller-supplied [`Keychain`]. This build parses security keys
+//! and Touch ID in format 1 keyrings but cannot enroll or open those two kinds.
 
 #![cfg_attr(not(test), forbid(unsafe_code))]
 #![cfg_attr(test, deny(unsafe_code))]
@@ -48,7 +47,10 @@ pub use format::{
     PINNED_ARGON2_LANES, PINNED_ARGON2_MEMORY_KIB, PINNED_ARGON2_PASSES, STATIC_HEADER_LEN,
     TRANSPORT_NFC, TRANSPORT_USB, WRAP_CT_LEN,
 };
-pub use keychain::{derive_keychain_output, enroll_keychain, keychain_names, KeychainNames};
+pub use keychain::{
+    derive_keychain_output, enroll_keychain, keychain_names, DesktopKeystore, Keychain,
+    KeychainNames,
+};
 pub use keys::{
     BindingAnswer, BindingId, FactorOutput, MasterKey, Salt, SlotId, StateKey, StoreId,
 };

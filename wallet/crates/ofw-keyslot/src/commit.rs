@@ -10,6 +10,7 @@ use crate::store::{FloorCheckError, Store};
 /// Artifacts created during an in-progress change, deleted on any pre-rename failure.
 #[derive(Default)]
 pub(crate) struct Created {
+    pub(crate) new_keychain: Option<crate::KeychainNames>,
     pub(crate) new_factor_aliases: Vec<String>,
     pub(crate) new_binding_alias: Option<String>,
     pub(crate) new_state_dir: Option<String>,
@@ -49,6 +50,11 @@ impl Created {
         }
         if let Some(alias) = self.new_binding_alias.take() {
             let _ = env.keystore.delete(&alias);
+        }
+        if let Some(names) = self.new_keychain.take() {
+            if let Some(adapter) = env.keystore.keychain() {
+                let _ = adapter.delete(&names);
+            }
         }
         for alias in self.new_factor_aliases.drain(..) {
             let _ = env.keystore.delete(&alias);
