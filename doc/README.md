@@ -67,6 +67,9 @@ These notes record the design work beyond Signer Protocol v1.
 - [design/wallet-accessibility.md](design/wallet-accessibility.md) is the wallet's accessibility
   design, with requirements, the accessibility tree API, the macOS and Linux bridges, signer
   prompts and tests.
+- [design/focus-and-reveal.md](design/focus-and-reveal.md) is the `ofw-ui` focus and reveal
+  design, with the ordered overlay focus rules, popup settlement, truncated-label details view,
+  VoiceOver behaviour, tests and build plan.
 
 ## Contributors
 

@@ -91,7 +91,9 @@ earlier implementation.
 OpenFROST Wallet is the reference desktop wallet app, and
 [design/wallet.md](design/wallet.md#phases) describes its phases.
 [design/wallet-accessibility.md](design/wallet-accessibility.md) sets out the accessibility design
-and the tree schema.
+and the tree schema. [design/focus-and-reveal.md](design/focus-and-reveal.md) sets out the ordered
+focus rules and the truncated-label details view
+([decision 50](decisions.md#50-focus-moves-by-one-ordered-rule-set)).
 
 - **0, the foundation.** The wallet's design and its locked workspace in `wallet/`, with
   `wallet/allowed-crates.txt` and `ofw-lockcheck`, merged in
@@ -105,10 +107,12 @@ and the tree schema.
   [#25](https://github.com/Open-FROST/openfrost/pull/25), and the fonts in
   [#27](https://github.com/Open-FROST/openfrost/pull/27). The remaining work builds the GUI
   toolkit on macOS, with the accessibility tree and the macOS bridge. It also adds headless PNG
-  tests and a demo of the side-rail window on fake data. One idea from the phone signers waits for
-  later: a widget that publishes no nodes unless a setting is on. Phone-signer design 21,
-  "Accessible secret screens", describes it. The toolkit now places every widget's nodes itself,
-  so the idea needs only a small addition.
+  tests and a demo of the side-rail window on fake data. A follow-up `ofw-ui` hardening build
+  implements [design/focus-and-reveal.md](design/focus-and-reveal.md) with ordered overlay focus
+  rules, popup transition settlement and `LabelDetailsDialog` for truncated accessible names. One
+  idea from the phone signers waits for later: a widget that publishes no nodes unless a setting
+  is on. Phone-signer design 21, "Accessible secret screens", describes it. The toolkit now places
+  every widget's nodes itself, so the idea needs only a small addition.
 - **2, watch-only.** Phase 2 shows real signet data from Bitcoin Core or Electrum, with the
   wallet's storage key in the keychain.
 - **3, signers.** Phase 3 connects Frostsnap devices over USB and phone signers by QR, with
