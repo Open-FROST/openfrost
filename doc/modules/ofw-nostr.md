@@ -141,6 +141,8 @@ stays open for live events until CLOSE or CLOSED. A new REQ under the same
 id replaces the subscription. Use fresh ids to distinguish late replies.
 The session passes through NOTICE and AUTH. Treat all relay text as
 untrusted. The session never authenticates on its own.
+An accepting OK may carry an empty string or free text. A rejecting
+OK or CLOSED must include a reason prefix ending in a colon.
 
 The frame limit allows 128 KiB for the event and 1 KiB for framing.
 Control replies have a separate 4 KiB limit, seven JSON values and two

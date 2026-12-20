@@ -112,7 +112,7 @@ fn explanation(fields: &[Value], accepted: bool) -> Result<Explanation> {
     let [Value::String(message), tail @ ..] = fields else {
         return Err(Error::Message);
     };
-    if !accepted || !message.is_empty() {
+    if !accepted {
         let (prefix, _) = message.split_once(':').ok_or(Error::Message)?;
         if prefix.is_empty() || !prefix.bytes().all(|b| b.is_ascii_graphic()) {
             return Err(Error::Message);

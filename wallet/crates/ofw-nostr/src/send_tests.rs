@@ -265,3 +265,26 @@ fn queued_failure_skips_the_request_and_preserves_an_acceptance() {
     assert_eq!(p.take_effect(), Some(Effect::Apply));
     assert_eq!(p.take_effect(), None);
 }
+
+#[test]
+fn successful_ok_with_plain_text_applies_the_publication() {
+    let c = signing();
+    let e = seal(&c, &payload(9001, "SigningMessage::Request"));
+    let mut p = Publication::new(&c, &e, [0], Gate::Open).unwrap();
+    let mut session = Session::default();
+    let (r, request) = p.next_request().unwrap();
+    session.send(request, DUE).unwrap();
+    let id = hex::encode(&e.id());
+    let bad = format!(r#"["OK","{id}",true,1]"#);
+    assert!(session.receive(bad.as_bytes()).is_err());
+    assert!(session.pending(&e.id()));
+    let ok = format!(r#"["OK","{id}",true,"stored"]"#);
+    let reply = session.receive(ok.as_bytes()).unwrap();
+    assert!(matches!(&reply, Relay::Ok(_, true, why) if why.message == "stored"));
+    assert!(!session.pending(&e.id()));
+    p.receive(r, &reply).unwrap();
+    assert_eq!(p.delivery(r), Some(Delivery::Accepted));
+    assert!(p.done());
+    assert_eq!(p.take_effect(), Some(Effect::Apply));
+    assert_eq!(p.take_effect(), None);
+}
