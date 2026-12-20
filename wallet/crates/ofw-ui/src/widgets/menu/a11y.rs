@@ -2,10 +2,11 @@
 
 use std::collections::BTreeMap;
 
-use super::a11y_nodes::{build_leaf_node, build_submenu_node, entry_key_tag, safe_title};
+use super::a11y_nodes::{build_leaf_node, build_submenu_node, entry_key_tag};
 use super::actions::{is_selectable_at, MAX_SUBMENU_DEPTH};
 use super::Menu;
 use crate::access::{A11yBuilder, A11yKey, A11yNode, NodeId, Role, SetInfo, States};
+use crate::access_escape::a11y_label;
 use crate::event::{MenuEntry, MenuSpec};
 use crate::geometry::{Point, Rect};
 
@@ -155,7 +156,7 @@ impl Menu {
     ) {
         let enabled = is_sub_enabled(sub.spec, meta.depth);
         let expanded = enabled && self.is_expanded_prefix(&state.path);
-        let safe = safe_title(sub.title, "Submenu");
+        let safe = a11y_label(sub.title, "Submenu");
         let mut node = build_submenu_node(
             sub.raw_id,
             &safe,

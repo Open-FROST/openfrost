@@ -214,8 +214,8 @@ places each widget of the tree, and `access_builder_finish.rs` puts back what `a
 node when the build ends. `access_reach.rs` plans the seal.
 `access_id_alias.rs` resolves an id a widget holds to the id its node carries now.
 `access_diff_equal.rs` tells whether a snapshot changed, its lock included.
-`access_escape.rs` escapes untrusted labels for accessible names. Paint shows each character it
-can't show faithfully as `◊`. `a11y_name` gives each such character its own token instead, such as
+`access_escape.rs` escapes untrusted labels for accessible names, values and descriptions. Paint
+shows each character it cannot show faithfully as `◊`. `a11y_name` gives it a token such as
 `[U+202E RLO]` or `[LF]`. A literal `[` becomes `[U+005B]`, so each `[` in a name starts a token the
 escaper made and no label text can pass for one. `a11y_name` applies the length cap after escaping
 and cuts only between whole tokens, ending a cut label with the token
@@ -223,6 +223,11 @@ and cuts only between whole tokens, ending a cut label with the token
 the cap, also when the prefix leaves no room for the notice: the prefix is cut too, and a cap
 shorter than the notice cuts without one. The trusted prefix holds no `[`, which a debug assertion
 checks, because the label could close it into a token the name never held.
+
+The wallet heading, status bar signer names, menu and item names, transaction diagram name,
+wallet labels, sighash types and transaction warnings use this rule. Each name or label gets up
+to 160 scalars. Live warning details use the same tokens with a limit of 80 scalars. Paint still
+uses `◊`.
 
 - **Identifiers.** `NodeIdMap::id_for_key` maps persistent `A11yKey` widget and model keys onto
   stable `NodeId` values starting at `1`. Kinds and names that start with `ofw-ui:` belong to the
@@ -630,7 +635,7 @@ chrome widgets.
   `sats_a11y_value` maps missing or over-cap amounts to `A11yValue::unknown_int()`.
   `format_fee_rate_tenths` computes BIP-141 `sat/vB` tenths using `weight_wu.div_ceil(4)`.
 - **Live speech queue.** `LiveQueue` holds up to `MAX_QUEUED_SPEECH` (16) wallet announcements and
-  sanitizes every dynamic argument with `sanitize_live_arg`. A signer template names the signer by
+  escapes warning details with `sanitize_live_arg`. A signer template names the signer by
   its slot and fixed state wording only. `WalletSpeech` carries no nickname, because a nickname can
   come from another wallet's card and read like state, so it stays in the tile's own name. Repeated
   waiting, connection and signed updates coalesce per signer slot. A signed update removes any
@@ -678,12 +683,13 @@ chrome widgets.
   partly out of sight. The check box accepts `A11yAction::Toggle` and `A11yAction::Press` and passes
   the entered caller into `on_toggle`. The check box alone holds the selection, so `info()` and
   `is_selected()` agree at once, also in a parent's layout before the tile lays out. The group and
-  check box names give each character the title paints as `◊` its own token, such as `[U+202E RLO]`,
-  through `a11y_name`. They hold at most 160 scalars after escaping. The `Show QR` button paints its
-  label, so its name keeps `◊`. Focus movement never toggles selection, and `Signed` help text
-  states that the signer screen remains authoritative. `standard_assurance_warning` deduplicates
-  selected signer slots and warns when at least two distinct selected slots use
-  `Assurance::Standard`.
+  check box share the `Show QR` button's rule for names. Each name includes the slot and
+  escapes the nickname within 160 scalars, including the prefix. The metadata leaf escapes the
+  manufacturer and device id separately so a long manufacturer cannot hide the id or assurance.
+  The error description escapes the recovery text. Focus movement never toggles selection.
+  `Signed` help text states that the signer screen remains authoritative.
+  `standard_assurance_warning` deduplicates selected signer slots and warns when at least two
+  distinct selected slots use `Assurance::Standard`.
 - **TxDiagram.** `widgets/tx_diagram.rs` paints a three-column flow diagram with quadratic
   connectors. It switches to a vertical linear layout below `520 * text_scale` logical points or
   whenever exact monetary amounts or fee lines would truncate. Box amounts, the fee and the fee rate
@@ -974,6 +980,8 @@ chrome widgets.
   canonical accessibility tree fixture in `tests/trees/basic_widgets.json`.
 - `tests/side_rail.rs`, `tests/header_and_status.rs`, `tests/signer_tile.rs`, `tests/tx_diagram.rs`,
   `tests/dialog.rs` and `tests/menu.rs` cover the composite chrome widgets.
+  `tests/chrome_escape.rs` checks escaped names, device metadata, recovery text and live argument
+  limits. It compares painted frames with the same labels written with literal lozenges.
   `tests/signer_tile_names.rs` checks that a tile rebuilt on the same ids with a nickname that
   spells a token or the truncation notice announces its new names. `tests/chrome_callbacks.rs`,
   `tests/dialog_regressions.rs`, `tests/dialog_focus_regressions.rs`,

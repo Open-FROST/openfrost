@@ -6,8 +6,8 @@ use ofw_font::display_safe;
 
 use super::{BackendStatus, SignerStatusDot, StatusBar, MAX_TEXT_CHARS};
 use crate::access::{A11yKey, A11yValue, NodeId};
-use crate::widgets::join_bounded_name;
 use crate::widgets::sats::format_grouped_u64;
+use crate::widgets::signer_name;
 
 impl StatusBar {
     /// `backend_parts` splits the backend summary into the sanitized backend name and the state
@@ -72,12 +72,7 @@ pub(super) fn unique_slots(signers: Vec<SignerStatusDot>) -> Vec<SignerStatusDot
 }
 
 pub(super) fn signer_a11y_name(dot: &SignerStatusDot) -> String {
-    let safe = display_safe(&dot.name, MAX_TEXT_CHARS);
-    if safe.trim().is_empty() {
-        format!("Signer {}", dot.slot)
-    } else {
-        join_bounded_name(&format!("Signer {}, ", dot.slot), &safe, MAX_TEXT_CHARS)
-    }
+    signer_name("", dot.slot, &dot.name)
 }
 
 /// `safe_or` sanitizes a backend name and folds each run of whitespace into one space, so the

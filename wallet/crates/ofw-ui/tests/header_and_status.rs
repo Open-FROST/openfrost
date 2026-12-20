@@ -42,7 +42,7 @@ fn header_publishes_sanitized_heading_network_badge_exact_balance_and_action() {
     snap.validate().expect("header validates");
     assert_eq!(snap.node(hid).unwrap().role, Role::Header);
     let heading = snap.nodes.iter().find(|n| n.role == Role::Heading).unwrap();
-    assert!(heading.name.contains("Treasury\u{25CA}Vault") && !heading.name.contains('\u{202E}'));
+    assert_eq!(heading.name, "Treasury[U+202E RLO]Vault");
     let badge = Some(A11yValue::Text("Signet network".to_string()));
     assert!(snap.nodes.iter().any(|n| n.value == badge));
     let bal = snap
@@ -132,7 +132,7 @@ fn status_bar_publishes_polite_live_region_block_height_signers_and_nostr() {
     assert_eq!(groups.len(), 3);
     assert_eq!(groups[0].value, Some(A11yValue::Text("Here".into())));
     assert_eq!(groups[1].value, Some(A11yValue::Text("Waiting".into())));
-    assert!(groups[1].name.contains("Office\u{25CA}Phone"));
+    assert_eq!(groups[1].name, "Signer 2, Office[LF]Phone");
     assert_eq!(groups[2].value, Some(A11yValue::Text("Offline".into())));
     let nostr = Some(A11yValue::int(2, "2 waiting on Nostr"));
     assert!(snap.nodes.iter().any(|n| n.value == nostr));

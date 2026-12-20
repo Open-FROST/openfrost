@@ -116,7 +116,7 @@ fn snapshot_validation_rejects_bad_actions_focus_and_ranges() {
 }
 
 #[test]
-fn unicode_scalar_text_bounds_values_and_sanitized_announcements() {
+fn unicode_scalar_text_bounds() {
     let info = TextInfo {
         value: "₿é◊".to_string(),
         selection: (0, 2),
@@ -139,6 +139,10 @@ fn unicode_scalar_text_bounds_values_and_sanitized_announcements() {
         Some(Rect::new(34.0, 20.0, 0.0, 14.0))
     );
     assert_eq!(info.range_bounds((2, 1)), None);
+}
+
+#[test]
+fn exact_values_and_sanitized_announcements() {
     assert_eq!(
         A11yValue::int(150_000, "0.0015 BTC"),
         A11yValue::Int {
@@ -153,7 +157,10 @@ fn unicode_scalar_text_bounds_values_and_sanitized_announcements() {
             text: "Unknown".into()
         }
     );
-    assert_eq!(sanitize_live_arg("Office\u{202E}\nPi"), "Office◊◊Pi");
+    assert_eq!(
+        sanitize_live_arg("Office\u{202E}\nPi"),
+        "Office[U+202E RLO][LF]Pi"
+    );
     assert_eq!(
         Announcement::assertive("Wrong network").priority,
         Priority::Assertive

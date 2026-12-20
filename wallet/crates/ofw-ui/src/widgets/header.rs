@@ -8,6 +8,7 @@ use ofw_font::display_safe;
 use crate::access::{
     A11yAction, A11yBuilder, A11yKey, A11yNode, A11yResult, A11yValue, NodeId, Role,
 };
+use crate::access_escape::{a11y_label, MAX_NAME_CHARS};
 use crate::event::{Event, Handled};
 use crate::flex_axis::event_point;
 use crate::geometry::{non_neg, Point, Rect, Size};
@@ -17,7 +18,6 @@ use crate::widget::{subtree_ids, EventCx, LayoutCx, Widget};
 use crate::widgets::sats::{format_btc_sats, sats_a11y_value, MAX_BTC_SATS};
 use crate::widgets::whole::encloses;
 
-const MAX_NAME_CHARS: usize = 160;
 const FALLBACK_WALLET: &str = "Wallet";
 const HEADER_NAME: &str = "Wallet header";
 
@@ -55,6 +55,7 @@ impl NetworkKind {
 pub struct Header {
     pub(super) id: NodeId,
     pub(super) wallet_name: String,
+    heading: String,
     pub(super) threshold: (u16, u16),
     pub(super) network: NetworkKind,
     pub(super) developer_mode: bool,
@@ -74,9 +75,11 @@ pub struct Header {
 impl Header {
     /// `new` creates a header displaying `wallet_name` and signer `threshold` (`k` of `n`).
     pub fn new(wallet_name: impl Into<String>, threshold: (u16, u16)) -> Header {
+        let raw = wallet_name.into();
         Header {
             id: NodeId::next(),
-            wallet_name: sanitize_wallet(&wallet_name.into()),
+            wallet_name: sanitize_wallet(&raw),
+            heading: a11y_label(&raw, FALLBACK_WALLET),
             threshold,
             network: NetworkKind::Mainnet,
             developer_mode: false,
@@ -154,7 +157,7 @@ impl Header {
         b.add_leaf(A11yNode::new(
             tid,
             Role::Heading,
-            &self.wallet_name,
+            &self.heading,
             self.title_rect.translate(b.origin()),
         ));
         let kid = b.id_for_key(A11yKey::model("ofw-ui:header-threshold", self.id.raw()));

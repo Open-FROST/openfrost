@@ -49,12 +49,12 @@ fn blocking_warning_is_assertive_and_sanitized() {
     let mut w = LiveQueue::new();
     w.push(WalletSpeech::BlockingWarning {
         kind: WarningKind::WrongNetwork,
-        detail: "Expected Signet\nnot Mainnet".into(),
+        detail: "Expected [Signet]\nnot Mainnet".into(),
     });
     let alerts = w.drain_announcements();
     assert_eq!(alerts.len(), 1);
     assert_eq!(alerts[0].priority, Priority::Assertive);
-    assert!(alerts[0].text.contains("Signet\u{25CA}not") && !alerts[0].text.contains('\n'));
+    assert!(alerts[0].text.contains("[U+005B]Signet][LF]not") && !alerts[0].text.contains('\n'));
 }
 
 #[test]

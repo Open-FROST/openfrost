@@ -13,6 +13,7 @@ use super::model::{
 };
 use super::paint_text::BoxRows;
 use crate::access::{A11yBuilder, A11yKey, A11yNode, A11yValue, NodeId, Role};
+use crate::access_escape::a11y_label;
 use crate::geometry::Rect;
 use crate::widgets::sats::sats_a11y_value;
 
@@ -202,7 +203,7 @@ fn emit_warning_detail(
     seen: &mut BTreeMap<String, usize>,
     b: &mut A11yBuilder,
 ) {
-    let text = safe_or(warn, "Warning");
+    let text = a11y_label(warn, "Warning");
     let key = next_key(wid, "ofw-ui:tx-detail-warn", format!("warn-{text}"), seen);
     let mut node = A11yNode::new(b.id_for_key(key), Role::Text, "Transaction warning", bounds);
     node.value = Some(A11yValue::Text(text));

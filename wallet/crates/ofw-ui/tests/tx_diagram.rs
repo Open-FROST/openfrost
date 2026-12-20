@@ -118,7 +118,7 @@ fn tx_diagram_exposes_exact_fee_inferred_change_and_sanitized_labels() {
         .description
         .as_deref()
         .unwrap_or("")
-        .contains("Wallet label, Vault\u{25CA}Coin"));
+        .contains("Wallet label, Vault[U+202E RLO]Coin"));
 }
 
 #[test]
@@ -173,4 +173,33 @@ fn tx_diagram_bounds_hostile_ten_thousand_output_psbt_and_empty_viewport() {
     app.a11y_snapshot()
         .validate()
         .expect("zero viewport validates");
+}
+
+#[test]
+fn transaction_name_warnings_sighash_and_wallet_labels_escape_tokens() {
+    let raw = "[LF]\u{200B}";
+    let escaped = "[U+005B]LF][U+200B ZWSP]";
+    let mut model = sample_model();
+    model.inputs[0].sighash_type = Some(raw.into());
+    model.inputs[0].label = Some(raw.into());
+    model.outputs[0].label = Some(raw.into());
+    model.warnings.push(raw.into());
+    let mut app = App::new(
+        Box::new(TxDiagram::new(model).with_name(raw)),
+        Theme::light(),
+    );
+    app.resize(Size::new(760.0, 360.0), 1.0);
+    let snap = app.a11y_snapshot();
+    let node = |name: &str| snap.nodes.iter().find(|n| n.name == name).unwrap();
+    assert_eq!(node(escaped).role, Role::Group);
+    let input = node("Input 1").description.as_deref().unwrap();
+    assert!(input.ends_with(&format!("sighash {escaped}. Wallet label, {escaped}")));
+    assert_eq!(
+        node("Output 1").description,
+        Some(format!("Wallet label, {escaped}"))
+    );
+    assert_eq!(
+        node("Transaction warning").value,
+        Some(A11yValue::Text(escaped.into()))
+    );
 }

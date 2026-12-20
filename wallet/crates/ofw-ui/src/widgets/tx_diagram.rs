@@ -15,8 +15,6 @@ mod paint_text;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
-use ofw_font::display_safe;
-
 use self::a11y::{build_diagram_a11y, DiagramTarget, TargetMap};
 use self::layout::{compute_layout, DiagramLayout};
 pub use self::model::{
@@ -24,13 +22,13 @@ pub use self::model::{
 };
 use self::paint::paint_diagram;
 use crate::access::{A11yAction, A11yBuilder, A11yResult, A11yValue, NodeId};
+use crate::access_escape::a11y_label;
 use crate::event::{Event, Handled, Key, Mods, MouseButton};
 use crate::geometry::{Point, Rect, Size};
 use crate::render::PaintCx;
 use crate::widget::{EventCx, LayoutCx, Widget};
 
 const DEFAULT_NAME: &str = "Transaction diagram";
-const MAX_NAME_CHARS: usize = 160;
 const KEY_SCROLL_STEP: f32 = 36.0;
 
 /// `TxDiagram` renders a three-column transaction flow diagram. It switches to a scrollable linear
@@ -69,10 +67,7 @@ impl TxDiagram {
 
     /// `with_name` sets the sanitized accessible name on the outer diagram group.
     pub fn with_name(mut self, name: impl Into<String>) -> TxDiagram {
-        let safe = display_safe(&name.into(), MAX_NAME_CHARS);
-        if !safe.trim().is_empty() {
-            self.name = safe;
-        }
+        self.name = a11y_label(&name.into(), &self.name);
         self
     }
 

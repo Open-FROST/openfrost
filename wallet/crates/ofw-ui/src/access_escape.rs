@@ -5,6 +5,19 @@
 
 use ofw_font::display_safe;
 
+pub(crate) const MAX_NAME_CHARS: usize = 160;
+
+/// Give a blank label the same fallback as paint. Escape before checking for blanks because a
+/// line break has a token of its own.
+pub(crate) fn a11y_label(raw: &str, fallback: &str) -> String {
+    let text = a11y_name("", raw, MAX_NAME_CHARS);
+    if text.trim().is_empty() {
+        fallback.to_string()
+    } else {
+        text
+    }
+}
+
 /// `TRUNCATED` ends an accessible name whose label was cut to fit its cap. It is a token, so no
 /// label can spell it: a label's own `[` is escaped.
 pub(crate) const TRUNCATED: &str = " [label truncated, full sanitized label available]";

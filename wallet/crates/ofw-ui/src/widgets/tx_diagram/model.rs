@@ -4,6 +4,7 @@
 use ofw_font::display_safe;
 
 use crate::access::A11yValue;
+use crate::access_escape::a11y_label;
 use crate::widgets::sats::{
     checked_sum_sats, format_btc_sats, format_fee_rate_tenths, sats_a11y_value, MAX_BTC_SATS,
 };
@@ -243,7 +244,7 @@ pub(super) fn safe_script_or(raw: &str, fallback: &str) -> String {
 
 /// `safe_label` makes an optional label safe to show, or gives `None` when it is blank.
 fn safe_label(raw: Option<&str>) -> Option<String> {
-    raw.map(|s| display_safe(s, MAX_LABEL_CHARS))
+    raw.map(|s| a11y_label(s, ""))
         .filter(|s| !s.trim().is_empty())
 }
 

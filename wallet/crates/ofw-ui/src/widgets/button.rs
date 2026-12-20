@@ -26,6 +26,7 @@ pub(super) type PressHandler = Box<dyn FnMut(&Button, &mut EventCx)>;
 pub struct Button {
     pub(super) id: NodeId,
     pub(super) label: String,
+    accessible_name: Option<String>,
     pub(super) primary: bool,
     pub(super) disabled: bool,
     pub(super) pressed: bool,
@@ -44,6 +45,7 @@ impl Button {
         Button {
             id: NodeId::next(),
             label: sanitize_label(&text.into()),
+            accessible_name: None,
             primary: false,
             disabled: false,
             pressed: false,
@@ -95,7 +97,13 @@ impl Button {
         self
     }
 
-    /// `label` returns the sanitized visible and accessible label of this button.
+    /// A composite button can give the painted label a separately escaped name.
+    pub(super) fn with_accessible_name(mut self, name: String) -> Button {
+        self.accessible_name = Some(name);
+        self
+    }
+
+    /// `label` returns the sanitized visible label of this button.
     pub fn label(&self) -> &str {
         &self.label
     }
@@ -157,7 +165,7 @@ impl Widget for Button {
         let mut node = A11yNode::new(
             self.id,
             Role::Button,
-            &self.label,
+            self.accessible_name.as_deref().unwrap_or(&self.label),
             builder.bounds(self.size),
         );
         if self.disabled {
