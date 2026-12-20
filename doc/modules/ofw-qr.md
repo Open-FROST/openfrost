@@ -290,8 +290,12 @@ buffers. Each buffer wipes its allocation when it drops, including on unwind.
   points left over.
 - **Buffer lifetime.** On drop the reader wipes the summed-area table, both binary masks and
   any downsampled image. The caller owns the borrowed frame and returned payloads. The crate
-  leaves those bytes, QR module grids and solved or mixed UR fragments unwiped. It draws no
-  randomness. Keep backup words and private keys out of QR codes.
+  leaves those bytes, QR module grids and solved or mixed UR fragments unwiped. The UR
+  parser also leaves its lowercase stack copy, Bytewords-decoded CBOR bodies and copied
+  fragment data unwiped. The decoder copies the payload out of the reassembled CBOR
+  message without wiping that message. A one-fragment fountain reply also makes this
+  joined copy. The crate draws no randomness. Keep backup words and private keys out of
+  QR codes.
 
 ## Tests
 
