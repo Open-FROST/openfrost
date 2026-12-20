@@ -3,7 +3,9 @@
 mod impls;
 mod world;
 
+use hmac::{Hmac, Mac};
 use ofw_secret::Secret;
+use sha2::{digest::FixedOutputReset, Sha256};
 use std::collections::{BTreeMap, VecDeque};
 use std::rc::Rc;
 
@@ -16,6 +18,15 @@ use crate::store::Store;
 pub(crate) use impls::{FakeFloor, FakeKeystore, FakeRoot, FakeStates};
 #[allow(unused_imports)]
 pub(crate) use world::{FakeWorld, StateDirRecord, WorldSwap};
+
+pub(crate) fn hmac_answer(key: &[u8], message: &[u8]) -> Secret {
+    let mut state = crate::wipe::Wiped::new("test HMAC state");
+    let mac = state.put(<Hmac<Sha256> as Mac>::new_from_slice(key).expect("HMAC key"));
+    mac.update(message);
+    let mut answer = Secret::zeroed(crate::keys::KEY_LEN);
+    FixedOutputReset::finalize_into_reset(mac, answer.as_mut_bytes().into());
+    answer
+}
 
 /// Creates a phone store and re-keys it nine times so its live `state_gen` equals 10 (`0x0a`).
 pub(crate) fn phone_store_at_state_gen_ten() -> (FakeWorld, Store) {

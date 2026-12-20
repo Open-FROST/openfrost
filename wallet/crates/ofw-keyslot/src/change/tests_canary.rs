@@ -12,12 +12,9 @@ mod needles;
 
 use needles::assert_no_secret_leaked;
 
-use crate::wipe::Wiped;
-use hmac::{Hmac, Mac};
 use hpke::kem::{DhP256HkdfSha256, Kem};
 use hpke::Serializable;
 use ofw_secret::Secret;
-use sha2::Sha256;
 
 use super::tests::open_phone;
 use super::{NewFactor, NewSlot, Rekey};
@@ -37,10 +34,7 @@ use crate::store::{start, Start, Store};
 
 fn fake_answer(world: &FakeWorld, alias: &str, message: &[u8]) -> Secret {
     let w = world.0.borrow();
-    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(&w.keystore[alias].0).expect("HMAC key");
-    mac.update(message);
-    let mut answer = Wiped::new("canary answer");
-    Secret::from_bytes(answer.put(mac.finalize().into_bytes()))
+    crate::fakes::hmac_answer(&w.keystore[alias].0, message)
 }
 
 fn entry_output(

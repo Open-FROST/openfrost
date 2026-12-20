@@ -1,16 +1,19 @@
 use std::io::Write;
 
 use ofw_secret::Secret;
-use sha2::{Digest, Sha256};
+use sha2::{digest::FixedOutputReset, Digest, Sha256};
 
 use crate::fakes::FakeWorld;
 use crate::wipe::Wiped;
 
 fn expand_needles(secret: &[u8]) -> Vec<Secret> {
-    let mut hash = Wiped::new("canary digest");
-    let digest = hash.put(Sha256::digest(secret));
+    let mut state = Wiped::new("canary SHA-256 state");
+    let hash = state.put(Sha256::new());
+    hash.update(secret);
+    let mut digest = Secret::zeroed(crate::keys::KEY_LEN);
+    FixedOutputReset::finalize_into_reset(hash, digest.as_mut_bytes().into());
     let mut needles = Vec::new();
-    for raw in [secret, digest.as_slice()] {
+    for raw in [secret, digest.as_bytes()] {
         let mut lower = Secret::with_capacity(raw.len() * 2);
         for byte in raw {
             write!(&mut lower, "{byte:02x}").unwrap();
@@ -55,4 +58,27 @@ fn canary_digest_and_hex_comparisons_use_wiping_storage() {
         assert_eq!(after.len, 0);
         assert!(after.bytes.iter().all(|b| *b == 0));
     }
+}
+
+#[test]
+fn canary_digest_and_hmac_states_wipe_after_finalizing() {
+    use crate::wipe::test_hooks;
+    let world = FakeWorld::new();
+    let alias = "test binding";
+    world.insert_alias(alias, crate::KeyRole::Binding);
+    test_hooks::clear();
+    let mut answer = super::fake_answer(&world, alias, b"test");
+    let hook = answer.record_on_drop();
+    drop(expand_needles(answer.as_bytes()));
+    drop(answer);
+    let events = test_hooks::take();
+    for label in ["test HMAC state", "canary SHA-256 state"] {
+        let event = events
+            .iter()
+            .find(|event| event.kind == label)
+            .expect(label);
+        assert!(event.len > 0 && event.all_zero);
+    }
+    let after = hook.lock().unwrap().take().unwrap();
+    assert!(after.bytes.iter().all(|b| *b == 0));
 }
