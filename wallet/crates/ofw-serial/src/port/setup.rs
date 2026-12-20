@@ -106,7 +106,10 @@ fn raw_mode(fd: RawFd) -> Result<(), Error> {
     // SAFETY: fd is live and settings stays initialized through the synchronous call.
     check(unsafe { libc::tcsetattr(fd, libc::TCSANOW, &settings) })?;
     // A driver can report success after applying only part of the request.
-    verify(&settings, &attributes(fd)?)
+    verify(&settings, &attributes(fd)?)?;
+    // Disabling flow control does not undo an earlier output stop.
+    // SAFETY: the port owns fd and TCOON resumes output without sending a control byte.
+    check(unsafe { libc::tcflow(fd, libc::TCOON) })
 }
 
 fn modem_lines(fd: RawFd) -> Result<(), Error> {

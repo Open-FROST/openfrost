@@ -32,12 +32,7 @@ fn first_write_reaches_the_peer_even_after_output_flushing() {
     apply(&pair, &settings);
     assert_ne!(attributes(&pair).c_lflag & libc::FLUSHO, 0);
 
-    let mut port = open(&pair.path).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(1);
-    assert_eq!(port.write(b"x", deadline).unwrap(), 1);
-    let mut reply = [0];
-    common::read_reply(&mut pair.master, &mut reply, deadline);
-    assert_eq!(reply, *b"x");
+    assert_first_write(&mut pair);
     assert_eq!(attributes(&pair).c_lflag & libc::FLUSHO, 0);
 }
 
@@ -131,4 +126,34 @@ fn timeout_does_not_consume_a_later_byte_or_close_the_port() {
         .unwrap();
     assert_eq!(n, 1);
     assert_eq!(bytes, [b'x', 0xa5, 0xa5]);
+}
+
+fn assert_first_write(pair: &mut Pair) {
+    let mut port = open(&pair.path).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(1);
+    assert_eq!(port.write(b"x", deadline).unwrap(), 1);
+    let mut reply = [0];
+    common::read_reply(&mut pair.master, &mut reply, deadline);
+    assert_eq!(reply, *b"x");
+}
+
+#[test]
+fn a_previous_output_stop_does_not_block_the_first_write() {
+    let mut pair = Pair::new();
+    // SAFETY: the slave is open and TCOOFF suspends its output.
+    let rc = unsafe { libc::tcflow(pair.slave.as_raw_fd(), libc::TCOOFF) };
+    assert_eq!(rc, 0);
+    assert_first_write(&mut pair);
+}
+
+#[test]
+fn a_peer_xoff_does_not_block_the_first_write() {
+    const XOFF: u8 = 0x13;
+    let mut pair = Pair::new();
+    let mut settings = attributes(&pair);
+    settings.c_iflag |= libc::IXON;
+    settings.c_cc[libc::VSTOP] = XOFF;
+    apply(&pair, &settings);
+    pair.master.write_all(&[XOFF]).unwrap();
+    assert_first_write(&mut pair);
 }
