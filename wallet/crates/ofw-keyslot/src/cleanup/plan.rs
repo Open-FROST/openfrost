@@ -15,7 +15,6 @@ pub(crate) struct CleanupPlan {
     pub(crate) erase_states: Vec<String>,
     /// Phone keystore aliases to delete (`openfrost.bind.*` first, then `openfrost.ks.*`).
     pub(crate) delete_aliases: Vec<String>,
-    pub(crate) keychain: Option<crate::keychain::KeychainCleanup>,
 }
 
 impl CleanupPlan {
@@ -35,14 +34,13 @@ impl CleanupPlan {
         Self {
             erase_states,
             delete_aliases,
-            keychain: None,
         }
     }
 
     /// Returns whether no state directory or hardware alias needs deletion.
     #[cfg(test)]
     pub(crate) fn is_empty(&self) -> bool {
-        self.erase_states.is_empty() && self.delete_aliases.is_empty() && self.keychain.is_none()
+        self.erase_states.is_empty() && self.delete_aliases.is_empty()
     }
 }
 

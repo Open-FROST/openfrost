@@ -1,7 +1,7 @@
 //! The desktop platform adapter. OS calls stay with the caller.
 
 use super::KeychainNames;
-use crate::{FactorEntry, KeyError, Keystore, StoreId};
+use crate::{FactorEntry, KeyError, Keystore};
 use ofw_secret::Secret;
 
 /// The caller's desktop factor store. Operations use the unlock service only.
@@ -23,9 +23,8 @@ pub trait Keychain {
     /// Deletes only this item. A missing item already satisfies the request.
     fn delete(&mut self, names: &KeychainNames) -> Result<(), KeyError>;
 
-    /// Lists public account names for cleanup of one store. Refuse incomplete listings
-    /// and services with more than 4,096 accounts. Never read secret data to list names.
-    fn accounts(&mut self, store: StoreId) -> Result<Vec<String>, KeyError>;
+    /// Checks for this exact item without fetching its secret or listing the service.
+    fn contains(&mut self, names: &KeychainNames) -> Result<bool, KeyError>;
 }
 
 /// Pass this wrapper in [`crate::Env::keystore`] to enable the native desktop factor.

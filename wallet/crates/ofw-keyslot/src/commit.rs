@@ -154,12 +154,13 @@ fn keyring_unchanged(env: &mut Env<'_>, previous_keyring: Option<&[u8]>) -> bool
 /// nothing, locks `store`, skips raising the floor and returns the matching [`CleanupIssue`].
 /// Raising the desktop floor still runs when a listing, deletion or verification fails, with a
 /// floor error taking precedence. Every step-7 failure locks `store`, and the next unlock's
-/// cleanup tries again.
+/// cleanup retries state and phone keys. Native items require the original slot names.
 pub(crate) fn finish_rekey_step_seven(
     store: &mut Store,
     env: &mut Env<'_>,
+    retired: Option<&crate::KeychainNames>,
 ) -> Result<(), ChangeError> {
-    let first_err = match run_cleanup_deletions(store, env) {
+    let first_err = match run_cleanup_deletions(store, env, retired) {
         PlanStep::Abort(err) => {
             store.lock();
             return Err(ChangeError::Cleanup(map_cleanup_issue(err)));

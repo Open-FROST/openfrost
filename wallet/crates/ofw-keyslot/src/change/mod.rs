@@ -125,7 +125,12 @@ impl Store {
         let (bytes, parsed, slot_set, new_id) = self.finish_stage(env, &mut created, staged)?;
         self.commit_or_lock(env, &bytes, &mut created)?;
         self.replace_state(parsed, slot_set, None);
-        self.finish_step_seven_or_lock(env, false)?;
+        if let Err(err) =
+            finish_floor_only_step_seven(env, self.platform(), self.store_id(), self.generation())
+        {
+            self.lock();
+            return Err(err);
+        }
         Ok(new_id)
     }
 
@@ -244,23 +249,6 @@ impl Store {
         Ok(())
     }
 
-    fn finish_step_seven_or_lock(
-        &mut self,
-        env: &mut Env<'_>,
-        sweep: bool,
-    ) -> Result<(), ChangeError> {
-        let res = if sweep {
-            finish_rekey_step_seven(self, env)
-        } else {
-            finish_floor_only_step_seven(env, self.platform(), self.store_id(), self.generation())
-        };
-        if let Err(err) = res {
-            self.lock();
-            return Err(err);
-        }
-        Ok(())
-    }
-
     fn run_rekey_commit(
         &mut self,
         env: &mut Env<'_>,
@@ -271,6 +259,7 @@ impl Store {
     ) -> Result<Option<SlotId>, ChangeError> {
         self.require_on_disk(env)?;
         let mut created = Created::default();
+        let retired = exclude.and_then(|id| crate::KeychainNames::removed(self.keyring(), id));
         let staged = stage_rekey(self, env, rng, next_gen, exclude, enroll_new, &mut created);
         let (bytes, parsed, slot_set, new_mk, state_key, new_id) =
             self.finish_stage(env, &mut created, staged)?;
@@ -281,7 +270,7 @@ impl Store {
         }
         drop(state_key);
         self.replace_state(parsed, slot_set, Some(new_mk));
-        self.finish_step_seven_or_lock(env, true)?;
+        finish_rekey_step_seven(self, env, retired.as_ref())?;
         // Step 7 swept and verified every leftover the open's cleanup may have left behind.
         self.set_cleanup_issue(None);
         Ok(new_id)

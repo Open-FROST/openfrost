@@ -106,7 +106,7 @@ impl Store {
         self.require_disk_for_cleanup(env)?;
         env.root.sync_keyring().map_err(CleanupError::Sync)?;
         env.root.sync_root().map_err(CleanupError::Sync)?;
-        let delete_err = match run_cleanup_deletions(self, env) {
+        let delete_err = match run_cleanup_deletions(self, env, None) {
             PlanStep::Abort(err) => {
                 self.lock();
                 return Err(err);
@@ -176,12 +176,14 @@ pub(crate) fn list_cleanup_plan(
     } else {
         Vec::new()
     };
-    let mut plan = CleanupPlan::from_listings(keyring, &states, &aliases);
-    plan.keychain = crate::keychain::KeychainCleanup::list(keyring, env.keystore)?;
-    Ok(plan)
+    Ok(CleanupPlan::from_listings(keyring, &states, &aliases))
 }
 
-pub(crate) fn run_cleanup_deletions(store: &Store, env: &mut Env<'_>) -> PlanStep {
+pub(crate) fn run_cleanup_deletions(
+    store: &Store,
+    env: &mut Env<'_>,
+    retired: Option<&crate::KeychainNames>,
+) -> PlanStep {
     let plan = match list_cleanup_plan(store.keyring(), env) {
         Ok(plan) => plan,
         Err(err) => return PlanStep::Done(Some(err)),
@@ -196,7 +198,13 @@ pub(crate) fn run_cleanup_deletions(store: &Store, env: &mut Env<'_>) -> PlanSte
         Ok(false) => return PlanStep::Abort(CleanupError::KeyringChanged),
         Err(err) => return PlanStep::Abort(CleanupError::Io(err)),
     }
-    PlanStep::Done(apply_and_verify_plan(env, &plan))
+    let mut issue = apply_and_verify_plan(env, &plan);
+    if let Some(names) = retired {
+        if let Err(err) = names.delete_verified(env.keystore) {
+            record_err(&mut issue, err);
+        }
+    }
+    PlanStep::Done(issue)
 }
 
 /// Applies `plan` in design 24's order (states, root sync, binding keys, factor keys) and verifies.
@@ -230,11 +238,6 @@ fn apply_plan(env: &mut Env<'_>, plan: &CleanupPlan) -> Result<(), CleanupError>
             record_err(&mut first_err, CleanupError::Keystore(err));
         }
     }
-    if let Some(items) = &plan.keychain {
-        if let Err(err) = items.delete(env.keystore) {
-            record_err(&mut first_err, err);
-        }
-    }
     match first_err {
         Some(err) => Err(err),
         None => Ok(()),
@@ -261,9 +264,6 @@ fn verify_plan(env: &mut Env<'_>, plan: &CleanupPlan) -> Result<(), CleanupError
         {
             return Err(CleanupError::AliasStillPresent);
         }
-    }
-    if let Some(items) = &plan.keychain {
-        items.verify(env.keystore)?;
     }
     Ok(())
 }

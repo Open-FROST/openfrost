@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use crate::fakes::FakeWorld;
-use crate::{DesktopKeystore, Env, FactorEntry, KeyError, Keychain, KeychainNames, StoreId};
+use crate::{DesktopKeystore, Env, FactorEntry, KeyError, Keychain, KeychainNames};
 use ofw_secret::{watch, Secret};
 
 #[derive(Default)]
@@ -14,7 +14,6 @@ pub(crate) struct Items {
     pub(crate) deleted: Vec<KeychainNames>,
     pub(crate) reply: Option<Secret>,
     pub(crate) sticky: bool,
-    pub(crate) raise_on_list: Option<FakeWorld>,
     pub(crate) fail_write: bool,
     pub(crate) fail_read: bool,
 }
@@ -75,11 +74,8 @@ impl Keychain for Items {
         Ok(())
     }
 
-    fn accounts(&mut self, store: StoreId) -> Result<Vec<String>, KeyError> {
-        if let Some(world) = self.raise_on_list.take() {
-            world.0.borrow_mut().floor.insert(store, u64::MAX);
-        }
-        Ok(self.values.keys().cloned().collect())
+    fn contains(&mut self, names: &KeychainNames) -> Result<bool, KeyError> {
+        Ok(self.values.contains_key(names.account()))
     }
 }
 

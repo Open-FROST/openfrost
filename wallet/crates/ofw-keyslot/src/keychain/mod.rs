@@ -3,7 +3,6 @@
 mod adapter;
 mod cleanup;
 pub use adapter::{DesktopKeystore, Keychain};
-pub(crate) use cleanup::KeychainCleanup;
 
 use crate::entropy::{draw_array, Draw, Entropy, EntropyError};
 use crate::format::{FactorEntry, FactorKind, FactorParams};
@@ -20,11 +19,6 @@ pub struct KeychainNames {
 }
 
 impl KeychainNames {
-    fn from_account(account: String) -> Self {
-        let tag = format!("org.openfrost.wallet.{account}");
-        Self { account, tag }
-    }
-
     /// Returns the account name for the desktop keychain.
     pub fn account(&self) -> &str {
         &self.account
@@ -44,7 +38,8 @@ pub fn keychain_names(store: StoreId, slot: SlotId, salt: Salt) -> KeychainNames
         slot.to_hex(),
         salt.salt8_hex()
     );
-    KeychainNames::from_account(account)
+    let tag = format!("org.openfrost.wallet.{account}");
+    KeychainNames { account, tag }
 }
 
 /// Draws one desktop factor's public salt and its secret directly from the caller's entropy.
