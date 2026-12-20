@@ -27,6 +27,8 @@ pub enum Decision {
     Use(Id),
     /// The creator may now publish its own data.
     Publish,
+    /// A publication has taken the one available permission.
+    Publishing,
 }
 crate::redact!(Decision);
 
@@ -37,6 +39,7 @@ pub struct Lookup<'a> {
     wallet: Option<&'a Wallet<'a>>,
     decision: Decision,
     attempts: u8,
+    outstanding: bool,
     delay: Duration,
 }
 
@@ -58,18 +61,23 @@ impl<'a> Lookup<'a> {
             wallet,
             decision: Decision::Ready(Duration::ZERO),
             attempts: 0,
+            outstanding: false,
             delay: FIRST,
         })
     }
 
-    pub(crate) fn permits(&self, channel: &Channel, inner: &crate::event::Event) -> bool {
-        self.decision == Decision::Publish
+    pub(crate) fn authorize(&mut self, channel: &Channel, inner: &crate::event::Event) -> bool {
+        let allowed = self.decision == Decision::Publish
             && self.channel.id() == channel.id()
             && self.channel.scope() == channel.scope()
-            && self.channel.read_inner(inner, self.wallet).is_ok()
+            && self.channel.read_inner(inner, self.wallet).is_ok();
+        if allowed {
+            self.decision = Decision::Publishing;
+        }
+        allowed
     }
 
-    /// Inspect the current decision. Publication is a terminal state.
+    /// Inspect the current decision. Publish remains revocable until publication starts.
     pub fn decision(&self) -> Decision {
         self.decision
     }
@@ -77,7 +85,7 @@ impl<'a> Lookup<'a> {
     /// Accept the first valid local or live creation. Later messages cannot
     /// displace that choice. Supply local envelopes oldest first.
     pub fn observe(&mut self, json: &[u8]) {
-        if matches!(self.decision, Decision::Use(_) | Decision::Publish) {
+        if matches!(self.decision, Decision::Use(_) | Decision::Publishing) {
             return;
         }
         if let Ok((event, inner)) = self.channel.receive(json, self.wallet) {
@@ -95,6 +103,7 @@ impl<'a> Lookup<'a> {
         if matches!(self.decision, Decision::Ready(at) if now >= at) {
             self.decision = Decision::Reading;
             self.attempts += 1;
+            self.outstanding = true;
             return true;
         }
         false
@@ -103,8 +112,13 @@ impl<'a> Lookup<'a> {
     /// Inspect the batch in replay order, even if the read was incomplete.
     /// The next wait begins when this lookup finishes.
     pub fn finish(&mut self, batch: &Batch, now: Duration) -> Result<()> {
-        if self.decision != Decision::Reading || !batch.matches(self.channel) {
+        if !self.outstanding || !batch.matches(self.channel) {
             return Err(Error::Unexpected);
+        }
+        self.outstanding = false;
+        // Live delivery can win while the matching read is in flight.
+        if matches!(self.decision, Decision::Use(_)) {
+            return Ok(());
         }
         for event in batch.events() {
             self.observe(event.as_bytes());

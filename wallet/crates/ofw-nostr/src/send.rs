@@ -11,19 +11,19 @@ use crate::{
 use std::collections::BTreeMap;
 
 /// Which history condition must hold before publishing.
-pub enum Gate<'a> {
+pub enum Gate<'a, 'channel> {
     /// Ordinary signing channel or private subchannel traffic.
     Open,
     /// A lobby waits for replay.
-    Lobby(&'a Replay<'a>),
+    Lobby(&'a Replay<'channel>),
     /// A creator first searches for a matching creation.
-    Creation(&'a Lookup<'a>),
+    Creation(&'a mut Lookup<'channel>),
 }
 
-impl Gate<'_> {
+impl Gate<'_, '_> {
     fn check(self, channel: &Channel, inner: &Event) -> Result<()> {
         let allowed = match (inner.draft().kind, channel.scope(), self) {
-            (CREATION, _, Self::Creation(search)) => search.permits(channel, inner),
+            (CREATION, _, Self::Creation(search)) => search.authorize(channel, inner),
             (CREATION, _, _) => false,
             (_, Scope::Keygen(_) | Scope::Recovery(_), Self::Lobby(replay)) => {
                 replay.permits(channel)
@@ -84,7 +84,7 @@ impl<'a> Publication<'a> {
         channel: &Channel,
         outer: &'a Event,
         relays: impl IntoIterator<Item = usize>,
-        gate: Gate<'_>,
+        gate: Gate<'_, '_>,
     ) -> Result<Self> {
         let inner = channel.decrypt(outer)?;
         gate.check(channel, &inner)?;

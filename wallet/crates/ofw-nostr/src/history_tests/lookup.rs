@@ -145,3 +145,33 @@ fn non_host() -> Event {
         })
         .unwrap()
 }
+
+#[test]
+fn live_creation_during_read_keeps_first_choice_and_finishes_once() {
+    let c = lobby();
+    let mut lookup = Lookup::new(&c, None).unwrap();
+    let live = signed(40, 3, "live");
+    assert!(lookup.start(START));
+    lookup.observe(outer(&c, &live, 3).json().as_bytes());
+    let batch = partial(&c, &[&outer(&c, &signed(40, 1, "older"), 1)]);
+    assert!(lookup.finish(&partial(&channel(), &[]), DEADLINE).is_err());
+    assert_eq!(lookup.finish(&batch, DEADLINE), Ok(()));
+    assert_eq!(lookup.decision(), Decision::Use(live.id()));
+    assert!(lookup.finish(&batch, DEADLINE).is_err());
+}
+
+#[test]
+fn live_creation_before_publication_revokes_the_publish_decision() {
+    let c = lobby();
+    let mut lookup = Lookup::new(&c, None).unwrap();
+    let mut s = Script::new(&c);
+    s.connect(0);
+    s.end(0);
+    s.read.tick(DEADLINE);
+    assert!(lookup.start(START));
+    lookup.finish(&s.finish(), DEADLINE).unwrap();
+    assert_eq!(lookup.decision(), Decision::Publish);
+    let peer = signed(40, 3, "peer");
+    lookup.observe(outer(&c, &peer, 3).json().as_bytes());
+    assert_eq!(lookup.decision(), Decision::Use(peer.id()));
+}

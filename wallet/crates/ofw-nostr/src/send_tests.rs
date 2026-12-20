@@ -170,7 +170,7 @@ fn creation_needs_a_publish_decision_for_its_channel() {
     let e = seal(&c, &signed(40, 1, ""));
     let mut lookup = Lookup::new(&c, None).unwrap();
     assert!(Publication::new(&c, &e, [0], Gate::Open).is_err());
-    assert!(Publication::new(&c, &e, [0], Gate::Creation(&lookup)).is_err());
+    assert!(Publication::new(&c, &e, [0], Gate::Creation(&mut lookup)).is_err());
     let mut read = Read::new(&c, [0], 1, DUE);
     read.connected(0, DUE).unwrap();
     read.receive(
@@ -181,8 +181,9 @@ fn creation_needs_a_publish_decision_for_its_channel() {
     .unwrap();
     assert!(lookup.start(DUE));
     lookup.finish(&read.finish().unwrap(), DUE).unwrap();
-    assert!(Publication::new(&c, &e, [0], Gate::Creation(&lookup)).is_ok());
-    assert!(Publication::new(&signing(), &e, [0], Gate::Creation(&lookup)).is_err());
+    assert!(Publication::new(&c, &e, [0], Gate::Creation(&mut lookup)).is_ok());
+    assert!(Publication::new(&c, &e, [0], Gate::Creation(&mut lookup)).is_err());
+    assert!(Publication::new(&signing(), &e, [0], Gate::Creation(&mut lookup)).is_err());
 }
 
 #[test]
