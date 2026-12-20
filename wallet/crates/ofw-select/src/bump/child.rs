@@ -52,7 +52,7 @@ fn validate_parent(parent: Parent, output: Coin) -> Result<(), BumpError> {
     Ok(())
 }
 
-fn package_fee(parent: Parent, child_weight: u64, target: FeeRate) -> Result<u64, Error> {
+fn package_fee(parent: Parent, child_weight: u64, target: FeeRate) -> Result<u64, BumpError> {
     let vbytes = parent.package_vbytes(child_weight)?;
     let billed_weight = vbytes.checked_mul(WU_PER_BYTE).ok_or(Error::Overflow)?;
     let required = target.fee_for_weight(billed_weight)?;

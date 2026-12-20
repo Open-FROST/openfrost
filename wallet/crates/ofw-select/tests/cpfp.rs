@@ -171,9 +171,9 @@ fn child_stops_at_the_standard_weight_limit() {
     let big = Parent {
         tx: TxFee {
             fee: 0,
-            weight: 400_000,
+            weight: 4_000,
         },
-        vbytes: 100_000,
+        vbytes: 1_000,
     };
     let got = cpfp(big, output(500), &extras, rate(10_000_000), relay());
     assert_eq!(got, Err(BumpError::Selection(Error::TooLarge)));
@@ -206,5 +206,32 @@ fn parent_vsize_must_cover_its_rounded_weight() {
         };
         let got = cpfp(parent, output(1_000), &[], rate(2_000), relay());
         assert_eq!(got, Err(BumpError::InvalidParentSize));
+    }
+}
+
+#[test]
+fn package_size_includes_the_last_added_input() {
+    let parent = Parent {
+        tx: TxFee {
+            fee: 100_000,
+            weight: 400_000,
+        },
+        vbytes: 100_000,
+    };
+    let coins: Vec<_> = (1..=17).map(|i| coin(i, 6_000)).collect();
+    // The first funded child has 18 inputs and needs 1,089 vB.
+    let got = cpfp(parent, output(1_000), &coins, rate(2_000), relay());
+    assert_eq!(got, Err(BumpError::PackageTooLarge));
+}
+
+#[test]
+fn a_package_can_use_exactly_the_mempool_limit() {
+    let bump = |vbytes| {
+        let parent = Parent { vbytes, ..parent() };
+        cpfp(parent, output(300_000), &[], rate(2_000), relay())
+    };
+    assert_eq!(bump(100_889).unwrap().rate.vbytes, 101_000);
+    for size in [100_890, u64::MAX] {
+        assert_eq!(bump(size), Err(BumpError::PackageTooLarge));
     }
 }

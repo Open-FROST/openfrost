@@ -184,7 +184,10 @@ set `DEFAULT_MIN_RELAY_SAT_PER_KVB` to 100 sat/kvB.
 The child must leave at least 330 sat for the wallet. If necessary, the selector adds
 confirmed coins in largest-first order and recalculates the fee after each addition.
 Supply an empty list to restrict the child to the parent coin. The calculation covers
-one parent and one child. The caller must check the actual ancestry and package policy.
+one parent and one child. Together they must fit the
+[101,000 vB ancestor limit](https://github.com/bitcoin/bitcoin/blob/v30.0/src/policy/policy.h).
+A larger package returns `BumpError::PackageTooLarge`. These two transactions fit
+the 25-transaction limit. The caller must check for other unconfirmed relatives.
 
 ### Results
 

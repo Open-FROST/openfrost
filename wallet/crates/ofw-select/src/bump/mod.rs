@@ -37,6 +37,9 @@ impl TxFee {
     }
 }
 
+/// Bitcoin Core 30.0 limits the child and its unconfirmed ancestors to 101 kvB.
+pub const MAX_PACKAGE_VBYTES: u64 = 101_000;
+
 /// The node may charge more virtual bytes for a parent with many signature operations.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Parent {
@@ -47,10 +50,11 @@ pub struct Parent {
 }
 
 impl Parent {
-    fn package_vbytes(self, child_weight: u64) -> Result<u64, Error> {
+    fn package_vbytes(self, child_weight: u64) -> Result<u64, BumpError> {
         self.vbytes
             .checked_add(child_weight.div_ceil(WU_PER_BYTE))
-            .ok_or(Error::Overflow)
+            .filter(|&size| size <= MAX_PACKAGE_VBYTES)
+            .ok_or(BumpError::PackageTooLarge)
     }
 }
 
@@ -63,6 +67,8 @@ pub enum BumpError {
     InvalidWeight,
     /// The mempool size cannot be smaller than the parent's weight in virtual bytes.
     InvalidParentSize,
+    /// The parent and child together exceed the ancestor size limit.
+    PackageTooLarge,
     /// The inputs, fee, weight and implied change cannot describe this payment.
     InvalidOriginal,
     /// The parent output already has a confirmation.
@@ -96,6 +102,9 @@ impl fmt::Display for BumpError {
             Self::Selection(error) => error.fmt(f),
             Self::InvalidWeight => f.write_str("The transaction weight is invalid."),
             Self::InvalidParentSize => f.write_str("The parent virtual size is too small."),
+            Self::PackageTooLarge => {
+                f.write_str("The parent and child exceed the package size limit.")
+            }
             Self::InvalidOriginal => f.write_str("The original payment details disagree."),
             Self::ConfirmedParent => f.write_str("The parent already has a confirmation."),
             Self::OutputTooSmall { shortfall } => {

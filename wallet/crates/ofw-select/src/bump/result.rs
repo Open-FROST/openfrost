@@ -34,7 +34,7 @@ pub(super) fn sat_per_kvb(fee: u64, vbytes: u64) -> Result<u64, Error> {
 }
 
 impl EffectiveRate {
-    fn new(tx: TxFee, parent: Option<Parent>) -> Result<Self, Error> {
+    fn new(tx: TxFee, parent: Option<Parent>) -> Result<Self, BumpError> {
         let (fee, vbytes) = match parent {
             Some(parent) => (
                 add_money(tx.fee, parent.tx.fee)?,

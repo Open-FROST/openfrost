@@ -118,8 +118,8 @@ and the tree schema.
 - **4, send.** Phase 4 builds, signs and broadcasts transactions, with coin control, PSBTs,
   labels, RBF and CPFP. [`ofw-select`](modules/ofw-select.md) handles manual and automatic coin
   selection, send max and change for Taproot key-path spends. It also calculates replacement
-  fees and child payments that raise a package's fee rate. The send view and wallet engine
-  still need to call `ofw-select`.
+  fees and child payments using the parent's mempool size. It checks the combined size
+  of the parent and child. The send view and wallet engine still need to call `ofw-select`.
 - **5, remote.** Phase 5 finishes the animated QR codes and wallet-side files for offline
   signers, if phase 3 leaves any of that work. Signatures use PSBTs, and setup and recovery use the
   offline envelope. [`ofw-nostr`](modules/ofw-nostr.md) implements the Draft 0.1 wire format for
