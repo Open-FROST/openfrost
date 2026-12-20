@@ -138,8 +138,12 @@ impl TopUp<'_> {
                 }
             }
             if !funds.extend()? {
-                let shortfall = required.saturating_sub(funds.total);
-                return Err(rejected.unwrap_or(BumpError::NoCoins { shortfall }));
+                if let Some(err) = rejected {
+                    return Err(err);
+                }
+                funds.check_frozen()?;
+                let shortfall = required.checked_sub(funds.total).ok_or(Error::Overflow)?;
+                return Err(BumpError::NoCoins { shortfall });
             }
         }
     }

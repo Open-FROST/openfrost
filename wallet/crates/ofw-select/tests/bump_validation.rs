@@ -1,0 +1,83 @@
+mod common;
+
+use common::{coin, pay, rate};
+use ofw_select::bump::{cpfp, rbf, BumpError, Original, Parent, TxFee};
+use ofw_select::{Coin, Error};
+
+fn frozen(index: u32, value: u64) -> Coin {
+    Coin {
+        frozen: true,
+        ..coin(index, value)
+    }
+}
+
+#[test]
+fn frozen_inputs_cannot_hide_an_invalid_original() {
+    let inputs = [frozen(0, 10_000)];
+    for (amount, weight) in [(8_000, 444), (10_000, 616), (9_845, 616)] {
+        let old = Original {
+            inputs: &inputs,
+            recipients: &[pay(amount)],
+            tx: TxFee { fee: 154, weight },
+        };
+        let got = rbf(old, &[], &[], rate(2_000), rate(100));
+        assert_eq!(got, Err(BumpError::InvalidOriginal));
+    }
+}
+
+#[test]
+fn frozen_inputs_cannot_hide_an_overweight_replacement_or_change() {
+    let mut inputs: Vec<_> = (0..1_738).map(|i| coin(i, 10_000)).collect();
+    inputs[0].frozen = true;
+    for (count, amount, fee, weight) in [
+        (1_738, 17_280_009, 99_991, 399_962),
+        (1_737, 17_270_067, 99_933, 399_732),
+    ] {
+        let old = Original {
+            inputs: &inputs[..count],
+            recipients: &[pay(amount)],
+            tx: TxFee { fee, weight },
+        };
+        let got = rbf(old, &[], &[coin(1_738, 500_000)], rate(2_000), rate(100));
+        assert_eq!(got, Err(BumpError::Selection(Error::TooLarge)));
+    }
+}
+
+#[test]
+fn package_and_child_size_errors_precede_frozen_parent_errors() {
+    let output = Coin {
+        confirmed: false,
+        ..frozen(0, 500)
+    };
+    let extras: Vec<_> = (1..=2_000).map(|i| coin(i, 580_001)).collect();
+    for (vbytes, error) in [
+        (100_000, BumpError::PackageTooLarge),
+        (1_000, BumpError::Selection(Error::TooLarge)),
+    ] {
+        let parent = Parent {
+            tx: TxFee {
+                fee: 0,
+                weight: vbytes * 4,
+            },
+            vbytes,
+        };
+        let got = cpfp(parent, output, &extras, rate(10_000_000), rate(100));
+        assert_eq!(got, Err(error));
+    }
+}
+
+#[test]
+fn a_valid_shortfall_still_lists_frozen_outpoints_in_original_order() {
+    let inputs = [frozen(3, 5_000), frozen(1, 5_169)];
+    let old = Original {
+        inputs: &inputs,
+        recipients: &[pay(10_000)],
+        tx: TxFee {
+            fee: 169,
+            weight: 674,
+        },
+    };
+    let got = rbf(old, &[], &[], rate(2_000), rate(100));
+    let blocked = inputs.map(|coin| coin.outpoint).to_vec();
+    assert_eq!(got, Err(BumpError::Selection(Error::Frozen(blocked))));
+}

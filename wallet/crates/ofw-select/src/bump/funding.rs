@@ -22,20 +22,27 @@ impl Funding {
             return Err(Error::Duplicate(coin.outpoint).into());
         }
         add_money(total, total_value(available)?)?;
-        let frozen: Vec<_> = required
-            .iter()
-            .filter(|c| c.frozen)
-            .map(|c| c.outpoint)
-            .collect();
-        if !frozen.is_empty() {
-            return Err(Error::Frozen(frozen).into());
-        }
         Ok(Self {
             inputs: required.to_vec(),
             required_count: required.len(),
             total,
             remaining: pool.into_iter(),
         })
+    }
+
+    // Only offer to unfreeze a valid payment or a recoverable shortfall.
+    pub fn check_frozen(&self) -> Result<(), Error> {
+        let frozen: Vec<_> = self
+            .inputs
+            .iter()
+            .filter(|coin| coin.frozen)
+            .map(|coin| coin.outpoint)
+            .collect();
+        if frozen.is_empty() {
+            Ok(())
+        } else {
+            Err(Error::Frozen(frozen))
+        }
     }
 
     pub fn added_inputs(&self) -> Result<usize, Error> {

@@ -44,6 +44,7 @@ pub fn cpfp(
         }
         let shortfall = required.checked_sub(funds.total).ok_or(Error::Overflow)?;
         if !can_extend(&funds, &child, parent, target)? || !funds.extend()? {
+            funds.check_frozen()?;
             return Err(BumpError::OutputTooSmall { shortfall });
         }
     }

@@ -81,6 +81,7 @@ impl Funding {
         extra_fee: u64,
         parent: Option<Parent>,
     ) -> Result<Bump, BumpError> {
+        self.check_frozen()?;
         let amount = outputs
             .iter()
             .filter(|out| !out.is_change)

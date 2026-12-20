@@ -132,7 +132,9 @@ The sum of the outputs plus the actual fee equals the sum of the inputs.
 
 The `bump` module works from a wallet snapshot. The wallet supplies the real scripts,
 checks ownership and identifies the transactions a replacement would evict. The caller
-checks the current node policy before broadcast.
+checks the current node policy before broadcast. Both calculations validate the
+transaction details and size limits before reporting frozen coins. A valid shortfall
+still reports frozen required inputs in their original order.
 
 ### Replacement
 
