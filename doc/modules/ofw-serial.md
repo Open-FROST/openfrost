@@ -64,7 +64,7 @@ together once for CDC-ACM. Terminals that lack this modem control operation can 
 
 `Port::read(&mut buffer, deadline)` and `Port::write(bytes, deadline)` take an absolute
 `std::time::Instant` and return the number of bytes transferred in one chunk. Empty slices
-return zero immediately. A read fits in the supplied slice. A write submits at most 256 bytes.
+return zero immediately. Each read or write transfers at most 256 bytes within the supplied slice.
 Advance by the returned count and pass the same deadline for the rest of the message. A write
 reports acceptance by the driver. The caller handles acknowledgments.
 

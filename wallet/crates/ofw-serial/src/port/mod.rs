@@ -9,8 +9,8 @@ use std::os::fd::AsRawFd;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-// Keep a continuously draining peer from holding one write for an entire message.
-const MAX_WRITE: usize = 256;
+// Limit the work a continuously ready peer can keep in a single system call.
+const MAX_TRANSFER: usize = 256;
 const FINAL_RETRY: Duration = Duration::from_micros(100);
 
 /// An exclusive raw serial port. Dropping it releases exclusivity and closes the descriptor.
@@ -41,13 +41,14 @@ impl Drop for Port {
 }
 
 impl Port {
-    /// Reads one available chunk into `out`. An empty buffer returns zero immediately.
+    /// Reads up to 256 available bytes into `out`. An empty buffer returns zero immediately.
     /// A nonempty read returns a positive count, a timeout or a transport error.
     pub fn read(&mut self, out: &mut [u8], deadline: Instant) -> Result<usize, Error> {
         if out.is_empty() {
             return Ok(0);
         }
-        self.transfer(libc::POLLIN, deadline, |file| file.read(out))
+        let len = out.len().min(MAX_TRANSFER);
+        self.transfer(libc::POLLIN, deadline, |file| file.read(&mut out[..len]))
     }
 
     /// Writes one chunk, returning the number accepted by the driver. Empty input returns zero.
@@ -56,7 +57,7 @@ impl Port {
         if bytes.is_empty() {
             return Ok(0);
         }
-        let chunk = &bytes[..bytes.len().min(MAX_WRITE)];
+        let chunk = &bytes[..bytes.len().min(MAX_TRANSFER)];
         self.transfer(libc::POLLOUT, deadline, |file| file.write(chunk))
     }
 

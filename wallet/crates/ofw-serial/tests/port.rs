@@ -8,6 +8,8 @@ use std::time::{Duration, Instant};
 
 const WAIT: Duration = Duration::from_millis(50);
 const LIMIT: Duration = Duration::from_secs(2);
+const CHUNK: usize = 256;
+const MESSAGE: usize = 1024 * CHUNK;
 
 #[test]
 fn exclusive_until_drop() {
@@ -97,8 +99,6 @@ fn master_reads_cannot_block_past_the_test_guard() {
 
 #[test]
 fn a_draining_peer_still_gets_a_bounded_write() {
-    const CHUNK: usize = 256;
-    const MESSAGE: usize = 1024 * CHUNK;
     let mut pair = Pair::new();
     let mut port = open(&pair.path).unwrap();
     let data = vec![b'x'; MESSAGE];
@@ -111,6 +111,40 @@ fn a_draining_peer_still_gets_a_bounded_write() {
             let n = port.write(remaining, deadline).unwrap();
             assert!((1..=CHUNK).contains(&n), "accepted {n} bytes");
             remaining = &remaining[n..];
+        }
+    });
+    assert_eq!(reply, data);
+}
+
+fn feed_peer(master: &mut std::fs::File, mut data: &[u8], deadline: Instant) {
+    while !data.is_empty() {
+        assert!(Instant::now() < deadline, "{} unsent bytes", data.len());
+        match master.write(data) {
+            Ok(0) => panic!("peer made no progress"),
+            Ok(n) => data = &data[n..],
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => std::thread::yield_now(),
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => panic!("peer write failed: {e}"),
+        }
+    }
+}
+
+#[test]
+fn a_continuously_writing_peer_still_gives_bounded_reads() {
+    let mut pair = Pair::new();
+    let mut port = open(&pair.path).unwrap();
+    let data = vec![b'y'; MESSAGE];
+    let mut reply = vec![0; MESSAGE];
+    let deadline = Instant::now() + LIMIT;
+    let (first, rest) = data.split_at(2 * CHUNK);
+    feed_peer(&mut pair.master, first, deadline);
+    std::thread::scope(|scope| {
+        scope.spawn(|| feed_peer(&mut pair.master, rest, deadline));
+        let mut remaining = &mut reply[..];
+        while !remaining.is_empty() {
+            let n = port.read(remaining, deadline).unwrap();
+            assert!((1..=CHUNK).contains(&n), "read {n} bytes");
+            remaining = &mut remaining[n..];
         }
     });
     assert_eq!(reply, data);
