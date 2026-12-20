@@ -4,7 +4,7 @@
 //! enumerating cameras never request access.
 
 #![deny(unsafe_op_in_unsafe_fn)]
-#![deny(clippy::undocumented_unsafe_blocks)]
+#![deny(clippy::disallowed_types, clippy::undocumented_unsafe_blocks)]
 #![warn(missing_docs)]
 
 mod frames;

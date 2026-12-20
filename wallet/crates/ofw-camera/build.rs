@@ -14,12 +14,13 @@ fn main() {
         "x86_64" => "x86_64",
         arch => panic!("unsupported macOS architecture {arch}"),
     };
-    println!("cargo:rerun-if-changed=native");
+    println!("cargo:rerun-if-changed=native/camera_limits.h");
     println!("cargo:rerun-if-env-changed=MACOSX_DEPLOYMENT_TARGET");
     println!("cargo:rerun-if-env-changed=SDKROOT");
     let mut archive = Command::new("ar");
     archive.arg("rcs").arg(out.join("libofw_camera.a"));
     for name in ["devices", "capture"] {
+        println!("cargo:rerun-if-changed=native/{name}.m");
         let object = out.join(format!("{name}.o"));
         compile(name, arch, &object);
         archive.arg(object);
