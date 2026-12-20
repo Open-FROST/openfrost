@@ -9,6 +9,8 @@ use std::ffi::{c_char, c_void};
 const SUCCESS: i32 = 0;
 const MAIN_PORT: u32 = 0;
 const NO_OBJECT: u32 = 0;
+// IOReturn.h names this status kIOReturnNoDevice. The root has no parent.
+const NO_DEVICE: i32 = 0xe000_02c0u32 as i32;
 
 #[link(name = "IOKit", kind = "framework")]
 extern "C" {
@@ -41,12 +43,19 @@ impl Object {
         Ok(object)
     }
 
-    fn parent(&self) -> Option<Self> {
+    fn parent_result(code: i32, handle: u32) -> Result<Option<Self>, Error> {
+        if code == NO_DEVICE && handle == NO_OBJECT {
+            return Ok(None);
+        }
+        Self::from_result(code, handle)
+    }
+
+    fn parent(&self) -> Result<Option<Self>, Error> {
         let mut handle = NO_OBJECT;
         // SAFETY: self is a live registry entry, the plane is terminated and handle is writable.
         let code =
             unsafe { IORegistryEntryGetParentEntry(self.0, c"IOService".as_ptr(), &mut handle) };
-        Self::from_result(code, handle).ok().flatten()
+        Self::parent_result(code, handle)
     }
 
     fn is_usb_device(&self) -> bool {
@@ -70,21 +79,27 @@ fn serial_clients() -> Result<Option<Object>, Error> {
     Object::from_result(code, iter)
 }
 
-fn inspect(mut entry: Object) -> Option<PortInfo> {
+fn inspect(mut entry: Object) -> Result<Option<PortInfo>, Error> {
+    let Some(path) = cf::property(&entry, CALLOUT) else {
+        return Ok(None);
+    };
     let mut props = Properties::new();
-    props.insert(CALLOUT, cf::property(&entry, CALLOUT)?);
+    props.insert(CALLOUT, path);
     for _ in 0..MAX_PARENTS {
-        entry = entry.parent()?;
+        let Some(parent) = entry.parent()? else {
+            return Ok(None);
+        };
+        entry = parent;
         if entry.is_usb_device() {
             for key in [VENDOR, PRODUCT, SERIAL, NAME] {
                 if let Some(value) = cf::property(&entry, key) {
                     props.insert(key, value);
                 }
             }
-            return parse(&props);
+            return Ok(parse(&props));
         }
     }
-    None
+    Ok(None)
 }
 
 pub(super) fn list() -> Result<Vec<PortInfo>, Error> {
@@ -104,7 +119,7 @@ pub(super) fn list() -> Result<Vec<PortInfo>, Error> {
         if count == MAX_ENTRIES {
             return Err(Error::ScanLimit);
         }
-        if let Some(port) = inspect(entry) {
+        if let Some(port) = inspect(entry)? {
             ports.push(port);
         }
     }
@@ -125,6 +140,7 @@ mod tests {
     const FAILURE: i32 = libc::KERN_FAILURE;
 
     extern "C" {
+        fn IORegistryGetRootEntry(port: u32) -> u32;
         fn IORegistryCreateIterator(
             port: u32,
             plane: *const c_char,
@@ -133,6 +149,22 @@ mod tests {
         ) -> i32;
         fn IOObjectRetain(object: u32) -> i32;
         fn IOObjectGetUserRetainCount(object: u32) -> u32;
+    }
+
+    #[test]
+    fn parent_lookup_reports_registry_failures_but_accepts_the_root() {
+        // SAFETY: MAIN_PORT selects the default registry. A nonzero result transfers ownership.
+        let handle = unsafe { IORegistryGetRootEntry(MAIN_PORT) };
+        let root = Object::from_result(SUCCESS, handle).unwrap().unwrap();
+        assert!(matches!(root.parent(), Ok(None)));
+        assert!(matches!(
+            Object::parent_result(SUCCESS, NO_OBJECT),
+            Ok(None)
+        ));
+        assert!(matches!(
+            Object::parent_result(FAILURE, NO_OBJECT),
+            Err(Error::Registry(FAILURE))
+        ));
     }
 
     #[test]

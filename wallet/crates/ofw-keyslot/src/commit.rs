@@ -1,5 +1,7 @@
 //! Atomic keyring commit, pre-rename rollback and post-commit deletion checks.
 
+mod recovery;
+
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 
 use crate::change::{ChangeCause, ChangeError, CleanupIssue};
@@ -9,7 +11,15 @@ use crate::keys::StoreId;
 use crate::platform::Env;
 use crate::store::Store;
 
-/// Artifacts created during an in-progress change, deleted on any pre-rename failure.
+#[derive(Default)]
+enum Recovery {
+    #[default]
+    All,
+    NativeOnly,
+    Disarmed,
+}
+
+/// Artifacts created during an in-progress change, subject to guarded rollback.
 #[derive(Default)]
 pub(crate) struct Created {
     pub(crate) new_keychain: Option<crate::keychain::ItemId>,
@@ -17,7 +27,7 @@ pub(crate) struct Created {
     pub(crate) new_binding_alias: Option<String>,
     pub(crate) new_state_dir: Option<String>,
     pub(crate) wrote_temp: bool,
-    rollback_disarmed: bool,
+    recovery: Recovery,
 }
 
 impl Created {
@@ -35,14 +45,11 @@ impl Created {
         match result {
             Ok(result) => result.map_err(|err| err.with_pending_item(created.new_keychain)),
             Err(payload) => {
-                if !created.rollback_disarmed {
-                    let _ = catch_unwind(AssertUnwindSafe(|| {
-                        created.rollback(env, owner.as_deref(), None)
-                    }));
-                }
-                if let Some(store) = owner {
+                // The ownership guard needs only the public keyring and floor.
+                if let Some(store) = owner.as_deref_mut() {
                     store.lock();
                 }
+                created.recover(env, owner.as_deref());
                 resume_unwind(payload)
             }
         }
@@ -60,11 +67,20 @@ impl Created {
         owner: Option<&Store>,
         cause: Option<ChangeCause>,
     ) -> Result<(), ChangeError> {
-        // Never repeat a partially completed rollback if a platform call panics.
-        self.rollback_disarmed = true;
+        // A panic must never replay file or alias cleanup. The confirmed deposit
+        // remains pending until the adapter verifies its deletion.
+        self.recovery = Recovery::NativeOnly;
         verify_owner(env, owner)?;
         self.delete_files_and_aliases(env);
-        if let Some((store, slot, salt)) = self.new_keychain.take() {
+        self.delete_native(env, cause)
+    }
+
+    fn delete_native(
+        &mut self,
+        env: &mut Env<'_>,
+        cause: Option<ChangeCause>,
+    ) -> Result<(), ChangeError> {
+        if let Some((store, slot, salt)) = self.new_keychain {
             crate::keychain_names(store, slot, salt)
                 .delete_verified(env.keystore)
                 .map_err(|issue| ChangeError::KeychainRollback {
@@ -74,6 +90,7 @@ impl Created {
                     issue,
                     cause,
                 })?;
+            self.new_keychain = None;
         }
         Ok(())
     }
@@ -162,7 +179,7 @@ pub(crate) fn commit_bytes(
         return Err(ChangeError::NotCommitted(ChangeCause::Io(err)));
     }
     // Even a panic inside rename can leave the new keyring live.
-    created.rollback_disarmed = true;
+    created.recovery = Recovery::Disarmed;
     if let Err(err) = env.root.replace_keyring() {
         if keyring_unchanged(env, previous.as_deref()) {
             created.rollback(env, owner, Some(ChangeCause::Io(err)))?;
@@ -183,37 +200,45 @@ fn keyring_unchanged(env: &mut Env<'_>, previous_keyring: Option<&[u8]>) -> bool
     }
 }
 
+impl Store {
+    // Disk has committed. Lock whichever session is live on failure, without
+    // re-entering rollback or deleting the newly committed native factor.
+    pub(crate) fn after_commit<T>(
+        &mut self,
+        finish: impl FnOnce(&mut Store) -> Result<T, ChangeError>,
+    ) -> Result<T, ChangeError> {
+        let outcome = catch_unwind(AssertUnwindSafe(|| finish(self)));
+        if !matches!(outcome, Ok(Ok(_))) {
+            self.lock();
+        }
+        match outcome {
+            Ok(result) => result,
+            Err(payload) => resume_unwind(payload),
+        }
+    }
+}
+
 /// Runs step 7 for state, phone keys and the explicitly removed desktop item, if any.
 /// Verifies deletion and raises the desktop version floor.
 ///
 /// After listing entries and before the first deletion, this function re-reads the desktop floor
 /// and the disk keyring. On a different keyring, a read error or a floor refusal, it deletes
-/// nothing, locks `store`, skips raising the floor and returns the matching [`CleanupIssue`].
+/// nothing, skips raising the floor and returns the matching [`CleanupIssue`].
 /// Raising the desktop floor still runs when a listing, deletion or verification fails, with a
-/// floor error taking precedence. Every step-7 failure locks `store`, and the next unlock's
+/// floor error taking precedence. The caller locks `store` on failure. The next unlock's
 /// cleanup retries state and phone keys. Native items require the original slot names.
 pub(crate) fn finish_rekey_step_seven(
-    store: &mut Store,
+    store: &Store,
     env: &mut Env<'_>,
     retired: &mut Option<crate::keychain::ItemId>,
 ) -> Result<(), ChangeError> {
     let first_err = match run_cleanup_deletions(store, env, retired) {
-        PlanStep::Abort(err) => {
-            store.lock();
-            return Err(ChangeError::Cleanup(map_cleanup_issue(err)));
-        }
+        PlanStep::Abort(err) => return Err(ChangeError::Cleanup(map_cleanup_issue(err))),
         PlanStep::Done(err) => err.map(map_cleanup_issue),
     };
-    let (platform, store_id, gen_num) = (store.platform(), store.store_id(), store.generation());
-    if let Err(err) = finish_floor_only_step_seven(env, platform, store_id, gen_num) {
-        store.lock();
-        return Err(err);
-    }
+    finish_floor_only_step_seven(env, store.platform(), store.store_id(), store.generation())?;
     match first_err {
-        Some(issue) => {
-            store.lock();
-            Err(ChangeError::Cleanup(issue))
-        }
+        Some(issue) => Err(ChangeError::Cleanup(issue)),
         None => Ok(()),
     }
 }

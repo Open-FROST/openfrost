@@ -1,34 +1,27 @@
+mod device;
+#[cfg(any(target_os = "linux", test))]
+mod linux;
+
 use super::syscall::{check, retry_interrupted};
 use super::Port;
 use crate::Error;
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io;
 use std::mem::MaybeUninit;
 use std::os::fd::{AsRawFd, RawFd};
-use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
 const LINE_SPEED: libc::speed_t = libc::B19200;
 
 pub(super) fn open(path: &Path) -> Result<Port, Error> {
-    let name = path.as_os_str().as_bytes();
-    if name.len() >= libc::PATH_MAX as usize || !path.is_absolute() || name.contains(&0) {
-        return Err(Error::InvalidPath);
-    }
-    let mut options = OpenOptions::new();
-    options
-        .read(true)
-        .write(true)
-        .custom_flags(libc::O_NOCTTY | libc::O_NONBLOCK | libc::O_NOFOLLOW | libc::O_CLOEXEC);
-    let file = retry_interrupted(|| options.open(path).map_err(Error::port))?;
+    let file = device::open(path)?;
     let fd = file.as_raw_fd();
     retry_interrupted(|| check_terminal(fd))?;
     exclusive(&file)?;
     // Run the same cleanup after any later setup failure as on a normal close.
     let port = Port { file };
     #[cfg(target_os = "linux")]
-    check_discipline(fd)?;
+    linux::check_discipline(fd)?;
     raw_mode(fd)?;
     retry_interrupted(|| modem_lines(fd))?;
     Ok(port)
@@ -59,24 +52,6 @@ fn exclusive(file: &File) -> Result<(), Error> {
             std::ptr::null_mut::<libc::c_void>(),
         )
     })
-}
-
-#[cfg(target_os = "linux")]
-fn check_discipline(fd: RawFd) -> Result<(), Error> {
-    let mut line: libc::c_int = -1;
-    // SAFETY: fd is live and TIOCGETD writes one int into line.
-    check(|| unsafe { libc::ioctl(fd, libc::TIOCGETD as _, &mut line as *mut libc::c_int) })?;
-    require_n_tty(line)
-}
-
-#[cfg(any(target_os = "linux", test))]
-fn require_n_tty(line: libc::c_int) -> Result<(), Error> {
-    // Raw flags cannot turn a packet discipline such as SLIP into a byte stream.
-    const N_TTY: libc::c_int = 0;
-    if line != N_TTY {
-        return Err(Error::SettingsRejected);
-    }
-    Ok(())
 }
 
 fn attributes(fd: RawFd) -> Result<libc::termios, Error> {
@@ -132,20 +107,43 @@ fn verify(wanted: &libc::termios, actual: &libc::termios) -> Result<(), Error> {
 }
 
 fn raw_mode(fd: RawFd) -> Result<(), Error> {
-    let settings = requested(attributes(fd)?)?;
-    // Changing IXON can restart output. Discard the previous session's bytes first.
+    let old = attributes(fd)?;
+    let settings = requested(old)?;
+    #[cfg(target_os = "linux")]
+    {
+        linux::while_stopped(
+            |op| flow(fd, op),
+            || {
+                linux::silence(old, |quiet| apply(fd, quiet))?;
+                install(fd, &settings)
+            },
+        )
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        install(fd, &settings)?;
+        flow(fd, libc::TCOON)
+    }
+}
+
+fn flow(fd: RawFd, operation: libc::c_int) -> Result<(), Error> {
+    // SAFETY: fd is live. TCOOFF and TCOON change local output flow without sending bytes.
+    check(|| unsafe { libc::tcflow(fd, operation) })
+}
+
+fn apply(fd: RawFd, settings: &libc::termios) -> Result<libc::termios, Error> {
+    // SAFETY: fd is live and settings stays initialized through the synchronous call.
+    check(|| unsafe { libc::tcsetattr(fd, libc::TCSANOW, settings) })?;
+    attributes(fd)
+}
+
+fn install(fd: RawFd, settings: &libc::termios) -> Result<(), Error> {
     // SAFETY: the port owns fd and TCOFLUSH discards queued output.
     check(|| unsafe { libc::tcflush(fd, libc::TCOFLUSH) })?;
-    // SAFETY: fd is live and settings stays initialized through the synchronous call.
-    check(|| unsafe { libc::tcsetattr(fd, libc::TCSANOW, &settings) })?;
     // A driver can report success after applying only part of the request.
-    verify(&settings, &attributes(fd)?)?;
-    // The old discipline could still echo or translate incoming bytes during setup.
+    verify(settings, &apply(fd, settings)?)?;
     // SAFETY: the port owns fd and TCIOFLUSH selects both terminal queues.
-    check(|| unsafe { libc::tcflush(fd, libc::TCIOFLUSH) })?;
-    // Disabling flow control does not undo an earlier output stop.
-    // SAFETY: the port owns fd and TCOON resumes output without sending a control byte.
-    check(|| unsafe { libc::tcflow(fd, libc::TCOON) })
+    check(|| unsafe { libc::tcflush(fd, libc::TCIOFLUSH) })
 }
 
 fn modem_lines(fd: RawFd) -> Result<(), Error> {
@@ -249,15 +247,5 @@ mod tests {
         let flags = libc::CS8 | libc::CREAD | LINE_SPEED;
         assert_eq!(control_flags(flags | (LINE_SPEED << libc::IBSHIFT)), flags);
         assert_ne!(control_flags(flags | (libc::B9600 << libc::IBSHIFT)), flags);
-    }
-
-    #[test]
-    fn incompatible_linux_line_discipline_is_rejected() {
-        const N_SLIP: libc::c_int = 1;
-        assert!(matches!(
-            require_n_tty(N_SLIP),
-            Err(Error::SettingsRejected)
-        ));
-        require_n_tty(0).unwrap();
     }
 }
