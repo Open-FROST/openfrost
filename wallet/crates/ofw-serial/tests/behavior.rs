@@ -7,17 +7,46 @@ use std::io::Write;
 use std::os::fd::AsRawFd;
 use std::time::{Duration, Instant};
 
-#[test]
-fn raw_flags_disable_parity_echo_and_both_kinds_of_flow_control() {
-    let pair = Pair::new();
-    let _port = open(&pair.path).unwrap();
+fn attributes(pair: &Pair) -> libc::termios {
     let mut settings = std::mem::MaybeUninit::<libc::termios>::zeroed();
     // SAFETY: the slave is live and the output has the size and alignment of termios.
     let rc = unsafe { libc::tcgetattr(pair.slave.as_raw_fd(), settings.as_mut_ptr()) };
     assert_eq!(rc, 0);
     // SAFETY: all termios fields are integers or arrays of integers. Zero is valid
     // even for trailing fields that tcgetattr can leave untouched on musl.
-    let settings = unsafe { settings.assume_init() };
+    unsafe { settings.assume_init() }
+}
+
+#[cfg(target_os = "macos")]
+fn apply(pair: &Pair, settings: &libc::termios) {
+    // SAFETY: the slave is open and the terminal settings remain live for this call.
+    let rc = unsafe { libc::tcsetattr(pair.slave.as_raw_fd(), libc::TCSANOW, settings) };
+    assert_eq!(rc, 0);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn first_write_reaches_the_peer_even_after_output_flushing() {
+    let mut pair = Pair::new();
+    let mut settings = attributes(&pair);
+    settings.c_lflag |= libc::FLUSHO;
+    apply(&pair, &settings);
+    assert_ne!(attributes(&pair).c_lflag & libc::FLUSHO, 0);
+
+    let mut port = open(&pair.path).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(1);
+    assert_eq!(port.write(b"x", deadline).unwrap(), 1);
+    let mut reply = [0];
+    common::read_reply(&mut pair.master, &mut reply, deadline);
+    assert_eq!(reply, *b"x");
+    assert_eq!(attributes(&pair).c_lflag & libc::FLUSHO, 0);
+}
+
+#[test]
+fn raw_flags_disable_parity_echo_and_both_kinds_of_flow_control() {
+    let pair = Pair::new();
+    let _port = open(&pair.path).unwrap();
+    let settings = attributes(&pair);
     assert_eq!(
         settings.c_iflag & (libc::IXON | libc::IXOFF | libc::ICRNL),
         0

@@ -67,6 +67,8 @@ fn raw_mode(fd: RawFd) -> Result<(), Error> {
     let mut settings = unsafe { settings.assume_init() };
     // SAFETY: settings is an exclusively borrowed, initialized termios.
     unsafe { libc::cfmakeraw(&mut settings) };
+    // A previous opener can leave FLUSHO set and silently discard our first write.
+    settings.c_lflag = 0;
     // Do not inherit flow control, parity, an extra stop bit or hangup-on-close.
     settings.c_cflag = libc::CS8 | libc::CLOCAL | libc::CREAD;
     settings.c_iflag &= !(libc::IXON | libc::IXOFF | libc::IXANY);
