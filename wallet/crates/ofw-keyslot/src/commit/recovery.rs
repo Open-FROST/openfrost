@@ -30,9 +30,11 @@ impl Created {
 }
 
 fn discard(payload: Box<dyn std::any::Any + Send>) {
-    // The payload may run arbitrary Drop code. A new payload from a failed
-    // destructor could repeat that forever, so leave that last one undropped.
+    // A destructor panic can carry an ordinary owned value. Give it its own
+    // guard too. Stop if that destructor also panics, since it can repeat forever.
     if let Err(nested) = catch_unwind(AssertUnwindSafe(|| drop(payload))) {
-        std::mem::forget(nested);
+        if let Err(recurring) = catch_unwind(AssertUnwindSafe(|| drop(nested))) {
+            std::mem::forget(recurring);
+        }
     }
 }

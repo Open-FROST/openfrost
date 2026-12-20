@@ -224,3 +224,44 @@ fn recovery_sees_wiped_secrets_and_stops_on_a_returned_error() {
     assert_eq!(items.values.len(), 2);
     assert!(wiped.get());
 }
+
+struct ThrowsOnDrop<T: Send + 'static>(Option<T>);
+
+impl<T: Send + 'static> Drop for ThrowsOnDrop<T> {
+    fn drop(&mut self) {
+        std::panic::panic_any(self.0.take().unwrap());
+    }
+}
+
+#[test]
+fn recovery_drops_the_payload_of_a_panicking_destructor() {
+    use std::sync::Arc;
+    for during_retry in [false, true] {
+        let witness = Arc::new(());
+        let payload = ThrowsOnDrop(Some(witness.clone()));
+        let (_, items) = interrupted_replace("read unwound", |w, _, i| {
+            w.0.borrow_mut().panic_sync_root = during_retry;
+            i.panic_read = true;
+            i.before_delete = Some(Box::new(move || std::panic::panic_any(payload)));
+        });
+        assert_eq!(Arc::strong_count(&witness), 1);
+        assert_eq!(items.values.len(), if during_retry { 2 } else { 1 });
+    }
+}
+
+#[test]
+fn a_second_panicking_destructor_cannot_replace_the_original_panic() {
+    struct Again;
+    impl Drop for Again {
+        fn drop(&mut self) {
+            panic!("another destructor panicked");
+        }
+    }
+    let (_, items) = interrupted_replace("read unwound", |_, _, i| {
+        i.panic_read = true;
+        i.before_delete = Some(Box::new(|| {
+            std::panic::panic_any(ThrowsOnDrop(Some(Again)))
+        }));
+    });
+    assert_eq!(items.values.len(), 2);
+}
