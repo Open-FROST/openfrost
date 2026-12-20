@@ -520,6 +520,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "ofw-serial"
+version = "0.1.0"
+dependencies = [
+ "libc",
+]
+
+[[package]]
 name = "ofw-storage"
 version = "0.1.0"
 dependencies = [
