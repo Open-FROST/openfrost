@@ -208,3 +208,29 @@ fn signed_size_includes_the_foreign_script_sig() {
     p.inputs[0].final_script_sig = Some(ScriptBuf::from_bytes(vec![1, 0xaa]));
     assert_eq!(reader.parse(&p.serialize()).unwrap().review().vbytes, 63);
 }
+
+#[test]
+fn reject_all_hash_preimages_on_owned_key_path_inputs() {
+    use bitcoin::hashes::{hash160, ripemd160, sha256, sha256d};
+    let data = b"hashlock";
+    let mut p = proposal();
+    p.inputs[0]
+        .ripemd160_preimages
+        .insert(ripemd160::Hash::hash(data), data.to_vec());
+    reject(&p, Error::WalletInput(0));
+    p.inputs[0].ripemd160_preimages.clear();
+    p.inputs[0]
+        .sha256_preimages
+        .insert(sha256::Hash::hash(data), data.to_vec());
+    reject(&p, Error::WalletInput(0));
+    p.inputs[0].sha256_preimages.clear();
+    p.inputs[0]
+        .hash160_preimages
+        .insert(hash160::Hash::hash(data), data.to_vec());
+    reject(&p, Error::WalletInput(0));
+    p.inputs[0].hash160_preimages.clear();
+    p.inputs[0]
+        .hash256_preimages
+        .insert(sha256d::Hash::hash(data), data.to_vec());
+    reject(&p, Error::WalletInput(0));
+}

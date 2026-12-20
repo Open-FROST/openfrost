@@ -73,7 +73,9 @@ the money supply bounds on both totals and rejects a negative fee.
 A known outpoint identifies a wallet input even if the sender removes its
 origin. A finalized wallet input is always an error. Each wallet input needs
 the exact amount, derived script, internal key and complete origin. The reader
-refuses script-path data and any explicit sighash other than default. A wallet
+refuses script-path data, including all four BIP 174 hash preimage maps.
+The wallet signs only by key path and has no use for hashlock data.
+Only the default sighash is allowed. A wallet
 fingerprint on an unknown outpoint also fails. The reader treats a fingerprint
 as a claim that requires proof. Other inputs stay visible as foreign.
 
