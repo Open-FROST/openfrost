@@ -79,9 +79,12 @@ order. A wider input count can raise the fee enough to improve an already funded
 The search skips a branch if the required funds exceed the money cap.
 
 The search stops at `MAX_BNB_STEPS` (100,000 candidates) or an exact one-input match.
-It keeps the best match seen. Without one, it takes the first funded prefix of the same
-sorted coins. A bounded search can miss a better subset. Validation and sorting still
-depend on the size of the supplied pool.
+It keeps the best match. If the search misses, the selector takes coins in the same order,
+largest first. It adds more coins when dropping change would cost more than making and
+spending change. If no prefix meets that limit, `Error::ExcessFee` reports the first
+funded prefix's extra fee and the cost of change. Manual selection keeps the explicit
+picks and reports the full extra fee. The bounded search can miss a better subset.
+Validation and sorting depend on the size of the supplied pool.
 
 ## Dust and the result
 

@@ -82,8 +82,19 @@ fn report_every_satoshi_of_extra_fee_in_all_three_strategies() {
     for extra in [0, 1, 42, 43, 101, 102, 372] {
         let coins = [coin(0, 1_111 + extra)];
         let manual = manual(&coins, &amount, rate(1_000)).unwrap();
-        let auto = automatic(&coins, &amount, rate(1_000), Policy::ConfirmedOnly).unwrap();
-        for got in [manual, auto] {
+        let auto = automatic(&coins, &amount, rate(1_000), Policy::ConfirmedOnly);
+        if extra > 101 {
+            assert_eq!(
+                auto,
+                Err(Error::ExcessFee {
+                    extra_fee: extra,
+                    change_cost: 101
+                })
+            );
+        } else {
+            assert!(auto.is_ok());
+        }
+        for got in std::iter::once(manual).chain(auto) {
             assert_eq!(got.change(), None);
             assert_eq!(got.extra_fee, extra);
             assert_eq!(got.fee, 111 + extra);

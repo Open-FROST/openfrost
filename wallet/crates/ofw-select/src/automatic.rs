@@ -15,7 +15,7 @@ pub enum Policy {
     IncludeUnconfirmed,
 }
 
-/// Searches for a changeless match, falling back to the first funded largest-first prefix.
+/// The selector tries a changeless match before looking for spendable change.
 /// Excludes frozen coins and inputs worth at most their own fee.
 pub fn automatic(
     coins: &[Coin],
@@ -57,13 +57,25 @@ pub(crate) fn total_value(coins: &[Coin]) -> Result<u64, Error> {
 }
 
 fn largest_first(pool: &[Coin], target: &Target) -> Result<Selection, Error> {
+    let change_cost = target.change_cost()?;
     let mut total = 0;
+    let mut rejected = None;
     for (index, coin) in pool.iter().enumerate() {
         total = add_money(total, coin.value)?;
         let count = index.checked_add(1).ok_or(Error::Overflow)?;
-        if total >= target.needed(count)? {
+        let Some(extra_fee) = total.checked_sub(target.needed(count)?) else {
+            continue;
+        };
+        if target.change(count, total)?.is_some() || extra_fee <= change_cost {
             return target.settle(&pool[..count], total, Method::LargestFirst);
         }
+        rejected.get_or_insert(Error::ExcessFee {
+            extra_fee,
+            change_cost,
+        });
+    }
+    if let Some(err) = rejected {
+        return Err(err);
     }
     target.settle(pool, total, Method::LargestFirst)
 }

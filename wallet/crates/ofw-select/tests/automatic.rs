@@ -57,8 +57,16 @@ fn use_largest_first_with_change_when_the_cost_window_is_missed() {
         Method::BranchAndBound
     );
     assert_eq!(
-        select(&[coin(0, 1_213)], 1_000).method,
-        Method::LargestFirst
+        automatic(
+            &[coin(0, 1_213)],
+            &[pay(1_000)],
+            rate(1_000),
+            Policy::ConfirmedOnly
+        ),
+        Err(Error::ExcessFee {
+            extra_fee: 102,
+            change_cost: 101
+        })
     );
 }
 
@@ -114,7 +122,15 @@ fn branch_and_bound_matches_every_subset_on_small_examples() {
         for send in (330..11_000).step_by(113) {
             let expected = brute(&values, send, rate);
             let got = automatic(&pool, &[pay(send)], rate, Policy::ConfirmedOnly);
-            assert!(matches!(got, Ok(_) | Err(Error::Insufficient { .. })));
+            if expected.is_none() {
+                let actual = got.map(|s| (s.method, s.coins.len(), s.change().unwrap()));
+                assert_eq!(
+                    actual,
+                    fallback(&values, send, rate),
+                    "rate {sat} amount {send}"
+                );
+                continue;
+            }
             let actual = got
                 .ok()
                 .filter(|s| s.method == Method::BranchAndBound)
@@ -160,4 +176,75 @@ fn prune_underfunded_inclusions_before_the_search_budget_runs_out() {
     assert_eq!(got.coins.len(), 11);
     assert_eq!(got.coins[0].value, 50_000);
     assert_eq!(got.fee, 686);
+}
+
+#[test]
+fn largest_first_keeps_adding_coins_for_spendable_change() {
+    for (first, second, change) in [
+        (1_483, 1_000, 1_271),
+        (1_400, 700, 888),
+        (1_464, 1_000, 1_252),
+    ] {
+        let pool = [coin(0, first), coin(1, second)];
+        let got = select(&pool, 1_000);
+        assert_eq!(got.method, Method::LargestFirst);
+        assert_eq!(got.coins, pool);
+        assert_eq!(got.fee, 212);
+        assert_eq!(got.change(), Some(change));
+        assert_eq!(got.extra_fee, 0);
+    }
+    let pool = [coin(0, 1_400), coin(1, 100), coin(2, 100)];
+    let got = select(&pool, 1_000);
+    assert_eq!(got.coins.len(), 3);
+    assert_eq!(got.change(), Some(331));
+}
+
+#[test]
+fn automatic_never_burns_more_than_the_cost_of_change() {
+    let paid = select(&[coin(0, 1_212)], 1_000);
+    assert_eq!(paid.extra_fee, 101);
+    for value in [1_213, 1_483] {
+        let result = automatic(
+            &[coin(0, value)],
+            &[pay(1_000)],
+            rate(1_000),
+            Policy::ConfirmedOnly,
+        );
+        assert_eq!(
+            result,
+            Err(Error::ExcessFee {
+                extra_fee: value - 1_111,
+                change_cost: 101
+            })
+        );
+    }
+}
+
+// The small fixture has descending values. No subset passed the changeless test.
+fn fallback(values: &[u64], send: u64, rate: FeeRate) -> Result<(Method, usize, u64), Error> {
+    let input = rate.fee_for_weight(230).unwrap();
+    let change_cost = input + rate.fee_for_weight(172).unwrap();
+    let mut first = None;
+    let mut shortfall = 0;
+    for count in 1..=values.iter().filter(|&&v| v > input).count() {
+        let total: u64 = values[..count].iter().sum();
+        let weight = 214 + 230 * count as u64;
+        let fee = rate.fee_for_weight(weight).unwrap();
+        let cost = send + rate.fee_for_weight(weight + 172).unwrap();
+        if total >= cost + 330 {
+            return Ok((Method::LargestFirst, count, total - cost));
+        }
+        if total >= send + fee {
+            first.get_or_insert(total - send - fee);
+        } else {
+            shortfall = send + fee - total;
+        }
+    }
+    match first {
+        Some(extra_fee) => Err(Error::ExcessFee {
+            extra_fee,
+            change_cost,
+        }),
+        None => Err(Error::Insufficient { shortfall }),
+    }
 }

@@ -108,6 +108,13 @@ pub enum Error {
     InvalidFeeRate,
     /// A monetary value or total exceeds [`MAX_MONEY`].
     AmountOutOfRange,
+    /// Automatic selection would pay more than the cost of change in extra fees.
+    ExcessFee {
+        /// The first funded prefix would add this many satoshis to the fee.
+        extra_fee: u64,
+        /// This limit covers the output and a future spend in satoshis.
+        change_cost: u64,
+    },
     /// The transaction exceeds [`MAX_STANDARD_TX_WEIGHT`].
     TooLarge,
     /// A size, count or arithmetic result failed to fit.
@@ -126,6 +133,15 @@ impl std::fmt::Display for Error {
             Self::Insufficient { shortfall } => write!(f, "missing {shortfall} satoshis"),
             Self::InvalidFeeRate => f.write_str("invalid fee rate"),
             Self::AmountOutOfRange => f.write_str("amount exceeds the money supply"),
+            Self::ExcessFee {
+                extra_fee,
+                change_cost,
+            } => {
+                write!(
+                    f,
+                    "extra fee of {extra_fee} satoshis exceeds the change cost of {change_cost}"
+                )
+            }
             Self::TooLarge => f.write_str("transaction exceeds the standard weight limit"),
             Self::Overflow => f.write_str("coin selection arithmetic overflow"),
         }

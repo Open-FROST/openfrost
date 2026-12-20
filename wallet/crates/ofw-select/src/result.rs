@@ -65,7 +65,7 @@ pub enum Method {
     Manual,
     /// A subset within the cost of making and spending change.
     BranchAndBound,
-    /// The first funded prefix by descending effective value.
+    /// The selector adds the largest remaining coin until the payment meets the change rules.
     LargestFirst,
     /// The largest net payment goes to one recipient.
     SendMax,
