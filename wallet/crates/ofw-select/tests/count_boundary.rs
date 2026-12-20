@@ -1,7 +1,7 @@
 mod common;
 
 use common::{coin, pay, rate};
-use ofw_select::{automatic, send_max, Method, Policy, Script, MAX_MONEY};
+use ofw_select::{automatic, send_max, Error, Method, Policy, Script, MAX_MONEY};
 
 #[test]
 fn over_cap_probe_preserves_both_exact_and_near_matches() {
@@ -29,6 +29,23 @@ fn keep_the_better_sweep_across_the_wider_input_count() {
         assert_eq!(paid.coins.len(), if keep { 253 } else { 252 });
         assert_eq!(paid.sent, if keep { 2_374_561 } else { 2_374_560 });
     }
+}
+
+#[test]
+fn automatic_shortfall_uses_the_best_payout_across_input_253() {
+    let mut coins: Vec<_> = (0..252).map(|i| coin(i, 10_000)).collect();
+    coins.push(coin(252, 581));
+    let rate = rate(10_000);
+    let policy = Policy::ConfirmedOnly;
+    let sweep = send_max(&coins, Script::P2TR, rate, policy).unwrap();
+    assert_eq!(sweep.sent, 2_374_560);
+    let exact = automatic(&coins, &[pay(sweep.sent)], rate, policy).unwrap();
+    assert_eq!(exact.coins, sweep.coins);
+    assert_eq!(exact.extra_fee, 0);
+    assert_eq!(
+        automatic(&coins, &[pay(sweep.sent + 1)], rate, policy),
+        Err(Error::Insufficient { shortfall: 1 })
+    );
 }
 
 #[test]

@@ -104,7 +104,7 @@ pub enum Error {
     Frozen(Vec<OutPoint>),
     /// Selected inputs cannot cover the recipients and the minimum transaction fee.
     Insufficient {
-        /// The shortfall includes fees for the current input count or at least one input.
+        /// The shortfall includes the fee without change. Automatic selection minimizes the gap.
         shortfall: u64,
     },
     /// The fee rate is zero or exceeds [`MAX_SANE_FEERATE_SAT_PER_KVB`].

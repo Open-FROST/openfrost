@@ -47,9 +47,10 @@ Automatic selection and send max skip frozen inputs. `Policy::ConfirmedOnly` exc
 unconfirmed coins. `Policy::IncludeUnconfirmed` accepts unconfirmed coins. Both modes
 exclude coins worth at most the fee for a single key-path input at the requested rate.
 
-`Error::Insufficient` gives the missing satoshis for the current input count, including the
-fee without change. An empty set uses one input for that estimate. Adding another input
-can raise the fee. For send max the required payment is the recipient's dust floor.
+`Error::Insufficient` gives the missing satoshis, including the fee without change.
+Manual selection uses the selected input count. Automatic selection reports the smallest
+shortfall among eligible prefixes that fit the limits. An empty set uses one input for
+the estimate. For send max the required payment is the recipient's dust floor.
 
 ## Fees and weight
 

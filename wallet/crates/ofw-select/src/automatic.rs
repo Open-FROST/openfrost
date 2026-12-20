@@ -58,6 +58,7 @@ pub(crate) fn total_value(coins: &[Coin]) -> Result<u64, Error> {
 
 fn largest_first(pool: &[Coin], target: &Target) -> Result<Selection, Error> {
     let change_cost = target.change_cost()?;
+    let mut shortfall = target.needed(1)?;
     let mut total = 0;
     let mut rejected = None;
     for (index, coin) in pool.iter().enumerate() {
@@ -68,10 +69,12 @@ fn largest_first(pool: &[Coin], target: &Target) -> Result<Selection, Error> {
             result => result?,
         };
         let Some(extra_fee) = total.checked_sub(required) else {
+            // A wider input count can raise the fee by more than the last coin adds.
+            shortfall = shortfall.min(required.checked_sub(total).ok_or(Error::Overflow)?);
             continue;
         };
         match target.change(count, total) {
-            Err(Error::TooSmall) => continue,
+            Err(Error::TooSmall) if count < pool.len() => continue,
             Err(err) => return Err(err),
             Ok(None) if extra_fee > change_cost => (),
             Ok(_) => return target.settle(&pool[..count], total, Method::LargestFirst),
@@ -81,8 +84,5 @@ fn largest_first(pool: &[Coin], target: &Target) -> Result<Selection, Error> {
             change_cost,
         });
     }
-    if let Some(err) = rejected {
-        return Err(err);
-    }
-    target.settle(pool, total, Method::LargestFirst)
+    Err(rejected.unwrap_or(Error::Insufficient { shortfall }))
 }
