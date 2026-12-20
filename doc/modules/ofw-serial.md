@@ -55,6 +55,10 @@ can keep the device exclusive after a failure.
 
 On Linux the port checks the active line discipline before changing the terminal. It returns
 `Error::SettingsRejected` if the discipline differs from `N_TTY`.
+Linux keeps pending echoes outside both terminal queues. The port disables echo while it keeps the old flow control.
+After flushing output, it switches to `N_NULL` and back to `N_TTY` to discard those echoes.
+It checks the restored discipline before changing flow control. A failed switch or check stops the open.
+If restoration fails, another open descriptor can keep the terminal in `N_NULL`.
 
 The line uses raw 19,200 baud, eight data bits, no parity and one stop bit. The port disables
 software and hardware flow control and hangup on close. It clears input, output and local
@@ -91,6 +95,7 @@ Synthetic sysfs trees and typed property maps exercise discovery on both hosts. 
 checks distinct sorted paths. The macOS tests also check CoreFoundation conversion at byte
 boundaries. Pseudo-terminal pairs from `openpty` exercise raw binary data, short reads, exclusive
 open, reopening after drop, idle and expired deadlines, backpressure and peer closure.
+A Linux test stops output and queues a terminal echo before opening the port.
 
 The separate [serial discovery fuzz target](../../wallet-tools/fuzz/fuzz_targets/serial_discovery.rs)
 checks tty names, macOS callout paths, bounded text and hexadecimal identifiers. The `fuzzing`

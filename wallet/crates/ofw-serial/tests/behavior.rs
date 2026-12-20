@@ -198,3 +198,27 @@ fn opening_discards_stopped_output_before_resuming() {
     pair.slave.write_all(b"old").unwrap();
     assert_first_write(&mut pair);
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn opening_discards_echoes_held_by_the_stopped_line_discipline() {
+    let mut pair = Pair::new();
+    let mut settings = attributes(&pair);
+    settings.c_lflag |= libc::ECHO | libc::ICANON;
+    apply(&pair, &settings);
+    let fd = pair.slave.as_raw_fd();
+    // SAFETY: the slave remains open. TCOOFF stops its output before the peer writes.
+    assert_eq!(unsafe { libc::tcflow(fd, libc::TCOOFF) }, 0);
+    pair.master.write_all(b"old\n").unwrap();
+    // Wait for the line discipline to consume the line and queue its echo.
+    let mut ready = libc::pollfd {
+        fd,
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    const GUARD_MS: libc::c_int = 1000;
+    // SAFETY: ready is writable and the slave remains open during the call.
+    assert_eq!(unsafe { libc::poll(&mut ready, 1, GUARD_MS) }, 1);
+    assert_ne!(ready.revents & libc::POLLIN, 0);
+    assert_first_write(&mut pair);
+}

@@ -1,3 +1,6 @@
+#[cfg(any(target_os = "linux", test))]
+mod linux;
+
 use super::syscall::{check, retry_interrupted};
 use super::Port;
 use crate::Error;
@@ -28,7 +31,7 @@ pub(super) fn open(path: &Path) -> Result<Port, Error> {
     // Run the same cleanup after any later setup failure as on a normal close.
     let port = Port { file };
     #[cfg(target_os = "linux")]
-    check_discipline(fd)?;
+    linux::check_discipline(fd)?;
     raw_mode(fd)?;
     retry_interrupted(|| modem_lines(fd))?;
     Ok(port)
@@ -59,24 +62,6 @@ fn exclusive(file: &File) -> Result<(), Error> {
             std::ptr::null_mut::<libc::c_void>(),
         )
     })
-}
-
-#[cfg(target_os = "linux")]
-fn check_discipline(fd: RawFd) -> Result<(), Error> {
-    let mut line: libc::c_int = -1;
-    // SAFETY: fd is live and TIOCGETD writes one int into line.
-    check(|| unsafe { libc::ioctl(fd, libc::TIOCGETD as _, &mut line as *mut libc::c_int) })?;
-    require_n_tty(line)
-}
-
-#[cfg(any(target_os = "linux", test))]
-fn require_n_tty(line: libc::c_int) -> Result<(), Error> {
-    // Raw flags cannot turn a packet discipline such as SLIP into a byte stream.
-    const N_TTY: libc::c_int = 0;
-    if line != N_TTY {
-        return Err(Error::SettingsRejected);
-    }
-    Ok(())
 }
 
 fn attributes(fd: RawFd) -> Result<libc::termios, Error> {
@@ -132,10 +117,15 @@ fn verify(wanted: &libc::termios, actual: &libc::termios) -> Result<(), Error> {
 }
 
 fn raw_mode(fd: RawFd) -> Result<(), Error> {
-    let settings = requested(attributes(fd)?)?;
+    let old = attributes(fd)?;
+    let settings = requested(old)?;
+    #[cfg(target_os = "linux")]
+    linux::silence(fd, old)?;
     // Changing IXON can restart output. Discard the previous session's bytes first.
     // SAFETY: the port owns fd and TCOFLUSH discards queued output.
     check(|| unsafe { libc::tcflush(fd, libc::TCOFLUSH) })?;
+    #[cfg(target_os = "linux")]
+    linux::restart(fd)?;
     // SAFETY: fd is live and settings stays initialized through the synchronous call.
     check(|| unsafe { libc::tcsetattr(fd, libc::TCSANOW, &settings) })?;
     // A driver can report success after applying only part of the request.
@@ -249,15 +239,5 @@ mod tests {
         let flags = libc::CS8 | libc::CREAD | LINE_SPEED;
         assert_eq!(control_flags(flags | (LINE_SPEED << libc::IBSHIFT)), flags);
         assert_ne!(control_flags(flags | (libc::B9600 << libc::IBSHIFT)), flags);
-    }
-
-    #[test]
-    fn incompatible_linux_line_discipline_is_rejected() {
-        const N_SLIP: libc::c_int = 1;
-        assert!(matches!(
-            require_n_tty(N_SLIP),
-            Err(Error::SettingsRejected)
-        ));
-        require_n_tty(0).unwrap();
     }
 }
