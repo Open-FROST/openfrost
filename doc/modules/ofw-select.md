@@ -24,8 +24,10 @@ checks such as a maximum transaction weight.
   frozen, `Error::Frozen` lists all frozen outpoints in pick order. The send view can
   offer to unfreeze them together and retry from a fresh snapshot.
 - `automatic` tries branch-and-bound and falls back to largest first.
-- `send_max` pays one recipient the sum of all eligible inputs less the one-output fee.
-  It requires at least the recipient's dust limit after fees. It never adds change.
+- `send_max` compares the net payment for each input count, using the largest coins first.
+  The wider count at input 253 can reduce the payment. Later coins can cover that cost.
+  The largest net payment wins. Ties favor fewer inputs. The payment must meet the dust limit.
+  This mode never adds change.
 
 Automatic selection and send max skip frozen inputs. `Policy::ConfirmedOnly` excludes
 unconfirmed coins. `Policy::IncludeUnconfirmed` admits them. Both modes exclude coins
@@ -69,6 +71,7 @@ both priced at the target rate. It must also leave less than the dust floor afte
 full fee with change. This second test preserves spendable change even at high fees.
 The search prefers smaller excess, then fewer inputs, then the first match in search
 order. A wider input count can raise the fee enough to improve an already funded match.
+The search skips a branch if the required funds exceed the money cap.
 
 The search stops at `MAX_BNB_STEPS` (100,000 candidates) or an exact one-input match.
 It keeps the best match seen. Without one, it takes the first funded prefix of the same

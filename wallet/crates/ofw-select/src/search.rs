@@ -75,7 +75,9 @@ impl<'a> Search<'a> {
         let previous = branch;
         let with_total = branch.include(coin.value, self.input_fee, self.links.len())?;
         let without = with_total.checked_sub(coin.value).ok_or(Error::Overflow)?;
-        let required = self.target.needed(branch.count)?;
+        let Some(required) = self.target.search_floor(branch.count)? else {
+            return Ok(());
+        };
         if more && add_money(without, branch.remaining)? >= required {
             stack.push(previous);
         }

@@ -67,6 +67,14 @@ impl<'a> Target<'a> {
         add_money(self.payments.amount, self.quote(count, false)?.1)
     }
 
+    pub(crate) fn search_floor(&self, count: usize) -> Result<Option<u64>, Error> {
+        // Fees cannot fall as the count increases. Drop only this branch.
+        match self.needed(count) {
+            Err(Error::AmountOutOfRange) => Ok(None),
+            result => result.map(Some),
+        }
+    }
+
     pub(crate) fn ensure_funded(&self, count: usize, total: u64) -> Result<(), Error> {
         let required = self.needed(count)?;
         if total < required {

@@ -1,28 +1,42 @@
-//! Sweep all economically spendable inputs to one output.
+//! Send max chooses the input count that maximizes one payment.
 
-use crate::automatic::{eligible, total_value};
+use crate::automatic::eligible;
 use crate::selection::Target;
 use crate::{
-    dust_limit, Coin, Error, FeeRate, Flags, Method, Output, Policy, Recipient, Script, Selection,
+    add_money, dust_limit, Coin, Error, FeeRate, Flags, Method, Output, Policy, Recipient, Script,
+    Selection,
 };
 
-/// Pays one recipient the total eligible value less the exact one-output fee.
-/// Applies the same freeze, confirmation and positive-effective-value rules as
-/// [`crate::automatic`]. A shortfall includes the recipient's dust minimum.
+/// The recipient gets the highest net amount after the one-output fee.
+/// The same freeze, confirmation and effective value rules apply as in [`crate::automatic`].
+/// A shortfall includes the recipient's dust minimum.
 pub fn send_max(
     coins: &[Coin],
     script: Script,
     rate: FeeRate,
     policy: Policy,
 ) -> Result<Selection, Error> {
-    let pool = eligible(coins, rate, policy)?;
-    let total = total_value(&pool)?;
-    let (weight, fee) = quote(script, rate, pool.len(), total)?;
-    let sent = total.checked_sub(fee).ok_or(Error::Overflow)?;
-    let output = Recipient {
+    let mut pool = eligible(coins, rate, policy)?;
+    let floor = [Recipient {
         script,
-        value: sent,
-    };
+        value: dust_limit(script)?,
+    }];
+    let target = Target::new(&floor, rate)?;
+    let (count, total) = best_prefix(&pool, &target)?;
+    target.ensure_funded(count, total)?;
+    let (weight, fee) = target.quote(count, false)?;
+    let sent = total.checked_sub(fee).ok_or(Error::Overflow)?;
+    pool.truncate(count);
+    payment(pool, script, weight, fee, sent)
+}
+
+fn payment(
+    pool: Vec<Coin>,
+    script: Script,
+    weight: u64,
+    fee: u64,
+    sent: u64,
+) -> Result<Selection, Error> {
     Ok(Selection {
         coins: pool,
         method: Method::SendMax,
@@ -30,18 +44,33 @@ pub fn send_max(
         weight,
         sent,
         fee,
-        outputs: Output::list(&[output], None),
+        outputs: Output::list(
+            &[Recipient {
+                script,
+                value: sent,
+            }],
+            None,
+        ),
         flags: Flags::new(fee, 0, sent)?,
         extra_fee: 0,
     })
 }
 
-fn quote(script: Script, rate: FeeRate, count: usize, total: u64) -> Result<(u64, u64), Error> {
-    let floor = [Recipient {
-        script,
-        value: dust_limit(script)?,
-    }];
-    let target = Target::new(&floor, rate)?;
-    target.ensure_funded(count, total)?;
-    target.quote(count, false)
+fn best_prefix(pool: &[Coin], target: &Target) -> Result<(usize, u64), Error> {
+    // For each count the largest coins yield the highest payout. A wider
+    // CompactSize can reduce it temporarily, so check later prefixes too.
+    let mut best = None;
+    let mut total = 0;
+    for (index, coin) in pool.iter().enumerate() {
+        let count = index.checked_add(1).ok_or(Error::Overflow)?;
+        total = add_money(total, coin.value)?;
+        let (_, fee) = target.quote(count, false)?;
+        let net = i128::from(total)
+            .checked_sub(i128::from(fee))
+            .ok_or(Error::Overflow)?;
+        if best.is_none_or(|(amount, _, _)| net > amount) {
+            best = Some((net, count, total));
+        }
+    }
+    Ok(best.map_or((0, 0), |(_, count, sum)| (count, sum)))
 }

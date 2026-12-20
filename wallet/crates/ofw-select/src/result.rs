@@ -67,7 +67,7 @@ pub enum Method {
     BranchAndBound,
     /// The first funded prefix by descending effective value.
     LargestFirst,
-    /// All eligible coins paid to one recipient.
+    /// The largest net payment goes to one recipient.
     SendMax,
 }
 
