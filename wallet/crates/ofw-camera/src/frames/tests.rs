@@ -37,7 +37,7 @@ fn plane_limits_apply_before_reading_any_rows() {
 
 #[test]
 fn copy_only_visible_bytes_and_consume_the_latest_once() {
-    let frames = Frames::new();
+    let frames = Frames::new().unwrap();
     assert!(frames.offer(&[7; 16], 4, 4, 4));
     assert!(frames.offer(&[1, 2, 99, 99, 3, 4], 2, 2, 4));
     assert!(!frames.offer(&[5; 5], 2, 2, 4));
@@ -55,7 +55,7 @@ fn copy_only_visible_bytes_and_consume_the_latest_once() {
 
 #[test]
 fn unwinding_reader_wipes_the_slot_and_next_offer_reuses_it() {
-    let frames = Frames::new();
+    let frames = Frames::new().unwrap();
     assert!(frames.offer(&[9; 12], 4, 3, 4));
     let address = frames.0.lock().unwrap().pixels.as_bytes().as_ptr();
     let result = std::panic::catch_unwind(|| frames.read::<()>(|_, _, _| panic!("reader failed")));
@@ -70,7 +70,7 @@ fn unwinding_reader_wipes_the_slot_and_next_offer_reuses_it() {
 
 #[test]
 fn unwind_halfway_through_a_write_leaves_no_partial_image() {
-    let frames = Frames::new();
+    let frames = Frames::new().unwrap();
     let layout = Layout::new(4, 3, 4, 12).unwrap();
     let result = std::panic::catch_unwind(|| {
         publish(&frames.0, layout, |offset, row| {
@@ -86,7 +86,7 @@ fn unwind_halfway_through_a_write_leaves_no_partial_image() {
 
 #[test]
 fn drop_busy_frames_on_the_producer_thread_and_wipe_a_replaced_tail() {
-    let frames = Frames::new();
+    let frames = Frames::new().unwrap();
     assert!(frames.offer(&[9; 12], 4, 3, 4));
     assert!(frames.offer(&[1; 4], 2, 2, 2));
     let slot = frames.0.lock().unwrap();
@@ -101,4 +101,19 @@ fn drop_busy_frames_on_the_producer_thread_and_wipe_a_replaced_tail() {
         })
         .unwrap();
     assert!(frames.read(|_, _, _| ()).is_none());
+}
+
+#[test]
+fn slot_allocation_failure_returns_an_error_before_publishing() {
+    for capacity in [usize::MAX, MAX_PIXELS - 1] {
+        assert!(matches!(
+            Frames::with_capacity(capacity),
+            Err(Error::Allocation)
+        ));
+    }
+    let frames = Frames::new().expect("the full slot fits");
+    let slot = frames.0.lock().unwrap();
+    assert_eq!(slot.pixels.len(), MAX_PIXELS);
+    assert!(slot.pixels.as_bytes().iter().all(|&byte| byte == 0));
+    assert!(slot.pending.is_none());
 }

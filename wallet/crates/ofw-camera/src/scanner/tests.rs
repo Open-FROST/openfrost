@@ -52,7 +52,7 @@ fn reset_needs_a_different_reply_before_accepting_a_repeat() {
 
 #[test]
 fn blank_frame_is_consumed_without_progress() {
-    let frames = Frames::new();
+    let frames = Frames::new().unwrap();
     let mut scanner = Scanner::new();
     assert!(scanner.scan(&frames).is_none());
     assert!(frames.offer(&[0; 64 * 64], 64, 64, 64));

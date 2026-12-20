@@ -65,6 +65,8 @@ pub enum Error {
     Permission(Authorization),
     /// The host bundle needs a nonempty NSCameraUsageDescription before prompting or opening.
     MissingUsageDescription,
+    /// The frame slot could not reserve its pixel buffer.
+    Allocation,
     /// The system could not perform the camera operation.
     Unavailable,
 }
@@ -74,6 +76,7 @@ impl std::fmt::Display for Error {
         match self {
             Self::Permission(state) => write!(f, "camera access is {state:?}"),
             Self::MissingUsageDescription => f.write_str("missing camera usage description"),
+            Self::Allocation => f.write_str("could not allocate the camera frame buffer"),
             Self::Unavailable => f.write_str("camera service unavailable"),
         }
     }

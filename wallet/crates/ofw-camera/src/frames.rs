@@ -1,5 +1,6 @@
 //! A single reusable slot shared by capture and the QR reader.
 
+use crate::Error;
 use ofw_secret::{wipe, Secret};
 use std::sync::{Arc, Mutex, TryLockError};
 
@@ -68,19 +69,25 @@ impl Drop for Clear<'_> {
 #[derive(Clone)]
 pub struct Frames(pub(crate) Arc<Mutex<Slot>>);
 
-impl Default for Frames {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 impl Frames {
     /// Allocates one fixed 1,920 × 1,080 byte buffer.
-    pub fn new() -> Self {
-        Self(Arc::new(Mutex::new(Slot {
-            pixels: Secret::zeroed(MAX_PIXELS),
+    /// Returns [`Error::Allocation`] if the pixel storage cannot be reserved.
+    pub fn new() -> Result<Self, Error> {
+        Self::with_capacity(MAX_PIXELS)
+    }
+
+    fn with_capacity(capacity: usize) -> Result<Self, Error> {
+        let mut pixels = Secret::try_with_capacity(capacity).map_err(|_| Error::Allocation)?;
+        // A reserved Secret starts empty. Expose every row without a frame-sized stack copy.
+        for _ in 0..MAX_PIXELS / MAX_SIDE {
+            pixels
+                .push_bytes(&[0; MAX_SIDE])
+                .map_err(|_| Error::Allocation)?;
+        }
+        Ok(Self(Arc::new(Mutex::new(Slot {
+            pixels,
             pending: None,
-        })))
+        }))))
     }
 
     /// Offers a borrowed 8-bit luma plane. Returns false for a busy slot or invalid layout.

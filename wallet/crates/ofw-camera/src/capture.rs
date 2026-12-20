@@ -39,7 +39,7 @@ impl Capture {
         // SAFETY: this only inspects the host bundle and returns a boolean.
         let description = unsafe { ofw_camera_has_usage_description() };
         preflight(description, authorization)?;
-        let frames = Frames::new();
+        let frames = Frames::new()?;
         let context = Arc::as_ptr(&frames.0).cast();
         let mut status = UNCHECKED;
         // SAFETY: open copies id, borrows status only during this call and drains on failure.
@@ -110,7 +110,7 @@ mod tests {
 
     #[test]
     fn the_delivery_boundary_checks_lengths_and_skips_padding() {
-        let frames = Frames::new();
+        let frames = Frames::new().unwrap();
         let context = Arc::as_ptr(&frames.0).cast();
         let row: [u8; 6] = [1, 2, 99, 99, 3, 4];
         // SAFETY: frames owns the context and both visible rows are readable.

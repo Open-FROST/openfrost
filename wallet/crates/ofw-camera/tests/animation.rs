@@ -36,7 +36,7 @@ fn reassemble_an_animated_reply_with_a_missing_first_part() {
     let mut encoder = UrEncoder::new(UrType::FrostEnvelope, &data, FRAGMENT).unwrap();
     let count = encoder.fragment_count();
     assert!(count > 1);
-    let frames = Frames::new();
+    let frames = Frames::new().unwrap();
     let mut scanner = Scanner::new();
     // The first QR is replaced before the reader wakes up. Recover it from fountain parts.
     show(&frames, &encoder.next_part());
@@ -64,7 +64,7 @@ fn reassemble_an_animated_reply_with_a_missing_first_part() {
 #[test]
 fn discard_a_repeat_polled_after_completion_before_the_next_scan() {
     let mut encoder = UrEncoder::new(UrType::Psbt, b"single reply", FRAGMENT).unwrap();
-    let frames = Frames::new();
+    let frames = Frames::new().unwrap();
     let mut scanner = Scanner::new();
     let part = encoder.next_part();
     show(&frames, &part);
@@ -82,7 +82,7 @@ fn discard_a_repeat_polled_after_completion_before_the_next_scan() {
 
 #[test]
 fn reset_discards_a_queued_repeat_and_ignores_new_frames_of_the_old_reply() {
-    let frames = Frames::new();
+    let frames = Frames::new().unwrap();
     let mut scanner = Scanner::new();
     let old = UrEncoder::new(UrType::Psbt, b"one", FRAGMENT)
         .unwrap()
