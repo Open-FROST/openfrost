@@ -15,6 +15,7 @@ fn insert(items: &mut Items, account: &str) {
 
 #[test]
 fn keychain_cleanup_keeps_every_live_slot_and_ignores_unrelated_names() {
+    let _checks = watch_drops();
     let (world, mut items, kr) = setup();
     let old = obsolete(&kr);
     unrelated_accounts(&mut items, &kr, &old);
@@ -53,6 +54,7 @@ fn unrelated_accounts(items: &mut Items, kr: &Keyring, old: &KeychainNames) {
 
 #[test]
 fn keychain_cleanup_confirms_deletion_and_retries_next_open() {
+    let _checks = watch_drops();
     let (world, mut items, kr) = setup();
     let old = obsolete(&kr);
     insert(&mut items, old.account());
@@ -68,6 +70,7 @@ fn keychain_cleanup_confirms_deletion_and_retries_next_open() {
 
 #[test]
 fn keychain_cleanup_rechecks_floor_after_listing_before_deleting() {
+    let _checks = watch_drops();
     let (world, mut items, kr) = setup();
     insert(&mut items, obsolete(&kr).account());
     items.raise_on_list = Some(world.clone());
@@ -79,6 +82,7 @@ fn keychain_cleanup_rechecks_floor_after_listing_before_deleting() {
 
 #[test]
 fn keychain_cleanup_rejects_an_oversized_listing() {
+    let _checks = watch_drops();
     let (world, mut items, kr) = setup();
     insert(&mut items, obsolete(&kr).account());
     for i in 0..4096 {
@@ -94,6 +98,7 @@ fn keychain_cleanup_rejects_an_oversized_listing() {
 
 #[test]
 fn keychain_replace_deletes_only_the_previous_factor_and_renews_the_secret() {
+    let _checks = watch_drops();
     let world = FakeWorld::new();
     let mut items = Items::default();
     let mut rng = ScriptedEntropy::new();
@@ -121,6 +126,7 @@ fn keychain_replace_deletes_only_the_previous_factor_and_renews_the_secret() {
 
 #[test]
 fn keychain_add_keeps_both_items_until_remove_commits() {
+    let _checks = watch_drops();
     let world = FakeWorld::new();
     let mut items = Items::default();
     let mut rng = ScriptedEntropy::new();

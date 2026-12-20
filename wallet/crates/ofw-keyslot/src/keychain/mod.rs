@@ -60,7 +60,7 @@ pub fn enroll_keychain(rng: &mut dyn Entropy) -> Result<(FactorEntry, Secret), E
     let mut secret = Secret::zeroed(KEY_LEN);
     let result = rng.fill(Draw::KeychainSecret, secret.as_mut_bytes());
     #[cfg(test)]
-    ofw_secret::watch::watch(&mut secret);
+    fake::observe(&mut secret);
     result?;
     // A successful call that left the destination untouched must never enroll a known key.
     if bool::from(secret.as_bytes().ct_eq(&[0; KEY_LEN])) {

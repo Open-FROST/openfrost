@@ -34,7 +34,7 @@ fn wiped(snapshot: DropSnapshot, len: usize) {
 
 #[test]
 fn keychain_enrollment_returns_a_bare_entry_and_the_unmodified_output() {
-    watch::take();
+    let _checks = fake::watch_drops();
     let mut rng = ScriptedEntropy::new();
     rng.queue(Draw::FactorSalt, vec![0x12; SALT_LEN]);
     rng.queue(Draw::KeychainSecret, SAMPLE.to_vec());
@@ -96,7 +96,7 @@ impl Entropy for Partial {
 
 #[test]
 fn keychain_failed_draw_wipes_partial_bytes_and_returns_no_factor() {
-    watch::take();
+    let _checks = fake::watch_drops();
     assert_eq!(enroll_keychain(&mut Partial).unwrap_err(), EntropyError);
     let saved = watch::take();
     assert_eq!(saved.len(), 1);
@@ -111,11 +111,18 @@ fn keychain_failed_draw_wipes_partial_bytes_and_returns_no_factor() {
 
 #[test]
 fn keychain_unwritten_secret_fails_closed() {
-    watch::take();
+    let _checks = fake::watch_drops();
     let mut rng = ScriptedEntropy::new();
     rng.queue(Draw::KeychainSecret, vec![0; KEY_LEN]);
     assert_eq!(enroll_keychain(&mut rng).unwrap_err(), EntropyError);
     let saved = watch::take();
     assert_eq!(saved.len(), 1);
     wiped(saved[0].after(), KEY_LEN);
+}
+
+#[test]
+fn unobserved_keychain_calls_leave_no_drop_records() {
+    watch::take();
+    drop(enroll_keychain(&mut ScriptedEntropy::new()).unwrap());
+    assert!(watch::take().is_empty());
 }

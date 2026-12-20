@@ -63,7 +63,7 @@ impl Keychain for Items {
                     .as_bytes(),
             ),
         };
-        watch::watch(&mut value);
+        observe(&mut value);
         Ok(value)
     }
 
@@ -80,5 +80,31 @@ impl Keychain for Items {
             world.0.borrow_mut().floor.insert(store, u64::MAX);
         }
         Ok(self.values.keys().cloned().collect())
+    }
+}
+
+thread_local! {
+    static WATCHING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Keep snapshots only for the test that requested them, even if the test unwinds.
+pub(super) struct DropChecks;
+
+pub(super) fn watch_drops() -> DropChecks {
+    watch::take();
+    WATCHING.set(true);
+    DropChecks
+}
+
+impl Drop for DropChecks {
+    fn drop(&mut self) {
+        WATCHING.set(false);
+        watch::take();
+    }
+}
+
+pub(super) fn observe(secret: &mut Secret) {
+    if WATCHING.get() {
+        watch::watch(secret);
     }
 }

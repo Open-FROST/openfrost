@@ -1,5 +1,5 @@
 use crate::fakes::{FakeWorld, ScriptedEntropy};
-use crate::keychain::fake::Items;
+use crate::keychain::fake::{watch_drops, Items};
 use crate::keys::KEY_LEN;
 use crate::{
     keychain_names, ChangeCause, ChangeError, Draw, EntropyError, FactorKind, FactorParams,
@@ -25,7 +25,6 @@ fn assert_wiped(count: usize) {
 }
 
 fn setup() -> (FakeWorld, Items, Keyring) {
-    watch::take();
     let world = FakeWorld::new();
     let mut items = Items::default();
     let mut rng = ScriptedEntropy::new();
@@ -55,6 +54,7 @@ fn open(
 
 #[test]
 fn desktop_keychain_deposits_once_and_reads_again_for_each_open() {
+    let _checks = watch_drops();
     let (world, mut items, kr) = setup();
     let slot = &kr.slots()[0];
     let entry = &slot.entries[0];
@@ -77,6 +77,7 @@ fn desktop_keychain_deposits_once_and_reads_again_for_each_open() {
 
 #[test]
 fn keychain_rejects_bad_answers_and_wipes_them() {
+    let _checks = watch_drops();
     let (world, mut items, kr) = setup();
     for len in [0, KEY_LEN - 1, KEY_LEN, KEY_LEN + 1] {
         items.reply = Some(Secret::zeroed(len));
@@ -119,6 +120,7 @@ fn mixed_store() -> (FakeWorld, Items, Store, Password) {
 
 #[test]
 fn password_and_keychain_share_a_slot_in_canonical_order() {
+    let _checks = watch_drops();
     let (world, mut items, store, pwd) = mixed_store();
     let kr = Keyring::parse(&store.keyring().to_bytes(), Platform::Desktop).unwrap();
     let kinds: Vec<_> = kr.slots()[0].entries.iter().map(|e| e.kind).collect();
@@ -172,6 +174,7 @@ fn keychain_is_desktop_only_and_unique_before_any_draw() {
 
 #[test]
 fn keychain_parser_rejects_parameters_and_the_phone_platform() {
+    let _checks = watch_drops();
     let (_, _, kr) = setup();
     let mut bytes = kr.to_bytes();
     let offset = HEADER_LEN + crate::keys::ID_LEN + 1;
@@ -192,6 +195,7 @@ fn keychain_parser_rejects_parameters_and_the_phone_platform() {
 
 #[test]
 fn keychain_round_trip_rolls_back_on_a_bad_read_or_a_later_draw_failure() {
+    let _checks = watch_drops();
     for wrong in [true, false] {
         let world = FakeWorld::new();
         let mut items = Items::default();

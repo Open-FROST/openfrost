@@ -12,6 +12,7 @@ fn create_failure(items: &mut Items, rng: &mut ScriptedEntropy, expected: Change
 
 #[test]
 fn keychain_failed_secret_draw_has_no_external_effects() {
+    let _checks = watch_drops();
     let mut rng = ScriptedEntropy::new();
     fail_draw(&mut rng, Draw::KeychainSecret);
     let mut items = Items::default();
@@ -22,6 +23,7 @@ fn keychain_failed_secret_draw_has_no_external_effects() {
 
 #[test]
 fn keychain_deposit_error_never_deletes_a_preexisting_item() {
+    let _checks = watch_drops();
     let mut items = Items {
         fail_write: true,
         ..Default::default()
@@ -39,6 +41,7 @@ fn keychain_deposit_error_never_deletes_a_preexisting_item() {
 
 #[test]
 fn keychain_reread_errors_undo_only_the_new_deposit() {
+    let _checks = watch_drops();
     for fail_read in [true, false] {
         let mut items = Items {
             fail_read,
@@ -63,6 +66,7 @@ fn keychain_reread_errors_undo_only_the_new_deposit() {
 
 #[test]
 fn keychain_missing_adapter_fails_closed_on_create_and_open() {
+    let _checks = watch_drops();
     let world = FakeWorld::new();
     let mut rng = ScriptedEntropy::new();
     let err = world
@@ -120,6 +124,7 @@ impl crate::Entropy for ObserveDeposit {
 
 #[test]
 fn keychain_secret_wipes_if_the_next_factor_salt_fails() {
+    let _checks = watch_drops();
     let mut rng = ObserveDeposit {
         fail_second_salt: true,
         ..Default::default()
@@ -150,6 +155,7 @@ fn keychain_secret_wipes_if_the_next_factor_salt_fails() {
 
 #[test]
 fn keychain_uncertain_rename_preserves_the_item_but_wipes_both_buffers() {
+    let _checks = watch_drops();
     let world = FakeWorld::new();
     world.0.borrow_mut().fail_replace_after_rename = true;
     let mut items = Items::default();
