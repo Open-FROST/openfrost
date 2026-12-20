@@ -121,7 +121,7 @@ fn a_standalone_menu_leaves_tab_and_shift_tab_to_focus_traversal() {
 // macOS translates VK_SPACE to Key::Space even when a modifier is down.
 const MAC_SPACE: Key = Key::Space;
 
-fn space_menu(binding: Key, mods: Mods) -> (App, Rc<RefCell<Vec<u32>>>) {
+fn shortcut_menu(binding: Key, mods: Mods) -> (App, Rc<RefCell<Vec<u32>>>) {
     let items = vec![
         item(1, "First", None),
         bound(2, "Second", Some((binding, mods))),
@@ -141,7 +141,7 @@ fn space_menu(binding: Key, mods: Mods) -> (App, Rc<RefCell<Vec<u32>>>) {
 
 #[test]
 fn either_plain_space_activates_the_highlight_without_a_hint() {
-    let (mut app, ran) = space_menu(Key::Char(' '), Mods::NONE);
+    let (mut app, ran) = shortcut_menu(Key::Char(' '), Mods::NONE);
     press(&mut app, MAC_SPACE);
     press(&mut app, Key::Char(' '));
     assert!(shortcut_hints(&app).is_empty());
@@ -151,9 +151,28 @@ fn either_plain_space_activates_the_highlight_without_a_hint() {
 #[test]
 fn modified_space_matches_across_the_macos_translation() {
     for (binding, event) in [(Key::Char(' '), MAC_SPACE), (MAC_SPACE, Key::Char(' '))] {
-        let (mut app, ran) = space_menu(binding, SHIFT);
+        let (mut app, ran) = shortcut_menu(binding, SHIFT);
         press_with(&mut app, event, SHIFT);
         assert_eq!(shortcut_hints(&app), ["Shortcut Shift+Space"]);
+        assert_eq!(*ran.borrow(), [2]);
+    }
+}
+
+#[test]
+fn modified_keys_never_put_a_mark_on_the_spoken_separator() {
+    let mods = Mods {
+        ctrl: true,
+        ..Mods::NONE
+    };
+    for (key, label) in [
+        ('\u{301}', "[U+0301]"),
+        ('\u{3099}', "U+3099"),
+        ('\u{93E}', "U+093E"),
+        ('é', "é"),
+    ] {
+        let (mut app, ran) = shortcut_menu(Key::Char(key), mods);
+        assert_eq!(shortcut_hints(&app), [format!("Shortcut Ctrl+{label}")]);
+        press_with(&mut app, Key::Char(key), mods);
         assert_eq!(*ran.borrow(), [2]);
     }
 }

@@ -822,6 +822,8 @@ chrome widgets.
   even when two openers have identical titles and command trees.
   A panel and its children refer to the opener by ID to keep the keys small.
   Paint and speech escape the key before adding modifiers. A combining mark cannot attach to the separator.
+  A key the sanitizer leaves intact but the shortcut font cannot show alone gets a code
+  point label such as `U+3099` in both paths. Key matching still uses the original character.
   The menu treats `Key::Char(' ')` and `Key::Space` as the same key in hints and input.
   `Escape` and the unmodified arrow, `Home`, `End`, `Enter` and `Space` keys stay with the menu,
   so an entry bound to one of them neither runs on it nor advertises it. `Tab` and `Shift+Tab` stay
@@ -856,6 +858,7 @@ chrome widgets.
   `tests/menu_identity.rs` reorders identical command trees and activates a saved opener.
   `tests/menu_reserved_keys.rs` checks both forms of Space with and without modifiers.
   `tests/chrome_callbacks.rs` compares popup placement across input paths.
+- `widgets/menu/paint_entry.rs` checks the labels used to paint and measure shortcut keys.
 - `tests/widget_escape.rs` compares paint and speech for labels and modified shortcuts.
   `access_escape_tests.rs` checks accents in labels, signer titles, table cells and live speech.
   `tests/text_field_a11y.rs` checks the visible range and caret at a trailing accent.

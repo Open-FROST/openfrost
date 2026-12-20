@@ -199,10 +199,28 @@ fn format_shortcut(label: String, mods: Mods) -> String {
     parts.join("+")
 }
 
+/// Some marks fall outside the sanitizer's ranges. Speech has no layout
+/// context, so check the bundled shortcut face once for both paths.
+fn needs_code_point(c: char) -> bool {
+    use ofw_font::{Font, GlyphId, REGULAR};
+    use std::sync::LazyLock;
+
+    static FACE: LazyLock<Font<'static>> =
+        LazyLock::new(|| Font::parse(REGULAR).expect("bundled regular font parses"));
+    if c.is_ascii() || crate::access_escape::needs_base(c) {
+        return false;
+    }
+    let id = FACE.glyph(c);
+    crate::access_escape::label_space(c)
+        || id == GlyphId::NOTDEF
+        || FACE.advance(id) == 0.0
+        || c.escape_debug().len() > 1
+}
+
 fn key_label(key: Key) -> String {
     match key {
         Key::Char(' ') | Key::Space => "Space".to_string(),
-        Key::Char(c) if crate::access_escape::label_space(c) => format!("U+{:04X}", u32::from(c)),
+        Key::Char(c) if needs_code_point(c) => format!("U+{:04X}", u32::from(c)),
         Key::Char(c) => c.to_ascii_uppercase().to_string(),
         Key::Enter => "Enter".to_string(),
         Key::Escape => "Esc".to_string(),
@@ -237,5 +255,32 @@ fn fn_key_label(key: Key) -> &'static str {
         Key::F11 => "F11",
         Key::F12 => "F12",
         _ => "",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn modified_keys_paint_standalone_labels_even_for_unsupported_marks() {
+        let mods = Mods {
+            ctrl: true,
+            ..Mods::NONE
+        };
+        for (key, label) in [
+            ('\u{301}', "◊"),
+            ('\u{3099}', "U+3099"),
+            ('\u{93E}', "U+093E"),
+            ('é', "é"),
+        ] {
+            let entry = MenuEntry::Item {
+                id: 1,
+                title: "Open".into(),
+                key: Some((Key::Char(key), mods)),
+                enabled: true,
+            };
+            assert_eq!(painted_shortcut(&entry), Some(format!("Ctrl+{label}")));
+        }
     }
 }
