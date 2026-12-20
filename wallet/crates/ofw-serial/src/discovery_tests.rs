@@ -134,3 +134,52 @@ fn native_enumeration_gives_distinct_ordered_callout_paths() {
         assert_eq!(port.path.parent(), Some(Path::new("/dev")));
     }
 }
+
+#[test]
+fn linux_keeps_the_nearest_usb_identity_even_with_a_hub_above_it() {
+    let sys = Tree::new();
+    let usb = sys.device("ttyACM1");
+    let hub = usb.parent().unwrap();
+    fs::write(hub.join("idVendor"), b"303a\n").unwrap();
+    fs::write(hub.join("idProduct"), b"1001\n").unwrap();
+    fs::write(usb.join("serial"), format!("{}\n", "a".repeat(MAX_TEXT))).unwrap();
+    fs::write(usb.join("product"), [0xff]).unwrap();
+    let ports = linux::list(&sys.0).unwrap();
+    assert_eq!(ports.len(), 1);
+    assert!(!ports[0].is_known_signer());
+    assert_eq!(ports[0].serial_number.as_ref().unwrap().len(), MAX_TEXT);
+    assert!(ports[0].product_name.is_none());
+    fs::remove_file(usb.join("idProduct")).unwrap();
+    assert!(linux::list(&sys.0).unwrap().is_empty());
+}
+
+#[test]
+fn linux_skips_a_disappearing_link_and_limits_the_parent_walk() {
+    let sys = Tree::new();
+    let usb = sys.device("ttyACM1");
+    let link = sys.0.join("class/tty/ttyACM1/device");
+    fs::remove_file(&link).unwrap();
+    assert!(linux::list(&sys.0).unwrap().is_empty());
+    let deep = usb.join("x/".repeat(MAX_PARENTS));
+    fs::create_dir_all(&deep).unwrap();
+    symlink(deep, link).unwrap();
+    assert!(linux::list(&sys.0).unwrap().is_empty());
+}
+
+#[test]
+fn mac_enforces_byte_limits_and_requires_both_numeric_ids() {
+    let mut props = map();
+    props.insert(NAME, Property::Text("é".repeat(MAX_TEXT)));
+    props.insert(SERIAL, Property::Text("a".repeat(MAX_TEXT)));
+    let info = parse(&props).unwrap();
+    assert!(info.product_name.is_none());
+    assert_eq!(info.serial_number.unwrap().len(), MAX_TEXT);
+    props.remove(VENDOR);
+    assert!(parse(&props).is_none());
+    props.insert(VENDOR, Property::Integer(i64::from(u16::MAX)));
+    props.insert(
+        CALLOUT,
+        Property::Text(format!("/dev/cu.{}", "z".repeat(MAX_TEXT))),
+    );
+    assert!(parse(&props).is_none());
+}

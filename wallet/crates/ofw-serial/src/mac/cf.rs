@@ -131,3 +131,19 @@ pub(super) fn property(entry: &Object, name: &str) -> Option<Property> {
         .map(Property::Integer)
         .or_else(|| value.string().map(Property::Text))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cf_conversion_never_truncates_at_a_zero_or_multibyte_boundary() {
+        for value in ["cell\0port", "Frost ❄", &"x".repeat(MAX_TEXT)] {
+            let owned = Owned::key(value).unwrap();
+            assert_eq!(owned.string().as_deref(), Some(value));
+            assert_eq!(owned.integer(), None);
+        }
+        let long = Owned::key(&"é".repeat(MAX_TEXT)).unwrap();
+        assert!(long.string().is_none());
+    }
+}

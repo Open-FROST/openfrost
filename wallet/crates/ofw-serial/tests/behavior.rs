@@ -1,0 +1,102 @@
+#![deny(clippy::undocumented_unsafe_blocks)]
+
+mod common;
+use common::Pair;
+use ofw_serial::{open, Error};
+use std::io::Write;
+use std::os::fd::AsRawFd;
+use std::time::{Duration, Instant};
+
+#[test]
+fn raw_flags_disable_parity_echo_and_both_kinds_of_flow_control() {
+    let pair = Pair::new();
+    let _port = open(&pair.path).unwrap();
+    let mut settings = std::mem::MaybeUninit::uninit();
+    // SAFETY: the descriptor is live. tcgetattr writes a termios to the output on success.
+    let rc = unsafe { libc::tcgetattr(pair.slave.as_raw_fd(), settings.as_mut_ptr()) };
+    assert_eq!(rc, 0);
+    // SAFETY: successful tcgetattr initialized the settings.
+    let settings = unsafe { settings.assume_init() };
+    assert_eq!(
+        settings.c_iflag & (libc::IXON | libc::IXOFF | libc::ICRNL),
+        0
+    );
+    assert_eq!(settings.c_oflag & libc::OPOST, 0);
+    assert_eq!(
+        settings.c_lflag & (libc::ICANON | libc::ECHO | libc::ISIG),
+        0
+    );
+    assert_eq!(
+        settings.c_cflag & (libc::CRTSCTS | libc::CSTOPB | libc::PARENB),
+        0
+    );
+    assert_eq!(settings.c_cflag & libc::CSIZE, libc::CS8);
+    assert_ne!(settings.c_cflag & libc::CLOCAL, 0);
+    // SAFETY: the settings are initialized and only borrowed during these calls.
+    let speeds = unsafe { (libc::cfgetispeed(&settings), libc::cfgetospeed(&settings)) };
+    assert_eq!(speeds, (libc::B19200, libc::B19200));
+}
+
+#[test]
+fn expired_calls_do_not_consume_ready_bytes_or_write_anything() {
+    let mut pair = Pair::new();
+    let mut port = open(&pair.path).unwrap();
+    pair.master.write_all(b"a").unwrap();
+    let expired = Instant::now();
+    assert!(matches!(port.write(b"z", expired), Err(Error::Timeout)));
+    let mut b = [0; 1];
+    assert!(matches!(port.read(&mut b, expired), Err(Error::Timeout)));
+    let deadline = Instant::now() + Duration::from_secs(1);
+    assert_eq!(port.read(&mut b, deadline).unwrap(), 1);
+    assert_eq!(b, [b'a']);
+    assert_eq!(port.write(b"b", deadline).unwrap(), 1);
+    std::io::Read::read_exact(&mut pair.master, &mut b).unwrap();
+    assert_eq!(b, [b'b']);
+}
+
+#[test]
+fn empty_buffers_need_no_io() {
+    let pair = Pair::new();
+    let mut port = open(&pair.path).unwrap();
+    drop(pair.master);
+    assert_eq!(port.read(&mut [], Instant::now()).unwrap(), 0);
+    assert_eq!(port.write(&[], Instant::now()).unwrap(), 0);
+}
+
+#[test]
+fn missing_device_and_non_terminal_are_distinct() {
+    assert!(matches!(
+        open("/dev/cu.no-such-ofw-serial-port"),
+        Err(Error::Disconnected)
+    ));
+    let result = open("/dev/null");
+    assert!(matches!(result, Err(Error::NotTerminal)), "{result:?}");
+}
+
+#[test]
+fn port_paths_are_bounded_and_absolute_before_open() {
+    for invalid in [
+        "ttyACM0",
+        "/dev/cu.\0extra",
+        &format!("/{}", "a".repeat(libc::PATH_MAX as usize)),
+    ] {
+        assert!(matches!(open(invalid), Err(Error::InvalidPath)));
+    }
+}
+
+#[test]
+fn timeout_does_not_consume_a_later_byte_or_close_the_port() {
+    let mut pair = Pair::new();
+    let mut port = open(&pair.path).unwrap();
+    let start = Instant::now();
+    let mut bytes = [0xa5; 3];
+    let first = port.read(&mut bytes, start + Duration::from_millis(5));
+    assert!(matches!(first, Err(Error::Timeout)));
+    assert_eq!(bytes, [0xa5; 3]);
+    pair.master.write_all(b"x").unwrap();
+    let n = port
+        .read(&mut bytes, Instant::now() + Duration::from_secs(1))
+        .unwrap();
+    assert_eq!(n, 1);
+    assert_eq!(bytes, [b'x', 0xa5, 0xa5]);
+}
