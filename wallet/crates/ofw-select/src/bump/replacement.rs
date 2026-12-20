@@ -1,5 +1,7 @@
 //! Replacement fees cover every eviction and strictly beat each fee rate.
 
+mod top_up;
+
 use super::funding::Funding;
 use super::{Bump, BumpError, TxFee};
 use crate::selection::Target;
@@ -58,21 +60,9 @@ pub fn rbf(
     let cost = policy.cost(KEY_PATH_INPUT_WEIGHT)?;
     let mut funds = Funding::new(original.inputs, available, cost)?;
     original.check(&payment.payments, funds.total)?;
-    loop {
-        let (weight, _) = payment.quote(funds.inputs.len(), false)?;
-        let minimum = TxFee {
-            fee: policy.fee(weight)?,
-            weight,
-        };
-        let required = add_money(payment.payments.amount, minimum.fee)?;
-        if funds.total >= required {
-            return policy.finish(original.recipients, &payment.payments, funds, minimum);
-        }
-        let shortfall = required.checked_sub(funds.total).ok_or(Error::Overflow)?;
-        if !funds.extend()? {
-            return Err(BumpError::NoCoins { shortfall });
-        }
-    }
+    let plan = top_up::choose(&policy, &payment, &mut funds, cost)?;
+    let outputs = Output::list(original.recipients, plan.change);
+    funds.finish(outputs, plan.tx, plan.extra_fee, None)
 }
 
 struct Replacement {
@@ -150,34 +140,6 @@ impl Replacement {
             return Err(Error::TooLarge);
         }
         Ok(change)
-    }
-
-    fn finish(
-        &self,
-        recipients: &[Recipient],
-        payments: &Payments,
-        mut funds: Funding,
-        minimum: TxFee,
-    ) -> Result<Bump, BumpError> {
-        let count = u64::try_from(funds.inputs.len()).map_err(|_| Error::Overflow)?;
-        let full = payments.weight(count, true)?;
-        if full > MAX_STANDARD_TX_WEIGHT {
-            funds.fit_last(add_money(payments.amount, minimum.fee)?)?;
-        }
-        let budget = funds
-            .total
-            .checked_sub(payments.amount)
-            .ok_or(Error::Overflow)?;
-        let change = self.change(budget, full)?;
-        let (weight, fee, extra_fee) = match change {
-            Some(value) => (full, budget.checked_sub(value).ok_or(Error::Overflow)?, 0),
-            None => {
-                let extra = budget.checked_sub(minimum.fee).ok_or(Error::Overflow)?;
-                (minimum.weight, budget, extra)
-            }
-        };
-        let outputs = Output::list(recipients, change);
-        funds.finish(outputs, TxFee { fee, weight }, extra_fee, None)
     }
 }
 

@@ -9,28 +9,125 @@ use crate::{add_money, Coin, Error, KEY_PATH_INPUT_WEIGHT, MAX_STANDARD_TX_WEIGH
 /// The search tests at most this many candidates before choosing a match or falling back.
 pub const MAX_BNB_STEPS: usize = 100_000;
 
+// A payment minimizes changeless excess. A replacement minimizes the actual fee
+// over its fixed recipients, including any fee for creating a change output.
+pub(crate) trait Goal {
+    fn search_floor(&self, count: usize) -> Result<Option<u64>, Error>;
+
+    fn funded(
+        &self,
+        branch: Branch,
+        required: u64,
+        best: Option<(u64, usize)>,
+    ) -> Result<Candidate, Error>;
+}
+
+pub(crate) struct Candidate {
+    pub score: Option<u64>,
+    pub extend: bool,
+}
+
 #[derive(Clone, Copy, Default)]
-struct Branch {
+pub(crate) struct Branch {
     next: usize,
-    count: usize,
-    effective: u64,
+    pub(crate) count: usize,
+    pub(crate) total: u64,
     remaining: u64,
     parent: Option<usize>,
 }
 
-impl Branch {
-    fn include(&mut self, value: u64, input_fee: u64, link: usize) -> Result<u64, Error> {
-        let effective = value.checked_sub(input_fee).ok_or(Error::Overflow)?;
-        self.effective = add_money(self.effective, effective)?;
-        self.parent = Some(link);
-        self.count = self.count.checked_add(1).ok_or(Error::Overflow)?;
-        // Standalone input fees overestimate aggregate fees. Restore their exact sum
-        // before comparing with the rounded fee for this subset's actual weight.
-        let n = u64::try_from(self.count).map_err(|_| Error::Overflow)?;
-        add_money(
-            self.effective,
-            n.checked_mul(input_fee).ok_or(Error::Overflow)?,
-        )
+struct Search<'a> {
+    goal: &'a dyn Goal,
+    links: Vec<(usize, Option<usize>)>,
+    best: Option<(u64, usize, usize)>,
+}
+
+impl<'a> Search<'a> {
+    fn new(goal: &'a dyn Goal) -> Self {
+        Self {
+            goal,
+            links: Vec::new(),
+            best: None,
+        }
+    }
+
+    fn walk(&mut self, pool: &[Coin], mut stack: Vec<Branch>) -> Result<usize, Error> {
+        let mut steps = 0;
+        for step in 1..=MAX_BNB_STEPS {
+            let Some(branch) = stack.pop() else { break };
+            steps = step;
+            self.step(pool, branch, &mut stack)?;
+            if matches!(self.best, Some((0, 1, _))) {
+                break;
+            }
+        }
+        Ok(steps)
+    }
+
+    fn step(
+        &mut self,
+        pool: &[Coin],
+        mut branch: Branch,
+        stack: &mut Vec<Branch>,
+    ) -> Result<(), Error> {
+        let index = branch.next;
+        let coin = pool[index];
+        branch.next = index.checked_add(1).ok_or(Error::Overflow)?;
+        branch.remaining = branch
+            .remaining
+            .checked_sub(coin.value)
+            .ok_or(Error::Overflow)?;
+        let more = branch.next < pool.len();
+        let previous = branch;
+        branch.total = add_money(branch.total, coin.value)?;
+        branch.count = branch.count.checked_add(1).ok_or(Error::Overflow)?;
+        branch.parent = Some(self.links.len());
+        let Some(required) = self.goal.search_floor(branch.count)? else {
+            return Ok(());
+        };
+        if more && add_money(previous.total, branch.remaining)? >= required {
+            stack.push(previous);
+        }
+        self.links.push((index, previous.parent));
+        if self.consider(branch, required)? && more {
+            stack.push(branch);
+        }
+        Ok(())
+    }
+
+    fn consider(&mut self, branch: Branch, required: u64) -> Result<bool, Error> {
+        let Branch { count, total, .. } = branch;
+        if total < required {
+            let next = count.checked_add(1).ok_or(Error::Overflow)?;
+            let available = add_money(total, branch.remaining)?;
+            return Ok(self
+                .goal
+                .search_floor(next)?
+                .is_some_and(|floor| available >= floor));
+        }
+        let best = self.best.map(|(score, inputs, _)| (score, inputs));
+        let candidate = self.goal.funded(branch, required, best)?;
+        if let Some(score) = candidate.score {
+            let link = branch.parent.ok_or(Error::Overflow)?;
+            let key = (score, count, link);
+            if self.best.is_none_or(|old| key < old) {
+                self.best = Some(key);
+            }
+        }
+        Ok(candidate.extend)
+    }
+
+    fn picks(&self, pool: &[Coin]) -> Option<Vec<Coin>> {
+        let (_, count, last) = self.best?;
+        let mut result = Vec::with_capacity(count);
+        let mut cursor = Some(last);
+        while let Some(link) = cursor {
+            let (index, previous) = self.links[link];
+            result.push(pool[index]);
+            cursor = previous;
+        }
+        result.reverse();
+        Some(result)
     }
 }
 
@@ -67,7 +164,7 @@ impl WiderCount {
         }))
     }
 
-    fn reachable(&self, branch: Branch, total: u64, ceiling: u64) -> Result<bool, Error> {
+    fn reachable(&self, branch: Branch, ceiling: u64) -> Result<bool, Error> {
         let skipped = branch
             .next
             .checked_sub(branch.count)
@@ -77,7 +174,7 @@ impl WiderCount {
             return Ok(false);
         }
         let extra = count.checked_sub(branch.count).ok_or(Error::Overflow)?;
-        let minimum = add_money(total, self.cheapest[extra])?;
+        let minimum = add_money(branch.total, self.cheapest[extra])?;
         // An underfunded minimum still leaves room for a larger combination.
         Ok(minimum
             .checked_sub(self.required)
@@ -85,120 +182,81 @@ impl WiderCount {
     }
 }
 
-struct Search<'a> {
+struct Payment<'a> {
     target: &'a Target<'a>,
-    input_fee: u64,
     cost: u64,
     wider: Option<WiderCount>,
-    links: Vec<(usize, Option<usize>)>,
-    best: Option<(u64, usize, usize)>,
 }
 
-impl<'a> Search<'a> {
-    fn new(target: &'a Target<'a>, pool: &[Coin]) -> Result<Self, Error> {
-        let input_fee = target.rate.fee_for_weight(KEY_PATH_INPUT_WEIGHT)?;
-        let cost = target.change_cost()?;
-        Ok(Self {
-            target,
-            input_fee,
-            cost,
-            wider: WiderCount::new(pool, target)?,
-            links: Vec::new(),
-            best: None,
-        })
+impl Goal for Payment<'_> {
+    fn search_floor(&self, count: usize) -> Result<Option<u64>, Error> {
+        self.target.search_floor(count)
     }
 
-    fn step(
-        &mut self,
-        pool: &[Coin],
-        mut branch: Branch,
-        stack: &mut Vec<Branch>,
-    ) -> Result<(), Error> {
-        let index = branch.next;
-        let coin = pool[index];
-        branch.next = index.checked_add(1).ok_or(Error::Overflow)?;
-        branch.remaining = branch
-            .remaining
-            .checked_sub(coin.value)
-            .ok_or(Error::Overflow)?;
-        let more = branch.next < pool.len();
-        let previous = branch;
-        let with_total = branch.include(coin.value, self.input_fee, self.links.len())?;
-        let without = with_total.checked_sub(coin.value).ok_or(Error::Overflow)?;
-        let Some(required) = self.target.search_floor(branch.count)? else {
-            return Ok(());
-        };
-        if more && add_money(without, branch.remaining)? >= required {
-            stack.push(previous);
-        }
-        self.links.push((index, previous.parent));
-        if self.consider(branch, with_total, required)? && more {
-            stack.push(branch);
-        }
-        Ok(())
-    }
-
-    fn consider(&mut self, branch: Branch, total: u64, required: u64) -> Result<bool, Error> {
-        let count = branch.count;
-        if total < required {
-            let next = count.checked_add(1).ok_or(Error::Overflow)?;
-            let available = add_money(total, branch.remaining)?;
-            return Ok(self
-                .target
-                .search_floor(next)?
-                .is_some_and(|floor| available >= floor));
-        }
+    fn funded(
+        &self,
+        branch: Branch,
+        required: u64,
+        best: Option<(u64, usize)>,
+    ) -> Result<Candidate, Error> {
+        let Branch { count, total, .. } = branch;
         let excess = total.checked_sub(required).ok_or(Error::Overflow)?;
-        let link = self.links.len().checked_sub(1).ok_or(Error::Overflow)?;
-        let score = (excess, count, link);
-        if excess <= self.cost && self.best.is_none_or(|best| score < best) {
+        let mut score = None;
+        if excess <= self.cost && best.is_none_or(|old| (excess, count) < old) {
             match self.target.change(count, total) {
-                Ok(None) => self.best = Some(score),
+                Ok(None) => score = Some(excess),
                 Ok(Some(_)) => (),
-                Err(Error::TooSmall) => return Ok(true),
+                Err(Error::TooSmall) => {
+                    return Ok(Candidate {
+                        score: None,
+                        extend: true,
+                    })
+                }
                 Err(err) => return Err(err),
             }
         }
         // Only a wider CompactSize count can offset the next input's effective value.
-        let ceiling = self.best.map_or(self.cost, |best| best.0);
-        match &self.wider {
-            Some(wider) => wider.reachable(branch, total, ceiling),
-            None => Ok(false),
-        }
-    }
-
-    fn picks(&self, pool: &[Coin]) -> Option<Vec<Coin>> {
-        let (_, count, last) = self.best?;
-        let mut result = Vec::with_capacity(count);
-        let mut cursor = Some(last);
-        while let Some(link) = cursor {
-            let (index, previous) = self.links[link];
-            result.push(pool[index]);
-            cursor = previous;
-        }
-        result.reverse();
-        Some(result)
+        let ceiling = score.or(best.map(|b| b.0)).unwrap_or(self.cost);
+        let extend = match &self.wider {
+            Some(wider) => wider.reachable(branch, ceiling)?,
+            None => false,
+        };
+        Ok(Candidate { score, extend })
     }
 }
 
 pub(crate) fn find(pool: &[Coin], target: &Target) -> Result<(Option<Vec<Coin>>, usize), Error> {
-    let mut search = Search::new(target, pool)?;
+    let goal = Payment {
+        target,
+        cost: target.change_cost()?,
+        wider: WiderCount::new(pool, target)?,
+    };
+    if !pool.is_empty() {
+        target.needed(1)?;
+    }
+    find_with(pool, &goal, 0)
+}
+
+pub(crate) fn find_with(
+    pool: &[Coin],
+    goal: &dyn Goal,
+    initial: u64,
+) -> Result<(Option<Vec<Coin>>, usize), Error> {
+    let mut search = Search::new(goal);
     let remaining = total_value(pool)?;
     let mut stack = Vec::new();
-    if !pool.is_empty() && remaining >= target.needed(1)? {
+    let available = add_money(initial, remaining)?;
+    if !pool.is_empty()
+        && goal
+            .search_floor(1)?
+            .is_some_and(|floor| available >= floor)
+    {
         stack.push(Branch {
+            total: initial,
             remaining,
             ..Branch::default()
         });
     }
-    let mut steps = 0;
-    for step in 1..=MAX_BNB_STEPS {
-        let Some(branch) = stack.pop() else { break };
-        steps = step;
-        search.step(pool, branch, &mut stack)?;
-        if matches!(search.best, Some((0, 1, _))) {
-            break;
-        }
-    }
+    let steps = search.walk(pool, stack)?;
     Ok((search.picks(pool), steps))
 }

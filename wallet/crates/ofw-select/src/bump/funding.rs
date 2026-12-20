@@ -45,6 +45,12 @@ impl Funding {
             .ok_or(Error::Overflow)
     }
 
+    pub fn add_picks(&mut self, picks: &[Coin]) -> Result<(), Error> {
+        self.total = add_money(self.total, total_value(picks)?)?;
+        self.inputs.extend_from_slice(picks);
+        Ok(())
+    }
+
     pub fn remaining(&self) -> &[Coin] {
         self.remaining.as_slice()
     }

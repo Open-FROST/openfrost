@@ -142,13 +142,20 @@ inputs and the fee and weight of the full signed transaction. List the original 
 in order and omit the wallet's change. The selector infers any P2TR change from the
 balance and checks the original weight.
 
-A frozen original input blocks replacement. The selector spends change first. It keeps
-change when the new output can pay its fee and still reach 330 sat. Otherwise it
-recalculates the fee without change. If the inputs still fall short, it adds eligible
-confirmed coins in largest-first order. Required inputs and additional coins must have
-distinct outpoints. The wallet reuses each recipient script at its original index.
-If change would exceed the weight limit, the selector tries the smallest sufficient
-last coin before rejecting the replacement. It never turns spendable change into a fee.
+A frozen original input blocks replacement. Required inputs and additional coins must
+have distinct outpoints. The wallet reuses each recipient script at its original index.
+
+The selector spends change first. It keeps change when the new output can pay its
+fee and still reach 330 sat. Otherwise it recalculates the fee without change. It
+adds confirmed coins only to cover a shortfall or reduce the actual fee.
+
+The selector checks for an exact single coin and then searches subsets within
+`MAX_BNB_STEPS`. It prefers lower fees, then fewer inputs. It stops extending a
+funded subset when another input cannot save money. An automatic top-up cannot
+drop more than the cost of making and spending change. A replacement using only
+its original inputs reports any dropped remainder. If the search misses, the
+selector tries largest first. It tries a smaller last coin if change would exceed
+the weight limit. It never turns spendable change into a fee.
 
 The selector takes the highest of three fee requirements for the actual replacement size.
 
