@@ -21,30 +21,39 @@ const FRAME_LIMIT: Duration = Duration::from_secs(2);
 
 // Sample the transport clock first. A slow callback or a scheduling delay
 // can shorten the budget but must never move the deadline into the future.
-fn deadline(
-    clock: &dyn Fn() -> Duration,
-    session: &Session,
-    command: Option<Duration>,
-    cap: Instant,
-) -> Instant {
-    let due = session.next_deadline().into_iter().chain(command).min();
+fn deadline(clock: &dyn Fn() -> Duration, due: Option<Duration>, cap: Instant) -> Instant {
     let Some(due) = due else { return cap };
     let anchor = Instant::now();
     let left = due.saturating_sub(clock()).min(FRAME_LIMIT);
     cap.min(anchor + left)
 }
 
+// Sample once for both checks. If an earlier request is due, retire it
+// before starting the new write's budget.
+fn write_deadline(
+    clock: &dyn Fn() -> Duration,
+    session: &Session,
+    due: Duration,
+) -> Option<Instant> {
+    let anchor = Instant::now();
+    let now = clock();
+    if session.next_deadline().is_some_and(|when| when <= now) {
+        return None;
+    }
+    Some(anchor + due.saturating_sub(now).min(FRAME_LIMIT))
+}
+
 fn expired<'a>(
     session: &'a mut Session,
     clock: &'a dyn Fn() -> Duration,
 ) -> impl Iterator<Item = (Timeout, Instant)> + 'a {
-    // A slow relay gets one write budget across the whole batch.
-    let mut end = Instant::now() + FRAME_LIMIT;
-    session.tick(clock()).into_iter().map(move |timeout| {
-        if matches!(timeout, Timeout::Subscription(..)) {
-            end = deadline(clock, session, None, end);
-        }
-        (timeout, end)
+    // The session only shrinks during this pass. Newly due work joins
+    // the tail, and all automatic CLOSEs share one fixed write budget.
+    let end = Instant::now() + FRAME_LIMIT;
+    let mut pending = std::collections::VecDeque::new();
+    std::iter::from_fn(move || {
+        pending.extend(session.tick(clock()));
+        pending.pop_front().map(|timeout| (timeout, end))
     })
 }
 
@@ -104,8 +113,7 @@ impl Pump<'_> {
         }
         let end = deadline(
             self.clock,
-            &self.session,
-            None,
+            self.session.next_deadline(),
             Instant::now() + CLOSE_LIMIT,
         );
         let _ = self.connection.close(end);
@@ -118,29 +126,38 @@ impl Pump<'_> {
         let Ok(cmd) = self.commands.try_recv() else {
             return self.incoming(IDLE_POLL);
         };
-        if !self.session.redundant_close(&cmd.request) {
-            let frame = self
-                .session
-                .send_prepared(cmd.request, cmd.due, MAX_PENDING)
-                .map_err(Error::Protocol)?;
-            let until = deadline(
-                self.clock,
-                &self.session,
-                Some(cmd.due),
-                Instant::now() + FRAME_LIMIT,
-            );
-            self.connection.send(&frame, until)?;
-        }
+        self.outgoing(cmd)?;
         self.incoming(Duration::ZERO)
+    }
+
+    fn outgoing(&mut self, cmd: Command) -> Result<(), Error> {
+        let end = loop {
+            if self.control.stopped() || self.session.redundant_close(&cmd.request) {
+                return Ok(());
+            }
+            if let Some(end) = write_deadline(self.clock, &self.session, cmd.due) {
+                break end;
+            }
+            self.expire()?;
+        };
+        let frame = self
+            .session
+            .send_prepared(cmd.request, cmd.due, MAX_PENDING)
+            .map_err(Error::Protocol)?;
+        self.connection.send(&frame, end)?;
+        self.expire()
     }
 
     fn incoming(&mut self, idle: Duration) -> Result<(), Error> {
         let start = Instant::now();
-        let end = deadline(self.clock, &self.session, None, start + FRAME_LIMIT);
-        if end <= Instant::now() {
+        let end = start + FRAME_LIMIT;
+        let wake = deadline(self.clock, self.session.next_deadline(), end);
+        if wake <= Instant::now() {
             return self.expire();
         }
-        let frame = self.connection.poll(end, start + idle)?;
+        // Only the first byte waits for a session timer. Once a record
+        // or frame starts, the transport uses end, including for pongs.
+        let frame = self.connection.poll(end, wake.min(start + idle))?;
         self.expire()?;
         let Some(frame) = frame else {
             return Ok(());

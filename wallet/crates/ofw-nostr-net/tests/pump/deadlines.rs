@@ -1,0 +1,60 @@
+use super::*;
+
+const LATE: Duration = Duration::from_millis(500);
+
+fn late_page(tls: &mut ServerTls) {
+    upgrade(tls);
+    assert!(request(tls, 1).starts_with(br#"["REQ","soon","#));
+    assert!(request(tls, 1).starts_with(br#"["REQ","page","#));
+    let event = event();
+    let message = format!(r#"["EVENT","page",{}]"#, event.json().as_str());
+    // Send just the first WebSocket byte, then finish after the other
+    // subscription expires. The page's deadline is still well ahead.
+    tls.write_all(&[0x81]).unwrap();
+    std::thread::sleep(LATE);
+    let mut tail = vec![126];
+    tail.extend_from_slice(&u16::try_from(message.len()).unwrap().to_be_bytes());
+    tail.extend_from_slice(message.as_bytes());
+    tls.write_all(&tail).unwrap();
+    assert_eq!(request(tls, 1), br#"["CLOSE","soon"]"#);
+    text(tls, r#"["EOSE","soon"]"#);
+    text(tls, r#"["EOSE","page"]"#);
+    assert_eq!(request(tls, 8), 1000u16.to_be_bytes());
+}
+
+#[test]
+fn a_late_page_event_survives_an_unrelated_subscription_timeout() {
+    let (ep, task) = serve(late_page);
+    let start = Instant::now();
+    let mut worker = Worker::start(ep, move || start.elapsed()).unwrap();
+    let link = connected(&mut worker);
+    let c = ChannelSecret::from_bytes(&[1; 16]).channel(Scope::Protocol);
+    let due = start.elapsed() + Duration::from_millis(300);
+    link.send(Client::Req("soon", Filter::new(&c)), due)
+        .unwrap();
+    link.send(Client::Req("page", Filter::new(&c)), due + WAIT)
+        .unwrap();
+    assert!(matches!(next(&mut worker),Update::Expired(Timeout::Subscription(id,_)) if id=="soon"));
+    assert!(
+        matches!(next(&mut worker),Update::Reply(Relay::Event(id,item)) if id=="page" && item.id()==event().id())
+    );
+    assert!(matches!(next(&mut worker),Update::Reply(Relay::Eose(id,_)) if id=="page"));
+    worker.stop().unwrap();
+    task.join().unwrap();
+}
+
+#[test]
+fn a_ping_in_progress_finishes_and_gets_a_pong_after_the_count_is_due() {
+    let (mut worker, task) = counting(|tls| {
+        tls.write_all(b"\x89\x01").unwrap();
+        std::thread::sleep(LATE);
+        tls.write_all(b"x").unwrap();
+        assert_eq!(request(tls, 10), b"x");
+        text(tls, r#"["NOTICE","alive"]"#);
+        assert_eq!(request(tls, 8), 1000u16.to_be_bytes());
+    });
+    assert!(matches!(next(&mut worker),Update::Expired(Timeout::Count(id)) if id=="soon"));
+    assert!(matches!(next(&mut worker), Update::Reply(Relay::Notice(_))));
+    worker.stop().unwrap();
+    task.join().unwrap();
+}

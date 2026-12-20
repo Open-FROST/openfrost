@@ -5,24 +5,25 @@ use ofw_nostr::{
 };
 
 #[test]
-fn a_pending_count_shortens_all_io_even_for_a_later_publication() {
+fn only_the_idle_poll_waits_for_an_unrelated_pending_count() {
     let mut session = Session::default();
     let c = ChannelSecret::from_bytes(&[1; 16]).channel(Scope::Protocol);
-    let soon = Duration::from_millis(60);
+    let soon = Duration::from_millis(10);
     session
         .send(Client::Count("first", Filter::new(&c)), soon)
         .unwrap();
     let cap = Instant::now() + FRAME_LIMIT;
     let clock = || Duration::ZERO;
-    for command in [None, Some(Duration::MAX), Some(soon / 2)] {
-        let latest = command.unwrap_or(soon).min(soon);
-        let start = Instant::now();
-        let end = deadline(&clock, &session, command, cap);
-        assert!(end >= start + latest);
-        assert!(end <= Instant::now() + latest);
-    }
-    let end = deadline(&|| soon, &session, None, cap);
-    assert!(end <= Instant::now());
+    let start = Instant::now();
+    let wake = deadline(&clock, session.next_deadline(), cap);
+    assert!(wake >= start + soon && wake <= Instant::now() + soon);
+    assert!(write_deadline(&clock, &session, Duration::MAX).unwrap() >= cap);
+    let due = || soon;
+    assert!(deadline(&due, session.next_deadline(), cap) <= Instant::now());
+    assert_eq!(write_deadline(&due, &session, Duration::MAX), None);
+    assert_eq!(session.tick(soon).len(), 1);
+    assert!(write_deadline(&due, &session, Duration::MAX).unwrap() >= cap);
+    assert!(write_deadline(&clock, &session, soon / 2).unwrap() <= Instant::now() + soon / 2);
 }
 
 #[test]
@@ -34,12 +35,7 @@ fn clock_sampling_cost_comes_out_of_the_budget() {
         std::thread::sleep(left * 2);
         now
     };
-    let end = deadline(
-        &clock,
-        &session,
-        Some(now + left),
-        Instant::now() + FRAME_LIMIT,
-    );
+    let end = write_deadline(&clock, &session, now + left).unwrap();
     assert!(end <= Instant::now());
 }
 
@@ -61,5 +57,34 @@ fn expired_subscriptions_share_one_close_budget() {
         panic!("expected second subscription")
     };
     assert_eq!(second, first);
+    assert!(batch.next().is_none());
+}
+
+#[test]
+fn newly_due_work_joins_the_batch_without_shortening_its_write_budget() {
+    let mut session = Session::default();
+    let c = ChannelSecret::from_bytes(&[1; 16]).channel(Scope::Protocol);
+    let now = Duration::from_secs(1);
+    for id in ["first", "second"] {
+        session.send(Client::Req(id, Filter::new(&c)), now).unwrap();
+    }
+    let later = now + Duration::from_millis(1);
+    session
+        .send(Client::Count("third", Filter::new(&c)), later)
+        .unwrap();
+    let time = std::cell::Cell::new(now);
+    let clock = || time.get();
+    let start = Instant::now();
+    let mut batch = expired(&mut session, &clock);
+    let (Timeout::Subscription(..), end) = batch.next().unwrap() else {
+        panic!("first CLOSE")
+    };
+    assert!(end >= start + FRAME_LIMIT);
+    time.set(later);
+    let (Timeout::Subscription(..), second) = batch.next().unwrap() else {
+        panic!("second CLOSE")
+    };
+    assert_eq!(second, end);
+    assert!(matches!(batch.next(),Some((Timeout::Count(id),_)) if id=="third"));
     assert!(batch.next().is_none());
 }

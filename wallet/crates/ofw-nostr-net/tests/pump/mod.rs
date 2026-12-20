@@ -194,7 +194,7 @@ fn quiet_poll_expires_the_count_and_keeps_the_connection_usable() {
 }
 
 #[test]
-fn partial_frame_at_the_count_deadline_ends_the_connection() {
+fn a_stalled_frame_fails_only_at_its_own_deadline() {
     let (mut worker, task) = counting(|tls| {
         tls.write_all(&[0x81]).unwrap();
         let _ = tls.read_some(&mut [0]);
@@ -204,6 +204,9 @@ fn partial_frame_at_the_count_deadline_ends_the_connection() {
         worker.recv_timeout(WAIT).err(),
         Some(ofw_nostr_net::Error::TimedOut)
     );
-    assert!(start.elapsed() < Duration::from_secs(1));
+    assert!(start.elapsed() >= Duration::from_secs(1));
+    assert!(start.elapsed() < WAIT);
     task.join().unwrap();
 }
+
+mod deadlines;
