@@ -76,9 +76,13 @@ cp seeds/ws_frames/* corpus/ws_frames/
 
 ## Check
 
+The library tests call the same redaction checks as `core_rpc_parse`. They cover addresses that
+contain `label:`, `desc:` or the test values for hidden fields.
+
 Run these commands from `wallet-tools/fuzz/` after a change to a target.
 
 ```sh
+cargo test --locked --lib
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo +nightly fuzz check --fuzz-dir .

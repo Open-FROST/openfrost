@@ -115,9 +115,12 @@ impl fmt::Debug for WalletTxEntry {
 pub struct SinceBlock {
     /// These are wallet transaction entries since the requested block hash.
     pub transactions: Vec<WalletTxEntry>,
-    /// These are reorg-removed wallet entries when `include_removed` is `true`.
+    /// With `include_removed`, Bitcoin Core lists wallet entries from detached blocks.
+    /// An entry can have positive confirmations if the active chain includes the transaction again.
     pub removed: Vec<WalletTxEntry>,
-    /// This is the block hash at `target_confirmations` depth for the next cursor.
+    /// Bitcoin Core returns the hash of the block `target_confirmations - 1` blocks back from the tip.
+    /// A target of one selects the tip. A target of two selects its parent.
+    /// If the target exceeds the chain length, Bitcoin Core returns the genesis hash.
     pub last_block: BlockHash,
 }
 
