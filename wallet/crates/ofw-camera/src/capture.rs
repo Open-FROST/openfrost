@@ -30,6 +30,9 @@ impl Capture {
     /// The host must supply NSCameraUsageDescription even with an existing grant.
     /// Session startup and shutdown can block. Use a worker thread.
     pub fn start(id: &str) -> Result<Self, Error> {
+        if id.is_empty() {
+            return Err(Error::Unavailable);
+        }
         // SAFETY: this only inspects the host bundle and returns a boolean.
         let description = unsafe { ofw_camera_has_usage_description() };
         preflight(description, authorization)?;
@@ -114,5 +117,10 @@ mod tests {
     #[test]
     fn callback_panic_is_contained() {
         assert!(!contain_panic(|| panic!("callback failed")));
+    }
+
+    #[test]
+    fn empty_device_id_is_rejected_before_bundle_or_camera_access() {
+        assert_eq!(Capture::start("").err(), Some(Error::Unavailable));
     }
 }

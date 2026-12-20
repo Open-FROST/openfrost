@@ -182,6 +182,9 @@ static bool chooseSize(AVCaptureSession *session) {
 
 void *ofw_camera_open(const uint8_t *bytes, size_t length, const void *context, Deliver deliver) {
     @autoreleasepool {
+        if (!bytes || !length) {
+            return NULL;
+        }
         OFWCameraSession *capture = nil;
         @try {
             NSString *uid = [[NSString alloc] initWithBytes:bytes length:length
