@@ -8,4 +8,5 @@ mod connection;
 mod faults;
 mod pool;
 mod pump;
+mod races;
 mod relay;

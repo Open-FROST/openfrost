@@ -67,6 +67,12 @@ impl Session {
         self.send_prepared(Prepared::new(message)?, deadline, usize::MAX)
     }
 
+    /// A queued CLOSE can race a timeout, a relay CLOSED or an earlier CLOSE.
+    /// An active COUNT with the same id is still a conflict.
+    pub fn redundant_close(&self, request: &Prepared) -> bool {
+        matches!(&request.operation, Operation::Close(id) if !self.queries.contains_key(id))
+    }
+
     /// Register a queued frame. At capacity only replacements and closes can succeed.
     pub fn send_prepared(
         &mut self,

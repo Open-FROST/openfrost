@@ -35,6 +35,7 @@ Call `Link::send` with a client message and its absolute deadline on that clock.
 A successful enqueue leaves delivery and acceptance open. Use fresh subscription ids.
 Read `Reply` and `Expired` updates in order. The worker sends CLOSE for expired subscriptions.
 It checks timeouts before accepting a reply and skips late or unrelated replies.
+The worker discards a queued CLOSE if the subscription already ended. A CLOSE for an active COUNT remains an error.
 
 Each queue holds 16 items. A full command queue rejects the new request.
 A full output queue ends the worker. Read the terminal error after the buffered updates.

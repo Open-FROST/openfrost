@@ -79,6 +79,9 @@ impl Pump<'_> {
         self.expire()?;
         // Give both directions a turn even under continuous traffic.
         if let Ok(cmd) = self.commands.try_recv() {
+            if self.session.redundant_close(&cmd.request) {
+                return self.incoming();
+            }
             let frame = self
                 .session
                 .send_prepared(cmd.request, cmd.due, MAX_PENDING)
