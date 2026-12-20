@@ -59,6 +59,16 @@ impl Tcp {
         })
     }
 
+    // Look for ready input between commands without parking the worker.
+    // Restore blocking mode before the rest of the record or a control reply.
+    fn try_read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        remaining(self.deadline.get())?;
+        self.socket.set_nonblocking(true)?;
+        let result = self.socket.read(buf);
+        self.socket.set_nonblocking(false)?;
+        result
+    }
+
     // Slice worker waits so a stop can interrupt a stalled TLS record.
     // Retry here, before a short wait can reach the framing layers.
     fn attempt<T>(
@@ -92,10 +102,15 @@ impl Tcp {
 
 impl Read for Tcp {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let n = self.attempt(self.progress.idle_deadline(), |mut socket, wait| {
-            socket.set_read_timeout(Some(wait))?;
-            socket.read(buf)
-        })?;
+        let idle = self.progress.idle_deadline();
+        let n = if idle.is_some_and(|end| end <= Instant::now()) {
+            self.try_read(buf)?
+        } else {
+            self.attempt(idle, |mut socket, wait| {
+                socket.set_read_timeout(Some(wait))?;
+                socket.read(buf)
+            })?
+        };
         self.progress.ciphertext(&buf[..n]);
         Ok(n)
     }

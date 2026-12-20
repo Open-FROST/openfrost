@@ -101,10 +101,10 @@ impl Pump<'_> {
     fn step(&mut self) -> Result<(), Error> {
         self.expire()?;
         // Give both directions a turn even under continuous traffic.
-        if let Ok(cmd) = self.commands.try_recv() {
-            if self.session.redundant_close(&cmd.request) {
-                return self.incoming();
-            }
+        let Ok(cmd) = self.commands.try_recv() else {
+            return self.incoming(IDLE_POLL);
+        };
+        if !self.session.redundant_close(&cmd.request) {
             let frame = self
                 .session
                 .send_prepared(cmd.request, cmd.due, MAX_PENDING)
@@ -117,16 +117,16 @@ impl Pump<'_> {
             );
             self.connection.send(&frame, until)?;
         }
-        self.incoming()
+        self.incoming(Duration::ZERO)
     }
 
-    fn incoming(&mut self) -> Result<(), Error> {
+    fn incoming(&mut self, idle: Duration) -> Result<(), Error> {
         let start = Instant::now();
         let end = deadline(self.clock, &self.session, None, start + FRAME_LIMIT);
         if end <= Instant::now() {
             return self.expire();
         }
-        let frame = self.connection.poll(end, start + IDLE_POLL)?;
+        let frame = self.connection.poll(end, start + idle)?;
         self.expire()?;
         let Some(frame) = frame else {
             return Ok(());

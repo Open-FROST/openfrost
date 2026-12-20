@@ -48,7 +48,9 @@ A malformed reply, conflicting request, missed send deadline or session overflow
 Binary data gives `Error::Binary`. Oversized frames and messages give `Error::TooLarge`.
 Treat outstanding work as unsettled on disconnect.
 
-The worker polls every 25 ms when quiet and after each standalone ping or pong.
+Between commands the worker checks for ready input without waiting.
+When the queue is empty it waits up to 25 ms for input.
+A standalone ping or pong also gives the command queue another turn.
 A partial TLS record or WebSocket message has at most two seconds to finish.
 The earliest session deadline bounds each read and write, including automatic CLOSE messages.
 The driver samples the transport clock first. A slow caller clock can only shorten the budget.

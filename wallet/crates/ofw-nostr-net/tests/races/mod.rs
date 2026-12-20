@@ -186,3 +186,5 @@ fn a_delayed_clock_sample_cannot_extend_a_queued_send() {
     );
     task.join().unwrap();
 }
+
+mod burst;

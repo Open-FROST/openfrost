@@ -54,3 +54,26 @@ fn stopped_workers_do_not_start_tcp() {
         io::ErrorKind::WouldBlock
     );
 }
+
+#[test]
+fn immediate_polls_consume_ready_input_and_finish_partial_records() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let end = Instant::now() + Duration::from_secs(2);
+    let mut tcp = Tcp::open(listener.local_addr().unwrap(), end, None).unwrap();
+    let (mut server, _) = listener.accept().unwrap();
+    tcp.progress.idle.set(Some(Instant::now()));
+    let mut header = [0; 1];
+    let error = tcp.read(&mut header).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
+    server.write_all(&RECORD[..1]).unwrap();
+    tcp.socket
+        .set_read_timeout(Some(remaining(end).unwrap()))
+        .unwrap();
+    assert_eq!(tcp.socket.peek(&mut header).unwrap(), 1);
+    tcp.read_exact(&mut header).unwrap();
+    server.write_all(&RECORD[1..]).unwrap();
+    let mut rest = [0; RECORD.len() - 1];
+    tcp.read_exact(&mut rest).unwrap();
+    assert_eq!(&rest, &RECORD[1..]);
+    tcp.progress.finish_poll().unwrap();
+}
