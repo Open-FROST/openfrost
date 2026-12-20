@@ -111,7 +111,14 @@ in-flight use of the borrowed pointer. Failed starts follow the same cleanup pat
 
 From `wallet/`, run `cargo test --offline --locked -p ofw-camera`. The default tests use
 synthetic inputs. The animation test draws QR symbols from the shared encoder, drops the
-first frame and recovers the payload from later fountain parts.
+first frame and recovers the payload from later fountain parts. It also checks that a stale
+frame after reset cannot block a new static reply.
+
+On macOS the same command builds and runs two native tests. `tests/bridge.m` checks
+separate luma planes, invalid image types, device listing and preset fallback.
+`tests/delegate.m` sends synthetic samples through the registered delegate on a serial
+queue. It checks the luma bytes and rejects video-range samples and late deliveries.
+Neither test opens a camera or prompts for access.
 
 For a live test on macOS, connect a camera and grant access to the test host first.
 `OFW_CAMERA_TEST=1 cargo test --offline --locked -p ofw-camera --test hardware` opens the
