@@ -59,10 +59,11 @@ fn check(result: libc::c_int) -> Result<(), Error> {
 }
 
 fn raw_mode(fd: RawFd) -> Result<(), Error> {
-    let mut settings = MaybeUninit::uninit();
+    let mut settings = MaybeUninit::<libc::termios>::zeroed();
     // SAFETY: the port owns fd and the output has the size and alignment of termios.
     check(unsafe { libc::tcgetattr(fd, settings.as_mut_ptr()) })?;
-    // SAFETY: tcgetattr successfully initialized the settings.
+    // SAFETY: all termios fields are integers or arrays of integers. Zero is valid
+    // even for trailing fields that tcgetattr can leave untouched on musl.
     let mut settings = unsafe { settings.assume_init() };
     // SAFETY: settings is an exclusively borrowed, initialized termios.
     unsafe { libc::cfmakeraw(&mut settings) };

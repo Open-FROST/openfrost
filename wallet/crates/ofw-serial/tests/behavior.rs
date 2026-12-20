@@ -11,11 +11,12 @@ use std::time::{Duration, Instant};
 fn raw_flags_disable_parity_echo_and_both_kinds_of_flow_control() {
     let pair = Pair::new();
     let _port = open(&pair.path).unwrap();
-    let mut settings = std::mem::MaybeUninit::uninit();
-    // SAFETY: the descriptor is live. tcgetattr writes a termios to the output on success.
+    let mut settings = std::mem::MaybeUninit::<libc::termios>::zeroed();
+    // SAFETY: the slave is live and the output has the size and alignment of termios.
     let rc = unsafe { libc::tcgetattr(pair.slave.as_raw_fd(), settings.as_mut_ptr()) };
     assert_eq!(rc, 0);
-    // SAFETY: successful tcgetattr initialized the settings.
+    // SAFETY: all termios fields are integers or arrays of integers. Zero is valid
+    // even for trailing fields that tcgetattr can leave untouched on musl.
     let settings = unsafe { settings.assume_init() };
     assert_eq!(
         settings.c_iflag & (libc::IXON | libc::IXOFF | libc::ICRNL),
