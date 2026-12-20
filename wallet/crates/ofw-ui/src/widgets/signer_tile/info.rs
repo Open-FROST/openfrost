@@ -127,17 +127,15 @@ pub(super) fn tile_group_name(info: &SignerInfo) -> String {
 /// `tile_a11y_name` names the tile for accessibility. Each character the title paints as `◊`
 /// gets its own token there, so a listener can tell the characters apart.
 pub(super) fn tile_a11y_name(info: &SignerInfo) -> String {
-    signer_name("", info.slot, &info.nickname)
+    signer_name(info.slot, &info.nickname)
 }
 
 pub(super) fn check_box_label(info: &SignerInfo) -> String {
-    signer_name("Select ", info.slot, &info.nickname)
+    format!("Select Signer {}", info.slot)
 }
 
 pub(super) fn qr_button(info: &SignerInfo) -> Button {
-    let lead = "Show QR for ";
-    let label = join_bounded_name(lead, &tile_group_name(info), MAX_TEXT_CHARS);
-    Button::new(label).with_accessible_name(signer_name(lead, info.slot, &info.nickname))
+    Button::new(format!("Show QR for Signer {}", info.slot))
 }
 
 pub(super) fn device_summary(info: &SignerInfo) -> String {

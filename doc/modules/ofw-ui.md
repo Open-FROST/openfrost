@@ -692,10 +692,11 @@ chrome widgets.
   whole drops focus and actions, because a control cut by the tile's edge would take presses while
   partly out of sight. The check box accepts `A11yAction::Toggle` and `A11yAction::Press` and passes
   the entered caller into `on_toggle`. The check box alone holds the selection, so `info()` and
-  `is_selected()` agree at once, also in a parent's layout before the tile lays out. The group and
-  check box share the `Show QR` button's rule for names. Each name includes the slot and
-  escapes the nickname within 160 scalars, including the prefix. The metadata leaf escapes the
-  manufacturer and device id separately so a long manufacturer cannot hide the id or assurance.
+  `is_selected()` agree at once, also in a parent's layout before the tile lays out. The `Show QR`
+  button uses just the signer slot in both paint and speech. The check box says
+  `Select Signer N`. The group names the slot and escapes the nickname within 160 scalars,
+  including the prefix. The metadata leaf escapes the manufacturer and device id separately
+  so a long manufacturer cannot hide the id or assurance.
   The error description escapes the recovery text. Focus movement never toggles selection.
   `Signed` help text states that the signer screen remains authoritative.
   `standard_assurance_warning` deduplicates selected signer slots and warns when at least two
@@ -1001,7 +1002,8 @@ chrome widgets.
   `tests/chrome_escape.rs` checks escaped names, device metadata, recovery text and live argument
   limits. It compares painted frames with the same labels written with literal lozenges.
   `tests/signer_tile_names.rs` checks that a tile rebuilt on the same ids with a nickname that
-  spells a token or the truncation notice announces its new names. `tests/chrome_callbacks.rs`,
+  spells a token or the truncation notice announces its new group name. The selection control
+  keeps its slot name. `tests/chrome_callbacks.rs`,
   `tests/dialog_regressions.rs`, `tests/dialog_focus_regressions.rs`,
   `tests/column_width_regressions.rs`, `tests/menu_regressions.rs`, `tests/menu_submenu_hit.rs`,
   `tests/menu_layer_regressions.rs`, `tests/menu_command_paths.rs`, `tests/menu_reserved_keys.rs`,

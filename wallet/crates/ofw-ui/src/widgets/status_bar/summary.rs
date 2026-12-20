@@ -103,7 +103,7 @@ pub(super) fn unique_slots(signers: Vec<SignerStatusDot>) -> Vec<SignerStatusDot
 }
 
 pub(super) fn signer_a11y_name(dot: &SignerStatusDot) -> String {
-    signer_name("", dot.slot, &dot.name)
+    signer_name(dot.slot, &dot.name)
 }
 
 /// `safe_or` sanitizes a backend name and folds each run of whitespace into one space, so the

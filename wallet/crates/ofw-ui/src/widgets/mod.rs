@@ -40,10 +40,10 @@ pub use tx_diagram::{
 };
 
 /// Only the slot and fixed words go in the trusted prefix. The nickname shares their cap.
-fn signer_name(lead: &str, slot: u16, nickname: &str) -> String {
+fn signer_name(slot: u16, nickname: &str) -> String {
     use crate::access_escape::{a11y_name, MAX_NAME_CHARS};
 
-    let prefix = format!("{lead}Signer {slot}");
+    let prefix = format!("Signer {slot}");
     if ofw_font::display_safe(nickname, MAX_NAME_CHARS)
         .trim()
         .is_empty()

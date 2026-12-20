@@ -293,6 +293,6 @@ fn the_tile_names_a_right_to_left_override_apart_from_a_zero_width_space() {
             .iter()
             .find(|n| n.role == Role::CheckBox)
             .unwrap();
-        assert_eq!(check.name, format!("Select {name}"));
+        assert_eq!(check.name, "Select Signer 2");
     }
 }
