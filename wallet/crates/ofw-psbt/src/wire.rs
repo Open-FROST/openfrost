@@ -52,6 +52,8 @@ const MAX_PAIRS: usize = 16_384;
 #[derive(Default)]
 struct Budget {
     pairs: usize,
+    leaves: usize,
+    script_bytes: usize,
 }
 
 #[derive(Clone, Copy)]
@@ -81,6 +83,7 @@ const NON_WITNESS_UTXO: u64 = 0;
 const WITNESS_UTXO: u64 = 1;
 const FINAL_WITNESS: u64 = 8;
 const INPUT_ORIGIN: u64 = 0x16;
+const TAP_TREE: u64 = 6;
 const OUTPUT_ORIGIN: u64 = 7;
 const TAP_KEY_SIG: u64 = 0x13;
 const TAP_SCRIPT_SIG: u64 = 0x14;
@@ -110,6 +113,29 @@ impl Budget {
         }
     }
 
+    // Every decoded leaf retains its own branch. Limit the aggregate cost
+    // even if the sender splits leaves among many small output trees.
+    fn tree(&mut self, mut bytes: &[u8]) -> Result<()> {
+        const MAX_DEPTH: u8 = 32;
+        const MAX_LEAVES: usize = 256;
+        const MAX_SCRIPT_BYTES: usize = 65_536;
+        while !bytes.is_empty() {
+            let [depth, _version, tail @ ..] = bytes else {
+                return Err(Error::Encoding);
+            };
+            bytes = tail;
+            self.leaves += 1;
+            self.script_bytes += take(&mut bytes)?.len();
+            if *depth > MAX_DEPTH
+                || self.leaves > MAX_LEAVES
+                || self.script_bytes > MAX_SCRIPT_BYTES
+            {
+                return Err(Error::Encoding);
+            }
+        }
+        Ok(())
+    }
+
     fn field(&mut self, kind: Map, tag: u64, mut value: &[u8]) -> Result<()> {
         use Map::*;
         match (kind, tag) {
@@ -120,6 +146,7 @@ impl Budget {
             (Input, FINAL_WITNESS) => {
                 transaction::witness(&mut value).and_then(|_| finished(value))
             }
+            (Output, TAP_TREE) => self.tree(value),
             (Input, INPUT_ORIGIN) | (Output, OUTPUT_ORIGIN) => tap_origin(value),
             // The library would silently drop an explicit default sighash byte.
             (Input, TAP_KEY_SIG | TAP_SCRIPT_SIG)

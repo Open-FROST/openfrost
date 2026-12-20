@@ -52,6 +52,7 @@ for strict padded text without whitespace.
 | Unsigned transaction | 2,048 inputs and 12,000 outputs |
 | Key-value pairs | 16,384 across all maps |
 | Witness | 65,536 items per stack |
+| Output Taproot trees | Depth 32, 256 leaves and 65,536 script bytes across the packet |
 
 The reader walks all maps before decoding. It checks transaction vectors,
 scripts, witness items and Taproot hash counts against their enclosing fields. It rejects truncated or trailing

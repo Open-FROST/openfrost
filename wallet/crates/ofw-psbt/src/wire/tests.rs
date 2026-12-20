@@ -89,3 +89,37 @@ fn limit_even_well_framed_map_and_pair_counts() {
     }
     refused(&p);
 }
+
+fn tree(data: Vec<u8>) -> Psbt {
+    let mut p = proposal();
+    p.outputs[0].unknown.insert(field(6), data);
+    p
+}
+
+#[test]
+fn bound_tap_tree_before_building_merkle_branches() {
+    let mut leaves = [128, 0xc0, 0].repeat(1 << 18);
+    for depth in (1..=110).rev() {
+        leaves.extend([depth, 0xc0, 0]);
+    }
+    refused(&tree(leaves));
+    refused(&tree(vec![33, 0xc0, 0]));
+    refused(&tree(vec![0, 0xc0, 3, 1]));
+    refused(&tree([9, 0xc0, 0].repeat(512)));
+}
+
+#[test]
+fn tap_tree_limits_span_every_output() {
+    let mut p = tree([8, 0xc0, 0].repeat(256));
+    assert!(decode(&p.serialize()).is_ok());
+    p.outputs[1].unknown.insert(field(6), vec![0, 0xc0, 0]);
+    refused(&p);
+    let mut leaf = vec![0, 0xc0];
+    leaf.extend(serialize(&vec![0u8; 65_536]));
+    let mut p = tree(leaf);
+    assert!(decode(&p.serialize()).is_ok());
+    p.outputs[1]
+        .unknown
+        .insert(field(6), vec![0, 0xc0, 1, 0x51]);
+    refused(&p);
+}
