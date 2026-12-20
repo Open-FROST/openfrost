@@ -63,6 +63,7 @@ pub use buffer::{Encoded, Text};
 pub mod channel;
 pub mod creation;
 pub mod event;
+pub mod history;
 pub mod inner;
 pub mod message;
 pub mod nip44;
@@ -89,6 +90,8 @@ mod wire_tests;
 #[cfg(test)]
 mod wipe_tests;
 
+#[cfg(test)]
+mod history_tests;
 #[cfg(test)]
 mod relay_tests;
 #[cfg(test)]

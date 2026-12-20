@@ -1,0 +1,182 @@
+use super::{Fault, Status, MAX_EVENTS};
+use crate::{
+    channel::Channel,
+    event::{Event, Id},
+    relay::{Client, Filter, Reason, Relay},
+    Error, Result,
+};
+use std::collections::BTreeSet;
+
+const PAGE: u32 = 500;
+const LONG: u32 = 2 * PAGE;
+const MAX_PAGES: u32 = 200;
+
+#[derive(Clone, Copy)]
+enum Query {
+    Page { until: Option<u64>, limit: u32 },
+    Count(u64),
+}
+
+pub(super) struct Cursor {
+    pub status: Status,
+    round: u64,
+    id: String,
+    pages: u32,
+    query: Query,
+    received: u32,
+    oldest: Option<u64>,
+    ids: BTreeSet<Id>,
+    fresh: bool,
+}
+
+impl Cursor {
+    pub fn new(round: u64) -> Self {
+        Self {
+            status: Status::Connecting,
+            round,
+            id: String::new(),
+            pages: 0,
+            query: Query::Page {
+                until: None,
+                limit: PAGE,
+            },
+            received: 0,
+            oldest: None,
+            ids: BTreeSet::new(),
+            fresh: false,
+        }
+    }
+
+    pub fn start(&mut self) {
+        self.status = Status::Reading;
+        self.page(None, PAGE);
+    }
+
+    fn page(&mut self, until: Option<u64>, limit: u32) {
+        if self.pages == MAX_PAGES {
+            self.status = Status::Failed(Fault::Pages);
+            return;
+        }
+        self.pages += 1;
+        self.id = format!("history-{}-{}", self.round, self.pages);
+        self.query = Query::Page { until, limit };
+        self.received = 0;
+        self.fresh = false;
+    }
+
+    pub fn request<'a>(&'a self, channel: &'a Channel) -> Option<Client<'a>> {
+        if self.status != Status::Reading {
+            return None;
+        }
+        let mut f = Filter::new(channel);
+        Some(match self.query {
+            Query::Page { until, limit } => {
+                f.until = until;
+                f.limit = Some(limit);
+                Client::Req(&self.id, f)
+            }
+            Query::Count(second) => {
+                f.since = Some(second);
+                f.until = Some(second);
+                Client::Count(&self.id, f)
+            }
+        })
+    }
+
+    pub fn matches(&self, id: &str) -> bool {
+        self.status == Status::Reading && self.id == id
+    }
+
+    pub fn receive(&mut self, channel: &Channel, reply: Relay) -> Result<Option<Event>> {
+        match (self.query, reply) {
+            (_, Relay::Closed(id, why)) if self.matches(&id) => {
+                self.status = match why.kind() {
+                    Reason::Other => Status::Failed(Fault::Relay),
+                    Reason::AuthRequired | Reason::Blocked | Reason::Restricted => {
+                        Status::Unreachable
+                    }
+                };
+            }
+            (Query::Page { until, limit }, Relay::Event(id, e)) if self.matches(&id) => {
+                match self.observe(channel, &e, until, limit) {
+                    Ok(()) => return Ok(Some(e)),
+                    Err(fault) => self.status = Status::Failed(fault),
+                }
+            }
+            (Query::Page { until, limit }, Relay::Eose(id)) if self.matches(&id) => {
+                self.end(until, limit);
+            }
+            (Query::Count(second), Relay::Count(id, n, approx)) if self.matches(&id) => {
+                self.count(second, n, approx);
+            }
+            _ => return Err(Error::Unexpected),
+        }
+        Ok(None)
+    }
+
+    fn observe(
+        &mut self,
+        channel: &Channel,
+        event: &Event,
+        until: Option<u64>,
+        limit: u32,
+    ) -> std::result::Result<(), Fault> {
+        if self.received >= limit {
+            return Err(Fault::Limit);
+        }
+        self.received += 1;
+        let time = event.draft().created_at;
+        if until.is_some_and(|end| time > end) {
+            return Err(Fault::Newer);
+        }
+        channel.check_envelope(event).map_err(|_| Fault::Filter)?;
+        self.boundary(time, event.id())
+    }
+
+    fn boundary(&mut self, time: u64, id: Id) -> std::result::Result<(), Fault> {
+        // Crossing a second in a newest-first result closes the previous
+        // boundary. Count every signed match here, even if decryption fails.
+        if self.oldest.is_none_or(|old| time < old) {
+            self.oldest = Some(time);
+            self.ids.clear();
+        }
+        if self.oldest == Some(time) && !self.ids.contains(&id) {
+            if self.ids.len() >= MAX_EVENTS {
+                return Err(Fault::Limit);
+            }
+            self.ids.insert(id);
+            self.fresh = true;
+        }
+        Ok(())
+    }
+
+    fn end(&mut self, until: Option<u64>, limit: u32) {
+        let Some(second) = self.oldest else {
+            self.status = Status::Full;
+            return;
+        };
+        // Even a short result may reflect a smaller relay-side page cap.
+        // Overlap the last second until it stops yielding new ids.
+        if self.oldest != until || (self.fresh && limit == PAGE) {
+            self.page(Some(second), PAGE);
+        } else if limit == PAGE || self.fresh {
+            let longer = LONG.max(self.ids.len() as u32 + 1);
+            self.page(Some(second), longer);
+        } else {
+            self.id = format!("count-{}-{}", self.round, self.pages);
+            self.query = Query::Count(second);
+        }
+    }
+
+    fn count(&mut self, second: u64, n: u64, approx: bool) {
+        if approx || n != self.ids.len() as u64 {
+            self.status = Status::Failed(Fault::Unchecked);
+        } else if let Some(until) = second.checked_sub(1) {
+            self.ids.clear();
+            self.oldest = None;
+            self.page(Some(until), PAGE);
+        } else {
+            self.status = Status::Full;
+        }
+    }
+}
