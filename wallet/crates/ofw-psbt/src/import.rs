@@ -93,10 +93,12 @@ impl Review {
             .checked_mul(VBYTES_PER_KVB)
             .and_then(|amount| amount.checked_div(self.vbytes))
             .ok_or(Error::Amount)?;
-        let sent = self
-            .recipients
-            .iter()
-            .try_fold(0, |sum, p| add(sum, p.output.value.to_sat()))?;
+        let sent = match (self.recipients.as_slice(), &self.change) {
+            ([], Some(change)) => change.payment.output.value.to_sat(),
+            (payments, _) => payments
+                .iter()
+                .try_fold(0, |sum, p| add(sum, p.output.value.to_sat()))?,
+        };
         if self.fee * PERCENT > sent * HIGH_FEE_PERCENT {
             self.warnings.push(Warning::HighFee);
         }

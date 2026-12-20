@@ -149,3 +149,16 @@ fn alternate_tree_payment_can_accompany_real_pinned_change() {
     p.outputs[0].tap_key_origins = p.inputs[0].tap_key_origins.clone();
     assert_eq!(parse(&p, None).err(), Some(Error::Change));
 }
+
+#[test]
+fn change_only_fees_use_the_amount_returned_to_the_wallet() {
+    let mut p = proposal();
+    p.outputs.remove(0);
+    p.unsigned_tx.output.remove(0);
+    for (returned, high) in [(19_999, false), (100, true)] {
+        p.unsigned_tx.output[0].value = bitcoin::Amount::from_sat(returned);
+        let checked = parse(&p, Some(12)).unwrap();
+        assert!(checked.review().recipients.is_empty());
+        assert_eq!(checked.review().warnings.contains(&Warning::HighFee), high);
+    }
+}

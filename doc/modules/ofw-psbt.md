@@ -97,7 +97,9 @@ input. Completed foreign inputs contribute their actual final data.
 An unfinished foreign input uses a key-path estimate and raises
 `EstimatedRate`. Foreign amounts are untrusted. Check them independently.
 The review also flags unexpected transaction settings, extra globals, input
-or output extensions, existing key signatures and high fees. The wallet
+or output extensions, existing key signatures and high fees. The fee
+warning compares the fee with the amount paid to recipients. For a
+change-only transfer it uses the amount returned to the wallet. The wallet
 preserves unknown and proprietary fields without interpreting them.
 For a multibyte proprietary subtype, the Bitcoin library stores the first
 byte in `subtype` and the remaining bytes at the start of `key`.
