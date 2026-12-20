@@ -192,3 +192,20 @@ fn global_xpub_depth_must_match_the_path_in_both_directions() {
     p.xpub.insert(xpub, account_origin());
     assert_eq!(check(&p).unwrap().psbt(), &p);
 }
+
+#[test]
+fn bip370_modifiable_flags_end_the_v2_global_range() {
+    let key = |type_value| raw::Key {
+        type_value,
+        key: vec![],
+    };
+    for tag in 0x02..=0x06 {
+        let mut p = proposal();
+        p.unknown.insert(key(tag), vec![2]);
+        reject(&p, Error::Encoding);
+    }
+    let mut p = proposal();
+    p.unknown.insert(key(0x07), vec![2]);
+    assert_eq!(check(&p).unwrap().psbt(), &p);
+    assert_eq!(crate::Export::new(&p).unwrap().bytes(), p.serialize());
+}
