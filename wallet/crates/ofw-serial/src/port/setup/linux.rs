@@ -29,7 +29,8 @@ pub(super) fn while_stopped(
     mut flow: impl FnMut(libc::c_int) -> Result<(), Error>,
     setup: impl FnOnce() -> Result<(), Error>,
 ) -> Result<(), Error> {
-    // Linux holds a local output stop across XON and changes to IXON.
+    // XON cannot clear this local stop. Drivers such as CDC-ACM can
+    // still transmit echoes before the line discipline disables them.
     flow(libc::TCOOFF)?;
     let result = setup();
     // Attempt to release our stop even if setup failed. Keep the first error.
@@ -81,7 +82,7 @@ mod tests {
     }
 
     #[test]
-    fn setup_holds_output_until_verification_and_resumes_on_error() {
+    fn setup_requests_a_stop_before_verification_and_resumes_on_error() {
         use std::cell::RefCell;
         for failed in [false, true] {
             let calls = RefCell::new(Vec::new());

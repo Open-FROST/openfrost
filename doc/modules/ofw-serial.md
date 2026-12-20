@@ -74,9 +74,14 @@ flags so a previous opener cannot leave byte conversions or output flushing enab
 back the flags, both effective speeds, `VMIN` and `VTIME`. An input speed of zero follows
 the output speed. A mismatch returns `Error::SettingsRejected`.
 
-On Linux the port suspends local output before it disables echo, signal characters and software
-flow control. It checks those flags before flushing queued output. An incoming XON cannot
-cancel the local stop. If setup fails, the port still attempts to release its stop.
+On Linux the port requests a local output stop before disabling echo, signal characters and
+software flow control. It checks those flags before flushing queued output. An incoming XON
+cannot cancel the local stop. If setup fails, the port still attempts to release its stop.
+
+A CDC-ACM device can receive echoes during setup despite a successful `TCOOFF` request.
+If input arrives while echo is still enabled, the [Linux CDC-ACM write path](https://codebrowser.dev/linux/linux/drivers/usb/class/cdc-acm.c.html#acm_tty_write)
+can submit those bytes without checking the local stop. A later flush cannot recall bytes
+already sent, even if open fails. The peer must tolerate noise before the first frame.
 
 Both systems flush queued output before applying the raw settings. After verification,
 the port clears both terminal queues and resumes output even after an earlier XOFF.

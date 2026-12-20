@@ -1,9 +1,11 @@
 //! USB serial ports for the desktop wallet. The caller supplies framing and protocol checks.
 //!
-//! Linux requires the existing N_TTY line discipline. The kernel can save echoes
-//! for input a previous opener consumed with ECHO on and write them after open,
-//! and a failed setup can release output that a previous opener stopped. Framing
-//! must tolerate leading noise. Frostsnap finds its magic bytes to resynchronize.
+//! Linux requires the existing N_TTY line discipline. A CDC-ACM device can
+//! receive echoes during setup despite the local `TCOOFF` request. Flushing
+//! cannot recall bytes already sent. The kernel can also write saved echoes
+//! after open for input a previous opener consumed with ECHO on. A failed
+//! setup can release output that a previous opener stopped. Framing must
+//! tolerate leading noise. Frostsnap finds its magic bytes to resynchronize.
 
 #![deny(unsafe_op_in_unsafe_fn)]
 #![deny(clippy::undocumented_unsafe_blocks)]
