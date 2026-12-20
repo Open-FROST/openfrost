@@ -83,3 +83,27 @@ fn foreign_wallet_stays_reviewable_and_cannot_hide_outputs() {
     assert!(r.review().warnings.contains(&Warning::ForeignInput(1)));
     assert!(r.review().warnings.contains(&Warning::EstimatedRate));
 }
+
+#[test]
+fn a_pinned_child_proves_change_without_origins() {
+    let mut p = proposal();
+    p.outputs[1].tap_key_origins.clear();
+    assert_eq!(parse(&p, None).unwrap().review().recipients.len(), 2);
+    assert_eq!(
+        parse(&p, Some(12))
+            .unwrap()
+            .review()
+            .change
+            .as_ref()
+            .unwrap()
+            .index,
+        12
+    );
+    assert_eq!(parse(&p, Some(13)).err(), Some(Error::Change));
+    p.unsigned_tx.output[1].script_pubkey = payee();
+    assert_eq!(parse(&p, Some(12)).err(), Some(Error::Change));
+    let mut p = proposal();
+    p.outputs[1].tap_key_origins.clear();
+    p.outputs[1].tap_internal_key = p.inputs[0].tap_internal_key;
+    assert_eq!(parse(&p, Some(12)).err(), Some(Error::Change));
+}

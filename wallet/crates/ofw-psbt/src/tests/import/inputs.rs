@@ -18,12 +18,11 @@ fn known_outpoints_cannot_hide_behind_missing_hints_or_final_fields() {
 }
 
 #[test]
-fn require_exact_prevout_key_origin_and_key_path_only() {
-    let cases: [fn(&mut bitcoin::psbt::Input); 8] = [
+fn require_exact_prevout_key_and_any_supplied_origin() {
+    let cases: [fn(&mut bitcoin::psbt::Input); 7] = [
         |i| i.witness_utxo.as_mut().unwrap().value = Amount::from_sat(1),
         |i| i.witness_utxo.as_mut().unwrap().script_pubkey = payee(),
         |i| i.tap_internal_key = None,
-        |i| i.tap_key_origins.clear(),
         |i| i.tap_key_origins.values_mut().next().unwrap().1 .0 = Default::default(),
         |i| {
             i.tap_key_origins
@@ -233,4 +232,16 @@ fn reject_all_hash_preimages_on_owned_key_path_inputs() {
         .hash256_preimages
         .insert(sha256d::Hash::hash(data), data.to_vec());
     reject(&p, Error::WalletInput(0));
+}
+
+#[test]
+fn omitted_origins_still_require_the_wallet_key_and_prevout() {
+    let mut p = proposal();
+    p.inputs[1].tap_key_origins.clear();
+    assert_eq!(check(&p).unwrap().review().owned_inputs, [0, 1]);
+    p.inputs[1].tap_internal_key = p.inputs[0].tap_internal_key;
+    reject(&p, Error::WalletInput(1));
+    p.inputs[1].tap_internal_key = proposal().inputs[1].tap_internal_key;
+    p.inputs[1].witness_utxo = p.inputs[0].witness_utxo.clone();
+    reject(&p, Error::WalletInput(1));
 }

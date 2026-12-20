@@ -204,9 +204,10 @@ impl Derived {
     ) -> bool {
         self.output == *output
             && key == Some(self.key)
-            && origins.len() == 1
-            && origins
-                .get(&self.key)
-                .is_some_and(|(leaves, origin)| leaves.is_empty() && origin == &self.origin)
+            && (origins.is_empty()
+                || origins.len() == 1
+                    && origins.get(&self.key).is_some_and(|(leaves, origin)| {
+                        leaves.is_empty() && origin == &self.origin
+                    }))
     }
 }

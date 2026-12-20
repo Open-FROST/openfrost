@@ -47,7 +47,7 @@ pub struct Payment {
     pub output: TxOut,
 }
 
-/// An output whose script and origin match the internal branch.
+/// An output whose script and internal key match the change child.
 pub struct Change {
     /// Transaction output.
     pub payment: Payment,

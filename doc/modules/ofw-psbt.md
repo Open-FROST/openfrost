@@ -72,15 +72,17 @@ the money supply bounds on both totals and rejects a negative fee.
 
 A known outpoint identifies a wallet input even if the sender removes its
 origin. A finalized wallet input is always an error. Each wallet input needs
-the exact amount, derived script, internal key and complete origin. The reader
+the exact amount, derived script and internal key. Any supplied origin must
+match the full derivation path and fingerprint. The reader
 refuses script-path data, including all four BIP 174 hash preimage maps.
 The wallet signs only by key path and has no use for hashlock data.
 Only the default sighash is allowed. A wallet
 fingerprint on an unknown outpoint also fails. The reader treats a fingerprint
 as a claim that requires proof. Other inputs stay visible as foreign.
 
-Only one verified internal output may count as change. Its key, script, origin
-and child must agree. An expected child requires the matching change output.
+Only one verified internal output may count as change. Its key, script, child
+and any supplied origin must agree. An expected child requires the matching
+change output and lets the wallet check it even without an origin.
 Without a pinned child the reader checks the child claimed in the packet.
 Every other output stays visible as a payment, including unmarked outputs
 and verified receive addresses.
