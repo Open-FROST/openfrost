@@ -43,6 +43,8 @@ Build an `Import` with a complete snapshot of unspent coins, including frozen
 ones. Supply the expected lock time and, when known, the expected change child.
 Use `parse` for bytes from a file or decoded QR message. Use `parse_base64`
 for strict padded text without whitespace.
+The [`psbt_import` fuzz target](../../wallet-tools/fuzz/fuzz_targets/psbt_import.rs)
+checks both paths and round trips accepted packets.
 
 | Input | Limit |
 | --- | --- |
