@@ -293,7 +293,7 @@ Drain `take_effect` at construction and after each change.
 | 1. Overview | Covered | The four channel scopes select keys, lifetimes and inner kinds. |
 | 2. Channels | Covered | Random and derived secrets, host binding, application polynomial and access structure id. |
 | 3. Links | Covered | Exact prefixes, validated hosts, creation pins and lower-case emission. |
-| 4. Transport | Covered | Filters, signed envelopes, expiration, NIP-44 v2 and relay frames. The network driver remains. |
+| 4. Transport | Covered | Filters, signed envelopes, expiration, NIP-44 v2 and relay frames. [The network driver](ofw-nostr-net.md) handles WSS connections. |
 | 5. Inner events | Covered | Verification, dispatch, tags, payloads, extensions, profiles and creation checks. The caller applies replay and publication effects. |
 | 6. Keygen | Stage 2 | The wire types and encrypted invites are covered. Lobby selection, devices and DKG rounds remain. |
 | 7. Signing | Stage 2 | The wire types, creation checks, chat and addresses are covered. Task authorization, nonce storage, blinding, session ids and signing rounds remain. |

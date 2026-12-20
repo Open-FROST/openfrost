@@ -119,8 +119,8 @@ and the tree schema.
   signers, if phase 3 leaves any of that work. Signatures use PSBTs, and setup and recovery use the
   offline envelope. [`ofw-nostr`](modules/ofw-nostr.md) implements the Draft 0.1 wire format for
   remote wallets. Stage 2a adds relay sessions, history reads, replay timing, creation lookups
-  and publication tracking. Relay connections, storage, keygen, signing, recovery and live
-  Frostsnap interoperability tests remain.
+  and publication tracking. [Stage 2b](modules/ofw-nostr-net.md) adds verified WSS connections.
+  Storage, keygen, signing, recovery and live Frostsnap interoperability tests remain.
 - **6, Linux.** Phase 6 brings the wallet to Linux.
 - **7, sign-off.** Phase 7 signs off accessibility with VoiceOver and Orca, and adds dark mode,
   search and CSV export. Windows support comes after phase 7.

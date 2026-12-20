@@ -1,0 +1,91 @@
+use crate::transport::{remaining, Tcp, Wire};
+use crate::{Endpoint, Error};
+use ofw_nostr::{relay::MAX_FRAME, Text};
+use ofw_tls::TlsConfig;
+use ofw_ws::{Limits, Message, WebSocket, WsError};
+use std::time::{Duration, Instant};
+
+/// Section 10 gives the whole connection two seconds.
+pub const CONNECT_LIMIT: Duration = Duration::from_secs(2);
+const NORMAL_CLOSE: u16 = 1000;
+const UNSUPPORTED_DATA: u16 = 1003;
+
+/// One verified relay connection. Any failed operation ends the connection.
+pub struct Connection {
+    socket: Option<WebSocket<Wire>>,
+}
+
+/// Complete TCP, TLS and the WebSocket upgrade before the earlier of
+/// `deadline` and the history connection limit.
+pub fn connect(endpoint: &Endpoint, deadline: Instant) -> Result<Connection, Error> {
+    let end = deadline.min(Instant::now() + CONNECT_LIMIT);
+    let result = open(endpoint, end);
+    if Instant::now() >= end || matches!(result, Err(Error::TimedOut)) {
+        Err(Error::Unreachable)
+    } else {
+        result
+    }
+}
+
+fn open(endpoint: &Endpoint, deadline: Instant) -> Result<Connection, Error> {
+    let tcp = Tcp::open(endpoint.addr, deadline)?;
+    let url = &endpoint.url;
+    let config = TlsConfig::new(url.server_name().clone(), endpoint.policy());
+    let stream = ofw_tls::connect(tcp, config)?;
+    remaining(deadline)?;
+    let limits = Limits {
+        max_frame: MAX_FRAME,
+        max_message: MAX_FRAME,
+        ..Limits::default()
+    };
+    let socket = ofw_ws::connect(Wire(stream), url.host(), url.path(), limits)?;
+    Ok(Connection {
+        socket: Some(socket),
+    })
+}
+
+impl Connection {
+    /// Send a single text message. The caller supplies the absolute deadline.
+    pub fn send(&mut self, frame: &Text, deadline: Instant) -> Result<(), Error> {
+        if frame.len() > MAX_FRAME {
+            self.socket = None;
+            return Err(Error::TooLarge);
+        }
+        self.perform(deadline, |socket| socket.send_text(frame))
+    }
+
+    /// Read one text message, including any intervening control frames.
+    pub fn read(&mut self, deadline: Instant) -> Result<Text, Error> {
+        match self.perform(deadline, WebSocket::read)? {
+            Message::Text(s) => Ok(s.into()),
+            Message::Binary(_) => {
+                let _ = self.perform(deadline, |socket| socket.close(UNSUPPORTED_DATA));
+                self.socket = None;
+                Err(Error::Binary)
+            }
+            Message::Close(_) => {
+                self.socket = None;
+                Err(Error::Closed)
+            }
+        }
+    }
+
+    /// Send a normal WebSocket close and release the transport.
+    pub fn close(mut self, deadline: Instant) -> Result<(), Error> {
+        self.perform(deadline, |socket| socket.close(NORMAL_CLOSE))
+    }
+
+    fn perform<T>(
+        &mut self,
+        deadline: Instant,
+        op: impl FnOnce(&mut WebSocket<Wire>) -> Result<T, WsError>,
+    ) -> Result<T, Error> {
+        let mut socket = self.socket.take().ok_or(Error::Closed)?;
+        remaining(deadline)?;
+        socket.get_ref().until(deadline);
+        let value = op(&mut socket)?;
+        remaining(deadline)?;
+        self.socket = Some(socket);
+        Ok(value)
+    }
+}
