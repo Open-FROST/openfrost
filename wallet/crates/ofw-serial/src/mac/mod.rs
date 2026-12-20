@@ -15,6 +15,7 @@ extern "C" {
     fn IOServiceMatching(name: *const c_char) -> *mut c_void;
     fn IOServiceGetMatchingServices(port: u32, matching: *mut c_void, iter: *mut u32) -> i32;
     fn IOIteratorNext(iter: u32) -> u32;
+    fn IOIteratorIsValid(iter: u32) -> libc::boolean_t;
     fn IOObjectRelease(object: u32) -> i32;
     fn IOObjectConformsTo(object: u32, name: *const c_char) -> u32;
     fn IORegistryEntryGetParentEntry(entry: u32, plane: *const c_char, parent: *mut u32) -> i32;
@@ -95,7 +96,9 @@ pub(super) fn list() -> Result<Vec<PortInfo>, Error> {
         // SAFETY: iter owns a live iterator. Each nonzero result transfers one reference.
         let next = unsafe { IOIteratorNext(iter.0) };
         if next == NO_OBJECT {
-            return Ok(ports);
+            // SAFETY: iter remains live until the end of the scan.
+            let valid = unsafe { IOIteratorIsValid(iter.0) } != 0;
+            return finish(ports, valid);
         }
         let entry = Object(next);
         if count == MAX_ENTRIES {
@@ -106,6 +109,13 @@ pub(super) fn list() -> Result<Vec<PortInfo>, Error> {
         }
     }
     Err(Error::ScanLimit)
+}
+
+fn finish(ports: Vec<PortInfo>, valid: bool) -> Result<Vec<PortInfo>, Error> {
+    if !valid {
+        return Err(Error::ScanInvalidated);
+    }
+    Ok(ports)
 }
 
 #[cfg(test)]
@@ -152,5 +162,21 @@ mod tests {
         // SAFETY: owner keeps the original reference live through the query.
         let count = unsafe { IOObjectGetUserRetainCount(owner.0) };
         assert_eq!(count, 1);
+    }
+
+    #[test]
+    fn invalidated_iterator_cannot_publish_a_partial_snapshot() {
+        let port = PortInfo {
+            path: "/dev/cu.test".into(),
+            vendor_id: 1,
+            product_id: 2,
+            serial_number: None,
+            product_name: None,
+        };
+        assert_eq!(finish(vec![port.clone()], true).unwrap().len(), 1);
+        assert!(matches!(
+            finish(vec![port], false),
+            Err(Error::ScanInvalidated)
+        ));
     }
 }

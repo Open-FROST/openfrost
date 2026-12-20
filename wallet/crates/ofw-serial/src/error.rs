@@ -19,6 +19,8 @@ pub enum Error {
     Io(io::Error),
     /// IOKit could not enumerate the serial registry.
     Registry(i32),
+    /// IOKit invalidated the iterator before the scan completed.
+    ScanInvalidated,
     /// Too many kernel entries for one scan.
     ScanLimit,
 }
@@ -34,6 +36,7 @@ impl fmt::Display for Error {
             Self::InvalidPath => f.write_str("invalid serial device path"),
             Self::Io(error) => error.fmt(f),
             Self::Registry(code) => write!(f, "serial registry error {code}"),
+            Self::ScanInvalidated => f.write_str("serial registry scan invalidated"),
             Self::ScanLimit => f.write_str("too many entries in serial registry"),
         }
     }

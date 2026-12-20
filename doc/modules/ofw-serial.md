@@ -22,7 +22,8 @@ to establish the signer's identity after opening it.
   `idProduct`, `USB Serial Number` and `USB Product Name`. It checks CoreFoundation types
   before conversion. The matching call consumes the dictionary. Each other owned object has a
   guard that releases it on every return path. A successful match with no iterator returns
-  an empty list.
+  an empty list. If the iterator becomes invalid, the scan discards any partial list and
+  returns `Error::ScanInvalidated`. The caller can start a new scan.
 - On Linux the crate scans `/sys/class/tty` for `ttyACM` or `ttyUSB` followed by one to ten
   decimal digits. It follows the `device` link and stops at the first node in the USB subsystem.
   For an interface with `bInterfaceNumber`, only its immediate parent can supply the ids.
