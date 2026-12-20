@@ -23,9 +23,10 @@ this limit. Automatic search skips overweight subsets. If no prefix fits, the wa
 gets `Error::TooLarge`. The selector refuses overweight change instead of paying that
 value as a fee. The separate `transaction_weight` calculator can measure larger transactions.
 
-- `manual` uses the picks in order. Small and unconfirmed inputs are allowed. If any are
-  frozen, `Error::Frozen` lists all frozen outpoints in pick order. The send view can
-  offer to unfreeze them together and retry from a fresh snapshot.
+- `manual` keeps pick order and accepts small and unconfirmed inputs. It checks for
+  duplicates, invalid amounts, invalid recipients and overweight transactions before
+  reporting frozen picks. `Error::Frozen` lists all frozen outpoints in pick order,
+  even for a shortfall. The send view can offer to unfreeze those coins together and retry.
 - `automatic` tries branch-and-bound and falls back to largest first.
 - `send_max` compares the net payment for each input count, using the largest coins first.
   The wider count at input 253 can reduce the payment. Later coins can cover that cost.

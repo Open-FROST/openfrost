@@ -12,16 +12,22 @@ pub fn manual(
     recipients: &[Recipient],
     rate: FeeRate,
 ) -> Result<Selection, Error> {
+    let total = validate(picked)?;
+    let target = Target::new(recipients, rate)?;
     let frozen: Vec<_> = picked
         .iter()
         .filter(|coin| coin.frozen)
         .map(|coin| coin.outpoint)
         .collect();
     if !frozen.is_empty() {
+        // A valid shortfall still needs the frozen list. Invalid totals and
+        // oversized transactions must never offer an unfreeze action.
+        let count = picked.len();
+        if total >= target.needed(count)? && target.change(count, total)?.is_some() {
+            target.quote(count, true)?;
+        }
         return Err(Error::Frozen(frozen));
     }
-    let total = validate(picked)?;
-    let target = Target::new(recipients, rate)?;
     target.settle(picked, total, Method::Manual)
 }
 

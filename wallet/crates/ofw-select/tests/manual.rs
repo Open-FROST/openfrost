@@ -62,3 +62,49 @@ fn cap_individual_coins_recipients_totals_and_required_funds() {
     assert_eq!(manual(&[max], &[pay(MAX_MONEY)], rate), bad);
     assert!(manual(&[max], &[pay(MAX_MONEY - 111)], rate).is_ok());
 }
+
+#[test]
+fn frozen_picks_cannot_hide_duplicate_outpoints_or_bad_amounts() {
+    let mut frozen = coin(0, 1_000);
+    frozen.frozen = true;
+    let pick = |picks: &[_]| manual(picks, &[pay(1_000)], rate(1_000));
+    for other in [frozen, coin(0, 2_000)] {
+        assert_eq!(
+            pick(&[frozen, other]),
+            Err(Error::Duplicate(frozen.outpoint))
+        );
+    }
+    assert_eq!(
+        pick(&[frozen, coin(1, MAX_MONEY)]),
+        Err(Error::AmountOutOfRange)
+    );
+    frozen.value = MAX_MONEY + 1;
+    assert_eq!(pick(&[frozen]), Err(Error::AmountOutOfRange));
+}
+
+#[test]
+fn validate_recipients_before_offering_to_unfreeze() {
+    let mut frozen = coin(0, 1_000);
+    frozen.frozen = true;
+    let pick = |outputs: &[_]| manual(&[frozen], outputs, rate(1_000));
+    assert_eq!(pick(&[]), Err(Error::NoRecipients));
+    assert_eq!(pick(&[pay(MAX_MONEY)]), Err(Error::AmountOutOfRange));
+    assert_eq!(pick(&[pay(MAX_MONEY + 1)]), Err(Error::AmountOutOfRange));
+    assert_eq!(
+        pick(&[pay(329)]),
+        Err(Error::Dust {
+            index: 0,
+            minimum: 330
+        })
+    );
+}
+
+#[test]
+fn invalid_weight_cannot_trigger_an_unfreeze_offer() {
+    let mut picks: Vec<_> = (0..1_739).map(|i| coin(i, 10_000)).collect();
+    picks[0].frozen = true;
+    for count in [1_739, 1_738] {
+        let result = manual(&picks[..count], &[pay(1_000)], rate(1_000));
+        assert_eq!(result.unwrap_err(), Error::TooLarge);
+    }
+}
