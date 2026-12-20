@@ -46,8 +46,12 @@ id pair, so `list_signer_ports()` skips that device.
 nonblocking with `O_NOCTTY`, `O_CLOEXEC` and `O_NOFOLLOW`. An advisory lock also protects
 against a second wallet open on terminals that accept `TIOCEXCL` without enforcing it.
 If a signal interrupts setup, the port retries the interrupted call. Exclusive access does
-not revoke handles another process already holds. The port releases
-`TIOCEXCL` and closes its descriptor on drop, including on a setup error after locking.
+not revoke handles another process already holds.
+
+On drop, including after a setup error, the port requests release of exclusivity with
+`TIOCNXCL`. It retries interruptions and closes its descriptor even if release fails.
+`Port::release_failures()` counts failed releases across the process. Another open descriptor
+can keep the device exclusive after a failure.
 
 On Linux the port checks the active line discipline before changing the terminal. It returns
 `Error::SettingsRejected` if the discipline differs from `N_TTY`.

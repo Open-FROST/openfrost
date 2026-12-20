@@ -8,13 +8,16 @@ use std::fs::File;
 use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 // Limit the work a continuously ready peer can keep in a single system call.
 const MAX_TRANSFER: usize = 256;
 const FINAL_RETRY: Duration = Duration::from_micros(100);
 
-/// An exclusive raw serial port. Dropping it releases exclusivity and closes the descriptor.
+static RELEASE_FAILURES: AtomicUsize = AtomicUsize::new(0);
+
+/// An exclusive raw serial port. Drop requests release of exclusivity and closes the descriptor.
 #[derive(Debug)]
 pub struct Port {
     file: File,
@@ -31,17 +34,25 @@ impl Drop for Port {
     fn drop(&mut self) {
         // A peer may keep the terminal live after this descriptor closes.
         // SAFETY: the file still owns the descriptor and TIOCNXCL has no payload.
-        unsafe {
+        let result = syscall::check(|| unsafe {
             libc::ioctl(
                 self.file.as_raw_fd(),
                 libc::TIOCNXCL as _,
                 std::ptr::null_mut::<libc::c_void>(),
             )
-        };
+        });
+        if result.is_err() {
+            RELEASE_FAILURES.fetch_add(1, Ordering::Relaxed);
+        }
     }
 }
 
 impl Port {
+    /// Returns the process-wide count of failed attempts to release terminal exclusivity.
+    pub fn release_failures() -> usize {
+        RELEASE_FAILURES.load(Ordering::Relaxed)
+    }
+
     /// Reads up to 256 available bytes into `out`. An empty buffer returns zero immediately.
     /// A nonempty read returns a positive count, a timeout or a transport error.
     pub fn read(&mut self, out: &mut [u8], deadline: Instant) -> Result<usize, Error> {
@@ -209,5 +220,17 @@ mod tests {
         assert!(matches!(result, Err(Error::Timeout)));
         assert!(Instant::now() >= deadline);
         assert!(attempts <= 10, "{attempts} polls");
+    }
+
+    #[test]
+    fn drop_counts_an_unsuccessful_exclusivity_release() {
+        // A pipe cannot accept TIOCNXCL.
+        let (reader, _writer) = io::pipe().unwrap();
+        let port = Port {
+            file: File::from(OwnedFd::from(reader)),
+        };
+        let before = Port::release_failures();
+        drop(port);
+        assert!(Port::release_failures() > before);
     }
 }

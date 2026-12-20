@@ -25,7 +25,7 @@ pub(super) fn open(path: &Path) -> Result<Port, Error> {
     let fd = file.as_raw_fd();
     retry_interrupted(|| check_terminal(fd))?;
     exclusive(&file)?;
-    // The guard also releases exclusivity on every setup failure.
+    // Run the same cleanup after any later setup failure as on a normal close.
     let port = Port { file };
     #[cfg(target_os = "linux")]
     check_discipline(fd)?;
