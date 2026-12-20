@@ -712,6 +712,9 @@ chrome widgets.
   whenever exact monetary amounts or fee lines would truncate. Box amounts, the fee and the fee rate
   follow the whole-amount rule. Tall diagrams scroll vertically by wheel, keyboard and
   `A11yAction::ScrollTo`. The transaction card paints its warnings below the fee and metadata lines.
+  On a model change the diagram matches warnings by their complete source and occurrence.
+  It retains a small ID for each warning. A warning cut to 160 scalars for speech also has
+  read-only text for navigation up to 65,536 escaped scalars.
   Input boxes keep outpoints visible alongside separate wallet labels. Output boxes middle-ellipsize
   long addresses or raw scripts and mark inferred change as `Believed change`. `compute_fee`
   enforces order-independent precedence where invalid sums override missing inputs, then returns

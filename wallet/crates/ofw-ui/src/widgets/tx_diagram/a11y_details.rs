@@ -20,14 +20,15 @@ use crate::widgets::sats::sats_a11y_value;
 pub(super) fn emit_details_group(
     wid: NodeId,
     model: &TxModel,
+    warning_ids: &[NodeId],
     layout: &DiagramLayout,
     targets: &TargetMap,
     b: &mut A11yBuilder,
 ) -> Option<NodeId> {
-    // A layout cut for another model, as one from before `set_model` is until the next layout,
-    // shows none of this model's entries, so the details wait for the next layout.
+    // After set_model the details wait for a layout cut for the new model.
     let spec = layout.spec;
     let warns = spec.warnings.shown_of(&model.warnings)?;
+    let ids = spec.warnings.shown_of(warning_ids)?;
     let sides = (
         spec.inputs.shown_of(&model.inputs)?,
         spec.outputs.shown_of(&model.outputs)?,
@@ -35,17 +36,16 @@ pub(super) fn emit_details_group(
     let gid = b.id_for_key(A11yKey::model("ofw-ui:tx-details", wid.raw()));
     let bounds = layout.details_group.translate(b.origin());
     let group = A11yNode::new(gid, Role::Group, "Linear details", bounds);
-    let live = b.with_node(group, |b| {
+    Some(b.with_node(group, |b| {
         let mut seen = BTreeMap::new();
         emit_fee_detail(wid, model, layout.card.fee.translate(b.origin()), b);
-        for (warn, block) in warns.iter().zip(&layout.card.warnings) {
+        for ((warn, &id), block) in warns.iter().zip(ids).zip(&layout.card.warnings) {
             let bounds = block.rect.translate(b.origin());
-            emit_warning_detail(wid, warn, bounds, &mut seen, b);
+            emit_warning_detail(id, warn, bounds, b);
         }
         emit_io_details(wid, sides, layout, &mut seen, b);
         emit_pager_details(wid, layout, targets, b);
-    });
-    Some(live)
+    }))
 }
 
 /// `emit_io_details` publishes the inputs and outputs the page shows, `sides`, at their boxes.
@@ -205,16 +205,37 @@ fn emit_entry_parts(
     }
 }
 
-fn emit_warning_detail(
-    wid: NodeId,
-    warn: &str,
-    bounds: Rect,
-    seen: &mut BTreeMap<String, usize>,
-    b: &mut A11yBuilder,
-) {
+/// Use complete source strings only while matching two versions. Keeping a small
+/// identifier per warning avoids retaining large strings in retired keys.
+pub(super) fn match_warnings(old: &TxModel, ids: &[NodeId], new: &TxModel) -> Vec<NodeId> {
+    let mut available: BTreeMap<&str, Vec<NodeId>> = BTreeMap::new();
+    for (warn, &id) in old.warnings.iter().zip(ids).rev() {
+        available.entry(warn).or_default().push(id);
+    }
+    new.warnings
+        .iter()
+        .map(|warn| {
+            available
+                .get_mut(warn.as_str())
+                .and_then(Vec::pop)
+                .unwrap_or_else(NodeId::next)
+        })
+        .collect()
+}
+
+fn emit_warning_detail(id: NodeId, warn: &str, bounds: Rect, b: &mut A11yBuilder) {
+    use crate::access_escape::{a11y_name, TRUNCATED};
+    const DETAIL_CHARS: usize = 65_536;
     let text = a11y_label(warn, "Warning");
-    let key = next_key(wid, "ofw-ui:tx-detail-warn", format!("warn-{text}"), seen);
+    let key = A11yKey::model("ofw-ui:tx-detail-warn", id.raw());
     let mut node = A11yNode::new(b.id_for_key(key), Role::Text, "Transaction warning", bounds);
+    if text.ends_with(TRUNCATED) {
+        node.states.insert(crate::States::READ_ONLY);
+        node.text = Some(crate::TextInfo {
+            value: a11y_name("", warn, DETAIL_CHARS),
+            ..crate::TextInfo::default()
+        });
+    }
     node.value = Some(A11yValue::Text(text));
     b.add_leaf(node);
 }
