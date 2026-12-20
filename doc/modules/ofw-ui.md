@@ -758,7 +758,8 @@ chrome widgets.
   without a painted line also have no hit area.
   `SideBox` keeps the fitted line and each glyph's source index. The fitter doubles its search
   size until overflow and bisects the remaining range. Both cuts keep zero-advance marks with
-  their bases. The suffix keeps its original offsets. Snapshot validation requires a nonempty
+  their bases. In a read-only identifier a painted mark shares its base's rectangle, so a
+  visible range includes a trailing accent. The suffix keeps its original offsets. Snapshot validation requires a nonempty
   `TextInfo.char_bounds` to cover every scalar in the published part. Characters hidden by an
   ellipsis have empty rectangles. Even an outpoint painted with a 160-character limit can need
   65,536 rectangles (1 MiB) if its first published part fills the text limit.

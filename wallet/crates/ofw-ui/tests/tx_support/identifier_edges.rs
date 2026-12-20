@@ -142,3 +142,19 @@ fn identifier_parts_preserve_the_accent_with_its_base() {
     assert_eq!(first.char_bounds.len(), PART_CHARS - 1);
     assert!(first.char_bounds.last().unwrap().w > 0.0);
 }
+
+#[test]
+fn visible_range_includes_the_final_painted_accent() {
+    let mut tx = model("5120aa");
+    tx.outputs[0].address = Some("e\u{0301}".into());
+    let snap = linear(tx, 760.0).a11y_snapshot();
+    let address = node(&snap, "Address");
+    let text = address.text.as_ref().unwrap();
+    let clip = address.clip.unwrap_or(address.bounds);
+    let last = text
+        .char_bounds
+        .iter()
+        .rposition(|rect| rect.intersect(clip).is_some());
+    assert_eq!(last, Some(1));
+    assert_eq!(text.range_bounds((0, 2)), text.range_bounds((0, 1)));
+}

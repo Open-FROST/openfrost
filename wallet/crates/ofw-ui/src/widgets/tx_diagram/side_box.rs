@@ -59,7 +59,13 @@ impl SideBox {
         let mut bounds = vec![Rect::new(line.x, line.y, 0.0, 0.0); len];
         for cell in &self.cells {
             if cell.index < shown {
-                bounds[cell.index] = Rect::new(line.x + cell.x, line.y, cell.width, line.h);
+                // A painted mark shares its base's hit area. A zero-width cell
+                // would vanish from a visible range computed by intersection.
+                bounds[cell.index] = if cell.width == 0.0 && cell.index > 0 {
+                    bounds[cell.index - 1]
+                } else {
+                    Rect::new(line.x + cell.x, line.y, cell.width, line.h)
+                };
             }
         }
         bounds
