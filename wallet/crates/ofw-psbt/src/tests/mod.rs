@@ -67,7 +67,7 @@ fn lock() -> LockTime {
     LockTime::from_consensus(789_000)
 }
 
-fn proposal() -> bitcoin::Psbt {
+pub(crate) fn proposal() -> bitcoin::Psbt {
     crate::build(
         &wallet(),
         &selection(),

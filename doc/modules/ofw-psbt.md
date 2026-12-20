@@ -49,8 +49,12 @@ for strict padded text without whitespace.
 | Binary PSBT | `MAX_PSBT_BYTES`, 1,048,576 bytes |
 | Base64 | `MAX_BASE64_BYTES`, 1,398,104 bytes, subject to the binary cap |
 | Animated QR | [`ofw-qr`](ofw-qr.md) limits the payload to 65,536 bytes |
+| Unsigned transaction | 2,048 inputs and 12,000 outputs |
+| Key-value pairs | 16,384 across all maps |
+| Witness | 65,536 items per stack |
 
-The reader checks lengths before decoding. It rejects truncated or trailing
+The reader walks all maps before decoding. It checks transaction vectors,
+scripts, witness items and Taproot hash counts against their enclosing fields. It rejects truncated or trailing
 data, nonminimal CompactSize types, [version 2 fields](https://bips.dev/370/)
 and incompatible network families in global extended keys. A PSBT has no
 general network tag. Scripts alone cannot identify a network. Only the caller

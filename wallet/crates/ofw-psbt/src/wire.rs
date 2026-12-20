@@ -1,7 +1,9 @@
 //! The bitcoin decoder reads one packet from a stream. The wallet consumes
 //! the whole file and rejects fields reserved for version 2.
 
-use std::ops::RangeInclusive;
+#[cfg(test)]
+mod tests;
+mod transaction;
 
 use bitcoin::consensus::{encode::VarInt, Decodable};
 use bitcoin::Psbt;
@@ -29,66 +31,150 @@ pub(crate) fn clipboard(text: &str) -> Result<Vec<u8>> {
     base64::decode(text).map_err(|_| Error::Base64)
 }
 
-// BIP 370 field types forbidden in v0, reported as unknowns by bitcoin.
-const GLOBAL_V2: RangeInclusive<u8> = 0x02..=0x06;
-const INPUT_V2: RangeInclusive<u8> = 0x0e..=0x12;
-const OUTPUT_V2: RangeInclusive<u8> = 0x03..=0x04;
-
 pub(crate) fn decode(mut bytes: &[u8]) -> Result<Psbt> {
     if bytes.len() > MAX_PSBT_BYTES {
         return Err(Error::TooLarge);
     }
-    let explicit_default = check_lengths(bytes)?;
+    check_lengths(bytes)?;
     let p = Psbt::deserialize_from_reader(&mut bytes).map_err(|_| Error::Encoding)?;
-    if !bytes.is_empty()
-        || explicit_default.is_some_and(|map| map <= p.inputs.len())
-        || p.version != 0
-        || p.unknown.keys().any(|k| GLOBAL_V2.contains(&k.type_value))
-        || p.inputs
-            .iter()
-            .any(|i| i.unknown.keys().any(|k| INPUT_V2.contains(&k.type_value)))
-        || p.outputs
-            .iter()
-            .any(|o| o.unknown.keys().any(|k| OUTPUT_V2.contains(&k.type_value)))
-    {
+    if !bytes.is_empty() || p.version != 0 {
         return Err(Error::Encoding);
     }
     Ok(p)
 }
 
-// Check outer lengths against the actual bytes before any map allocation.
-// bitcoin reads the type as one byte. BIP 174 requires a minimal CompactSize.
-// bitcoin normalizes an extra zero sighash byte. Record its first possible
-// input map here, then distinguish inputs from output extensions after decode.
-fn check_lengths(bytes: &[u8]) -> Result<Option<usize>> {
-    const KEY_SIG: u64 = 0x13;
-    const SCRIPT_SIG: u64 = 0x14;
-    let mut explicit_default = None;
-    let mut map = 0;
+// Empty maps and tiny fields cost much more in memory than on the wire.
+// Allow the selector's largest standard transactions, including small outputs.
+const MAX_INPUTS: usize = 2048;
+const MAX_OUTPUTS: usize = 12_000;
+const MAX_PAIRS: usize = 16_384;
+
+#[derive(Default)]
+struct Budget {
+    pairs: usize,
+}
+
+#[derive(Clone, Copy)]
+enum Map {
+    Global,
+    Input,
+    Output,
+}
+
+fn check_lengths(bytes: &[u8]) -> Result<()> {
     let mut rest = bytes.strip_prefix(b"psbt\xff").ok_or(Error::Encoding)?;
-    while !rest.is_empty() {
-        let mut key = take(&mut rest)?;
-        if key.is_empty() {
-            map += 1;
-            continue;
-        }
-        let VarInt(tag) = VarInt::consensus_decode(&mut key).map_err(|_| Error::Encoding)?;
-        let value = take(&mut rest)?;
-        if map > 0
-            && matches!(tag, KEY_SIG | SCRIPT_SIG)
-            && value.len() == crate::SIGNATURE_BYTES + 1
-            && value.last() == Some(&0)
-        {
-            explicit_default.get_or_insert(map);
+    let mut budget = Budget::default();
+    let (inputs, outputs) = budget.map(&mut rest, Map::Global)?.ok_or(Error::Encoding)?;
+    if inputs > MAX_INPUTS || outputs > MAX_OUTPUTS {
+        return Err(Error::Encoding);
+    }
+    for _ in 0..inputs {
+        budget.map(&mut rest, Map::Input)?;
+    }
+    for _ in 0..outputs {
+        budget.map(&mut rest, Map::Output)?;
+    }
+    finished(rest)
+}
+
+const NON_WITNESS_UTXO: u64 = 0;
+const WITNESS_UTXO: u64 = 1;
+const FINAL_WITNESS: u64 = 8;
+const INPUT_ORIGIN: u64 = 0x16;
+const OUTPUT_ORIGIN: u64 = 7;
+const TAP_KEY_SIG: u64 = 0x13;
+const TAP_SCRIPT_SIG: u64 = 0x14;
+
+impl Budget {
+    fn map(&mut self, rest: &mut &[u8], kind: Map) -> Result<Option<(usize, usize)>> {
+        const UNSIGNED_TX: u64 = 0;
+        let mut counts = None;
+        loop {
+            let mut key = take(rest)?;
+            if key.is_empty() {
+                return Ok(counts);
+            }
+            self.pairs += 1;
+            if self.pairs > MAX_PAIRS {
+                return Err(Error::Encoding);
+            }
+            let tag = compact(&mut key)?;
+            let value = take(rest)?;
+            match (kind, tag) {
+                (Map::Global, UNSIGNED_TX) if counts.is_none() => {
+                    counts = Some(transaction::scan(value, false)?);
+                }
+                (Map::Global, UNSIGNED_TX) => return Err(Error::Encoding),
+                _ => self.field(kind, tag, value)?,
+            }
         }
     }
-    Ok(explicit_default)
+
+    fn field(&mut self, kind: Map, tag: u64, mut value: &[u8]) -> Result<()> {
+        use Map::*;
+        match (kind, tag) {
+            // BIP 370 reserves these fields for version 2.
+            (Global, 2..=6) | (Input, 0x0e..=0x12) | (Output, 3..=4) => Err(Error::Encoding),
+            (Input, NON_WITNESS_UTXO) => transaction::scan(value, true).map(|_| ()),
+            (Input, WITNESS_UTXO) => transaction::output(&mut value).and_then(|_| finished(value)),
+            (Input, FINAL_WITNESS) => {
+                transaction::witness(&mut value).and_then(|_| finished(value))
+            }
+            (Input, INPUT_ORIGIN) | (Output, OUTPUT_ORIGIN) => tap_origin(value),
+            // The library would silently drop an explicit default sighash byte.
+            (Input, TAP_KEY_SIG | TAP_SCRIPT_SIG)
+                if value.len() == crate::SIGNATURE_BYTES + 1 && value.last() == Some(&0) =>
+            {
+                Err(Error::Encoding)
+            }
+            _ => Ok(()),
+        }
+    }
+}
+
+fn tap_origin(mut value: &[u8]) -> Result<()> {
+    const HASH_BYTES: usize = 32;
+    const WORD: usize = 4;
+    let hashes = count(&mut value)?;
+    skip(
+        &mut value,
+        hashes.checked_mul(HASH_BYTES).ok_or(Error::Encoding)?,
+    )?;
+    if value.is_empty() || !value.len().is_multiple_of(WORD) {
+        return Err(Error::Encoding);
+    }
+    Ok(())
+}
+
+fn finished(rest: &[u8]) -> Result<()> {
+    if rest.is_empty() {
+        Ok(())
+    } else {
+        Err(Error::Encoding)
+    }
+}
+
+fn compact(rest: &mut &[u8]) -> Result<u64> {
+    let VarInt(n) = VarInt::consensus_decode(rest).map_err(|_| Error::Encoding)?;
+    Ok(n)
+}
+
+fn count(rest: &mut &[u8]) -> Result<usize> {
+    let n = usize::try_from(compact(rest)?).map_err(|_| Error::Encoding)?;
+    if n > rest.len() {
+        return Err(Error::Encoding);
+    }
+    Ok(n)
 }
 
 fn take<'a>(rest: &mut &'a [u8]) -> Result<&'a [u8]> {
-    let VarInt(length) = VarInt::consensus_decode(rest).map_err(|_| Error::Encoding)?;
-    let len = usize::try_from(length).map_err(|_| Error::Encoding)?;
+    let len = count(rest)?;
     let (field, tail) = rest.split_at_checked(len).ok_or(Error::Encoding)?;
     *rest = tail;
     Ok(field)
+}
+
+fn skip(rest: &mut &[u8], bytes: usize) -> Result<()> {
+    *rest = rest.get(bytes..).ok_or(Error::Encoding)?;
+    Ok(())
 }
