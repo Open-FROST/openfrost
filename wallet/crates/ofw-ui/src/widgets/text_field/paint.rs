@@ -1,10 +1,11 @@
 //! This module computes glyph cells and paints [`TextField`] chrome, selection, text and caret.
 
-use ofw_font::{layout_line, Font};
+use ofw_font::Font;
 use ofw_raster::Color;
 
 use super::buffer::scalar_to_byte;
 use super::{TextField, PAD_X};
+use crate::fonts::measure_cells;
 use crate::geometry::{Point, Rect};
 use crate::render::PaintCx;
 use crate::theme::{TextStyle, CORNER_RADIUS};
@@ -17,22 +18,6 @@ const UNDERLINE_HEIGHT: f32 = 1.0;
 const DASH_LEN: f32 = 4.0;
 const DASH_GAP: f32 = 3.0;
 const HALF: f32 = 0.5;
-
-pub(super) fn measure_cells(font: &Font, safe: &str, pt: f32) -> (Vec<(f32, f32)>, f32) {
-    let line = layout_line(font, safe, pt);
-    let mut cells = vec![(0.0_f32, 0.0_f32); line.glyphs.len()];
-    let mut next_x = line.width.max(0.0);
-    for (i, glyph) in line.glyphs.iter().enumerate().rev() {
-        if font.advance(glyph.id) == 0.0 {
-            cells[i] = (next_x, 0.0);
-        } else {
-            let x = glyph.x.max(0.0);
-            cells[i] = (x, (next_x - x).max(0.0));
-            next_x = x;
-        }
-    }
-    (cells, line.width.max(0.0))
-}
 
 pub(super) fn caret_x(cells: &[(f32, f32)], width: f32, pos: usize) -> f32 {
     cells.get(pos).map_or(width, |&(x, _)| x)

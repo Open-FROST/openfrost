@@ -5,6 +5,36 @@
 
 use ofw_font::display_safe;
 
+pub(crate) const MAX_NAME_CHARS: usize = 160;
+
+/// Controls and line separators have a visible replacement even when they count
+/// as whitespace. Check the source before an ellipsis can turn blanks into text.
+pub(crate) fn label_space(c: char) -> bool {
+    c.is_whitespace() && !c.is_control() && !matches!(c, '\u{2028}' | '\u{2029}')
+}
+
+fn label_source(raw: &str) -> &str {
+    if raw.chars().all(label_space) {
+        ""
+    } else {
+        raw
+    }
+}
+
+pub(crate) fn paint_label(raw: &str, limit: usize) -> String {
+    display_safe(label_source(raw), limit)
+}
+
+/// Give a blank label the same fallback as paint.
+pub(crate) fn a11y_label(raw: &str, fallback: &str) -> String {
+    let text = a11y_name("", raw, MAX_NAME_CHARS);
+    if text.trim().is_empty() {
+        fallback.to_string()
+    } else {
+        text
+    }
+}
+
 /// `TRUNCATED` ends an accessible name whose label was cut to fit its cap. It is a token, so no
 /// label can spell it: a label's own `[` is escaped.
 pub(crate) const TRUNCATED: &str = " [label truncated, full sanitized label available]";
@@ -53,53 +83,67 @@ pub(crate) fn a11y_name(prefix: &str, label: &str, max_chars: usize) -> String {
         !prefix.contains(TOKEN_OPEN),
         "the trusted prefix holds a `[`: {prefix}"
     );
-    let lead = prefix.chars().count();
-    let pieces = escaped_pieces(label, max_chars.saturating_sub(lead));
-    if lead + pieces.iter().map(|p| p.chars().count()).sum::<usize>() <= max_chars {
-        return format!("{prefix}{}", pieces.concat());
-    }
-    let notice = if TRUNCATED.chars().count() <= max_chars {
+    let notice = if TRUNCATED.len() <= max_chars {
         TRUNCATED
     } else {
         ""
     };
-    let room = max_chars - notice.chars().count();
-    let mut name: String = prefix.chars().take(room).collect();
-    let mut used = name.chars().count();
-    for piece in &pieces {
-        used += piece.chars().count();
-        if used > room {
+    bounded(prefix, label_source(label), usize::MAX, max_chars, notice)
+}
+
+/// Table cells also have a byte budget, including retained capacity.
+pub(crate) fn a11y_cell(raw: &str, bytes: usize, chars: usize) -> String {
+    const ELLIPSIS: &str = "…";
+    let notice = if chars > 0 && ELLIPSIS.len() <= bytes {
+        ELLIPSIS
+    } else {
+        ""
+    };
+    let mut text = bounded("", raw, bytes, chars, notice);
+    text.shrink_to_fit();
+    text
+}
+
+/// Save the last whole-token boundary with room for the notice. Each source
+/// scalar costs at least one byte and one scalar, so one lookahead suffices.
+fn bounded(prefix: &str, raw: &str, bytes: usize, chars: usize, notice: &str) -> String {
+    let shown = display_safe(raw, bytes.min(chars).saturating_add(1));
+    let prefix = prefix.chars().map(|c| (c, c));
+    let room = chars - notice.chars().count();
+    let mut text = String::new();
+    let (mut cut, mut count) = (0, 0);
+    for (c, s) in prefix.chain(raw.chars().zip(shown.chars())) {
+        if count == chars || text.len() == bytes {
+            text.truncate(cut);
+            text.push_str(notice);
             break;
         }
-        name.push_str(piece);
+        count += push_piece(&mut text, c, s);
+        if count <= room && text.len() <= bytes - notice.len() {
+            cut = text.len();
+        } else if count > chars || text.len() > bytes {
+            text.truncate(cut);
+            text.push_str(notice);
+            break;
+        }
     }
-    name.push_str(notice);
-    name
+    text
 }
 
-/// `escaped_pieces` escapes the first `limit + 1` characters of `label`, one piece per character.
-/// Each piece holds at least one scalar, so the pieces show whether the label passes `limit`.
-fn escaped_pieces(label: &str, limit: usize) -> Vec<String> {
-    let raw: String = label.chars().take(limit.saturating_add(1)).collect();
-    // `display_safe` maps each character to one character, so the two strings pair up.
-    let shown = display_safe(&raw, usize::MAX);
-    raw.chars()
-        .zip(shown.chars())
-        .map(|(c, s)| {
-            if (s == LOZENGE && c != LOZENGE) || c == TOKEN_OPEN {
-                token(c)
-            } else {
-                c.to_string()
-            }
-        })
-        .collect()
-}
-
-fn token(c: char) -> String {
+/// Write tokens directly into the result. All generated token text is ASCII.
+fn push_piece(text: &mut String, c: char, shown: char) -> usize {
+    use std::fmt::Write;
+    if (shown != LOZENGE || c == LOZENGE) && c != TOKEN_OPEN {
+        text.push(c);
+        return 1;
+    }
+    let start = text.len();
     match NAMED.iter().find(|(named, _)| *named == c) {
-        Some((_, name)) => format!("[{name}]"),
-        None => format!("[U+{:04X}]", u32::from(c)),
+        Some((_, name)) => write!(text, "[{name}]"),
+        None => write!(text, "[U+{:04X}]", u32::from(c)),
     }
+    .expect("writing to a String cannot fail");
+    text.len() - start
 }
 
 #[cfg(test)]

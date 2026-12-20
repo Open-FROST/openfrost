@@ -1,11 +1,12 @@
 mod common;
+#[path = "access_more/serialization.rs"]
+mod serialization;
 
 use common::CompositeList;
 use ofw_ui::{
     sanitize_live_arg, A11yEvent, A11yKey, A11yNode, A11ySnapshot, A11yValue, Announcement, App,
-    CustomAction, Event, Key, LiveRegion, LiveRelevant, Mods, NodeId, NodeIdMap, Politeness,
-    Priority, Rect, Relations, Role, SetInfo, Size, SortDirection, States, TableInfo,
-    TextAttributeRun, TextInfo, Theme,
+    CustomAction, Event, Key, Mods, NodeId, NodeIdMap, Priority, Rect, Role, SetInfo, Size,
+    SortDirection, States, TableInfo, TextInfo, Theme,
 };
 
 fn valid_pair_snapshot() -> (A11ySnapshot, NodeId, NodeId) {
@@ -39,7 +40,7 @@ fn valid_pair_snapshot() -> (A11ySnapshot, NodeId, NodeId) {
 }
 
 #[test]
-fn snapshot_validation_rejects_broken_links_and_cycles() {
+fn snapshot_validation_rejects_broken_links() {
     let (base, root_id, _) = valid_pair_snapshot();
     base.validate().expect("base snapshot is valid");
 
@@ -55,8 +56,11 @@ fn snapshot_validation_rejects_broken_links_and_cycles() {
     bad_parent.nodes[1].children.push(root_id);
     let err = bad_parent.validate().unwrap_err();
     assert!(err.message.contains("disagrees on parent"));
+}
 
-    let mut cycle = base;
+#[test]
+fn snapshot_validation_rejects_cycles() {
+    let (mut cycle, _, _) = valid_pair_snapshot();
     let (a, b) = (NodeId::next(), NodeId::next());
     let mut node_a = A11yNode::new(a, Role::Group, "A", Rect::new(0.0, 0.0, 10.0, 10.0));
     node_a.parent = Some(b);
@@ -75,7 +79,7 @@ fn snapshot_validation_rejects_broken_links_and_cycles() {
 }
 
 #[test]
-fn snapshot_validation_rejects_bad_actions_focus_and_ranges() {
+fn snapshot_validation_rejects_bad_actions_and_hidden_focus() {
     let (base, _, child_id) = valid_pair_snapshot();
 
     let mut unnamed = base.clone();
@@ -90,11 +94,15 @@ fn snapshot_validation_rejects_bad_actions_focus_and_ranges() {
     dis_act.nodes[1].actions.press = true;
     assert!(dis_act.validate().is_err());
 
-    let mut hidden_focus = base.clone();
+    let mut hidden_focus = base;
     hidden_focus.nodes[1].states = States::INACCESSIBLE | States::FOCUSED;
     hidden_focus.focus = Some(child_id);
     assert!(hidden_focus.validate().is_err());
+}
 
+#[test]
+fn snapshot_validation_rejects_bad_table_and_set_ranges() {
+    let (base, _, _) = valid_pair_snapshot();
     let mut bad_table = base.clone();
     bad_table.nodes[1].table_info = Some(TableInfo {
         rows: 2,
@@ -116,7 +124,7 @@ fn snapshot_validation_rejects_bad_actions_focus_and_ranges() {
 }
 
 #[test]
-fn unicode_scalar_text_bounds_values_and_sanitized_announcements() {
+fn unicode_scalar_text_bounds() {
     let info = TextInfo {
         value: "₿é◊".to_string(),
         selection: (0, 2),
@@ -139,6 +147,10 @@ fn unicode_scalar_text_bounds_values_and_sanitized_announcements() {
         Some(Rect::new(34.0, 20.0, 0.0, 14.0))
     );
     assert_eq!(info.range_bounds((2, 1)), None);
+}
+
+#[test]
+fn exact_values_and_sanitized_announcements() {
     assert_eq!(
         A11yValue::int(150_000, "0.0015 BTC"),
         A11yValue::Int {
@@ -153,86 +165,15 @@ fn unicode_scalar_text_bounds_values_and_sanitized_announcements() {
             text: "Unknown".into()
         }
     );
-    assert_eq!(sanitize_live_arg("Office\u{202E}\nPi"), "Office◊◊Pi");
+    assert_eq!(
+        sanitize_live_arg("Office\u{202E}\nPi"),
+        "Office[U+202E RLO][LF]Pi"
+    );
     assert_eq!(
         Announcement::assertive("Wrong network").priority,
         Priority::Assertive
     );
     assert_eq!(Role::ALL.len(), 34);
-}
-
-#[test]
-fn canonical_json_serializes_all_optional_metadata_and_escapes_strings() {
-    let (mut snap, root_id, child_id) = valid_pair_snapshot();
-    let node = &mut snap.nodes[1];
-    node.description = Some("Quote \"a\"\\b\n\u{2028}".into());
-    node.value = Some(A11yValue::Range {
-        value: Some(2.0),
-        min: 0.0,
-        max: 3.0,
-        step: 1.0,
-        text: "2 of 3".into(),
-    });
-    node.actions.custom.push(CustomAction {
-        id: "show_qr".into(),
-        name: "Show QR".into(),
-    });
-    node.relations = Relations {
-        headers: vec![root_id],
-        ..Relations::default()
-    };
-    node.clip = Some(Rect::new(0.0, 0.0, 80.0, 32.0));
-    node.set_info = Some(SetInfo {
-        position: 1,
-        size: 5,
-    });
-    node.table_info = Some(TableInfo {
-        rows: 5,
-        cols: 3,
-        row: Some(0),
-        col: Some(1),
-        row_span: 1,
-        col_span: 1,
-        sort: Some(SortDirection::Descending),
-    });
-    node.live = Some(LiveRegion {
-        politeness: Politeness::Polite,
-        atomic: true,
-        relevant: LiveRelevant::default(),
-    });
-    node.text = Some(TextInfo {
-        value: "ab".into(),
-        selection: (0, 2),
-        caret: 2,
-        marked_range: Some((0, 1)),
-        attributes: vec![TextAttributeRun {
-            start: 0,
-            end: 1,
-            bold: true,
-            underline: true,
-            invalid: false,
-        }],
-        char_bounds: vec![
-            Rect::new(0.0, 0.0, 8.0, 14.0),
-            Rect::new(8.0, 0.0, 8.0, 14.0),
-        ],
-    });
-    snap.events
-        .push(A11yEvent::Announcement(Announcement::polite("Ready")));
-    snap.validate().expect("rich snapshot valid");
-    let json = snap.to_json();
-    assert!(json.contains("\"description\": \"Quote \\\"a\\\"\\\\b\\u000a\\u2028\""));
-    assert!(json.contains("\"sort\": \"descending\""));
-    assert!(json.contains("\"politeness\": \"polite\""));
-    assert!(json.contains("\"kind\": \"announcement\""));
-    assert_eq!(
-        snap.node(child_id)
-            .unwrap()
-            .table_info
-            .unwrap()
-            .spoken_col(),
-        Some(2)
-    );
 }
 
 #[test]
@@ -253,32 +194,31 @@ fn persistent_node_ids_survive_reordering_and_delay_retirement() {
     assert!(map2.retire(tmp_id));
     assert_ne!(map2.id_for_key(k_tmp), tmp_id);
     assert!(map2.release(tmp_id));
+}
 
+fn press(app: &mut App, key: Key) {
+    app.handle(Event::Key {
+        key,
+        mods: Mods::NONE,
+        down: true,
+    });
+}
+
+#[test]
+fn reordering_and_removing_list_items_destroys_only_the_removed_node() {
     let mut ids = NodeIdMap::new();
     let list_id = ids.id_for_key(A11yKey::widget("list"));
     let list = CompositeList::new(list_id, "Rows", vec![(42, "First"), (99, "Second")]);
     let mut app = App::with_id_map(Box::new(list), Theme::light(), ids);
     app.resize(Size::new(200.0, 100.0), 1.0);
-    app.handle(Event::Key {
-        key: Key::Tab,
-        mods: Mods::NONE,
-        down: true,
-    });
+    press(&mut app, Key::Tab);
     let before = app.a11y_snapshot().node(list_id).unwrap().children.clone();
-    app.handle(Event::Key {
-        key: Key::Char('r'),
-        mods: Mods::NONE,
-        down: true,
-    });
+    press(&mut app, Key::Char('r'));
     assert_eq!(
         app.a11y_snapshot().node(list_id).unwrap().children,
         vec![before[1], before[0]]
     );
-    app.handle(Event::Key {
-        key: Key::Char('d'),
-        mods: Mods::NONE,
-        down: true,
-    });
+    press(&mut app, Key::Char('d'));
     let destroyed: Vec<NodeId> = app
         .a11y_snapshot()
         .events

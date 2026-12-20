@@ -255,3 +255,7 @@ mod tests;
 #[cfg(test)]
 #[path = "access_id_keyless_tests.rs"]
 mod keyless_tests;
+
+#[cfg(test)]
+#[path = "access_id_menu_tests.rs"]
+mod menu_tests;

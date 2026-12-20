@@ -3,10 +3,12 @@
 
 use std::collections::BTreeSet;
 
-use ofw_font::display_safe;
+use crate::access_escape::paint_label;
 
-use crate::access_escape::a11y_name;
-use crate::widgets::join_bounded_name;
+use crate::access_escape::a11y_label;
+use crate::widgets::{join_bounded_name, signer_name, Button};
+
+const ERROR_FALLBACK: &str = "Signer reported an error.";
 
 pub(super) const MAX_TEXT_CHARS: usize = 160;
 const SIGNED_DESCRIPTION: &str = "OpenFROST Wallet received a signature response. Compare every output, the network and the fee with the signer screen.";
@@ -114,7 +116,7 @@ pub fn standard_assurance_warning(signers: &[SignerInfo]) -> Option<String> {
 
 /// `tile_group_name` gives the painted title, with `◊` for each character paint can't show.
 pub(super) fn tile_group_name(info: &SignerInfo) -> String {
-    let nick = display_safe(&info.nickname, MAX_TEXT_CHARS);
+    let nick = paint_label(&info.nickname, MAX_TEXT_CHARS);
     if nick.trim().is_empty() {
         format!("Signer {}", info.slot)
     } else {
@@ -125,43 +127,32 @@ pub(super) fn tile_group_name(info: &SignerInfo) -> String {
 /// `tile_a11y_name` names the tile for accessibility. Each character the title paints as `◊`
 /// gets its own token there, so a listener can tell the characters apart.
 pub(super) fn tile_a11y_name(info: &SignerInfo) -> String {
-    named_signer("", info)
+    signer_name(info.slot, &info.nickname)
 }
 
 pub(super) fn check_box_label(info: &SignerInfo) -> String {
-    named_signer("Select ", info)
+    format!("Select Signer {}", info.slot)
 }
 
-fn named_signer(lead: &str, info: &SignerInfo) -> String {
-    let prefix = format!("{lead}Signer {}", info.slot);
-    // A nickname that paints blank leaves the title without one, so the name leaves it out too.
-    let painted = display_safe(&info.nickname, MAX_TEXT_CHARS);
-    if painted.trim().is_empty() {
-        return prefix;
-    }
-    // The prefix is fixed words and a slot number, so it holds no `[` for the nickname to close.
-    a11y_name(&format!("{prefix}, "), &info.nickname, MAX_TEXT_CHARS)
-}
-
-pub(super) fn qr_button_label(info: &SignerInfo) -> String {
-    join_bounded_name("Show QR for ", &tile_group_name(info), MAX_TEXT_CHARS)
+pub(super) fn qr_button(info: &SignerInfo) -> Button {
+    Button::new(format!("Show QR for Signer {}", info.slot))
 }
 
 pub(super) fn device_summary(info: &SignerInfo) -> String {
-    let mfg = display_safe(&info.manufacturer, MAX_TEXT_CHARS);
-    let dev = display_safe(&info.device_id_short, MAX_TEXT_CHARS);
-    let mut parts = Vec::new();
-    if !mfg.trim().is_empty() {
-        parts.push(mfg);
-    }
-    if !dev.trim().is_empty() {
-        parts.push(dev);
-    }
-    parts.join(", ")
+    device_fields(info, |raw| paint_label(raw, MAX_TEXT_CHARS))
+}
+
+fn device_fields(info: &SignerInfo, render: impl Fn(&str) -> String) -> String {
+    [&info.manufacturer, &info.device_id_short]
+        .into_iter()
+        .map(|s| render(s))
+        .filter(|s| !s.trim().is_empty())
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 pub(super) fn meta_summary(info: &SignerInfo) -> String {
-    let dev = device_summary(info);
+    let dev = device_fields(info, |raw| a11y_label(raw, ""));
     if dev.is_empty() {
         info.assurance.label().to_string()
     } else {
@@ -179,11 +170,16 @@ pub(super) fn status_summary(info: &SignerInfo) -> String {
 
 pub(super) fn visible_status_text(info: &SignerInfo) -> String {
     match &info.state {
-        SignerTileState::Error { .. } => {
+        SignerTileState::Error { recovery } => {
+            let safe = paint_label(recovery, MAX_TEXT_CHARS);
             format!(
                 "{} · Error. {}",
                 info.transport.label(),
-                state_description(&info.state)
+                if safe.trim().is_empty() {
+                    ERROR_FALLBACK
+                } else {
+                    &safe
+                }
             )
         }
         _ => format!(
@@ -222,14 +218,7 @@ pub(super) fn state_description(state: &SignerTileState) -> String {
         SignerTileState::Waiting => "Waiting for the signer to respond.".to_string(),
         SignerTileState::Signed => SIGNED_DESCRIPTION.to_string(),
         SignerTileState::Offline => "This signer is offline.".to_string(),
-        SignerTileState::Error { recovery } => {
-            let safe = display_safe(recovery, MAX_TEXT_CHARS);
-            if safe.trim().is_empty() {
-                "Signer reported an error.".to_string()
-            } else {
-                safe
-            }
-        }
+        SignerTileState::Error { recovery } => a11y_label(recovery, ERROR_FALLBACK),
     }
 }
 

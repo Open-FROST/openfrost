@@ -4,7 +4,7 @@
 mod input;
 mod paint;
 
-use ofw_font::display_safe;
+use crate::access_escape::paint_label;
 
 use crate::access::{
     A11yAction, A11yBuilder, A11yEvent, A11yNode, A11yResult, A11yValue, NodeId, Role, States,
@@ -26,6 +26,7 @@ pub(super) type PressHandler = Box<dyn FnMut(&Button, &mut EventCx)>;
 pub struct Button {
     pub(super) id: NodeId,
     pub(super) label: String,
+    name: String,
     pub(super) primary: bool,
     pub(super) disabled: bool,
     pub(super) pressed: bool,
@@ -41,9 +42,11 @@ pub struct Button {
 impl Button {
     /// `new` builds a button with a sanitized `text` label, using `"Button"` when blank.
     pub fn new(text: impl Into<String>) -> Button {
+        let text = text.into();
         Button {
             id: NodeId::next(),
-            label: sanitize_label(&text.into()),
+            label: sanitize_label(&text),
+            name: crate::access_escape::a11y_label(&text, FALLBACK_LABEL),
             primary: false,
             disabled: false,
             pressed: false,
@@ -95,7 +98,7 @@ impl Button {
         self
     }
 
-    /// `label` returns the sanitized visible and accessible label of this button.
+    /// `label` returns the sanitized visible label of this button.
     pub fn label(&self) -> &str {
         &self.label
     }
@@ -154,12 +157,7 @@ impl Widget for Button {
     }
 
     fn build_a11y(&self, builder: &mut A11yBuilder) -> Option<NodeId> {
-        let mut node = A11yNode::new(
-            self.id,
-            Role::Button,
-            &self.label,
-            builder.bounds(self.size),
-        );
+        let mut node = A11yNode::new(self.id, Role::Button, &self.name, builder.bounds(self.size));
         if self.disabled {
             node.states.insert(States::DISABLED);
         } else {
@@ -214,7 +212,7 @@ impl Widget for Button {
 }
 
 fn sanitize_label(raw: &str) -> String {
-    let safe = display_safe(raw, MAX_LABEL_CHARS);
+    let safe = paint_label(raw, MAX_LABEL_CHARS);
     if safe.trim().is_empty() {
         FALLBACK_LABEL.to_string()
     } else {

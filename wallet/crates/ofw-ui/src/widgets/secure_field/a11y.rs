@@ -78,7 +78,7 @@ impl SecureTextField {
 
     fn a11y_read_back(&mut self) -> A11yResult {
         let phrase = count_phrase(self.buf.char_count());
-        let announcement = Announcement::polite(format!("{} has {phrase}.", self.name));
+        let announcement = Announcement::polite(format!("{} has {phrase}.", self.live_name));
         self.pending_effects
             .push(AppEffect::Announce(announcement.clone()));
         self.pending_a11y

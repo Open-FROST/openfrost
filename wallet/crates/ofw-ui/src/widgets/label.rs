@@ -1,6 +1,7 @@
 //! This module implements [`Label`], a single-line static text widget.
 
-use ofw_font::{display_safe, ellipsize};
+use crate::access_escape::paint_label;
+use ofw_font::ellipsize;
 use ofw_raster::Color;
 
 use crate::access::{A11yAction, A11yBuilder, A11yNode, A11yResult, A11yValue, NodeId, Role};
@@ -99,7 +100,7 @@ impl Widget for Label {
     }
 
     fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
-        let safe = display_safe(&self.raw, MAX_PAINT_CHARS);
+        let safe = paint_label(&self.raw, MAX_PAINT_CHARS);
         let measured = cx.measure_line(&safe, self.style);
         let w = non_neg(measured.w).min(non_neg(max.w));
         let h = non_neg(measured.h).min(non_neg(max.h));
@@ -111,7 +112,7 @@ impl Widget for Label {
         if self.size.is_empty() {
             return;
         }
-        let safe = display_safe(&self.raw, MAX_PAINT_CHARS);
+        let safe = paint_label(&self.raw, MAX_PAINT_CHARS);
         let pt = cx.theme().font_size(self.style);
         let font = cx.fonts().for_style(self.style);
         let shown = ellipsize(font, &safe, pt, self.size.w);
@@ -134,7 +135,11 @@ impl Widget for Label {
         }
         let bounds = builder.bounds(self.size);
         let mut node = A11yNode::new(self.id, Role::Text, String::new(), bounds);
-        node.value = Some(A11yValue::Text(display_safe(&self.raw, MAX_A11Y_CHARS)));
+        node.value = Some(A11yValue::Text(crate::access_escape::a11y_name(
+            "",
+            &self.raw,
+            MAX_A11Y_CHARS,
+        )));
         Some(builder.add_leaf(node))
     }
 

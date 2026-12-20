@@ -228,7 +228,12 @@ impl Widget for StatusBar {
             relevant: LiveRelevant::default(),
         });
         let clip = Rect::from_origin_size(Point::ZERO, self.size);
-        Some(builder.with_node(root, |b| b.with_clip(clip, |b| self.emit_children_a11y(b))))
+        let live = builder.with_node(root, |b| b.with_clip(clip, |b| self.emit_children_a11y(b)));
+        if let Some((current, target)) = self.backend.progress() {
+            let text = summary::block_progress(current, target);
+            builder.announce_change(live, crate::Announcement::polite(text));
+        }
+        Some(live)
     }
 
     fn perform_a11y(&mut self, _: NodeId, _: A11yAction, _: Option<A11yValue>) -> A11yResult {

@@ -12,12 +12,11 @@ mod paint_entry;
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 
-use ofw_font::display_safe;
-
 use self::actions::{entry_at, first_selectable_at, is_selectable_at, spec_at};
 pub use self::layer::MenuLayer;
 use self::paint::PanelLayout;
 use crate::access::{A11yAction, A11yBuilder, A11yEvent, A11yResult, A11yValue, NodeId};
+use crate::access_escape::a11y_label;
 use crate::event::{AppEffect, Event, Handled, MenuEntry, MenuSpec};
 use crate::geometry::{Point, Size};
 use crate::render::PaintCx;
@@ -25,7 +24,6 @@ use crate::theme::{Theme, MIN_TARGET_SIZE};
 use crate::widget::{EventCx, LayoutCx, Widget};
 
 const DEFAULT_MENU_NAME: &str = "Menu";
-const MAX_NAME_CHARS: usize = 160;
 
 type CommandHandler = Box<dyn FnMut(&Menu, MenuCommandOut, &mut EventCx)>;
 
@@ -72,7 +70,7 @@ impl Menu {
         let active_path = first_selectable_at(&spec, 0).map_or_else(Vec::new, |i| vec![i]);
         Menu {
             id: NodeId::next(),
-            name: sanitize_menu_name(&name.into()),
+            name: a11y_label(&name.into(), DEFAULT_MENU_NAME),
             spec,
             active_path,
             opener: None,
@@ -133,7 +131,7 @@ impl Menu {
 
     fn prepare_popup(&mut self, name: String, spec: MenuSpec) {
         self.modal_popup.set(true);
-        self.name = sanitize_menu_name(&name);
+        self.name = a11y_label(&name, DEFAULT_MENU_NAME);
         self.set_spec(spec);
         (self.last_command, self.close_requested) = (None, false);
         self.hidden.set(false);
@@ -259,14 +257,5 @@ impl Widget for Menu {
 
     fn take_focus_request(&mut self) -> Option<Option<NodeId>> {
         self.pending_focus.take()
-    }
-}
-
-fn sanitize_menu_name(raw: &str) -> String {
-    let safe = display_safe(raw, MAX_NAME_CHARS);
-    if safe.trim().is_empty() {
-        DEFAULT_MENU_NAME.to_string()
-    } else {
-        safe
     }
 }
