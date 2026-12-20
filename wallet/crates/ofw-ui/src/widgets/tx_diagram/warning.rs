@@ -10,7 +10,13 @@ const DETAIL_CHARS: usize = 65_536;
 
 /// Wrapping drops spaces at line ends and merges consecutive spaces.
 /// Keep an empty cell for each skipped space so later glyphs keep their offsets.
-pub(super) fn line_cells(cx: &LayoutCx, text: &str, lines: &[String], h: f32) -> Vec<Rect> {
+pub(super) fn line_cells(
+    cx: &LayoutCx,
+    text: &str,
+    lines: &[String],
+    h: f32,
+    width: f32,
+) -> Vec<Rect> {
     let style = TextStyle::Small;
     let font = cx.fonts().for_style(style);
     let pt = cx.theme().font_size(style);
@@ -24,7 +30,9 @@ pub(super) fn line_cells(cx: &LayoutCx, text: &str, lines: &[String], h: f32) ->
                 break;
             };
             if w > 0.0 {
-                previous = Rect::new(x, row as f32 * h, w, h);
+                // Wrapping keeps at least one glyph even if it overflows the line.
+                let visible = w.min((width - x).max(0.0));
+                previous = Rect::new(x, row as f32 * h, visible, h);
             }
             cells[index] = previous;
         }

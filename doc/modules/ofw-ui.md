@@ -732,6 +732,8 @@ chrome widgets.
   read-only text for navigation up to 65,536 escaped scalars.
   Each escape token shares the cell of its painted character. Spaces that wrapping removes,
   hidden suffixes and the truncation notice have empty cells.
+  Paint and warning cells share the card's inner width. With no room between
+  the side padding, the warning keeps its text with empty bounds and cells.
   Input boxes keep outpoints visible alongside separate wallet labels. Output boxes middle-ellipsize
   long addresses or raw scripts and mark inferred change as `Believed change`. `compute_fee`
   enforces order-independent precedence where invalid sums override missing inputs, then returns
@@ -865,6 +867,7 @@ chrome widgets.
 - `tests/access_more/serialization.rs` checks optional metadata and string escaping in canonical JSON.
   `tests/sync_republish.rs` checks recovered sync speech on focus changes and newer updates.
 - `widgets/tx_diagram/side_box.rs` bounds the number of width checks for a long script.
+  `tests/tx_support/warning_edges.rs` checks warning cells and ink at narrow card widths.
   `tests/tx_support/identifier_edges.rs` checks blanks, hidden breaks, accents and part boundaries.
   `tests/tx_diagram_paging_regressions.rs` checks warning IDs after a rebuild and character
   rectangles on wrapped lines.
