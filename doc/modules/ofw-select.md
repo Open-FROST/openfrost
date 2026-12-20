@@ -105,8 +105,9 @@ It keeps the best match. If the search misses, the selector takes coins in the s
 largest first. It adds more coins when dropping change would cost more than making and
 spending change. If all funded prefixes within the size limits exceed that cost, the
 selector returns `Error::ExcessFee`. The error gives the first such prefix's extra fee
-and the cost of change. Manual selection keeps the explicit picks and reports the full
-extra fee. The bounded search can miss a better subset.
+and the cost of change. A later prefix that exceeds the weight limit only when
+it adds change preserves that first error. Manual selection keeps the explicit
+picks and reports the full extra fee. The bounded search can miss a better subset.
 Validation and sorting depend on the size of the supplied pool.
 
 ## Dust and the result

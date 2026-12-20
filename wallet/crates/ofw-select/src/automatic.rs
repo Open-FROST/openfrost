@@ -80,6 +80,7 @@ fn largest_first(pool: &[Coin], target: &Target) -> Result<Selection, Error> {
             continue;
         };
         match try_prefix(&pool[..count], target, total, extra_fee, change_cost) {
+            Err(Error::TooLarge) if rejected.is_some() => break,
             Err(Error::TooSmall) if count < pool.len() => continue,
             Err(err @ Error::ExcessFee { .. }) => rejected.get_or_insert(err),
             result => return result,
