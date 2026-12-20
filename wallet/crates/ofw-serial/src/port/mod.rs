@@ -76,6 +76,9 @@ impl Port {
             match attempt(&mut self.file) {
                 Ok(0) => return Err(Error::Disconnected),
                 Ok(n) => return Ok(n),
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock && hung_up(&poll) => {
+                    return Err(Error::Disconnected);
+                }
                 Err(e) if retry(&e) => continue,
                 Err(e) => return Err(Error::port(e)),
             }
@@ -99,6 +102,19 @@ fn timeout(deadline: Instant) -> Result<libc::c_int, Error> {
     Ok(libc::c_int::try_from(left.as_millis()).unwrap_or(libc::c_int::MAX))
 }
 
+fn hung_up(poll: &libc::pollfd) -> bool {
+    poll.revents & (libc::POLLHUP | libc::POLLERR) != 0
+}
+
+fn ready(poll: &libc::pollfd) -> Result<bool, Error> {
+    // A hung-up peer can still have readable bytes. Never write on a hangup.
+    let draining = poll.events == libc::POLLIN && poll.revents & libc::POLLIN != 0;
+    if poll.revents & libc::POLLNVAL != 0 || (hung_up(poll) && !draining) {
+        return Err(Error::Disconnected);
+    }
+    Ok(poll.revents & poll.events != 0)
+}
+
 fn wait(poll: &mut libc::pollfd, deadline: Instant) -> Result<(), Error> {
     loop {
         let millis = timeout(deadline)?;
@@ -114,12 +130,56 @@ fn wait(poll: &mut libc::pollfd, deadline: Instant) -> Result<(), Error> {
         if rc == 0 {
             continue;
         }
-        if poll.revents & (libc::POLLHUP | libc::POLLERR | libc::POLLNVAL) != 0 {
-            return Err(Error::Disconnected);
-        }
-        if poll.revents & poll.events != 0 {
+        if ready(poll)? {
             timeout(deadline)?;
             return Ok(());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::fd::OwnedFd;
+    use std::time::Duration;
+
+    #[test]
+    fn read_drains_the_last_bytes_before_disconnect() {
+        // Unlike some PTYs a pipe retains its buffer after its writer closes.
+        let (reader, mut writer) = io::pipe().unwrap();
+        writer.write_all(b"tail").unwrap();
+        drop(writer);
+        let mut port = Port {
+            file: File::from(OwnedFd::from(reader)),
+        };
+        let deadline = Instant::now() + Duration::from_secs(1);
+        let mut bytes = [0; 2];
+        for chunk in [b"ta", b"il"] {
+            assert_eq!(port.read(&mut bytes, deadline).unwrap(), chunk.len());
+            assert_eq!(&bytes, chunk);
+        }
+        assert!(matches!(
+            port.read(&mut bytes, deadline),
+            Err(Error::Disconnected)
+        ));
+    }
+
+    #[test]
+    fn only_readable_data_takes_precedence_over_hangup_or_error() {
+        for flag in [libc::POLLHUP, libc::POLLERR] {
+            let mut poll = libc::pollfd {
+                fd: -1,
+                events: libc::POLLIN,
+                revents: flag,
+            };
+            assert!(matches!(ready(&poll), Err(Error::Disconnected)));
+            poll.revents |= libc::POLLIN;
+            assert!(ready(&poll).unwrap());
+            poll.revents |= libc::POLLNVAL;
+            assert!(matches!(ready(&poll), Err(Error::Disconnected)));
+            poll.events = libc::POLLOUT;
+            poll.revents = libc::POLLOUT | flag;
+            assert!(matches!(ready(&poll), Err(Error::Disconnected)));
         }
     }
 }

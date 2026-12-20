@@ -54,8 +54,9 @@ reports acceptance by the driver. The caller handles acknowledgments.
 
 `poll` waits for readiness. Interrupts and stale readiness retry against the original deadline.
 The descriptor stays nonblocking and the port checks the time again before transferring bytes.
-An expired nonempty operation returns `Error::Timeout`. A missing device, hangup or EOF gives
-`Error::Disconnected`. Other errors distinguish a busy device, an invalid path, a nonterminal,
+When a hangup or error arrives with readable bytes, reads return those bytes first. A write
+fails immediately on hangup. An expired nonempty operation returns `Error::Timeout`. A missing device,
+hangup or EOF gives `Error::Disconnected`. Other errors distinguish a busy device, an invalid path, a nonterminal,
 an IOKit registry failure or an underlying I/O error. Scheduling or driver work can delay return
 even for a short nonblocking transfer.
 
