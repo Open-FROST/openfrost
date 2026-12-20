@@ -82,15 +82,21 @@ impl<'a> Search<'a> {
             stack.push(previous);
         }
         self.links.push((index, previous.parent));
-        if self.consider(branch.count, with_total, required)? && more {
+        if self.consider(branch, with_total, required)? && more {
             stack.push(branch);
         }
         Ok(())
     }
 
-    fn consider(&mut self, count: usize, total: u64, required: u64) -> Result<bool, Error> {
+    fn consider(&mut self, branch: Branch, total: u64, required: u64) -> Result<bool, Error> {
+        let count = branch.count;
         if total < required {
-            return Ok(true);
+            let next = count.checked_add(1).ok_or(Error::Overflow)?;
+            let available = add_money(total, branch.remaining)?;
+            return Ok(self
+                .target
+                .search_floor(next)?
+                .is_some_and(|floor| available >= floor));
         }
         let excess = total.checked_sub(required).ok_or(Error::Overflow)?;
         let link = self.links.len().checked_sub(1).ok_or(Error::Overflow)?;

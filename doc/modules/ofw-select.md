@@ -61,8 +61,8 @@ rounds up to 232 sat. The input estimate assumes no annex and the default sighas
 The effective value of a coin is its face value less its standalone input fee. The
 selector visits higher effective values first and breaks ties by ascending outpoint.
 All inputs have the same weight. An iterative depth-first search tries including a coin
-before excluding it. It stops following a branch if even the remaining face value cannot
-cover the next input's funding requirement.
+before exclusion. After either choice the search adds the remaining face value to the selected total.
+It drops an underfunded branch if this sum cannot pay for the next input count.
 
 Each candidate uses the fee for its actual transaction weight. Rounding input fees
 separately can overstate that fee. A changeless candidate must cover the payments and

@@ -148,3 +148,15 @@ fn adding_input_253_can_improve_an_already_funded_match() {
     assert_eq!(got.fee, fee);
     assert_eq!(got.method, Method::BranchAndBound);
 }
+
+#[test]
+fn prune_underfunded_inclusions_before_the_search_budget_runs_out() {
+    let mut pool = vec![coin(0, 50_102), coin(1, 50_000)];
+    pool.extend((2..20).map(|i| coin(i, 330)));
+    let got = select(&pool, 52_614);
+    assert_eq!(got.method, Method::BranchAndBound);
+    assert_eq!(got.extra_fee, 0);
+    assert_eq!(got.coins.len(), 11);
+    assert_eq!(got.coins[0].value, 50_000);
+    assert_eq!(got.fee, 686);
+}
