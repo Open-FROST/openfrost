@@ -16,10 +16,12 @@ stay compatible with Bitcoin Core 24.0 through 27.0, including the older `next` 
   or dropping `RpcAuth` wipes both buffers.
 - `RpcAuth::read_cookie_file` refuses symlinks, FIFOs, and files over 512 bytes. It reads the file
   straight into one 513-byte `Secret` buffer that wipes on drop.
-- On HTTP 401 with `AuthSource::CookieFile`, `CoreRpcClient` reloads `.cookie` at most once per
-  call. Cached credentials are wiped if the retry still receives HTTP 401 or fails with an early
-  connection reset (`BrokenPipe` or `ConnectionReset`); structured RPC errors keep the refreshed
-  credentials cached.
+- With `AuthSource::CookieFile`, `CoreRpcClient` reloads `.cookie` once after HTTP 401.
+  If the reload fails, the client wipes the cached credentials and returns the error.
+  If the reload succeeds, the client retries the request once.
+  The client wipes cached credentials on `BrokenPipe` or `ConnectionReset` during the initial
+  request or the retry. A second HTTP 401 also makes the client wipe the refreshed credentials.
+  The client keeps the refreshed credentials if the retry returns a structured RPC error.
 - `RpcAuth`, `AuthSource`, `CoreRpcClient`, `ImportDescriptor`, `ListedDescriptor`,
   `WalletTxEntry`, `SinceBlock`, and `CoreUtxo` omit credentials, labels, or descriptor text from
   `fmt::Debug`. Compile-fail doctests guard `RpcAuth` against gaining `Clone` or `Display`, while
