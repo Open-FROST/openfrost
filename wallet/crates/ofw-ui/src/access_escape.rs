@@ -188,18 +188,19 @@ pub(crate) fn needs_base(c: char) -> bool {
     !c.is_ascii() && display_safe(single, 1) != single
 }
 
-/// The sanitizer keeps at most one combining mark per base.
+/// If the cut lands inside a run of marks, omit the base and the whole run.
+/// The display filter passes some marks through without limiting their count.
 pub(crate) fn complete_prefix(safe: &str, max: usize) -> &str {
     let Some((end, next)) = safe.char_indices().nth(max) else {
         return safe;
     };
     let prefix = &safe[..end];
-    if needs_base(next) {
-        prefix
-            .chars()
-            .next_back()
-            .map_or("", |base| &prefix[..end - base.len_utf8()])
-    } else {
-        prefix
+    if !continues_label(next) {
+        return prefix;
     }
+    prefix
+        .char_indices()
+        .rev()
+        .find(|&(_, c)| !continues_label(c))
+        .map_or("", |(base, _)| &prefix[..base])
 }

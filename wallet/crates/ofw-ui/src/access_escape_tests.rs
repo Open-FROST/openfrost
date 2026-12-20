@@ -227,3 +227,17 @@ fn a_byte_cap_cannot_leave_an_unaccented_kana_in_a_table_cell() {
         "x\u{304b}\u{3099}…"
     );
 }
+
+#[test]
+fn painted_caps_keep_the_entire_mark_sequence_with_the_base() {
+    use crate::widgets::join_bounded_name as join;
+    for group in ["か\u{3099}", "ב\u{05b0}", "e\u{301}\u{05b0}\u{3099}"] {
+        let raw = format!("x{group}yz");
+        let full = 1 + group.chars().count();
+        for limit in 3..=full {
+            assert_eq!(super::paint_label(&raw, limit), "x…");
+            assert_eq!(join("x", &raw[1..], limit), "x…");
+        }
+        assert_eq!(super::paint_label(&raw, full + 1), format!("x{group}…"));
+    }
+}

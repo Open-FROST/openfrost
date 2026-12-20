@@ -227,9 +227,9 @@ shorter than the notice cuts without one. The trusted prefix holds no `[`, which
 checks, because the label could close it into a token the name never held.
 
 Paint and speech keep a combining accent with its base at each label cap.
-Accessible names and table cells also avoid a cut before a mark outside the display
-filter's ranges, such as the Japanese voicing mark U+3099. If the pair cannot fit before
-the truncation notice, speech omits both characters.
+Painted labels, accessible names, table cells and identifier parts keep a whole run of
+marks with the base, including marks outside the display filter's ranges such as the
+Japanese voicing mark U+3099. If the run cannot fit, the cut moves before its base.
 When a line needs an ellipsis, `fonts::ellipsize` also keeps the pair together.
 It checks the width again because an accent can change the kerning before the ellipsis.
 Transaction identifiers use the same rule on both sides of a middle ellipsis,
@@ -788,7 +788,9 @@ chrome widgets.
   65,536 rectangles (1 MiB) if its first published part fills the text limit.
   An identifier of up to 65,536 characters is one node. A
   longer one splits into parts of up to 65,536 characters, such as `Script, part 1 of 2`.
-  Paint and part boundaries move back when a cut would separate a mark from its base.
+  If a base and its marks exceed one whole part, the last node counts that sequence and
+  the rest of the identifier as omitted. If even the first sequence cannot fit, one node
+  reports the count with an empty value.
   A hex script splits between bytes. An identifier takes at most four parts, 131,072 bytes of script, more than
   the 100,000-byte data-carrier outputs Bitcoin Core 30 relays. Past that, its last part says how
   many bytes it leaves out for a script. The mixed input field counts characters because it
