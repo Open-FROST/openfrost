@@ -107,7 +107,7 @@ pub(crate) fn a11y_cell(raw: &str, bytes: usize, chars: usize) -> String {
     } else {
         ""
     };
-    let mut text = bounded("", raw, bytes, chars, notice);
+    let mut text = bounded("", label_source(raw), bytes, chars, notice);
     text.shrink_to_fit();
     text
 }

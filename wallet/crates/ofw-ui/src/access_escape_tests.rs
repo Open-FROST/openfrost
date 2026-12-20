@@ -177,3 +177,11 @@ fn signer_title_drops_the_whole_accent_at_the_shared_cap() {
     let title = crate::widgets::join_bounded_name(prefix, &nick, 160);
     assert!(title.ends_with("x…"), "{title}");
 }
+
+#[test]
+fn blank_cells_ignore_spaces_but_keep_escaped_breaks() {
+    for raw in ["   ", " \u{2002} ", &" ".repeat(513)] {
+        assert!(super::a11y_cell(raw, 65_536, 512).is_empty());
+    }
+    assert_eq!(super::a11y_cell(" \n ", 65_536, 512), " [LF] ");
+}
