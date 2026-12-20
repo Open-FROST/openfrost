@@ -158,3 +158,47 @@ fn redundant_close_on_dialog_and_menu_layer_preserves_live_focus() {
     });
     assert_eq!(app.focus(), Some(b1));
 }
+
+fn rail_menu() -> (App, NodeId, AppEffect) {
+    use ofw_ui::{Padding, Point};
+
+    let mut ids = NodeIdMap::new();
+    let (rid, item) = (id(&mut ids, "rail"), id(&mut ids, "send"));
+    let at = Point::new(4.0, 6.0);
+    let spec = MenuSpec {
+        items: vec![MenuEntry::Separator],
+    };
+    let menu = spec.clone();
+    let rail = SideRail::new(vec![
+        RailItem::new("Home"),
+        RailItem::new("Send").with_id(item),
+    ])
+    .with_id(rid)
+    .on_select(move |r, _, cx| cx.show_menu(r, menu.clone(), at));
+    let root = Column::new().padding(Padding::all(20.0)).push(rail);
+    let mut app = App::with_id_map(Box::new(root), Theme::light(), ids);
+    app.resize(Size::new(440.0, 280.0), 1.0);
+    let expected = AppEffect::ShowMenu {
+        opener: Some(rid),
+        spec,
+        at: at.offset(20.0, 20.0),
+    };
+    (app, item, expected)
+}
+
+#[test]
+fn rail_item_press_places_the_menu_at_the_same_point_as_a_click() {
+    use ofw_ui::MouseButton;
+
+    let (mut app, item, expected) = rail_menu();
+    let row = app.a11y_snapshot().node(item).unwrap().bounds;
+    let pointer = app.handle(Event::MouseDown {
+        at: row.origin().offset(1.0, 1.0),
+        button: MouseButton::Left,
+        clicks: 1,
+        mods: Mods::NONE,
+    });
+    assert!(pointer.contains(&expected));
+    let (_, effects) = app.perform_a11y(item, A11yAction::Press, None);
+    assert!(effects.contains(&expected), "{effects:?}");
+}

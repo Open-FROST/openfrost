@@ -648,7 +648,9 @@ chrome widgets.
   with `RailItem` buttons and `active_descendant`. `Tab` crosses the rail in one stop, and arrow
   keys move across enabled items and scroll the active item into view. `Enter`, `Space` or clicks
   invoke `on_select(&SideRail, usize, &mut EventCx)` for enabled items only. Disabled items never
-  become current. The rail keeps `FocusRingStyle::OnRail` rings inside its navy bounds.
+  become current. Accessibility actions take the origin of the publisher's first published node.
+  A menu opened from an item uses the rail's coordinates on both a press and a click.
+  The rail keeps `FocusRingStyle::OnRail` rings inside its navy bounds.
 - **Whole amounts.** `widgets/whole.rs` holds the rule that the chrome draws an amount whole or
   not at all, because a split or cut amount reads as another value. `amount_lines` wraps amount
   text only at spaces. When one word is wider than a line, the note `Widen to show amount`
