@@ -10,7 +10,7 @@ use super::handlers::{
 const CHANGE_HEIGHT: u64 = TIP_HEIGHT - 2;
 const FORK_HEIGHT: u64 = CHANGE_HEIGHT - 1;
 const CHANGE_TXID: &str = "4444444444444444444444444444444444444444444444444444444444444444";
-const ORPHAN_TXID: &str = "5555555555555555555555555555555555555555555555555555555555555555";
+const CONFLICTED_TXID: &str = "5555555555555555555555555555555555555555555555555555555555555555";
 
 fn bool_param(params: &[Value], idx: usize, default: bool) -> Option<bool> {
     match params.get(idx) {
@@ -29,6 +29,7 @@ struct Cursor {
 fn parse_since_cursor(params: &[Value]) -> Result<Cursor, (i64, &'static str)> {
     let hash = match params.first() {
         None | Some(Value::Null) => return Ok(Cursor::default()),
+        Some(Value::String(s)) if s.is_empty() => return Ok(Cursor::default()),
         Some(Value::String(s)) if s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()) => s,
         _ => return Err((-8, "Expected a hexadecimal block hash")),
     };
@@ -142,13 +143,14 @@ fn removed_json(detached: bool, include_change: bool) -> String {
     if !detached {
         return String::new();
     }
-    let orphan = format!(
-        r#"{{"txid":"{ORPHAN_TXID}","category":"orphan","amount":3.125,"confirmations":0,"time":1700000100}}"#
+    // Core excludes receives with negative confirmations from the ordinary list.
+    let conflicted = format!(
+        r#"{{"txid":"{CONFLICTED_TXID}","category":"receive","amount":0.01,"vout":0,"confirmations":-1,"time":1700000100,"abandoned":false}}"#
     );
     if include_change {
-        format!("{orphan},{}", change_pair_json())
+        format!("{conflicted},{}", change_pair_json())
     } else {
-        orphan
+        conflicted
     }
 }
 
@@ -156,7 +158,7 @@ fn change_pair_json() -> String {
     let hash = block_hash(CHANGE_HEIGHT);
     let depth = TIP_HEIGHT + 1 - CHANGE_HEIGHT;
     let fields = format!(
-        r#""txid":"{CHANGE_TXID}","address":"tb1pchange","vout":1,"confirmations":{depth},"blockhash":"{hash}","blockheight":{CHANGE_HEIGHT},"time":1700000020,"abandoned":false"#
+        r#""txid":"{CHANGE_TXID}","address":"tb1pchange","vout":0,"confirmations":{depth},"blockhash":"{hash}","blockheight":{CHANGE_HEIGHT},"time":1700000020,"abandoned":false"#
     );
     format!(
         r#"{{{fields},"category":"send","amount":-0.004,"fee":-0.00001}},{{{fields},"category":"receive","amount":0.004}}"#

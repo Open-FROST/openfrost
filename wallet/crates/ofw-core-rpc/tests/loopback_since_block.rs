@@ -85,7 +85,7 @@ fn list_since_block_passes_all_flag_pairs_and_parses_change_pair() {
         .list_since_block("openfrost-watch", Some(detached), 3, true, false)
         .unwrap();
     assert_since_counts(&rem_only, 1, 1);
-    assert_eq!(rem_only.removed[0].category, TxCategory::Orphan);
+    assert_conflicted_receive(&rem_only);
     let on_chain = client
         .list_since_block("openfrost-watch", Some(active), 2, true, false)
         .unwrap();
@@ -109,6 +109,16 @@ fn assert_only_unconfirmed(result: &ofw_core_rpc::SinceBlock) {
     assert_eq!(result.transactions[0].confirmations, 0);
 }
 
+fn assert_conflicted_receive(result: &ofw_core_rpc::SinceBlock) {
+    let conflicted = &result.removed[0];
+    assert_eq!(conflicted.category, TxCategory::Receive);
+    assert!(conflicted.confirmations < 0);
+    assert!(result
+        .transactions
+        .iter()
+        .all(|tx| tx.txid != conflicted.txid));
+}
+
 fn assert_change_pair(both: &ofw_core_rpc::SinceBlock) {
     assert_since_counts(both, 3, 3);
     assert_eq!(both.transactions[0].abandoned, Some(true));
@@ -116,11 +126,11 @@ fn assert_change_pair(both: &ofw_core_rpc::SinceBlock) {
     assert_eq!(pair[0].category, TxCategory::Send);
     assert_eq!(pair[1].category, TxCategory::Receive);
     assert_eq!(pair[0].txid, pair[1].txid);
-    assert_eq!(pair[0].vout, Some(1));
-    assert_eq!(pair[1].vout, Some(1));
+    assert_eq!(pair[0].vout, Some(0));
+    assert_eq!(pair[1].vout, Some(0));
     assert_eq!(pair[0].amount_sats, -400_000);
     assert_eq!(pair[1].amount_sats, 400_000);
-    assert_eq!(both.removed[0].category, TxCategory::Orphan);
+    assert_conflicted_receive(both);
     // The new chain confirms the change transaction from the detached block.
     assert_eq!(both.removed[1].confirmations, 3);
     assert_eq!(&both.removed[1..], pair);
@@ -170,6 +180,20 @@ fn list_since_block_reuses_the_cursor_at_the_change_height() {
         .unwrap();
     assert_since_counts(&deep, 2, 0);
     assert_eq!(deep.last_block, client.get_block_hash(0).unwrap());
+}
+
+#[test]
+fn mock_empty_cursor_returns_the_same_history_as_null() {
+    use mock_bitcoind::{handlers::dispatch, MockState};
+
+    let reply = |cursor| {
+        let mut state = MockState::default();
+        dispatch(&mut state, "/wallet/w", 1, "listsinceblock", &[cursor])
+    };
+    let history = reply(Value::Null);
+    assert_eq!(history.0, "200 OK");
+    assert_eq!(reply(Value::String(String::new())), history);
+    assert_ne!(reply(Value::String("x".into())).0, "200 OK");
 }
 
 #[test]
