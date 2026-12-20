@@ -153,8 +153,10 @@ fee and still reach 330 sat. Otherwise it recalculates the fee without change. I
 adds confirmed coins only to cover a shortfall, meet the 65-byte minimum after
 dropping change or reduce the actual fee.
 
-The selector checks for an exact single coin and then searches subsets within
-`MAX_BNB_STEPS`. It prefers lower fees, then fewer inputs. It stops extending a
+The selector checks the smallest sufficient coin and the largest coin before
+searching subsets within `MAX_BNB_STEPS`. This compares dropping a remainder
+with keeping change even if the search runs out of steps. It prefers lower fees,
+then fewer inputs. It stops extending a
 funded subset when another input cannot save money. An automatic top-up cannot
 drop more than the cost of making and spending change. A replacement using only
 its original inputs reports any dropped remainder. If the search misses, the

@@ -258,3 +258,25 @@ fn small_top_ups_match_the_cheapest_valid_subset() {
         );
     }
 }
+
+#[test]
+fn compare_the_cheapest_sufficient_single_coin_even_if_search_is_exhausted() {
+    let inputs = [coin(0, 10_111)];
+    let recipients = [pay(10_000)];
+    let old = original(&inputs, &recipients);
+    let mut coins: Vec<_> = (1..=500).map(|i| coin(i, 800)).collect();
+    coins.extend([coin(502, 397), coin(501, 397), coin(503, 395)]);
+    let got = rbf(old, &[], &coins, rate(3_000), rate(100)).unwrap();
+    assert_eq!((got.added_inputs, got.fee, got.extra_fee), (1, 508, 1));
+    assert_eq!(got.inputs.last(), Some(&coin(501, 397)));
+}
+
+#[test]
+fn a_small_sufficient_single_can_still_cost_more_than_a_matching_pair() {
+    let inputs = [coin(0, 10_111)];
+    let recipients = [pay(10_000)];
+    let old = original(&inputs, &recipients);
+    let coins = [coin(1, 600), coin(2, 300), coin(3, 267)];
+    let got = rbf(old, &[], &coins, rate(3_000), rate(100)).unwrap();
+    assert_eq!((got.added_inputs, got.fee, got.extra_fee), (2, 678, 0));
+}

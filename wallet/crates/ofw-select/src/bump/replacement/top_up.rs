@@ -75,15 +75,46 @@ impl TopUp<'_> {
 
     fn picks(&self, funds: &Funding) -> Result<Option<Vec<Coin>>, Error> {
         let pool = funds.remaining();
-        // An exact single coin is optimal and can lie beyond the search budget.
-        if let Some(floor) = self.search_floor(1)? {
-            let needed = floor.saturating_sub(funds.total);
-            let first = pool.partition_point(|c| c.value > needed);
-            if let Some(&coin) = pool.get(first).filter(|c| c.value == needed) {
-                return Ok(Some(vec![coin]));
+        let Some((coin, paid)) = self.single(funds)? else {
+            return Ok(find_with(pool, self, funds.total)?.0);
+        };
+        // A larger subset can only win if its minimum beats the single coin.
+        if self.search_floor(2)?.is_some_and(|floor| floor < paid) {
+            if let (Some(picks), _) = find_with(pool, self, funds.total)? {
+                let total = add_money(funds.total, total_value(&picks)?)?;
+                let plan = self.plan(picks.len(), total, self.required(picks.len())?)?;
+                if add_money(self.payment.payments.amount, plan.tx.fee)? < paid {
+                    return Ok(Some(picks));
+                }
             }
         }
-        Ok(find_with(pool, self, funds.total)?.0)
+        Ok(Some(vec![coin]))
+    }
+
+    fn single(&self, funds: &Funding) -> Result<Option<(Coin, u64)>, Error> {
+        let Some(required) = self.search_floor(1)? else {
+            return Ok(None);
+        };
+        let pool = funds.remaining();
+        let Some(smallest) = smallest_sufficient(pool, required.saturating_sub(funds.total)) else {
+            return Ok(None);
+        };
+        // The smallest coin minimizes dropped change. All coins large enough
+        // to return change pay the same fee, so one other quote suffices.
+        let mut best = None;
+        for coin in [smallest, pool[0]] {
+            let total = add_money(funds.total, coin.value)?;
+            let plan = match self.plan(1, total, required) {
+                Ok(plan) => plan,
+                Err(Error::ExcessFee { .. } | Error::TooLarge) => continue,
+                Err(err) => return Err(err),
+            };
+            let paid = add_money(self.payment.payments.amount, plan.tx.fee)?;
+            if best.is_none_or(|(_, price)| paid < price) {
+                best = Some((coin, paid));
+            }
+        }
+        Ok(best)
     }
 
     fn count(&self, added: usize) -> Result<usize, Error> {
