@@ -162,22 +162,77 @@ fn a_fractional_warning_that_rounds_to_a_pixel_keeps_its_cells() {
 }
 
 #[test]
-fn a_pager_needs_a_device_pixel_to_publish_or_accept_a_press() {
-    let tx = TxDiagram::new(model(1, 1, &["1", "2", "3", "4", "5"]));
-    let size = Size::new(40.3, HEIGHT);
+fn warning_pager_requires_the_minimum_logical_width() {
+    use super::diagram::{click, diagram_app, page_of};
+    use ofw_ui::{Point, MIN_TARGET_SIZE};
+
+    let size = Size::new(40.0 + MIN_TARGET_SIZE, HEIGHT);
+    for scale in [1.0, 2.0] {
+        let tx = TxDiagram::new(model(1, 1, &["1", "2", "3", "4", "5"]));
+        let (mut app, _) = diagram_app(tx, Theme::light(), size);
+        app.resize(size, scale);
+        let (_, rect) = super::pager_nodes(&app)[0];
+        assert_eq!(rect.w, MIN_TARGET_SIZE);
+        assert!(rect.h >= MIN_TARGET_SIZE);
+        let center = Point::new(rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+        for width in [size.w - 0.1, 40.3] {
+            app.resize(Size::new(width, HEIGHT), scale);
+            click(&mut app, center);
+            assert_eq!(page_of(&app), 0);
+            assert!(super::pager_nodes(&app).is_empty(), "width {width}");
+        }
+        app.resize(size, scale);
+        click(&mut app, center);
+        assert_eq!(page_of(&app), 1);
+    }
+}
+
+#[test]
+fn side_pagers_require_the_minimum_logical_width() {
+    use ofw_ui::{Key, MIN_TARGET_SIZE};
+
+    let tx = TxDiagram::new(model(33, 33, &[]));
+    let size = Size::new(24.0 + MIN_TARGET_SIZE, HEIGHT);
     let (mut app, _) = super::diagram::diagram_app(tx, Theme::light(), size);
-    app.resize(size, 2.0);
-    let (_, rect) = super::pager_nodes(&app)[0];
-    let center = ofw_ui::Point::new(rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
-    assert_eq!(rect.to_device(2.0).w, 1.0);
-    app.resize(size, 1.0);
-    assert_eq!(rect.to_device(1.0).w, 0.0);
-    super::diagram::click(&mut app, center);
-    assert_eq!(super::diagram::page_of(&app), 0);
-    assert!(super::pager_nodes(&app).is_empty());
-    app.resize(size, 2.0);
-    super::diagram::click(&mut app, center);
+    for scale in [1.0, 2.0] {
+        app.resize(size, scale);
+        let pagers = super::pager_nodes(&app);
+        assert_eq!(pagers.len(), 2);
+        for (_, rect) in pagers {
+            assert_eq!(rect.w, MIN_TARGET_SIZE);
+            assert!(rect.h >= MIN_TARGET_SIZE);
+        }
+        app.resize(Size::new(size.w - 0.1, HEIGHT), scale);
+        assert!(super::pager_nodes(&app).is_empty());
+    }
+    super::diagram::press(&mut app, Key::Right);
     assert_eq!(super::diagram::page_of(&app), 1);
+}
+
+#[test]
+fn fractional_side_pager_cannot_paint_in_the_margin() {
+    use ofw_ui::{Event, Point};
+
+    for width in [24.2, 48.0] {
+        let tx = TxDiagram::new(model(33, 1, &[]));
+        let mut app = App::new(Box::new(tx), Theme::light().with_text_scale(2.0));
+        let size = Size::new(width, 400.0);
+        app.resize(size, 1.0);
+        let bottom = node_bounds(&app, "Inputs").unwrap().bottom();
+        let _ = app.handle(Event::Scroll {
+            at: Point::new(10.0, 10.0),
+            dx: 0.0,
+            dy: bottom - size.h + 10.0,
+        });
+        let last = node_bounds(&app, "Input 31").unwrap();
+        let group = node_bounds(&app, "Inputs").unwrap();
+        let canvas = app.render();
+        for y in (last.bottom() + 2.0).max(0.0).ceil() as u32..group.bottom() as u32 {
+            for x in (group.right().ceil() as u32 + 1)..canvas.width() {
+                assert_eq!(canvas.pixel(x, y), canvas.pixel(0, y), "{width} at {x},{y}");
+            }
+        }
+    }
 }
 
 #[test]

@@ -23,7 +23,14 @@ pub(super) fn paint_box(cx: &mut PaintCx, item: &SideBox, fill: Color, border: C
     }
     cx.fill_rounded_rect(rect, CORNER_RADIUS, fill);
     cx.stroke_rect(rect, 1.0, border);
+    // A single wrapped glyph can be wider than the remaining label space.
+    if item.lines.is_label {
+        cx.push_clip(rect);
+    }
     paint_box_lines(cx, item.rows(Point::ZERO), &item.lines);
+    if item.lines.is_label {
+        cx.pop_clip();
+    }
 }
 
 /// `BoxRows` holds where a box paints its lines: the primary line at the top, the tag line under

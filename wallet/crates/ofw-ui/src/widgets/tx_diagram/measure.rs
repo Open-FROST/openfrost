@@ -136,9 +136,10 @@ pub(super) fn measure_tx_card(model: &TxModel, cx: &LayoutCx, box_w: f32, ps: &P
         .iter()
         .map(|w| block(&safe_or(w, "Warning")))
         .collect();
-    // Padding an empty label would create a button with no painted target.
+    // The warning pager stays inside the same text clip as the warnings.
     let mut note = ps
         .warning_note()
+        .filter(|_| inner_w >= MIN_TARGET_SIZE)
         .map(|note| block(&note))
         .filter(|note| !note.rect.is_empty());
     y += center_pager_row(&mut note);
@@ -210,10 +211,18 @@ fn side_boxes(
     let inner = (width - BOX_PAD_X * 2.0).max(1.0);
     let measure = |lines: BoxLines| {
         let height = measure_box_h(cx, &lines, inner);
+        let height = if lines.is_label {
+            height.max(MIN_TARGET_SIZE)
+        } else {
+            height
+        };
         SideBox::new(cx, Rect::new(0.0, 0.0, width, height), lines)
     };
+    // An exhausted page has no entries here, but the transaction still has this side.
+    let paged = pager.is_some();
+    let pager = pager.filter(|_| width >= MIN_TARGET_SIZE);
     let mut boxes: Vec<_> = items.chain(pager).map(measure).collect();
-    if boxes.is_empty() {
+    if boxes.is_empty() && !paged {
         boxes.push(measure(empty_side_lines(inputs)));
     }
     boxes

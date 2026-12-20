@@ -25,9 +25,7 @@ pub(super) struct DiagramLayout {
     pub(super) outputs_group: Rect,
     pub(super) details_group: Rect,
     pub(super) inputs: Vec<SideBox>,
-    pub(super) in_pager_rect: Option<Rect>,
     pub(super) outputs: Vec<SideBox>,
-    pub(super) out_pager_rect: Option<Rect>,
     pub(super) card: TxCard,
 }
 
@@ -55,7 +53,7 @@ impl DiagramLayout {
             let pad = target_pad(n.rect.h);
             Rect::new(n.rect.x, n.rect.y - pad, n.rect.w, n.rect.h + 2.0 * pad)
         });
-        [self.in_pager_rect, self.out_pager_rect, note].map(|slot| {
+        [pager(&self.inputs), pager(&self.outputs), note].map(|slot| {
             slot.filter(|rect| !painted_bounds(rect.translate(origin), self.card.scale).is_empty())
         })
     }
@@ -161,9 +159,11 @@ fn layout_linear(
     )
 }
 
-fn pager(paged: bool, boxes: &[SideBox]) -> Option<Rect> {
-    let rect = boxes.last()?.rect;
-    (paged && !rect.is_empty()).then_some(rect)
+fn pager(boxes: &[SideBox]) -> Option<Rect> {
+    boxes
+        .last()
+        .filter(|item| item.lines.is_label)
+        .map(|item| item.rect)
 }
 
 fn finish_layout(
@@ -184,8 +184,6 @@ fn finish_layout(
         tx_group: groups[1],
         outputs_group: groups[2],
         details_group: Rect::new(0.0, 0.0, size.w, size.h),
-        in_pager_rect: pager(ps.inputs.paged, &inputs),
-        out_pager_rect: pager(ps.outputs.paged, &outputs),
         inputs,
         outputs,
         card,
@@ -207,8 +205,6 @@ fn shift_layout(layout: &mut DiagramLayout, scroll_y: f32) {
     layout.inputs_group = layout.inputs_group.translate(d);
     layout.tx_group = layout.tx_group.translate(d);
     layout.outputs_group = layout.outputs_group.translate(d);
-    layout.in_pager_rect = layout.in_pager_rect.map(|r| r.translate(d));
-    layout.out_pager_rect = layout.out_pager_rect.map(|r| r.translate(d));
     for item in layout.inputs.iter_mut().chain(&mut layout.outputs) {
         item.rect = item.rect.translate(d);
     }
