@@ -69,11 +69,12 @@ impl Connection {
 
     /// Send a single text message. The caller supplies the absolute deadline.
     pub fn send(&mut self, frame: &Text, deadline: Instant) -> Result<(), Error> {
-        if frame.len() > MAX_FRAME {
-            self.socket = None;
-            return Err(Error::TooLarge);
-        }
-        self.perform(deadline, |socket| socket.send_text(frame))
+        self.perform(deadline, |socket| {
+            if frame.len() > MAX_FRAME {
+                return Err(WsError::TooLarge);
+            }
+            socket.send_text(frame)
+        })
     }
 
     /// Read one text message, including any intervening control frames.
@@ -111,8 +112,9 @@ impl Connection {
         op: impl FnOnce(&mut WebSocket<Wire>) -> Result<T, WsError>,
     ) -> Result<T, Error> {
         let mut socket = self.socket.take().ok_or(Error::Closed)?;
-        remaining(deadline)?;
+        // Dropping TLS can write a close alert even on an early error.
         socket.get_ref().until(deadline);
+        remaining(deadline)?;
         let value = op(&mut socket)?;
         remaining(deadline)?;
         self.socket = Some(socket);

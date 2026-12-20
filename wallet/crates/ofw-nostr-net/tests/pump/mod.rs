@@ -164,3 +164,46 @@ fn a_ping_cannot_hold_a_queued_command() {
     worker.stop().unwrap();
     task.join().unwrap();
 }
+
+fn counting(
+    handler: impl FnOnce(&mut ServerTls) + Send + 'static,
+) -> (Worker, std::thread::JoinHandle<()>) {
+    let (ep, task) = serve(move |tls| {
+        upgrade(tls);
+        assert!(request(tls, 1).starts_with(br#"["COUNT","soon","#));
+        handler(tls);
+    });
+    let start = Instant::now();
+    let mut worker = Worker::start(ep, move || start.elapsed()).unwrap();
+    let link = connected(&mut worker);
+    let c = ChannelSecret::from_bytes(&[1; 16]).channel(Scope::Protocol);
+    let due = start.elapsed() + Duration::from_millis(300);
+    link.send(Client::Count("soon", Filter::new(&c)), due)
+        .unwrap();
+    (worker, task)
+}
+
+#[test]
+fn quiet_poll_expires_the_count_and_keeps_the_connection_usable() {
+    let (mut worker, task) = counting(|tls| {
+        assert_eq!(request(tls, 8), 1000u16.to_be_bytes());
+    });
+    assert!(matches!(next(&mut worker), Update::Expired(Timeout::Count(id)) if id=="soon"));
+    worker.stop().unwrap();
+    task.join().unwrap();
+}
+
+#[test]
+fn partial_frame_at_the_count_deadline_ends_the_connection() {
+    let (mut worker, task) = counting(|tls| {
+        tls.write_all(&[0x81]).unwrap();
+        let _ = tls.read_some(&mut [0]);
+    });
+    let start = Instant::now();
+    assert_eq!(
+        worker.recv_timeout(WAIT).err(),
+        Some(ofw_nostr_net::Error::TimedOut)
+    );
+    assert!(start.elapsed() < Duration::from_secs(1));
+    task.join().unwrap();
+}
