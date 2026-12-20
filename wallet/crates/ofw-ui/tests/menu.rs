@@ -232,7 +232,7 @@ fn menu_depth_limit_disables_eighth_submenu() {
     for d in (0..8).rev() {
         let sub = MenuEntry::Submenu {
             title: format!("L{d}"),
-            spec: nested,
+            spec: nested.with_submenu_id(d),
         };
         nested = MenuSpec { items: vec![sub] };
     }
@@ -252,7 +252,8 @@ fn named_submenu(id: u32, suffix: &str, title: &str) -> MenuEntry {
         title: title.into(),
         spec: MenuSpec {
             items: vec![menu_item(id, suffix, true)],
-        },
+        }
+        .with_submenu_id(id),
     }
 }
 

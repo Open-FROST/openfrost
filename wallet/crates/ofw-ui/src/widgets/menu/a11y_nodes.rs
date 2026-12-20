@@ -104,24 +104,12 @@ fn set_item_actions(node: &mut A11yNode, enabled: bool, toggle: bool, select: bo
     node.actions.select = select;
 }
 
-pub(super) fn entry_key_tag(entry: &MenuEntry, depth: usize) -> String {
+pub(super) fn entry_key_tag(entry: &MenuEntry) -> String {
     match entry {
         MenuEntry::Item { id, .. }
         | MenuEntry::CheckItem { id, .. }
         | MenuEntry::RadioItem { id, .. } => format!("cmd-{id}"),
-        // Command IDs are the persistent identifiers in MenuSpec. Preserve grouping
-        // but ignore presentation order, title changes, separators and enabled state.
-        MenuEntry::Submenu { spec, .. } if depth + 1 < super::actions::MAX_SUBMENU_DEPTH => {
-            let mut keys: Vec<_> = spec
-                .items
-                .iter()
-                .filter(|e| !matches!(e, MenuEntry::Separator))
-                .map(|e| entry_key_tag(e, depth + 1))
-                .collect();
-            keys.sort_unstable();
-            format!("sub({})", keys.join(","))
-        }
-        MenuEntry::Submenu { .. } => "depth-limit".to_string(),
+        MenuEntry::Submenu { spec, .. } => format!("sub-{}", spec.id),
         MenuEntry::Separator => "sep".to_string(),
     }
 }
