@@ -92,6 +92,7 @@ pub fn transaction_weight(
 
 // Sum output weights once. Subset search only changes the input count and change bit.
 pub(crate) struct Payments {
+    pub(crate) amount: u64,
     count: u64,
     outputs: u64,
 }
@@ -107,7 +108,11 @@ impl Payments {
                 .checked_add(output_weight(recipient.script)?)
                 .ok_or(Error::Overflow)?;
         }
-        Ok(Self { count, outputs })
+        Ok(Self {
+            amount,
+            count,
+            outputs,
+        })
     }
 
     pub(crate) fn weight(&self, inputs: u64, change: bool) -> Result<u64, Error> {

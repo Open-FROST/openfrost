@@ -6,6 +6,9 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+mod selection;
+pub use selection::{manual, Selection};
+
 mod weight;
 pub use weight::{
     output_weight, transaction_weight, FeeRate, KEY_PATH_INPUT_WEIGHT, P2TR_OUTPUT_WEIGHT,
@@ -70,6 +73,17 @@ pub struct Recipient {
 /// Reasons the wallet cannot construct a selection.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
+    /// At least one payment is required.
+    NoRecipients,
+    /// The same outpoint appears more than once in the supplied list.
+    Duplicate(OutPoint),
+    /// All frozen picks in the user's order, for a separate unfreeze action.
+    Frozen(Vec<OutPoint>),
+    /// Selected inputs cannot cover the recipients and the minimum transaction fee.
+    Insufficient {
+        /// Missing satoshis at the current input count, with a minimum of one input.
+        shortfall: u64,
+    },
     /// Zero or more than [`MAX_MONEY`] satoshis per 1,000 virtual bytes.
     InvalidFeeRate,
     /// A monetary value or total exceeds [`MAX_MONEY`].
@@ -81,6 +95,10 @@ pub enum Error {
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::NoRecipients => f.write_str("no recipients"),
+            Self::Duplicate(_) => f.write_str("duplicate outpoint"),
+            Self::Frozen(_) => f.write_str("unfreeze the selected frozen coins first"),
+            Self::Insufficient { shortfall } => write!(f, "missing {shortfall} satoshis"),
             Self::InvalidFeeRate => f.write_str("invalid fee rate"),
             Self::AmountOutOfRange => f.write_str("amount exceeds the money supply"),
             Self::Overflow => f.write_str("coin selection arithmetic overflow"),
