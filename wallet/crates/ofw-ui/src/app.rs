@@ -57,6 +57,7 @@ pub struct App {
     /// goes with `snapshot`, so the clipboard guard, the keyboard gate and accessibility actions
     /// read the same publish.
     build: BuildRecord,
+    speech: state::LiveSpeech,
     /// These records come from the last clean publish of the current root tree, so a composition
     /// cancel under a duplicate-id lock still finds its pre-lock owner widget.
     clean_records: Option<Records>,
@@ -99,6 +100,7 @@ impl App {
             snapshot,
             clean_records,
             retired_secure: BTreeSet::new(),
+            speech: state::LiveSpeech::new(&build.records),
             build,
             pointer_capture: None,
             held_buttons: Vec::new(),
@@ -117,7 +119,7 @@ impl App {
     /// `set_title` names the synthetic window root and publishes any semantic change. When the
     /// root widget publishes its own `Window` node, that node's name stands.
     pub fn set_title(&mut self, title: impl Into<String>) {
-        self.title = title.into();
+        self.title = crate::access_escape::a11y_label(&title.into(), DEFAULT_TITLE);
         self.publish_a11y(Vec::new(), false);
     }
 
@@ -276,10 +278,12 @@ impl App {
         if let Some(blocked) = check_a11y_gate(&self.snapshot, id, &action) {
             return (blocked, Vec::new());
         }
-        let origin = self
-            .snapshot
-            .node(id)
-            .map_or(Point::ZERO, |node| node.bounds.origin());
+        // The first published node may be an inset panel inside the widget.
+        let records = &self.build.records;
+        let origin = records
+            .publisher(id)
+            .and_then(|index| records.get(index))
+            .map_or(Point::ZERO, |record| record.origin);
         let result = self.run_a11y_action(id, origin, action.clone(), value);
         // Whatever the answer, the widget may have changed state or queued work, such as marking
         // itself invalid, so the call always drains and publishes.

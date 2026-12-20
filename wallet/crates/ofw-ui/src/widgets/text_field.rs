@@ -10,7 +10,7 @@ mod words;
 
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 
-use ofw_font::display_safe;
+use crate::access_escape::paint_label;
 
 use self::buffer::TextBuffer;
 use crate::access::{A11yAction, A11yBuilder, A11yResult, A11yValue, NodeId};
@@ -34,6 +34,7 @@ pub struct TextField {
     id: NodeId,
     name: String,
     placeholder: String,
+    hint: String,
     buf: TextBuffer,
     preferred_width: Option<f32>,
     fill_width: bool,
@@ -58,6 +59,7 @@ impl TextField {
             id: NodeId::next(),
             name: FALLBACK_NAME.to_string(),
             placeholder: String::new(),
+            hint: String::new(),
             buf: TextBuffer::new(),
             preferred_width: Some(DEFAULT_WIDTH),
             fill_width: false,
@@ -84,18 +86,15 @@ impl TextField {
 
     /// `with_name` sets the sanitized accessible name, using `"Text field"` when blank.
     pub fn with_name(mut self, name: impl Into<String>) -> TextField {
-        let safe = display_safe(&name.into(), MAX_META_CHARS);
-        self.name = if safe.trim().is_empty() {
-            FALLBACK_NAME.to_string()
-        } else {
-            safe
-        };
+        self.name = crate::access_escape::a11y_label(&name.into(), FALLBACK_NAME);
         self
     }
 
     /// `placeholder` sets the muted hint shown when the field is empty.
     pub fn placeholder(mut self, text: impl Into<String>) -> TextField {
-        self.placeholder = display_safe(&text.into(), MAX_META_CHARS);
+        let raw = text.into();
+        self.placeholder = paint_label(&raw, MAX_META_CHARS);
+        self.hint = crate::access_escape::a11y_name("", &raw, MAX_META_CHARS);
         self
     }
 

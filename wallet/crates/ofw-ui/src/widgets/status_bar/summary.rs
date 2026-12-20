@@ -2,37 +2,58 @@
 
 use std::collections::BTreeSet;
 
-use ofw_font::display_safe;
+use crate::access_escape::paint_label;
 
 use super::{BackendStatus, SignerStatusDot, StatusBar, MAX_TEXT_CHARS};
 use crate::access::{A11yKey, A11yValue, NodeId};
-use crate::widgets::join_bounded_name;
 use crate::widgets::sats::format_grouped_u64;
+use crate::widgets::signer_name;
+
+pub(super) fn block_progress(current: u64, target: u64) -> String {
+    let current = format_grouped_u64(current);
+    let target = format_grouped_u64(target);
+    format!("Block {current} of {target}")
+}
+
+impl BackendStatus {
+    pub(super) fn progress(&self) -> Option<(u64, u64)> {
+        match self {
+            Self::Syncing {
+                current_height,
+                target_height,
+                ..
+            } => Some((*current_height, *target_height)),
+            _ => None,
+        }
+    }
+}
 
 impl StatusBar {
     /// `backend_parts` splits the backend summary into the sanitized backend name and the state
     /// that follows it, such as `connected, block 890,000`. The painter keeps the state's first
     /// word beside the name, so the name gives way first when room runs out.
     pub(super) fn backend_parts(&self) -> (String, String) {
+        self.format_backend(|s| paint_label(s, MAX_TEXT_CHARS))
+    }
+
+    fn format_backend(&self, render: impl Fn(&str) -> String) -> (String, String) {
+        let backend = |name: &str| render(&folded_backend(name));
         match &self.backend {
             BackendStatus::Connected { name, block_height } => {
                 let h = format_grouped_u64(*block_height);
-                (safe_or(name, "Backend"), format!("connected, block {h}"))
+                (backend(name), format!("connected, block {h}"))
             }
             BackendStatus::Syncing {
                 name,
                 current_height,
                 target_height,
             } => {
-                let (c, t) = (
-                    format_grouped_u64(*current_height),
-                    format_grouped_u64(*target_height),
-                );
-                (safe_or(name, "Backend"), format!("syncing {c} of {t}"))
+                let progress = block_progress(*current_height, *target_height);
+                (backend(name), format!("syncing. {progress}"))
             }
-            BackendStatus::Offline { name } => (safe_or(name, "Backend"), "offline".into()),
+            BackendStatus::Offline { name } => (backend(name), "offline".into()),
             BackendStatus::Failed { name, recovery } => {
-                (safe_or(name, "Backend"), failed_state(recovery))
+                (backend(name), failed_state(&render(recovery)))
             }
         }
     }
@@ -40,7 +61,7 @@ impl StatusBar {
     /// `backend_summary` returns the full summary text and the accessible value, which carries
     /// the block height while connected or syncing.
     pub(super) fn backend_summary(&self) -> (String, A11yValue) {
-        let (name, state) = self.backend_parts();
+        let (name, state) = self.format_backend(|s| crate::access_escape::a11y_label(s, ""));
         let text = format!("{name} {state}");
         let height = match &self.backend {
             BackendStatus::Connected { block_height, .. } => Some(*block_height),
@@ -72,28 +93,37 @@ pub(super) fn unique_slots(signers: Vec<SignerStatusDot>) -> Vec<SignerStatusDot
 }
 
 pub(super) fn signer_a11y_name(dot: &SignerStatusDot) -> String {
-    let safe = display_safe(&dot.name, MAX_TEXT_CHARS);
-    if safe.trim().is_empty() {
-        format!("Signer {}", dot.slot)
-    } else {
-        join_bounded_name(&format!("Signer {}, ", dot.slot), &safe, MAX_TEXT_CHARS)
-    }
+    signer_name(dot.slot, &dot.name)
 }
 
-/// `safe_or` sanitizes a backend name and folds each run of whitespace into one space, so the
-/// painted name and the spoken name match the measured text.
-fn safe_or(raw: &str, fallback: &str) -> String {
-    let safe = display_safe(raw, MAX_TEXT_CHARS);
-    let folded = safe.split_whitespace().collect::<Vec<_>>().join(" ");
+/// Fold before either cap. One extra character lets each renderer detect overflow.
+fn folded_backend(raw: &str) -> String {
+    let mut space = false;
+    let mut folded = String::new();
+    let mut count = 0;
+    for c in raw.chars() {
+        if crate::access_escape::label_space(c) {
+            space = !folded.is_empty();
+            continue;
+        }
+        if space {
+            folded.push(' ');
+            count += 1;
+            space = false;
+        }
+        folded.push(c);
+        count += 1;
+        if count > MAX_TEXT_CHARS {
+            break;
+        }
+    }
     if folded.is_empty() {
-        fallback.to_string()
-    } else {
-        folded
+        folded.push_str("Backend");
     }
+    folded
 }
 
-fn failed_state(recovery: &str) -> String {
-    let r = display_safe(recovery, MAX_TEXT_CHARS);
+fn failed_state(r: &str) -> String {
     if r.trim().is_empty() {
         "failed".to_string()
     } else {

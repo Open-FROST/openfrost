@@ -112,7 +112,9 @@ and the tree schema.
 - **2, watch-only.** Phase 2 shows real signet data from Bitcoin Core or Electrum, with the
   wallet's storage key in the keychain.
 - **3, signers.** Phase 3 connects Frostsnap devices over USB and phone signers by QR, with
-  keygen, the Signers view and a restore from devices.
+  keygen, the Signers view and a restore from devices. [`ofw-serial`](modules/ofw-serial.md)
+  finds USB serial ports, filters candidates by Frostsnap's USB ids and carries bytes on macOS
+  and Linux. The wallet still needs Frostsnap framing and the signer protocol.
 - **4, send.** Phase 4 builds, signs and broadcasts transactions, with coin control, PSBTs,
   labels, RBF and CPFP. [`ofw-select`](modules/ofw-select.md) handles manual and automatic coin
   selection, send max and change for Taproot key-path spends. The send view and wallet engine
@@ -125,9 +127,10 @@ and the tree schema.
 - **6, Linux.** Phase 6 brings the wallet to Linux.
 - **7, sign-off.** Phase 7 signs off accessibility with VoiceOver and Orca, and adds dark mode,
   search and CSV export. Windows support comes after phase 7.
-- **Storage follow-ups.** `ofw-keyslot` gains the native keychain factor, `0x06` in design 24. The
-  desktop wallet then stops keeping its keychain secret as a password slot's password. Probe can
-  then tell a fallback password apart again (ADR 49).
+- **Storage follow-ups.** `ofw-keyslot` supports design 24's native keychain factor (`0x06`).
+  The desktop wallet still needs OS adapters, recovery and erase for native items, and a switch
+  from password slots to the native factor. Probe can then distinguish a fallback password again
+  (ADR 49).
 
 ## Limitations
 

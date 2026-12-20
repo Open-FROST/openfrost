@@ -214,15 +214,27 @@ places each widget of the tree, and `access_builder_finish.rs` puts back what `a
 node when the build ends. `access_reach.rs` plans the seal.
 `access_id_alias.rs` resolves an id a widget holds to the id its node carries now.
 `access_diff_equal.rs` tells whether a snapshot changed, its lock included.
-`access_escape.rs` escapes untrusted labels for accessible names. Paint shows each character it
-can't show faithfully as `◊`. `a11y_name` gives each such character its own token instead, such as
+`access_escape.rs` escapes untrusted labels for accessible names, values and descriptions. Paint
+shows each character it cannot show faithfully as `◊`. `a11y_name` gives it a token such as
 `[U+202E RLO]` or `[LF]`. A literal `[` becomes `[U+005B]`, so each `[` in a name starts a token the
-escaper made and no label text can pass for one. `a11y_name` applies the length cap after escaping
+escaper made and no label text can pass for one. `a11y_name` writes directly into one result string. It applies the cap after escaping
 and cuts only between whole tokens, ending a cut label with the token
 `[label truncated, full sanitized label available]`, which no label can spell. The whole name holds
 the cap, also when the prefix leaves no room for the notice: the prefix is cut too, and a cap
 shorter than the notice cuts without one. The trusted prefix holds no `[`, which a debug assertion
 checks, because the label could close it into a token the name never held.
+
+Paint and speech test blank labels before truncation. A run of spaces of any length takes
+the empty fallback. Controls and line separators still have a visible replacement. A blank
+table status leaves the data rows available. A row or column with a semantic role that
+requires a name uses the role name when its supplied label is blank.
+
+Built-in widget names, field hints, status and recovery text, labels, dialog descriptions,
+menu shortcuts and table cells use this rule. Names, backend fields, wallet labels, sighash
+types and warnings each get up to 160 scalars. Live warning details get 80. A column width
+prompt allows 120 for the column name and a dialog description allows 512. Editable text and
+read-only transaction identifiers keep one display scalar per source scalar in both the value
+and `TextInfo`, so selections and character bounds keep their offsets.
 
 - **Identifiers.** `NodeIdMap::id_for_key` maps persistent `A11yKey` widget and model keys onto
   stable `NodeId` values starting at `1`. Kinds and names that start with `ofw-ui:` belong to the
@@ -488,7 +500,7 @@ scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
 implement the basic controls alongside `widgets/table.rs`.
 
 - **Label.** `Label` paints one line of `display_safe` text ellipsized to its laid-out width. It
-  publishes `Role::Text` with the complete sanitized string in `A11yValue::Text`, up to 65,536
+  publishes `Role::Text` with the escaped string in `A11yValue::Text`, up to 65,536
   scalars. Setting `decorative(true)` omits the accessibility node.
 - **Button.** `Button` paints normal, primary, pressed and disabled styles meeting WCAG 2.2 AA
   contrast rules, with a 32-point default height. Left click with pointer capture, focused `Enter`
@@ -515,7 +527,8 @@ implement the basic controls alongside `widgets/table.rs`.
   mode draws one uncached glyph outline at a time through `PaintCx::draw_glyph` without `draw_text`.
   Its accessibility node sets `Role::SecureTextField`, omits `value` and `text` and reports only the
   character count in `description`. The node exposes the `read_back` custom action for polite count
-  announcements.
+  announcements. Speech escapes the original field name within 80 scalars. Only the count
+  comes from the secure buffer.
 
 `widgets/table.rs` and its private submodules (`model.rs`, `width.rs`, `selection.rs`,
 `selection_range.rs`, `selection_scan.rs`, `scroll.rs`, `paint.rs`, `paint_marks.rs`, `input.rs`,
@@ -543,7 +556,11 @@ implement the basic controls alongside `widgets/table.rs`.
   range once. `Cmd+A` costs O(rows) once per user action, and a revision change with more than 64
   selected keys costs one model scan. Models hold finite in-memory collections bounded by the
   wallet's parser limits. A `usize::MAX`-row model is supported for scrolling and painting only.
-- **Layout and painting.** `Table` paints a sticky header row with a sort arrow and only the body
+- **Layout and painting.** A table fills its available height even at 8,192 points and above.
+  A dialog sheet uses a separate `LayoutCx` for its scrollable content. Inside that context a
+  table requests its header and one to twelve rows. Side rails and menu layers use the same
+  context to choose their height. A tall window alone never requests dialog sizing.
+  `Table` paints a sticky header row with a sort arrow and only the body
   rows inside the viewport clip. Header titles, cells and status text pass through `display_safe`
   and `ellipsize` inside device-pixel clips, with a 512-character paint cap. Scroll position stays
   exact as a row index plus an `f64` sub-row offset, so million-row tables avoid rounding rows
@@ -600,8 +617,9 @@ implement the basic controls alongside `widgets/table.rs`.
   uses that row while the key still matches, and otherwise falls back to `row_for_key`. Header,
   status and row keys are model keys built from the table id, and their kinds start with `ofw-ui:`.
   The released-record cap covers tables rebuilt with new ids. Data rows avoid cell-joined names.
-  Visible rows and the active row carry full `display_safe` cell values capped at 64 KiB bytes with
-  no spare capacity, off-screen selected proxy rows carry the painted form capped at 512 characters
+  Visible rows and the active row carry escaped cell values capped at 64 KiB with
+  no spare capacity. An ellipsis replaces overflow after the last whole token that fits.
+  Off-screen selected proxy rows carry escaped values capped at 512 characters
   and unselected off-screen margin rows stay leaf proxies. Sanitized cell values cache by row index,
   row key, column and detail level for the current revision, so duplicate keys never share text and
   an unchanged publish skips re-sanitizing cells. `Table::status` or `"No rows"` for an empty model
@@ -627,10 +645,11 @@ chrome widgets.
 - **Satoshi formatting.** `widgets/sats.rs` formats Bitcoin amounts with exact integer math.
   `format_btc_sats` formats any `u64` satoshi count without floats. `checked_sum_sats` and
   `sats_a11y_value` enforce the `MAX_BTC_SATS` (`2_100_000_000_000_000`) supply cap.
-  `sats_a11y_value` maps missing or over-cap amounts to `A11yValue::unknown_int()`.
+  `sats_a11y_value` keeps missing amounts unknown. Above the cap, the header and transaction
+  boxes display and speak `Amount invalid`. The integer carries no number.
   `format_fee_rate_tenths` computes BIP-141 `sat/vB` tenths using `weight_wu.div_ceil(4)`.
 - **Live speech queue.** `LiveQueue` holds up to `MAX_QUEUED_SPEECH` (16) wallet announcements and
-  sanitizes every dynamic argument with `sanitize_live_arg`. A signer template names the signer by
+  escapes warning details with `sanitize_live_arg`. A signer template names the signer by
   its slot and fixed state wording only. `WalletSpeech` carries no nickname, because a nickname can
   come from another wallet's card and read like state, so it stays in the tile's own name. Repeated
   waiting, connection and signed updates coalesce per signer slot. A signed update removes any
@@ -643,7 +662,11 @@ chrome widgets.
   with `RailItem` buttons and `active_descendant`. `Tab` crosses the rail in one stop, and arrow
   keys move across enabled items and scroll the active item into view. `Enter`, `Space` or clicks
   invoke `on_select(&SideRail, usize, &mut EventCx)` for enabled items only. Disabled items never
-  become current. The rail keeps `FocusRingStyle::OnRail` rings inside its navy bounds.
+  become current. Accessibility actions use the publisher's placement origin.
+  A popup panel's inset does not shift its callbacks. In a dialog the 480-point limit
+  applies to each popup panel's height. Its anchor can use the full layer height.
+  A menu opened from an item uses the rail's coordinates on both a press and a click.
+  The rail keeps `FocusRingStyle::OnRail` rings inside its navy bounds.
 - **Whole amounts.** `widgets/whole.rs` holds the rule that the chrome draws an amount whole or
   not at all, because a split or cut amount reads as another value. `amount_lines` wraps amount
   text only at spaces. When one word is wider than a line, the note `Widen to show amount`
@@ -659,10 +682,16 @@ chrome widgets.
   triangle and border.
 - **StatusBar.** `widgets/status_bar.rs` implements a polite `Role::StatusBar` live region on light
   surface tokens. It publishes representable counts as `A11yValue::Int` and falls back to
-  `A11yValue::Text` above `i64::MAX`. A slot names one signer, so only the first entry of each
-  slot shows, and its presence group keys on the slot alone and keeps its node across removal and
-  reorder. Presence groups use distinct shapes and words and names capped at 160 scalars. Backend
-  names fold runs of whitespace, and the bar paints exactly the lines it measured. Long backend
+  `A11yValue::Text` above `i64::MAX`. The sync value and polite announcement both include the
+  unit, as in `Block 812,400 of 870,000`. The first snapshot establishes the baseline. The app
+  compares heights on the final publish and sends the latest change once to each channel.
+  A covered status bar updates its baseline silently. Dismissing a modal never replays its
+  progress. A publish without an effect drain keeps the latest visible change until the
+  next drain. Covering the bar or leaving sync drops pending progress.
+  A slot names one signer. Only its first entry shows. Its presence group keeps its node when
+  other slots move or disappear.
+  Presence groups use distinct shapes and words and names capped at 160 scalars. Backend
+  names fold spaces before the length cap. The bar paints the lines it measured. Long backend
   summaries wrap across lines for every backend state. When the bar is too short for every line, the
   name is ellipsized so the whole state, such as `connected, block 890,000`, stays on the first line
   when it fits there, and its first word does otherwise. A state that fits the line only by itself
@@ -677,22 +706,28 @@ chrome widgets.
   whole drops focus and actions, because a control cut by the tile's edge would take presses while
   partly out of sight. The check box accepts `A11yAction::Toggle` and `A11yAction::Press` and passes
   the entered caller into `on_toggle`. The check box alone holds the selection, so `info()` and
-  `is_selected()` agree at once, also in a parent's layout before the tile lays out. The group and
-  check box names give each character the title paints as `◊` its own token, such as `[U+202E RLO]`,
-  through `a11y_name`. They hold at most 160 scalars after escaping. The `Show QR` button paints its
-  label, so its name keeps `◊`. Focus movement never toggles selection, and `Signed` help text
-  states that the signer screen remains authoritative. `standard_assurance_warning` deduplicates
-  selected signer slots and warns when at least two distinct selected slots use
-  `Assurance::Standard`.
+  `is_selected()` agree at once, also in a parent's layout before the tile lays out. The `Show QR`
+  button uses just the signer slot in both paint and speech. The check box says
+  `Select Signer N`. The group names the slot and escapes the nickname within 160 scalars,
+  including the prefix. The metadata leaf escapes the manufacturer and device id separately
+  so a long manufacturer cannot hide the id or assurance.
+  The error description escapes the recovery text. Focus movement never toggles selection.
+  `Signed` help text states that the signer screen remains authoritative.
+  `standard_assurance_warning` deduplicates selected signer slots and warns when at least two
+  distinct selected slots use `Assurance::Standard`.
 - **TxDiagram.** `widgets/tx_diagram.rs` paints a three-column flow diagram with quadratic
   connectors. It switches to a vertical linear layout below `520 * text_scale` logical points or
   whenever exact monetary amounts or fee lines would truncate. Box amounts, the fee and the fee rate
   follow the whole-amount rule. Tall diagrams scroll vertically by wheel, keyboard and
   `A11yAction::ScrollTo`. The transaction card paints its warnings below the fee and metadata lines.
+  On a model change the diagram matches warnings by their complete source and occurrence.
+  It retains a small ID for each warning. A warning cut to 160 scalars for speech also has
+  read-only text for navigation up to 65,536 escaped scalars.
   Input boxes keep outpoints visible alongside separate wallet labels. Output boxes middle-ellipsize
   long addresses or raw scripts and mark inferred change as `Believed change`. `compute_fee`
   enforces order-independent precedence where invalid sums override missing inputs, then returns
-  `TxFee::Unknown` when inputs are empty or missing. One page model in `tx_diagram/pages.rs` drives
+  `TxFee::Unknown` when inputs are empty or missing. Both fee nodes give the painted reason
+  for an invalid fee in the value itself. One page model in `tx_diagram/pages.rs` drives
   paint, the pointer pagers and `Linear details`. A list that fits shows on every page, and each
   entry of a list that pages shows on exactly one page. A side with more than
   `MAX_VISUAL_FLOW_NODES` (32) entries shows 31 a page and a pager box that names its run and the
@@ -716,17 +751,29 @@ chrome widgets.
   identifiers: an input's `Outpoint` and `Address or script`, and an output's `Address` and
   `Script`. Each identifier is a read-only `Text` node with `TextInfo`, so a screen reader moves
   through it by character and by word. It takes no caret or selection move. A blank one gets no
-  node. `BoxRows` in `tx_diagram/paint_text.rs` places a box's lines for paint and for these nodes
-  alike. The amount node takes the amount's rows. The identifier the box paints takes its primary
-  line, and one it does not paint takes an empty rect at the line's start, so a pointer hit over
-  painted text finds what is painted there. An identifier of up to 65,536 characters is one node. A
-  longer one splits into parts of 65,536 characters, such as `Script, part 1 of 2`, so a hex script
-  splits between bytes. An identifier takes at most four parts, 131,072 bytes of script, more than
+  node. Paint and speech skip leading spaces before any length cap. Line breaks and other
+  visible replacements stay in place, as do spaces inside the identifier. `BoxRows` in
+  `tx_diagram/paint_text.rs` places the lines for paint and nodes alike. The amount node takes
+  the amount's rows. The painted identifier takes the primary line. When no source glyph fits,
+  the node has an empty rectangle and no character rectangles. Continuations and identifiers
+  without a painted line also have no hit area.
+  `SideBox` keeps the fitted line and each glyph's source index. The fitter doubles its search
+  size until overflow and bisects the remaining range. Both cuts keep zero-advance marks with
+  their bases. In a read-only identifier a painted mark shares its base's rectangle, so a
+  visible range includes a trailing accent. The suffix keeps its original offsets. Snapshot validation requires a nonempty
+  `TextInfo.char_bounds` to cover every scalar in the published part. Characters hidden by an
+  ellipsis have empty rectangles. Even an outpoint painted with a 160-character limit can need
+  65,536 rectangles (1 MiB) if its first published part fills the text limit.
+  An identifier of up to 65,536 characters is one node. A
+  longer one splits into parts of up to 65,536 characters, such as `Script, part 1 of 2`.
+  Paint and part boundaries move back when a cut would separate a mark from its base.
+  A hex script splits between bytes. An identifier takes at most four parts, 131,072 bytes of script, more than
   the 100,000-byte data-carrier outputs Bitcoin Core 30 relays. Past that, its last part says how
-  many bytes it leaves out, such as `Script, part 4 of 4, 3 more bytes not shown`. No standard
-  transaction carries an output script over 100,000 bytes, as `MAX_STANDARD_TX_WEIGHT` is 400,000
-  weight units, so a larger script belongs to a refusal in the signing flow, not to more nodes. An
-  entry holds at most nine nodes. Detail nodes carry input sighash types and collision-free keys.
+  many bytes it leaves out for a script. The mixed input field counts characters because it
+  has no encoding tag. An output script can say `Script, part 4 of 4, 3 more bytes not shown`.
+  No standard transaction carries an output script over 100,000 bytes, as `MAX_STANDARD_TX_WEIGHT`
+  is 400,000 weight units. The signing flow must refuse a larger script. An entry holds at most
+  nine nodes. Detail nodes carry input sighash types and collision-free keys.
   `set_model` drops the layout cut for the old model. Paint and `Linear details` show no entries of
   a page cut for a list of another length, so a model replaced while the diagram has no room, as in
   a dialog with no space, waits for the next layout.
@@ -761,6 +808,10 @@ chrome widgets.
   errors through `described_by`, wraps narrow layouts and passes the entered caller into callbacks.
 - **Menu and MenuLayer.** `widgets/menu.rs` implements a keyboard and pointer `Role::Menu` with
   check items, radio items, separators and submenus. It supports shortcut labels and matching.
+  Submenu keys use the sorted command IDs within each group, down to the menu depth limit.
+  Renaming or reordering an opener keeps its identity. Changing its command set replaces it.
+  Identical command trees use occurrence order because the menu has no other identifier.
+  A panel and its children refer to the opener by ID to keep the keys small.
   `Escape` and the unmodified arrow, `Home`, `End`, `Enter` and `Space` keys stay with the menu,
   so an entry bound to one of them neither runs on it nor advertises it. `Tab` and `Shift+Tab` stay
   with focus traversal in a standalone menu and a popup alike, so an entry shortcut never traps
@@ -953,6 +1004,8 @@ chrome widgets.
   window loses focus or when a resize drops its widget. Cursor resets follow `set_focus`, a release
   outside a capturing widget, a hover exit onto a sibling and panic recovery. A reset raised during
   an event wins over the cursor a widget chose in it.
+- `tests/tall_viewport.rs` compares window and dialog sizing and checks a menu anchor in a tall
+  window. It exercises table and rail heights on both sides of 8,192 points and at the boundary.
 - `tests/table.rs`, `tests/table_selection.rs`, `tests/table_revision.rs`, `tests/table_visual.rs`,
   `tests/table_focus.rs`, `tests/table_resize.rs`, `tests/table_resize_bounds.rs` and
   `tests/table_resize_requests.rs` cover 10,000-row virtualization, hostile text isolation,
@@ -974,8 +1027,11 @@ chrome widgets.
   canonical accessibility tree fixture in `tests/trees/basic_widgets.json`.
 - `tests/side_rail.rs`, `tests/header_and_status.rs`, `tests/signer_tile.rs`, `tests/tx_diagram.rs`,
   `tests/dialog.rs` and `tests/menu.rs` cover the composite chrome widgets.
+  `tests/chrome_escape.rs` checks escaped names, device metadata, recovery text and live argument
+  limits. It compares painted frames with the same labels written with literal lozenges.
   `tests/signer_tile_names.rs` checks that a tile rebuilt on the same ids with a nickname that
-  spells a token or the truncation notice announces its new names. `tests/chrome_callbacks.rs`,
+  spells a token or the truncation notice announces its new group name. The selection control
+  keeps its slot name. `tests/chrome_callbacks.rs`,
   `tests/dialog_regressions.rs`, `tests/dialog_focus_regressions.rs`,
   `tests/column_width_regressions.rs`, `tests/menu_regressions.rs`, `tests/menu_submenu_hit.rs`,
   `tests/menu_layer_regressions.rs`, `tests/menu_command_paths.rs`, `tests/menu_reserved_keys.rs`,

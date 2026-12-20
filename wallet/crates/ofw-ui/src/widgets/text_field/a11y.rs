@@ -2,12 +2,12 @@
 
 use std::sync::OnceLock;
 
-use super::paint::measure_cells;
 use super::{TextField, PAD_X};
 use crate::access::{
     A11yAction, A11yBuilder, A11yNode, A11yResult, A11yValue, NodeId, Role, States,
     TextAttributeRun, TextInfo,
 };
+use crate::fonts::measure_cells;
 use crate::geometry::Rect;
 use crate::render::Fonts;
 use crate::theme::TextStyle;
@@ -20,8 +20,8 @@ impl TextField {
         let bounds = builder.bounds(self.size);
         let safe = self.buf.safe_display();
         let mut node = A11yNode::new(self.id, Role::TextField, &self.name, bounds);
-        if !self.placeholder.is_empty() {
-            node.description = Some(self.placeholder.clone());
+        if !self.hint.is_empty() {
+            node.description = Some(self.hint.clone());
         }
         node.value = Some(A11yValue::Text(safe.clone()));
         if let Some(desc_id) = self.described_by {

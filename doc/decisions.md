@@ -569,17 +569,13 @@ Desktop storage re-keys only on an explicit change, such as a password replaceme
 monthly re-key stays on the phone.
 
 Probe checks each item by name and reads no secret. It reports the fallback password as unknown
-unless every password slot has its keychain item. A native keychain factor in `ofw-keyslot` would
-remove that doubt, and the roadmap lists the factor as later work. Every listing of a keychain
-service returns at most 4,096 accounts. Above that cap, open's sweep reports the failure, and erase
-stops with its record kept.
+unless every password slot has its keychain item. `ofw-keyslot` now supports a native keychain
+factor. Probe can distinguish the two kinds once the wallet switches to that factor. Every
+listing of a keychain service returns at most 4,096 accounts. Above that cap, open's sweep
+reports the failure, and erase stops with its record kept.
 
 Storage names each random draw in a registry, `StorageDraw`, like the registry in `ofw-keyslot`.
 Tests trace the draws, so a new draw can't appear without a name.
-
-Design 24 still describes the older keychain schema. A proposed amendment brings design 24's names,
-cleanup and erase rules to this schema. Dan reviews the amendment and commits the amendment in the
-studio repository, because the phone-signer machine shares that design.
 
 A moved folder's staging item survives an erase of the moved folder. The item opens the store
 only from its old path.

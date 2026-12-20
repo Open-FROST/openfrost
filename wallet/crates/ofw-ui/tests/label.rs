@@ -154,8 +154,9 @@ fn label_sanitizes_hostile_bidi_and_keeps_full_a11y_value_when_ellipsized() {
     let node = snap.node(id).expect("label node present");
     assert_eq!(node.role, Role::Text);
     assert!(node.name.is_empty());
-    let expected = ofw_font::display_safe(raw, 65_536);
-    assert!(expected.contains('◊'));
+    let expected = raw
+        .replace('\u{202E}', "[U+202E RLO]")
+        .replace('\n', "[LF]");
     assert!(!expected.contains('\u{202E}'));
     assert!(!expected.contains('\n'));
     assert_eq!(node.value, Some(A11yValue::Text(expected)));

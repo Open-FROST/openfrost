@@ -230,7 +230,7 @@ impl App {
         change: Change,
     ) -> bool {
         let prev = change.prev_focus.unwrap_or_else(|| self.focus.current());
-        let explicit = crate::app_queues::clean_explicit_events(change.explicit, &self.id_map);
+        let mut explicit = crate::app_queues::clean_explicit_events(change.explicit, &self.id_map);
         let (focus_changed, dlg_reset) =
             self.apply_focus_step(&next, order, change.focus_request, change.fallback_focus);
         let moved =
@@ -240,6 +240,7 @@ impl App {
         }
         apply_focus_to_snapshot(&mut next, self.focus.current());
         self.count_secure_turn(&next);
+        self.collect_live_speech(&next, &mut explicit);
         let diff = diff_snapshots(&self.snapshot, &next, explicit, change.ime_commit);
         let tree_changed = diff.changed;
         if tree_changed {

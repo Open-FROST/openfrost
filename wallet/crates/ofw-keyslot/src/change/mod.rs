@@ -47,7 +47,7 @@ mod tests_step7;
 mod tests_unreadable;
 mod types;
 
-pub use error::{ChangeCause, ChangeError, CleanupIssue, SlotConfigError};
+pub use error::{ChangeCause, ChangeError, CleanupIssue, KeychainPendingCause, SlotConfigError};
 pub use types::{NewFactor, NewSlot, Rekey};
 
 use enroll::validate_new_slot;
@@ -73,7 +73,8 @@ impl Store {
     ///
     /// [`ChangeError::Damaged`] and [`ChangeError::Cleanup`] come after the commit, so the new
     /// store exists on disk although no handle returns. After [`ChangeError::Uncertain`] it may
-    /// exist. The caller then runs [`crate::start`], opens the store with [`Store::open`] when a
+    /// exist. [`ChangeError::KeychainPending`] names a new item left after a guard refusal
+    /// or an uncertain commit. The caller then runs [`crate::start`], opens the store with [`Store::open`] when a
     /// keyring exists, and creates again only on an empty root, because a second `create` refuses
     /// with [`ChangeError::StoreExists`].
     pub fn create(
@@ -84,15 +85,16 @@ impl Store {
     ) -> Result<Store, ChangeError> {
         validate_new_slot(platform, first).map_err(ChangeError::InvalidSlot)?;
         require_empty_root(env)?;
-        let mut created = Created::default();
-        let staged = stage_create(env, rng, platform, first, &mut created);
-        let (bytes, parsed, slot_set, mk, state_key) =
-            fail_rolling_back(env, None, &mut created, staged)?;
-        if let Err(err) = check_create_floor(env, platform, parsed.header().store_id) {
-            created.rollback(env, None)?;
-            return Err(err);
-        }
-        commit_bytes(env, &bytes, None, &mut created)?;
+        let (_, parsed, slot_set, mk, state_key) = Created::run(env, None, |env, _, created| {
+            let staged = stage_create(env, rng, platform, first, created);
+            let candidate = fail_rolling_back(env, None, created, staged)?;
+            if let Err(err) = check_create_floor(env, platform, candidate.1.header().store_id) {
+                created.rollback(env, None, Some(err.creation_cause()))?;
+                return Err(err.into());
+            }
+            commit_bytes(env, &candidate.0, None, created)?;
+            Ok(candidate)
+        })?;
         let session = Store::begin_session(env);
         env.states
             .adopt(INITIAL_GENERATION, &state_key)
@@ -120,12 +122,18 @@ impl Store {
         let next_gen = self.next_generation()?;
         validate_new_slot(self.platform(), slot).map_err(ChangeError::InvalidSlot)?;
         self.require_on_disk(env)?;
-        let mut created = Created::default();
-        let staged = stage_add(self, env, rng, next_gen, slot, &mut created);
-        let (bytes, parsed, slot_set, new_id) = self.finish_stage(env, &mut created, staged)?;
-        self.commit_or_lock(env, &bytes, &mut created)?;
+        let (_, parsed, slot_set, new_id) = self.stage_and_commit(
+            env,
+            |store, env, created| stage_add(store, env, rng, next_gen, slot, created),
+            |candidate| &candidate.0,
+        )?;
         self.replace_state(parsed, slot_set, None);
-        self.finish_step_seven_or_lock(env, false)?;
+        if let Err(err) =
+            finish_floor_only_step_seven(env, self.platform(), self.store_id(), self.generation())
+        {
+            self.lock();
+            return Err(err);
+        }
         Ok(new_id)
     }
 
@@ -133,6 +141,8 @@ impl Store {
     ///
     /// Callers must populate `passed_check` only with slots whose hardware keys passed the app's
     /// start-up check, because this crate has no way to verify the start-up check.
+    /// Removing a native factor requires a keychain adapter. Retain the old public names for
+    /// recovery. Deletion takes away that factor from every copy sharing the item.
     pub fn remove(
         &mut self,
         env: &mut Env<'_>,
@@ -161,6 +171,7 @@ impl Store {
     }
 
     /// Replaces `old` with `new` in one atomic re-key commit with enrollment's round trip.
+    /// A native factor in `old` has the same adapter and recovery requirements as [`Store::remove`].
     pub fn replace(
         &mut self,
         env: &mut Env<'_>,
@@ -195,70 +206,46 @@ impl Store {
             .map(|_| ())
     }
 
-    fn finish_stage<T>(
+    fn stage_and_commit<T>(
         &mut self,
         env: &mut Env<'_>,
-        created: &mut Created,
-        res: Result<T, StageError>,
+        stage: impl FnOnce(&Store, &mut Env<'_>, &mut Created) -> Result<T, StageError>,
+        bytes: impl FnOnce(&T) -> &[u8],
     ) -> Result<T, ChangeError> {
-        let out = fail_rolling_back(env, Some(&*self), created, res);
-        if let Err(ref err) = out {
-            // Staging can't return Uncertain today. The arm stays so that any later path that
-            // returns it still locks.
+        Created::run(env, Some(self), |env, owner, created| {
+            let store = owner.expect("an existing store owns this change");
+            let staged = stage(store, env, created);
+            let result =
+                fail_rolling_back(env, Some(store), created, staged).and_then(|candidate| {
+                    store.require_floor_current(env)?;
+                    commit_bytes(env, bytes(&candidate), Some(store), created)?;
+                    Ok(candidate)
+                });
             if matches!(
-                err,
-                ChangeError::StaleStore
-                    | ChangeError::BelowFloor
-                    | ChangeError::FloorUnreadable(_)
-                    | ChangeError::KeyringUnreadable(_)
-                    | ChangeError::Uncertain(_)
-            ) {
-                self.lock();
-            }
-        }
-        out
-    }
-
-    fn commit_or_lock(
-        &mut self,
-        env: &mut Env<'_>,
-        bytes: &[u8],
-        created: &mut Created,
-    ) -> Result<(), ChangeError> {
-        // A floor above g means a newer keyring exists and may own state-<g+1>, so floor refusals
-        // lock and delete nothing.
-        self.require_floor_current(env)?;
-        if let Err(err) = commit_bytes(env, bytes, Some(&*self), created) {
-            if matches!(
-                err,
-                ChangeError::Uncertain(_)
+                result,
+                Err(ChangeError::Uncertain(_)
                     | ChangeError::StaleStore
                     | ChangeError::BelowFloor
                     | ChangeError::FloorUnreadable(_)
-                    | ChangeError::KeyringUnreadable(_)
+                    | ChangeError::KeyringUnreadable(_))
             ) {
-                self.lock();
+                store.lock();
             }
-            return Err(err);
-        }
-        Ok(())
+            result
+        })
     }
 
-    fn finish_step_seven_or_lock(
-        &mut self,
+    fn retired_item(
+        &self,
         env: &mut Env<'_>,
-        sweep: bool,
-    ) -> Result<(), ChangeError> {
-        let res = if sweep {
-            finish_rekey_step_seven(self, env)
-        } else {
-            finish_floor_only_step_seven(env, self.platform(), self.store_id(), self.generation())
-        };
-        if let Err(err) = res {
-            self.lock();
-            return Err(err);
+        exclude: Option<SlotId>,
+    ) -> Result<Option<crate::keychain::ItemId>, ChangeError> {
+        let retired = exclude.and_then(|id| crate::keychain::removed_item(self.keyring(), id));
+        if retired.is_some() && env.keystore.keychain().is_none() {
+            let cause = ChangeCause::Keystore(crate::KeyError::Unavailable);
+            return Err(ChangeError::NotCommitted(cause));
         }
-        Ok(())
+        Ok(retired)
     }
 
     fn run_rekey_commit(
@@ -270,18 +257,22 @@ impl Store {
         enroll_new: Option<&NewSlot<'_>>,
     ) -> Result<Option<SlotId>, ChangeError> {
         self.require_on_disk(env)?;
-        let mut created = Created::default();
-        let staged = stage_rekey(self, env, rng, next_gen, exclude, enroll_new, &mut created);
-        let (bytes, parsed, slot_set, new_mk, state_key, new_id) =
-            self.finish_stage(env, &mut created, staged)?;
-        self.commit_or_lock(env, &bytes, &mut created)?;
+        let mut retired = self.retired_item(env, exclude)?;
+        let (_, parsed, slot_set, new_mk, state_key, new_id) = self.stage_and_commit(
+            env,
+            |store, env, created| {
+                stage_rekey(store, env, rng, next_gen, exclude, enroll_new, created)
+            },
+            |candidate| &candidate.0,
+        )?;
         if let Err(err) = env.states.adopt(next_gen, &state_key) {
             self.lock();
-            return Err(ChangeError::Damaged(err));
+            return Err(ChangeError::Damaged(err).with_pending_item(retired));
         }
         drop(state_key);
         self.replace_state(parsed, slot_set, Some(new_mk));
-        self.finish_step_seven_or_lock(env, true)?;
+        finish_rekey_step_seven(self, env, &mut retired)
+            .map_err(|err| err.with_pending_item(retired))?;
         // Step 7 swept and verified every leftover the open's cleanup may have left behind.
         self.set_cleanup_issue(None);
         Ok(new_id)

@@ -39,7 +39,18 @@ pub use tx_diagram::{
     MAX_VISUAL_FLOW_NODES,
 };
 
-/// `join_bounded_name` appends `suffix` onto `prefix` while capping the completed accessible name
+/// Only the slot and fixed words go in the trusted prefix. The nickname shares their cap.
+fn signer_name(slot: u16, nickname: &str) -> String {
+    use crate::access_escape::{a11y_name, MAX_NAME_CHARS};
+
+    let prefix = format!("Signer {slot}");
+    if nickname.chars().all(crate::access_escape::label_space) {
+        return prefix;
+    }
+    a11y_name(&format!("{prefix}, "), nickname, MAX_NAME_CHARS)
+}
+
+/// `join_bounded_name` appends `suffix` onto `prefix` while capping the completed painted label
 /// to `max_chars` Unicode scalars with a trailing ellipsis when truncated.
 pub(crate) fn join_bounded_name(prefix: &str, suffix: &str, max_chars: usize) -> String {
     if max_chars == 0 {

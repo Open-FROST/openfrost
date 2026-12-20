@@ -6,9 +6,8 @@ use super::measure::{
 };
 use super::model::TxModel;
 use super::pages::PageSpec;
-use super::paint_text::BOX_PAD_X;
+use super::side_box::SideBox;
 use crate::geometry::{non_neg, Point, Rect, Size};
-use crate::theme::TextStyle;
 use crate::widget::LayoutCx;
 
 const SECTION_GAP: f32 = 10.0;
@@ -25,13 +24,11 @@ pub(super) struct DiagramLayout {
     pub(super) tx_group: Rect,
     pub(super) outputs_group: Rect,
     pub(super) details_group: Rect,
-    pub(super) input_rects: Vec<Rect>,
+    pub(super) inputs: Vec<SideBox>,
     pub(super) in_pager_rect: Option<Rect>,
-    pub(super) output_rects: Vec<Rect>,
+    pub(super) outputs: Vec<SideBox>,
     pub(super) out_pager_rect: Option<Rect>,
     pub(super) card: TxCard,
-    /// This height is one line of small text, the line each box paints its primary text on.
-    pub(super) small_h: f32,
 }
 
 impl DiagramLayout {
@@ -77,21 +74,20 @@ pub(super) fn compute_layout(
     };
     let clamped = scroll_y.clamp(0.0, layout.max_scroll());
     shift_layout(&mut layout, clamped);
-    layout.small_h = non_neg(cx.line_height(TextStyle::Small));
     layout
 }
 
-fn stack_var_rects(x: f32, y0: f32, w: f32, heights: &[f32]) -> (Vec<Rect>, f32) {
-    let mut rects = Vec::with_capacity(heights.len());
+fn stack_boxes(x: f32, y0: f32, boxes: &mut [SideBox]) -> f32 {
     let mut y = y0;
-    for (i, &h) in heights.iter().enumerate() {
+    for (i, item) in boxes.iter_mut().enumerate() {
         if i > 0 {
             y += BOX_GAP;
         }
-        rects.push(Rect::new(x, y, w, h));
-        y += h;
+        item.rect.x = x;
+        item.rect.y = y;
+        y += item.rect.h;
     }
-    (rects, (y - y0).max(0.0))
+    (y - y0).max(0.0)
 }
 
 fn layout_flow(
@@ -102,9 +98,9 @@ fn layout_flow(
     ps: &PageSpec,
 ) -> DiagramLayout {
     let (side_w, mid_w, [x0, x1, x2]) = flow_columns(max_w);
-    let (in_hs, out_hs) = measure_sides(model, cx, ps, (side_w - BOX_PAD_X * 2.0).max(1.0));
+    let (mut inputs, mut outputs) = measure_sides(model, cx, ps, side_w);
     let card = measure_tx_card(model, cx, mid_w, ps);
-    let (in_h, out_h, tx_h) = (var_total_h(&in_hs), var_total_h(&out_hs), card.h);
+    let (in_h, out_h, tx_h) = (total_h(&inputs), total_h(&outputs), card.h);
     let inner_h = in_h.max(out_h).max(tx_h);
     let content_h = inner_h + PAD * 2.0;
     let [iy, ty, oy] = [in_h, tx_h, out_h].map(|h| PAD + (inner_h - h) * 0.5);
@@ -113,10 +109,10 @@ fn layout_flow(
         Rect::new(x1, ty, mid_w, tx_h),
         Rect::new(x2, oy, side_w, out_h),
     ];
-    let in_r = stack_var_rects(x0, iy, side_w, &in_hs).0;
-    let out_r = stack_var_rects(x2, oy, side_w, &out_hs).0;
+    stack_boxes(x0, iy, &mut inputs);
+    stack_boxes(x2, oy, &mut outputs);
     let sz = Size::new(max_w, content_h.min(max_h));
-    finish_layout(sz, content_h, false, ps, groups, (in_r, out_r, card))
+    finish_layout(sz, content_h, false, ps, groups, (inputs, outputs, card))
 }
 
 fn layout_linear(
@@ -127,13 +123,13 @@ fn layout_linear(
     ps: &PageSpec,
 ) -> DiagramLayout {
     let w = (max_w - PAD * 2.0).max(0.0);
-    let (in_hs, out_hs) = measure_sides(model, cx, ps, (w - BOX_PAD_X * 2.0).max(1.0));
+    let (mut inputs, mut outputs) = measure_sides(model, cx, ps, w);
     let card = measure_tx_card(model, cx, w, ps);
     let tx_h = card.h;
-    let (input_rects, in_h) = stack_var_rects(PAD, PAD, w, &in_hs);
+    let in_h = stack_boxes(PAD, PAD, &mut inputs);
     let y_tx = PAD + in_h + SECTION_GAP;
     let y_out = y_tx + tx_h + SECTION_GAP;
-    let (output_rects, out_h) = stack_var_rects(PAD, y_out, w, &out_hs);
+    let out_h = stack_boxes(PAD, y_out, &mut outputs);
     let content_h = y_out + out_h + PAD;
     let groups = [
         Rect::new(PAD, PAD, w, in_h),
@@ -146,7 +142,7 @@ fn layout_linear(
         true,
         ps,
         groups,
-        (input_rects, output_rects, card),
+        (inputs, outputs, card),
     )
 }
 
@@ -156,10 +152,11 @@ fn finish_layout(
     linear: bool,
     ps: &PageSpec,
     groups: [Rect; 3],
-    (input_rects, output_rects, mut card): (Vec<Rect>, Vec<Rect>, TxCard),
+    (inputs, outputs, mut card): (Vec<SideBox>, Vec<SideBox>, TxCard),
 ) -> DiagramLayout {
     card.translate(groups[1].origin());
-    let pager = |paged: bool, rects: &[Rect]| rects.last().copied().filter(|_| paged);
+    let pager =
+        |paged: bool, boxes: &[SideBox]| boxes.last().filter(|_| paged).map(|item| item.rect);
     DiagramLayout {
         size,
         content_h,
@@ -169,18 +166,18 @@ fn finish_layout(
         tx_group: groups[1],
         outputs_group: groups[2],
         details_group: Rect::new(0.0, 0.0, size.w, size.h),
-        in_pager_rect: pager(ps.inputs.paged, &input_rects),
-        out_pager_rect: pager(ps.outputs.paged, &output_rects),
-        input_rects,
-        output_rects,
+        in_pager_rect: pager(ps.inputs.paged, &inputs),
+        out_pager_rect: pager(ps.outputs.paged, &outputs),
+        inputs,
+        outputs,
         card,
         scroll_y: 0.0,
-        small_h: 0.0,
     }
 }
 
-fn var_total_h(hs: &[f32]) -> f32 {
-    hs.iter().sum::<f32>() + hs.len().saturating_sub(1) as f32 * BOX_GAP
+fn total_h(boxes: &[SideBox]) -> f32 {
+    boxes.iter().map(|item| item.rect.h).sum::<f32>()
+        + boxes.len().saturating_sub(1) as f32 * BOX_GAP
 }
 
 fn shift_layout(layout: &mut DiagramLayout, scroll_y: f32) {
@@ -194,11 +191,8 @@ fn shift_layout(layout: &mut DiagramLayout, scroll_y: f32) {
     layout.outputs_group = layout.outputs_group.translate(d);
     layout.in_pager_rect = layout.in_pager_rect.map(|r| r.translate(d));
     layout.out_pager_rect = layout.out_pager_rect.map(|r| r.translate(d));
-    for r in &mut layout.input_rects {
-        *r = r.translate(d);
-    }
-    for r in &mut layout.output_rects {
-        *r = r.translate(d);
+    for item in layout.inputs.iter_mut().chain(&mut layout.outputs) {
+        item.rect = item.rect.translate(d);
     }
     layout.card.translate(d);
 }

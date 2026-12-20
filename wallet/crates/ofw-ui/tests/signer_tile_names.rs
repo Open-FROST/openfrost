@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
-//! A signer's accessible names tell a nickname apart from the escaper's own tokens and notice. A
-//! tile rebuilt on the same ids with a look-alike nickname therefore announces its new names.
+//! A signer group distinguishes a literal token from a generated one. A rename
+//! changes the group name while the slot keeps the same selection control.
 
 use std::any::Any;
 
@@ -40,7 +40,7 @@ fn rename_events(from: &str, to: &str) -> (Vec<A11yEvent>, NodeId, NodeId) {
 }
 
 #[test]
-fn renaming_between_look_alike_nicknames_announces_the_new_names() {
+fn renaming_between_look_alike_nicknames_changes_only_the_group_name() {
     let a94 = "a".repeat(94);
     let pairs = [
         (
@@ -59,7 +59,7 @@ fn renaming_between_look_alike_nicknames_announces_the_new_names() {
             "group: {to}"
         );
         assert!(
-            events.contains(&A11yEvent::NameChanged(check)),
+            !events.contains(&A11yEvent::NameChanged(check)),
             "check box: {to}"
         );
     }

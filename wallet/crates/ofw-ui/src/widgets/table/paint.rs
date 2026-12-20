@@ -192,7 +192,7 @@ fn paint_header_cell(cx: &mut PaintCx, rect: Rect, col: &Column, sort: Option<So
     let reserve = if sort.is_some() { ARROW_RESERVE } else { 0.0 };
     let text_w = (rect.w - CELL_PAD_X * 2.0 - reserve).max(0.0);
     let inner = Rect::new(rect.x + CELL_PAD_X, rect.y, text_w, rect.h);
-    let safe = display_safe(&col.title, MAX_CELL_CHARS);
+    let safe = crate::access_escape::paint_label(&col.title, MAX_CELL_CHARS);
     draw_aligned_text(cx, inner, col.align, TextStyle::Strong, &safe);
     if let Some(dir) = sort {
         paint_sort_arrow(cx, rect, dir);

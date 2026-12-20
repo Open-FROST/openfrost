@@ -119,6 +119,8 @@ These docs are for developers who work on this repository's code.
   limits.
 - [modules/ofw-select.md](modules/ofw-select.md) describes manual and automatic coin selection,
   send max, Taproot weights and fee warnings.
+- [modules/ofw-serial.md](modules/ofw-serial.md) describes USB serial discovery, candidate signer
+  ids, exclusive raw ports and deadlines on macOS and Linux.
 - [modules/ofw-storage.md](modules/ofw-storage.md) describes the desktop wallet's sealed storage,
   its Keychain and password unlock, and its resumable erase.
 - [modules/ofw-storage-protocol.md](modules/ofw-storage-protocol.md) lists each step of the

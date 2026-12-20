@@ -1,7 +1,8 @@
 //! This module paints individual [`super::Menu`] rows, check and radio marks, submenus and
 //! keyboard shortcut labels.
 
-use ofw_font::{display_safe, ellipsize, layout_line};
+use crate::access_escape::paint_label;
+use ofw_font::{ellipsize, layout_line};
 use ofw_raster::Color;
 
 use super::actions::is_selectable_at;
@@ -85,7 +86,7 @@ fn paint_entry_title(cx: &mut PaintCx, entry: &MenuEntry, rect: Rect, strong: bo
     let right_limit = paint_shortcut(cx, entry, rect, theme.ink);
     let tx = rect.x + ROW_PAD_X + MARK_W;
     let max_w = (right_limit - tx).max(0.0);
-    let safe = display_safe(title, MAX_TITLE_CHARS);
+    let safe = paint_label(title, MAX_TITLE_CHARS);
     let pt = theme.font_size(style);
     let shown = ellipsize(cx.fonts().for_style(style), &safe, pt, max_w);
     let lh = cx.fonts().for_style(style).line_metrics(pt).height();
@@ -99,7 +100,7 @@ fn paint_entry_title(cx: &mut PaintCx, entry: &MenuEntry, rect: Rect, strong: bo
 
 fn paint_shortcut(cx: &mut PaintCx, entry: &MenuEntry, rect: Rect, color: Color) -> f32 {
     let base_right = rect.right() - ROW_PAD_X - SUB_ICON_W;
-    let Some(hint) = entry_shortcut(entry) else {
+    let Some(hint) = painted_shortcut(entry) else {
         return base_right;
     };
     let style = TextStyle::Small;
@@ -115,13 +116,13 @@ fn paint_shortcut(cx: &mut PaintCx, entry: &MenuEntry, rect: Rect, color: Color)
 
 pub(super) fn measure_entry_width(cx: &LayoutCx, entry: &MenuEntry) -> Option<f32> {
     let title = entry_title(entry)?;
-    let safe = display_safe(title, MAX_TITLE_CHARS);
+    let safe = paint_label(title, MAX_TITLE_CHARS);
     let mut w = non_neg(cx.measure_line(&safe, TextStyle::Strong).w)
         + ROW_PAD_X * 2.0
         + MARK_W
         + SUB_ICON_W
         + 12.0;
-    if let Some(hint) = entry_shortcut(entry) {
+    if let Some(hint) = painted_shortcut(entry) {
         w += non_neg(cx.measure_line(&hint, TextStyle::Small).w) + SHORTCUT_GAP;
     }
     Some(w)
@@ -159,6 +160,10 @@ pub(super) fn shortcut_is_reachable(key: Key, mods: Mods) -> bool {
     !(key == Key::Tab && !mods.ctrl && !mods.alt && !mods.cmd)
 }
 
+fn painted_shortcut(entry: &MenuEntry) -> Option<String> {
+    entry_shortcut(entry).map(|hint| paint_label(&hint, MAX_TITLE_CHARS))
+}
+
 pub(super) fn entry_shortcut(entry: &MenuEntry) -> Option<String> {
     let (key, mods) = match *entry {
         MenuEntry::Item { key, .. }
@@ -189,11 +194,12 @@ pub(super) fn format_shortcut(key: Key, mods: Mods) -> String {
 
 fn key_label(key: Key) -> String {
     match key {
+        Key::Char(' ') | Key::Space => "Space".to_string(),
+        Key::Char(c) if crate::access_escape::label_space(c) => format!("U+{:04X}", u32::from(c)),
         Key::Char(c) => c.to_ascii_uppercase().to_string(),
         Key::Enter => "Enter".to_string(),
         Key::Escape => "Esc".to_string(),
         Key::Tab => "Tab".to_string(),
-        Key::Space => "Space".to_string(),
         Key::Backspace => "Backspace".to_string(),
         Key::Delete => "Delete".to_string(),
         Key::Left => "Left".to_string(),

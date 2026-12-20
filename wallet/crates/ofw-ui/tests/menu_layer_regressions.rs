@@ -215,3 +215,26 @@ fn menu_wheel_scroll_retains_focus_indicator_and_empty_panel_focuses_panel() {
         "no ring along the empty panel's bottom"
     );
 }
+
+#[test]
+fn dialog_popup_anchor_can_be_below_the_panel_height_limit() {
+    use ofw_ui::{RailItem, SideRail};
+    let rows = (1..=30)
+        .map(|n| RailItem::new(format!("Row {n}")))
+        .collect();
+    let mut layer = MenuLayer::new(SideRail::new(rows));
+    let items = vec![item(1, "Copy", None)];
+    let anchor = Point::new(0.0, 800.0);
+    let _ = layer.open_at("Actions", MenuSpec { items }, anchor, None);
+    let mut dialog = Dialog::new(Button::new("Open"), layer).title("Menu");
+    let _ = dialog.open_from(None);
+    let mut app = App::new(Box::new(dialog), Theme::light());
+    app.resize(Size::new(600.0, 4096.0), 1.0);
+    let snap = app.a11y_snapshot();
+    snap.validate().unwrap();
+    let bounds = |role| snap.nodes.iter().find(|n| n.role == role).unwrap().bounds;
+    let rail = bounds(Role::Navigation);
+    let menu = bounds(Role::Menu);
+    assert!(rail.h > anchor.y + menu.h);
+    assert_eq!(menu.y - rail.y, anchor.y);
+}

@@ -55,7 +55,7 @@ pub(super) fn check_slot_factors(
     let mut needs_password = false;
     for entry in &record.entries {
         match entry.kind {
-            FactorKind::PhonePin | FactorKind::Fingerprint => {}
+            FactorKind::PhonePin | FactorKind::Fingerprint | FactorKind::Keychain => {}
             FactorKind::Password => needs_password = true,
             unsupported => return Err(OpenError::UnsupportedFactor(unsupported)),
         }
@@ -97,6 +97,7 @@ fn collect_one_output(
                 .map_err(OpenError::FactorKey)?;
             Ok(out)
         }
+        FactorKind::Keychain => read_keychain(env, store_id, slot_id, entry),
         FactorKind::Password => {
             let pwd = inputs.password.ok_or(OpenError::MissingPassword)?;
             let FactorParams::Password(params) = entry.params else {
@@ -106,6 +107,29 @@ fn collect_one_output(
         }
         unsupported => Err(OpenError::UnsupportedFactor(unsupported)),
     }
+}
+
+fn read_keychain(
+    env: &mut Env<'_>,
+    store: StoreId,
+    slot: SlotId,
+    entry: &FactorEntry,
+) -> Result<FactorOutput, OpenError> {
+    let names = crate::keychain_names(store, slot, entry.salt);
+    let adapter = env
+        .keystore
+        .keychain()
+        .ok_or(OpenError::FactorKey(crate::KeyError::Unavailable))?;
+    let mut secret = ofw_secret::Secret::zeroed(crate::keys::KEY_LEN);
+    #[cfg(test)]
+    crate::keychain::fake::observe(&mut secret);
+    let len = adapter
+        .read(&names, secret.as_mut_bytes())
+        .map_err(OpenError::FactorKey)?;
+    if len != secret.len() {
+        return Err(OpenError::FactorKey(crate::KeyError::InvalidSecretLength));
+    }
+    crate::derive_keychain_output(secret).map_err(OpenError::FactorKey)
 }
 
 pub(super) fn collect_binding(

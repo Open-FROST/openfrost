@@ -29,5 +29,4 @@ python3 wallet-tools/vectors/keyslot.py wallet/patches/hpke-0.13.0/test-vectors-
   wallet/crates/ofw-keyslot/tests/vectors
 ```
 
-Every input is a fixed value derived from a name in the scripts, so a second run writes the same
-files. A change to the vectors comes with a change to the scripts.
+Inputs use fixed names or explicit byte sequences, so a second run writes the same files. A change to the vectors comes with a change to the scripts.

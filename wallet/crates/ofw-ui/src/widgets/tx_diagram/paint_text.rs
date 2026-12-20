@@ -1,10 +1,11 @@
 //! This module paints individual [`super::TxDiagram`] boxes and single-line or middle-ellipsized
 //! transaction text.
 
-use ofw_font::{ellipsize, layout_line, wrap, Font};
+use ofw_font::{ellipsize, wrap, Font};
 use ofw_raster::Color;
 
 use super::model::BoxLines;
+use super::side_box::SideBox;
 use crate::geometry::{non_neg, Point, Rect};
 use crate::render::PaintCx;
 use crate::theme::{TextStyle, CORNER_RADIUS};
@@ -14,20 +15,14 @@ use crate::widgets::whole::{amount_lines, draw_amount_lines};
 pub(super) const BOX_PAD_X: f32 = 8.0;
 pub(super) const BOX_PAD_Y: f32 = 5.0;
 
-pub(super) fn paint_box(
-    cx: &mut PaintCx,
-    rect: Rect,
-    lines: &BoxLines,
-    fill: Color,
-    border: Color,
-) {
+pub(super) fn paint_box(cx: &mut PaintCx, item: &SideBox, fill: Color, border: Color) {
+    let rect = item.rect;
     if rect.is_empty() {
         return;
     }
-    let theme = *cx.theme();
     cx.fill_rounded_rect(rect, CORNER_RADIUS, fill);
     cx.stroke_rect(rect, 1.0, border);
-    paint_box_lines(cx, rect, lines, theme);
+    paint_box_lines(cx, item.rows(Point::ZERO), &item.lines);
 }
 
 /// `BoxRows` holds where a box paints its lines: the primary line at the top, the tag line under
@@ -55,16 +50,12 @@ impl BoxRows {
     }
 }
 
-fn paint_box_lines(cx: &mut PaintCx, rect: Rect, lines: &BoxLines, theme: crate::theme::Theme) {
-    let small_pt = theme.font_size(TextStyle::Small);
-    let small = cx
-        .fonts()
-        .for_style(TextStyle::Small)
-        .line_metrics(small_pt)
-        .height();
-    let rows = BoxRows::new(rect, small, lines.tag.is_some());
+fn paint_box_lines(cx: &mut PaintCx, rows: BoxRows, lines: &BoxLines) {
+    let theme = *cx.theme();
     let (p, w) = (rows.primary.origin(), rows.primary.w);
-    draw_middle_line(cx, p, w, &lines.primary, TextStyle::Small, theme.muted_text);
+    if !lines.primary.is_empty() {
+        cx.draw_text(&lines.primary, p, TextStyle::Small, theme.muted_text);
+    }
     if let (Some(tag), Some(row)) = (&lines.tag, rows.tag) {
         let _ = draw_line(cx, row.origin(), w, tag, TextStyle::Small, theme.ink);
     }
@@ -159,48 +150,6 @@ pub(super) fn draw_line(
         }
     }
     lh
-}
-
-fn draw_middle_line(
-    cx: &mut PaintCx,
-    at: Point,
-    max_w: f32,
-    text: &str,
-    style: TextStyle,
-    color: Color,
-) {
-    let pt = cx.theme().font_size(style);
-    let font = cx.fonts().for_style(style);
-    if max_w > 0.0 {
-        let shown = middle_ellipsize(font, text, pt, max_w);
-        if !shown.is_empty() {
-            cx.draw_text(&shown, at, style, color);
-        }
-    }
-}
-
-fn middle_ellipsize(font: &Font<'_>, text: &str, pt: f32, max_w: f32) -> String {
-    if layout_line(font, text, pt).width <= max_w {
-        return text.to_string();
-    }
-    let chars: Vec<char> = text.chars().collect();
-    if chars.len() <= 4 {
-        return ellipsize(font, text, pt, max_w);
-    }
-    let mut best = ellipsize(font, text, pt, max_w);
-    let mut keep = 2_usize;
-    while keep * 2 < chars.len() {
-        let head: String = chars[..keep].iter().collect();
-        let tail: String = chars[chars.len() - keep..].iter().collect();
-        let cand = format!("{head}\u{2026}{tail}");
-        if layout_line(font, &cand, pt).width <= max_w {
-            best = cand;
-            keep += 1;
-        } else {
-            break;
-        }
-    }
-    best
 }
 
 #[cfg(test)]

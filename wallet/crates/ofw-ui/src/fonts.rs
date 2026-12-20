@@ -1,6 +1,6 @@
 //! This module holds the bundled Inter font faces used by layout and painting.
 
-use ofw_font::{Font, REGULAR, SEMIBOLD};
+use ofw_font::{layout_line, Font, REGULAR, SEMIBOLD};
 
 use crate::theme::TextStyle;
 use crate::theme::Theme;
@@ -38,4 +38,21 @@ impl Fonts {
             &self.regular
         }
     }
+}
+
+/// Glyph advances in logical points, with a zero-width cell for each combining mark.
+pub(crate) fn measure_cells(font: &Font, safe: &str, pt: f32) -> (Vec<(f32, f32)>, f32) {
+    let line = layout_line(font, safe, pt);
+    let mut cells = vec![(0.0_f32, 0.0_f32); line.glyphs.len()];
+    let mut next_x = line.width.max(0.0);
+    for (i, glyph) in line.glyphs.iter().enumerate().rev() {
+        if font.advance(glyph.id) == 0.0 {
+            cells[i] = (next_x, 0.0);
+        } else {
+            let x = glyph.x.max(0.0);
+            cells[i] = (x, (next_x - x).max(0.0));
+            next_x = x;
+        }
+    }
+    (cells, line.width.max(0.0))
 }

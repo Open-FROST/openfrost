@@ -121,3 +121,23 @@ fn a_prefix_with_a_bracket_is_refused() {
     // The label would close the prefix's `[` into a token it never held.
     let _ = a11y_name("Note [", "U+202E RLO]", 160);
 }
+
+#[test]
+fn cell_overflow_probe_never_publishes_an_elided_token() {
+    for tail in ["[", "[b", "\n", "\u{200B}b"] {
+        let raw = format!("{}{tail}", "a".repeat(10));
+        let cell = super::a11y_cell(&raw, 100, 10);
+        assert_eq!(cell, "aaaaaaaaa…");
+        assert_eq!(super::a11y_cell(&raw, 10, 100), "aaaaaaa…");
+    }
+}
+
+#[test]
+fn large_labels_keep_an_exact_boundary_and_whole_tokens() {
+    const LIMIT: usize = 65_536;
+    let raw = "a".repeat(LIMIT);
+    assert_eq!(a11y_name("", &raw, LIMIT), raw);
+    let escaped = a11y_name("", &"[".repeat(LIMIT), LIMIT);
+    let count = (LIMIT - TRUNCATED.len()) / "[U+005B]".len();
+    assert_eq!(escaped, format!("{}{TRUNCATED}", "[U+005B]".repeat(count)));
+}

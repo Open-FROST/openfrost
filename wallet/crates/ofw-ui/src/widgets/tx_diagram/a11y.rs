@@ -21,6 +21,7 @@ pub(super) enum DiagramTarget {
 struct EmitCtx<'a> {
     wid: NodeId,
     layout: &'a DiagramLayout,
+    warning_ids: &'a [NodeId],
     scrollable: bool,
     targets: &'a TargetMap,
 }
@@ -44,12 +45,12 @@ pub(super) fn build_diagram_a11y(
     widget_id: NodeId,
     name: &str,
     model: &TxModel,
+    warning_ids: &[NodeId],
     layout: &DiagramLayout,
     targets: &TargetMap,
     builder: &mut A11yBuilder,
 ) -> Option<NodeId> {
     targets.borrow_mut().clear();
-    let scrollable = layout.max_scroll() > 0.0;
     let mut root = A11yNode::new(widget_id, Role::Group, name, builder.bounds(layout.size));
     if !layout.size.is_empty() {
         root.states.insert(States::FOCUSABLE);
@@ -57,8 +58,9 @@ pub(super) fn build_diagram_a11y(
     }
     let ctx = EmitCtx {
         wid: widget_id,
+        warning_ids,
         layout,
-        scrollable,
+        scrollable: layout.max_scroll() > 0.0,
         targets,
     };
     let mut ids = GroupIds::default();
@@ -87,7 +89,7 @@ fn emit_sections(ctx: &EmitCtx<'_>, model: &TxModel, b: &mut A11yBuilder) -> Gro
             ctx.layout.outputs_group,
             b,
         ),
-        details: emit_details_group(ctx.wid, model, ctx.layout, ctx.targets, b),
+        details: emit_details_group(ctx.wid, model, ctx.warning_ids, ctx.layout, ctx.targets, b),
     }
 }
 
