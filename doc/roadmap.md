@@ -124,8 +124,9 @@ and the tree schema.
 - **7, sign-off.** Phase 7 signs off accessibility with VoiceOver and Orca, and adds dark mode,
   search and CSV export. Windows support comes after phase 7.
 - **Storage follow-ups.** `ofw-keyslot` supports design 24's native keychain factor (`0x06`).
-  The desktop wallet still needs OS adapters and a switch from password slots to the native
-  factor. Probe can then distinguish a fallback password again (ADR 49).
+  The desktop wallet still needs OS adapters, recovery and erase for native items, and a switch
+  from password slots to the native factor. Probe can then distinguish a fallback password again
+  (ADR 49).
 
 ## Limitations
 
