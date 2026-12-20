@@ -741,23 +741,26 @@ chrome widgets.
   `Script`. Each identifier is a read-only `Text` node with `TextInfo`, so a screen reader moves
   through it by character and by word. It takes no caret or selection move. A blank one gets no
   node. Paint and speech skip leading spaces before any length cap. Line breaks and other
-  visible replacements stay in place, as do spaces inside the identifier. `BoxRows` in `tx_diagram/paint_text.rs` places the lines for paint and nodes
-  alike. The amount node takes the amount's rows. The identifier the box paints takes its primary
-  line, and one it does not paint takes an empty rect at the line's start, so a pointer hit over
-  painted text finds what is painted there. `SideBox` keeps the fitted line for paint and the
-  source index of each glyph. The painted part's `TextInfo.char_bounds` holds one rectangle per
-  scalar in window points. Characters hidden by an ellipsis have empty rectangles. The fitter doubles its search size until
-  overflow and bisects the remaining range. Both cuts keep zero-advance marks
-  with their bases. The suffix keeps its original offsets. Identifiers and continuation parts without a painted line have no
-  character rectangles. An identifier of up to 65,536 characters is one node. A
+  visible replacements stay in place, as do spaces inside the identifier. `BoxRows` in
+  `tx_diagram/paint_text.rs` places the lines for paint and nodes alike. The amount node takes
+  the amount's rows. The painted identifier takes the primary line. When no source glyph fits,
+  the node has an empty rectangle and no character rectangles. Continuations and identifiers
+  without a painted line also have no hit area.
+  `SideBox` keeps the fitted line and each glyph's source index. The fitter doubles its search
+  size until overflow and bisects the remaining range. Both cuts keep zero-advance marks with
+  their bases. The suffix keeps its original offsets. Snapshot validation requires a nonempty
+  `TextInfo.char_bounds` to cover every scalar in the published part. Characters hidden by an
+  ellipsis have empty rectangles. Even an outpoint painted with a 160-character limit can need
+  65,536 rectangles (1 MiB) if its first published part fills the text limit.
+  An identifier of up to 65,536 characters is one node. A
   longer one splits into parts of 65,536 characters, such as `Script, part 1 of 2`, so a hex script
   splits between bytes. An identifier takes at most four parts, 131,072 bytes of script, more than
   the 100,000-byte data-carrier outputs Bitcoin Core 30 relays. Past that, its last part says how
   many bytes it leaves out for a script. The mixed input field counts characters because it
-  has no encoding tag. An output script can say `Script, part 4 of 4, 3 more bytes not shown`. No standard
-  transaction carries an output script over 100,000 bytes, as `MAX_STANDARD_TX_WEIGHT` is 400,000
-  weight units, so a larger script belongs to a refusal in the signing flow, not to more nodes. An
-  entry holds at most nine nodes. Detail nodes carry input sighash types and collision-free keys.
+  has no encoding tag. An output script can say `Script, part 4 of 4, 3 more bytes not shown`.
+  No standard transaction carries an output script over 100,000 bytes, as `MAX_STANDARD_TX_WEIGHT`
+  is 400,000 weight units. The signing flow must refuse a larger script. An entry holds at most
+  nine nodes. Detail nodes carry input sighash types and collision-free keys.
   `set_model` drops the layout cut for the old model. Paint and `Linear details` show no entries of
   a page cut for a list of another length, so a model replaced while the diagram has no room, as in
   a dialog with no space, waits for the next layout.
