@@ -13,7 +13,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use mock_bitcoind::handlers::{
-    DETACHED_BLOCK_HASH, PRUNED_BLOCK_HASH, PRUNED_TXID, UNPRUNED_BLOCK_HASH,
+    DETACHED_BLOCK_HASH, PRUNED_BLOCK_HASH, PRUNED_TXID, TIP_HEIGHT, UNPRUNED_BLOCK_HASH,
+    UNPRUNED_TXID,
 };
 use mock_bitcoind::MockBitcoind;
 use ofw_core_rpc::{
@@ -83,11 +84,12 @@ fn list_since_block_passes_all_flag_pairs_and_parses_change_pair() {
     let rem_only = client
         .list_since_block("openfrost-watch", Some(detached), 3, true, false)
         .unwrap();
-    assert_since_counts(&rem_only, 2, 1);
+    assert_since_counts(&rem_only, 1, 1);
+    assert_eq!(rem_only.removed[0].category, TxCategory::Orphan);
     let on_chain = client
         .list_since_block("openfrost-watch", Some(active), 2, true, false)
         .unwrap();
-    assert_since_counts(&on_chain, 2, 0);
+    assert_only_unconfirmed(&on_chain);
     let chg_only = client
         .list_since_block("openfrost-watch", None, 4, false, true)
         .unwrap();
@@ -97,20 +99,31 @@ fn list_since_block_passes_all_flag_pairs_and_parses_change_pair() {
         .unwrap();
     assert_since_counts(&neither, 2, 0);
     assert_since_block_wire_params(&server);
+    let parent = client.get_block_hash(TIP_HEIGHT - 1).unwrap();
+    assert_eq!(on_chain.last_block, parent);
+}
+
+fn assert_only_unconfirmed(result: &ofw_core_rpc::SinceBlock) {
+    assert_since_counts(result, 1, 0);
+    assert_eq!(result.transactions[0].txid.to_hex(), UNPRUNED_TXID);
+    assert_eq!(result.transactions[0].confirmations, 0);
 }
 
 fn assert_change_pair(both: &ofw_core_rpc::SinceBlock) {
-    assert_eq!(both.transactions.len(), 4);
-    assert_eq!(both.transactions[1].abandoned, Some(true));
-    assert_eq!(both.transactions[2].category, TxCategory::Send);
-    assert_eq!(both.transactions[3].category, TxCategory::Receive);
-    assert_eq!(both.transactions[2].txid, both.transactions[3].txid);
-    assert_eq!(both.transactions[2].vout, Some(1));
-    assert_eq!(both.transactions[3].vout, Some(1));
-    assert_eq!(both.transactions[2].amount_sats, -400_000);
-    assert_eq!(both.transactions[3].amount_sats, 400_000);
-    assert_eq!(both.removed.len(), 1);
+    assert_since_counts(both, 3, 3);
+    assert_eq!(both.transactions[0].abandoned, Some(true));
+    let pair = &both.transactions[1..];
+    assert_eq!(pair[0].category, TxCategory::Send);
+    assert_eq!(pair[1].category, TxCategory::Receive);
+    assert_eq!(pair[0].txid, pair[1].txid);
+    assert_eq!(pair[0].vout, Some(1));
+    assert_eq!(pair[1].vout, Some(1));
+    assert_eq!(pair[0].amount_sats, -400_000);
+    assert_eq!(pair[1].amount_sats, 400_000);
     assert_eq!(both.removed[0].category, TxCategory::Orphan);
+    // The new chain confirms the change transaction from the detached block.
+    assert_eq!(both.removed[1].confirmations, 3);
+    assert_eq!(&both.removed[1..], pair);
     assert_eq!(both.last_block.to_hex(), UNPRUNED_BLOCK_HASH);
 }
 
@@ -134,6 +147,29 @@ fn assert_since_block_wire_params(server: &MockBitcoind) {
         assert_eq!(call.params[3], Value::Bool(rem));
         assert_eq!(call.params[4], Value::Bool(chg));
     }
+}
+
+#[test]
+fn list_since_block_reuses_the_cursor_at_the_change_height() {
+    let (_server, _cookie, mut client) = start_client("cursor-token", RpcLimits::DEFAULT);
+    let first = client.list_since_block("w", None, 3, true, true).unwrap();
+    assert_since_counts(&first, 4, 0);
+    assert_eq!(first.transactions[0].confirmations, 70_001);
+    assert_ne!(first.last_block.to_hex(), UNPRUNED_BLOCK_HASH);
+    assert_eq!(first.transactions[2].block_hash, Some(first.last_block));
+    assert_eq!(first.transactions[2].confirmations, 3);
+
+    let next = client
+        .list_since_block("w", Some(first.last_block), 1, true, true)
+        .unwrap();
+    assert_only_unconfirmed(&next);
+    assert_eq!(next.last_block.to_hex(), UNPRUNED_BLOCK_HASH);
+
+    let deep = client
+        .list_since_block("w", None, i32::MAX as u32, false, false)
+        .unwrap();
+    assert_since_counts(&deep, 2, 0);
+    assert_eq!(deep.last_block, client.get_block_hash(0).unwrap());
 }
 
 #[test]

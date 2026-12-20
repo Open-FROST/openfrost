@@ -65,10 +65,17 @@ stay compatible with Bitcoin Core 24.0 through 27.0, including the older `next` 
   client `RpcLimits`.
 - `list_since_block` calls `listsinceblock` with `blockhash` (`null` for `None`),
   `target_confirmations` (`1..=i32::MAX`), `include_watchonly: true`, `include_removed`, and
-  `include_change`. Passing `include_change: true` surfaces internal change consolidations as
-  paired `send` and `receive` entries. It shares client `RpcLimits` and strict `WalletTxEntry`
-  parsing with `list_transactions`. It requires `removed` when `include_removed` is `true` and
-  refuses non-empty `removed` when `false`.
+  `include_change`. It shares client `RpcLimits` and strict `WalletTxEntry` parsing with
+  `list_transactions`.
+  - Bitcoin Core lists transactions after the cursor block or the common ancestor of a detached
+    block and the tip. At the tip, the reply can still include unconfirmed transactions.
+    `target_confirmations` sets the depth of `lastblock` for the next call. A target of two
+    selects the parent of the tip. A target beyond the chain length selects the genesis block.
+  - The client requires `removed` when `include_removed` is true. Otherwise it rejects non-empty
+    `removed` arrays. A transaction from a detached block can have positive confirmations in
+    `removed` if the active chain includes the transaction again.
+  - `include_change` controls change outputs in both arrays. Bitcoin Core reports paired `send`
+    and `receive` entries for internal change consolidations.
 - `WalletTxEntry` parses `category` into `TxCategory` (`Send`, `Receive`, `Generate`, `Immature`,
   `Orphan`), plus optional `abandoned`, `replaced_by_txid`, deduplicated `wallet_conflicts` and
   `mempool_conflicts`, and `trusted`. Bitcoin Core 26.0 and newer report `abandoned` on all
