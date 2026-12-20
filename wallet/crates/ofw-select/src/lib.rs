@@ -13,6 +13,8 @@ pub use automatic::{automatic, Policy};
 pub use dust::{dust_limit, P2TR_DUST};
 pub use search::MAX_BNB_STEPS;
 
+mod sweep;
+pub use sweep::send_max;
 mod selection;
 pub use selection::{manual, Method, Selection};
 

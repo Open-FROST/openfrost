@@ -14,6 +14,8 @@ pub enum Method {
     BranchAndBound,
     /// The first funded prefix by descending effective value.
     LargestFirst,
+    /// All eligible coins paid to one recipient.
+    SendMax,
 }
 
 /// A funded transaction in input order.
@@ -27,11 +29,13 @@ pub struct Selection {
     pub coins: Vec<Coin>,
     /// Satoshis above the target fee because no change was returned.
     pub extra_fee: u64,
+    /// Total sent to recipients, excluding fees and change.
+    pub sent: u64,
     /// Total satoshis paid to miners.
     pub fee: u64,
     /// Final transaction weight including change when present.
     pub weight: u64,
-    change: Option<u64>,
+    pub(crate) change: Option<u64>,
 }
 
 impl Selection {
@@ -98,19 +102,20 @@ impl Target {
         add_money(self.payments.amount, self.quote(count, false)?.1)
     }
 
-    fn fee_budget(&self, count: usize, total: u64) -> Result<u64, Error> {
+    pub(crate) fn ensure_funded(&self, count: usize, total: u64) -> Result<(), Error> {
         let required = self.needed(count)?;
         if total < required {
             let shortfall = required.checked_sub(total).ok_or(Error::Overflow)?;
             return Err(Error::Insufficient { shortfall });
         }
-        total
-            .checked_sub(self.payments.amount)
-            .ok_or(Error::Overflow)
+        Ok(())
     }
 
     pub(crate) fn change(&self, count: usize, total: u64) -> Result<Option<u64>, Error> {
-        let budget = self.fee_budget(count, total)?;
+        self.ensure_funded(count, total)?;
+        let budget = total
+            .checked_sub(self.payments.amount)
+            .ok_or(Error::Overflow)?;
         let change_fee = self.quote(count, true)?.1;
         // A failed subtraction here means the extra output itself is unaffordable.
         Ok(budget
@@ -132,6 +137,7 @@ impl Target {
             .ok_or(Error::Overflow)?;
         let extra_fee = fee.checked_sub(minimum).ok_or(Error::Overflow)?;
         Ok(Selection {
+            sent: self.payments.amount,
             method,
             search_steps: 0,
             coins: coins.to_vec(),
