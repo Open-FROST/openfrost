@@ -129,8 +129,9 @@ and draw nothing.
   `States::MODAL`, traversal stays inside that modal subtree and the nodes it owns.
 - The widget that owns the focused node receives keyboard, text, paste, menu-command, IME and
   window-focus events first, and unhandled events bubble up its ancestor chain. Each widget receives
-  the window origin of its first published node, except for a popup menu.
-  A popup menu receives its widget placement origin. A focused `SecureTextField`'s character keys and
+  the window origin of its first published node, except for popup menus and modal dialog sheets.
+  Both standard and alert sheets and popup menus receive the widget placement origin.
+  A focused `SecureTextField`'s character keys and
   space bar without `Cmd` or `Ctrl`, `Text`, `Paste` and IME events never reach another widget. The
   rule covers presses and releases. Shortcuts with `Cmd` or `Ctrl` and keys that type nothing, such
   as `Enter`, `Tab`, arrows and `Backspace`, still bubble, so shortcuts and focus moves work.

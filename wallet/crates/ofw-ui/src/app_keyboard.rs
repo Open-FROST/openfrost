@@ -168,8 +168,8 @@ fn dispatch_with_origin(
     deliver_at_origin(widget, index, snapshot, cx, ev)
 }
 
-/// A popup publishes its inset panel first. Its callbacks take coordinates
-/// relative to the layer where the widget sits, just like pointer actions.
+/// Popup menus and dialog sheets publish an inset panel first. Their callbacks
+/// use the widget placement, just like pointer and accessibility actions.
 fn deliver_at_origin(
     widget: &mut dyn Widget,
     index: usize,
@@ -179,7 +179,10 @@ fn deliver_at_origin(
 ) -> Handled {
     let first = cx.records().first_published(index, |id| snapshot.node(id));
     let origin = match first {
-        Some(node) if node.role == Role::Menu && node.states.contains(States::MODAL) => {
+        Some(node)
+            if node.states.contains(States::MODAL)
+                && matches!(node.role, Role::Menu | Role::Dialog | Role::AlertDialog) =>
+        {
             cx.records().get(index).map_or(cx.origin(), |r| r.origin)
         }
         Some(node) => node.bounds.origin(),
