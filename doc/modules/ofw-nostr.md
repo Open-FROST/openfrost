@@ -178,11 +178,12 @@ processing other messages.
 Each relay starts with 500 events, newest first. A short page can reflect
 a relay's own cap. The cursor includes the oldest second again and tracks
 every distinct matching id in it, including undecryptable events. If the page stays in that second, the reader doubles the limit up to
-10,001. Each probe asks for at least one more event than already seen. Reaching an earlier
-second closes that boundary. If the probe stalls, the reader asks for a
-COUNT of that second alone. Only a matching count with no approximate flag
-set lets it step back one second. This relies on the relay reporting its
-history and count truthfully.
+10,001. Each probe asks for at least one more event than already seen. Reaching an earlier second closes that boundary. A short larger probe
+also closes it if the probe repeats every known id exactly once, adds
+none and does not stop at a previously full limit. The reader then asks
+for older history. An ambiguous probe needs a matching COUNT for that
+second without the approximate flag. This relies on truthful replies.
+A hidden cap below the first requested limit can look like a short result.
 
 The batch holds up to 10,000 distinct accepted envelopes and 32 MiB of
 canonical event JSON across all relays. The reader also bounds each relay

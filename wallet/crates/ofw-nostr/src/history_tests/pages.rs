@@ -71,6 +71,8 @@ fn stalled(s: &mut Script<'_>, time: u64) -> String {
     }
     let long = s.read.request(0).unwrap().encode().unwrap();
     assert!(long.contains(r#""limit":1000"#));
+    // The probe repeats an id, so only COUNT can resolve this second.
+    s.event(0, &e);
     s.event(0, &e);
     s.end(0)
 }

@@ -5,7 +5,7 @@ use crate::{
     relay::{Client, Filter, Reason, Relay},
     Error, Result,
 };
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
 const PAGE: u32 = 500;
 const MAX_PROBE: u32 = MAX_EVENTS as u32 + 1;
@@ -29,7 +29,9 @@ pub(super) struct Cursor {
     received: u32,
     scan_left: usize,
     oldest: Option<u64>,
-    ids: BTreeSet<Id>,
+    ids: BTreeMap<Id, u32>,
+    repeated: bool,
+    filled: u32,
     fresh: bool,
 }
 
@@ -47,7 +49,9 @@ impl Cursor {
             received: 0,
             scan_left: MAX_SCAN_BYTES,
             oldest: None,
-            ids: BTreeSet::new(),
+            ids: BTreeMap::new(),
+            repeated: false,
+            filled: 0,
             fresh: false,
         }
     }
@@ -67,6 +71,7 @@ impl Cursor {
         self.query = Query::Page { until, limit };
         self.received = 0;
         self.fresh = false;
+        self.repeated = false;
     }
 
     pub fn request<'a>(&'a self, channel: &'a Channel) -> Option<Client<'a>> {
@@ -147,14 +152,16 @@ impl Cursor {
         // boundary. Count every signed match here, even if decryption fails.
         if self.oldest.is_none_or(|old| time < old) {
             self.oldest = Some(time);
+            self.filled = 0;
             self.ids.clear();
         }
-        if !self.ids.contains(&id) {
-            if self.ids.len() >= MAX_EVENTS {
-                return Err(Fault::Limit);
-            }
-            self.ids.insert(id);
-            self.fresh = true;
+        if self.ids.len() >= MAX_EVENTS && !self.ids.contains_key(&id) {
+            return Err(Fault::Limit);
+        }
+        match self.ids.insert(id, self.pages) {
+            None => self.fresh = true,
+            Some(page) if page == self.pages => self.repeated = true,
+            _ => {}
         }
         Ok(())
     }
@@ -164,10 +171,13 @@ impl Cursor {
             self.status = Status::Full;
             return;
         };
-        // Even a short result may reflect a smaller relay-side page cap.
-        // Overlap the last second until it stops yielding new ids.
+        if self.received == limit {
+            self.filled = limit;
+        }
         if self.oldest != until {
             self.page(Some(second), PAGE);
+        } else if self.confirmed(limit) {
+            self.advance(second);
         } else if limit < MAX_PROBE && (limit == PAGE || self.fresh) {
             let longer = (limit * 2).max(self.ids.len() as u32 + 1).min(MAX_PROBE);
             self.page(Some(second), longer);
@@ -177,10 +187,27 @@ impl Cursor {
         }
     }
 
+    // A short *larger* probe must reproduce every distinct id exactly once.
+    // Stalling at a previously filled limit suggests a relay-side cap.
+    fn confirmed(&self, limit: u32) -> bool {
+        limit > PAGE
+            && self.received < limit
+            && self.received != self.filled
+            && !self.repeated
+            && !self.fresh
+            && self.received as usize == self.ids.len()
+    }
+
     fn count(&mut self, second: u64, n: u64, approx: bool) {
         if approx || n != self.ids.len() as u64 {
             self.status = Status::Failed(Fault::Unchecked);
-        } else if let Some(until) = second.checked_sub(1) {
+        } else {
+            self.advance(second);
+        }
+    }
+
+    fn advance(&mut self, second: u64) {
+        if let Some(until) = second.checked_sub(1) {
             self.ids.clear();
             self.oldest = None;
             self.page(Some(until), PAGE);

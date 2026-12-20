@@ -16,8 +16,7 @@ fn busy_second_reaches_older_history_in_four_pages() {
         s.event(0, &signed(4, 4, "older"));
         s.end(0);
     }
-    s.count(0, 1, false);
-    s.request(0);
+    assert!(matches!(s.read.request(0), Some(Client::Req(..))));
     s.end(0);
     s.read.tick(DEADLINE);
     let batch = s.finish();
@@ -66,4 +65,43 @@ fn busy_pages(s: &mut Script<'_>) {
         }
         s.end(0);
     }
+}
+
+#[test]
+fn nip01_only_relay_can_finish_one_or_many_events_without_count() {
+    let c = channel();
+    for n in [1, 10] {
+        let mut s = Script::new(&c);
+        s.connect(0);
+        for time in (1..=n).rev() {
+            s.event(0, &signed(4, time, ""));
+        }
+        s.end(0);
+        for _ in 0..2 {
+            s.event(0, &signed(4, 1, ""));
+            s.end(0);
+        }
+        let Some(Client::Req(_, f)) = s.read.request(0) else {
+            panic!("unexpected COUNT")
+        };
+        assert_eq!(f.until, Some(0));
+        s.end(0);
+        s.read.tick(DEADLINE);
+        assert!(s.finish().complete());
+    }
+}
+
+#[test]
+fn nip01_probe_stuck_at_a_full_page_still_needs_count() {
+    let c = channel();
+    let mut s = Script::new(&c);
+    s.connect(0);
+    let events: Vec<_> = (0..500).map(|i| signed(4, 8, &i.to_string())).collect();
+    for _ in 0..3 {
+        for e in &events {
+            s.event(0, e);
+        }
+        s.end(0);
+    }
+    assert!(matches!(s.read.request(0), Some(Client::Count(..))));
 }
