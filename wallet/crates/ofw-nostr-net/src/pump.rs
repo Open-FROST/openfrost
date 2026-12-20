@@ -48,6 +48,9 @@ pub(crate) fn run(
     clock: &dyn Fn() -> Duration,
     control: &Control,
 ) -> Result<(), Error> {
+    if control.stopped() {
+        return Ok(());
+    }
     let result = connect_until(endpoint, deadline, Some(control.stop.clone()));
     if control.stopped() {
         return Ok(());

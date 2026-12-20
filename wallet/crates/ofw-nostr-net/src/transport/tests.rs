@@ -37,3 +37,20 @@ fn a_complete_message_control_or_empty_record_can_end_at_the_deadline() {
         }
     }
 }
+
+#[test]
+fn stopped_workers_do_not_start_tcp() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let stopped = Arc::new(AtomicBool::new(true));
+    let result = Tcp::open(addr, Instant::now() + Duration::from_secs(1), Some(stopped));
+    assert_eq!(
+        result.err().map(|e| e.kind()),
+        Some(io::ErrorKind::ConnectionAborted)
+    );
+    assert_eq!(
+        listener.accept().unwrap_err().kind(),
+        io::ErrorKind::WouldBlock
+    );
+}

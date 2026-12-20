@@ -42,6 +42,12 @@ impl Tcp {
         deadline: Instant,
         stop: Option<Stop>,
     ) -> io::Result<Self> {
+        if stop
+            .as_ref()
+            .is_some_and(|flag| flag.load(Ordering::Acquire))
+        {
+            return Err(io::ErrorKind::ConnectionAborted.into());
+        }
         let socket = TcpStream::connect_timeout(&addr, remaining(deadline)?)?;
         socket.set_nodelay(true)?;
         Ok(Self {

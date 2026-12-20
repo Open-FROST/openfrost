@@ -57,7 +57,7 @@ A complete message or control frame leaves the connection usable at the deadline
 The worker retires expired requests before it delivers replies.
 Call `request_stop` to signal shutdown. `stop` and drop also join the thread.
 The worker tries a normal close on a usable socket. It abandons an interrupted frame.
-A TCP connect or system trust check already in progress can delay the join.
+Workers check for a stop before starting TCP. A TCP connect or system trust check already in progress can delay the join.
 
 ## Several relays
 
