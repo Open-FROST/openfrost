@@ -28,15 +28,17 @@ use ofw_wallet::{verify_raw_tx, KeychainKind, MAX_MONEY};
 
 mod build;
 mod error;
+mod finalize;
 mod import;
 mod keys;
 mod review;
 mod wire;
-pub use review::{Change, Import, Payment, Review, Reviewed, Warning};
-pub use wire::{MAX_BASE64_BYTES, MAX_PSBT_BYTES};
 
 pub use build::build;
 pub use error::Error;
+pub use finalize::Finalized;
+pub use review::{Change, Import, Payment, Review, Reviewed, Warning};
+pub use wire::{MAX_BASE64_BYTES, MAX_PSBT_BYTES};
 
 /// An unspent output from the trusted wallet snapshot, with its descriptor location.
 #[derive(Clone, Copy, PartialEq, Eq)]

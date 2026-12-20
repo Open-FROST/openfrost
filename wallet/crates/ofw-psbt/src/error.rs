@@ -35,6 +35,16 @@ pub enum Error {
     Sighash(usize),
     /// Change is missing, ambiguous or inconsistent with the descriptor.
     Change,
+    /// No input belongs to this wallet.
+    NoWalletInputs,
+    /// Expected one signature for each wallet input in transaction order.
+    SignatureCount,
+    /// A signature is invalid or conflicts with the existing one at this input.
+    Signature(usize),
+    /// A foreign input still needs its final spending data.
+    IncompleteInput(usize),
+    /// Transaction extraction failed, including the library's excessive fee check.
+    Extraction,
 }
 
 impl fmt::Display for Error {

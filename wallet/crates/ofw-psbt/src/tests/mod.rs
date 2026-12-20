@@ -75,4 +75,5 @@ fn proposal() -> bitcoin::Psbt {
     .unwrap()
 }
 mod change;
+mod finalize;
 mod import;
