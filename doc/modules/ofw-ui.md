@@ -676,7 +676,7 @@ chrome widgets.
   drain announce the latest pair once. Leaving sync drops pending progress.
   A slot names one signer. Only its first entry shows. Its presence group keeps its node when
   other slots move or disappear.
-   Presence groups use distinct shapes and words and names capped at 160 scalars. Backend
+  Presence groups use distinct shapes and words and names capped at 160 scalars. Backend
   names fold runs of whitespace, and the bar paints exactly the lines it measured. Long backend
   summaries wrap across lines for every backend state. When the bar is too short for every line, the
   name is ellipsized so the whole state, such as `connected, block 890,000`, stays on the first line
@@ -736,7 +736,11 @@ chrome widgets.
   cannot hide the rest. `BoxRows` in `tx_diagram/paint_text.rs` places the lines for paint and nodes
   alike. The amount node takes the amount's rows. The identifier the box paints takes its primary
   line, and one it does not paint takes an empty rect at the line's start, so a pointer hit over
-  painted text finds what is painted there. An identifier of up to 65,536 characters is one node. A
+  painted text finds what is painted there. `SideBox` keeps the fitted line for paint and the
+  source index of each glyph. The painted part's `TextInfo.char_bounds` holds one rectangle per
+  scalar in window points. Characters hidden by an ellipsis have empty rectangles. The suffix
+  keeps its original offsets. Identifiers and continuation parts without a painted line have no
+  character rectangles. An identifier of up to 65,536 characters is one node. A
   longer one splits into parts of 65,536 characters, such as `Script, part 1 of 2`, so a hex script
   splits between bytes. An identifier takes at most four parts, 131,072 bytes of script, more than
   the 100,000-byte data-carrier outputs Bitcoin Core 30 relays. Past that, its last part says how

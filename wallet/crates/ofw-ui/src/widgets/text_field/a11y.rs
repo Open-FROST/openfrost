@@ -2,12 +2,12 @@
 
 use std::sync::OnceLock;
 
-use super::paint::measure_cells;
 use super::{TextField, PAD_X};
 use crate::access::{
     A11yAction, A11yBuilder, A11yNode, A11yResult, A11yValue, NodeId, Role, States,
     TextAttributeRun, TextInfo,
 };
+use crate::fonts::measure_cells;
 use crate::geometry::Rect;
 use crate::render::Fonts;
 use crate::theme::TextStyle;

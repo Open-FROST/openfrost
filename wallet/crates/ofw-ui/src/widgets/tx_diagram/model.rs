@@ -84,6 +84,7 @@ pub struct TxModel {
     pub warnings: Vec<String>,
 }
 
+#[derive(Clone, Debug)]
 pub(super) struct BoxLines {
     pub(super) primary: String,
     pub(super) tag: Option<String>,

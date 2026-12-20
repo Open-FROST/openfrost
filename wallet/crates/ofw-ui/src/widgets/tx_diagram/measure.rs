@@ -9,6 +9,7 @@ use super::pages::PageSpec;
 use super::paint_text::{
     measure_amount_height, measure_value_height, wrap_text, BOX_PAD_X, BOX_PAD_Y,
 };
+use super::side_box::SideBox;
 use crate::geometry::{non_neg, Point, Rect};
 use crate::theme::{TextStyle, MIN_TARGET_SIZE};
 use crate::widget::LayoutCx;
@@ -74,23 +75,23 @@ pub(super) fn measure_sides(
     model: &TxModel,
     cx: &LayoutCx,
     ps: &PageSpec,
-    inner: f32,
-) -> (Vec<f32>, Vec<f32>) {
-    let in_hs = side_box_heights(
+    width: f32,
+) -> (Vec<SideBox>, Vec<SideBox>) {
+    let inputs = side_boxes(
         cx,
         model.inputs[ps.inputs.range()].iter().map(input_box_lines),
         ps.side_pager(ps.inputs, "Input", "Inputs"),
-        (inner, true),
+        (width, true),
     );
-    let out_hs = side_box_heights(
+    let outputs = side_boxes(
         cx,
         model.outputs[ps.outputs.range()]
             .iter()
             .map(output_box_lines),
         ps.side_pager(ps.outputs, "Output", "Outputs"),
-        (inner, false),
+        (width, false),
     );
-    (in_hs, out_hs)
+    (inputs, outputs)
 }
 
 /// `TextBlock` is a run of wrapped small text and the rect it takes.
@@ -190,19 +191,21 @@ fn measure_box_h(cx: &LayoutCx, lines: &BoxLines, inner_w: f32) -> f32 {
     (small + 1.0 + tag_h + amt_h + BOX_PAD_Y * 2.0 + 1.0).ceil()
 }
 
-/// `side_box_heights` measures the boxes of one side, `inputs` or outputs, at `inner_w`: its
-/// entries, then its pager, or the side's empty box when it has neither.
-fn side_box_heights(
+/// Include the pager and empty box here so every box uses the same fitting rule.
+fn side_boxes(
     cx: &LayoutCx,
     items: impl Iterator<Item = BoxLines>,
     pager: Option<BoxLines>,
-    (inner_w, inputs): (f32, bool),
-) -> Vec<f32> {
-    let mut hs: Vec<f32> = items.map(|l| measure_box_h(cx, &l, inner_w)).collect();
-    if let Some(pager) = pager {
-        hs.push(measure_box_h(cx, &pager, inner_w));
-    } else if hs.is_empty() {
-        hs.push(measure_box_h(cx, &empty_side_lines(inputs), inner_w));
+    (width, inputs): (f32, bool),
+) -> Vec<SideBox> {
+    let inner = (width - BOX_PAD_X * 2.0).max(1.0);
+    let measure = |lines: BoxLines| {
+        let height = measure_box_h(cx, &lines, inner);
+        SideBox::new(cx, Rect::new(0.0, 0.0, width, height), lines)
+    };
+    let mut boxes: Vec<_> = items.chain(pager).map(measure).collect();
+    if boxes.is_empty() {
+        boxes.push(measure(empty_side_lines(inputs)));
     }
-    hs
+    boxes
 }
