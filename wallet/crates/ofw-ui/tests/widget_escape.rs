@@ -180,3 +180,18 @@ fn hidden_whitespace_is_never_treated_as_blank() {
         assert!(snap.nodes.iter().any(|n| n.name == expected));
     }
 }
+
+#[test]
+fn blank_container_names_fall_back_to_the_role() {
+    let row = Row::new()
+        .with_a11y(Role::Group, "   ")
+        .push(Button::new("Send"));
+    let column = Column::new()
+        .with_a11y(Role::Navigation, " ".repeat(161))
+        .push(row);
+    let snap = app(column).a11y_snapshot();
+    for role in [Role::Group, Role::Navigation] {
+        let n = snap.nodes.iter().find(|n| n.role == role).unwrap();
+        assert_eq!(n.name, role.as_str());
+    }
+}

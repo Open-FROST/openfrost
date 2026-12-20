@@ -226,7 +226,8 @@ checks, because the label could close it into a token the name never held.
 
 Paint and speech test blank labels before truncation. A run of spaces of any length takes
 the empty fallback. Controls and line separators still have a visible replacement. A blank
-table status leaves the data rows available.
+table status leaves the data rows available. A row or column with a semantic role that
+requires a name uses the role name when its supplied label is blank.
 
 Built-in widget names, field hints, status and recovery text, labels, dialog descriptions,
 menu shortcuts and table cells use this rule. Names, backend fields, wallet labels, sighash

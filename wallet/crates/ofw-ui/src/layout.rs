@@ -63,7 +63,7 @@ impl Row {
 
     /// `with_a11y` makes this container emit a semantic node with `role` and `name`.
     pub fn with_a11y(mut self, role: Role, name: impl Into<String>) -> Row {
-        self.inner.role = Some((role, crate::access_escape::a11y_label(&name.into(), "")));
+        self.inner.role = Some((role, container_name(role, &name.into())));
         self
     }
 
@@ -185,7 +185,7 @@ impl Column {
 
     /// `with_a11y` makes this container emit a semantic node with `role` and `name`.
     pub fn with_a11y(mut self, role: Role, name: impl Into<String>) -> Column {
-        self.inner.role = Some((role, crate::access_escape::a11y_label(&name.into(), "")));
+        self.inner.role = Some((role, container_name(role, &name.into())));
         self
     }
 
@@ -266,4 +266,12 @@ impl Widget for Column {
     fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
         self.inner.children_mut()
     }
+}
+
+fn container_name(role: Role, raw: &str) -> String {
+    let fallback = match role {
+        Role::Text | Role::Separator | Role::Cell => "",
+        _ => role.as_str(),
+    };
+    crate::access_escape::a11y_label(raw, fallback)
 }
