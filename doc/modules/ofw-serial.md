@@ -23,9 +23,11 @@ to establish the signer's identity after opening it.
   before conversion. The matching call consumes the dictionary. Each other owned object has a
   guard that releases it on every return path.
 - On Linux the crate scans `/sys/class/tty` for `ttyACM` or `ttyUSB` followed by one to ten
-  decimal digits. It follows the `device` link and walks toward the sysfs root, looking for the
-  nearest USB device. It reads four hex digits from each id attribute and optional text from
-  `product` and `serial`. The device node uses the same tty name under `/dev`.
+  decimal digits. It follows the `device` link and stops at the first node in the USB subsystem.
+  For an interface with `bInterfaceNumber`, only its immediate parent can supply the ids.
+  It reads both four-digit hex ids and optional `product` and `serial` text through one open
+  directory. A missing node or a changed tty link skips the entry. The device node uses the
+  same tty name under `/dev`.
 - A scan accepts at most 4,096 registry clients or tty directory entries and walks at most 32
   levels per device. A longer listing returns `Error::ScanLimit`. Descriptor strings and macOS
   callout paths must fit 255 UTF-8 bytes and contain no control characters. A sysfs read allows

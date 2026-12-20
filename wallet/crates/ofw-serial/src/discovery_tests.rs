@@ -14,6 +14,8 @@ impl Tree {
         let root = std::env::temp_dir().join(format!("ofw-tty-{}-{id}", std::process::id()));
         fs::create_dir(&root).unwrap();
         fs::create_dir_all(root.join("class/tty")).unwrap();
+        fs::create_dir_all(root.join("bus/usb")).unwrap();
+        fs::create_dir_all(root.join("bus/usb-serial")).unwrap();
         Self(root)
     }
 
@@ -21,9 +23,19 @@ impl Tree {
         let node = self.0.join("class/tty").join(tty);
         fs::create_dir_all(&node).unwrap();
         let usb = self.0.join("devices").join(tty);
-        let interface = usb.join("interface/port");
-        fs::create_dir_all(&interface).unwrap();
-        symlink(&interface, node.join("device")).unwrap();
+        let interface = usb.join("interface");
+        let port = interface.join("port");
+        fs::create_dir_all(&port).unwrap();
+        symlink(self.0.join("bus/usb"), usb.join("subsystem")).unwrap();
+        symlink(self.0.join("bus/usb"), interface.join("subsystem")).unwrap();
+        fs::write(interface.join("bInterfaceNumber"), b"00\n").unwrap();
+        symlink(self.0.join("bus/usb-serial"), port.join("subsystem")).unwrap();
+        let target = if tty.starts_with("ttyACM") {
+            interface
+        } else {
+            port
+        };
+        symlink(target, node.join("device")).unwrap();
         fs::write(usb.join("idVendor"), b"ABcd\n").unwrap();
         fs::write(usb.join("idProduct"), b"0007\n").unwrap();
         usb
@@ -139,9 +151,7 @@ fn native_enumeration_gives_distinct_ordered_callout_paths() {
 fn linux_keeps_the_nearest_usb_identity_even_with_a_hub_above_it() {
     let sys = Tree::new();
     let usb = sys.device("ttyACM1");
-    let hub = usb.parent().unwrap();
-    fs::write(hub.join("idVendor"), b"303a\n").unwrap();
-    fs::write(hub.join("idProduct"), b"1001\n").unwrap();
+    add_hub(&sys, &usb);
     fs::write(usb.join("serial"), format!("{}\n", "a".repeat(MAX_TEXT))).unwrap();
     fs::write(usb.join("product"), [0xff]).unwrap();
     let ports = linux::list(&sys.0).unwrap();
@@ -160,8 +170,12 @@ fn linux_skips_a_disappearing_link_and_limits_the_parent_walk() {
     let link = sys.0.join("class/tty/ttyACM1/device");
     fs::remove_file(&link).unwrap();
     assert!(linux::list(&sys.0).unwrap().is_empty());
-    let deep = usb.join("x/".repeat(MAX_PARENTS));
-    fs::create_dir_all(&deep).unwrap();
+    let mut deep = usb;
+    for _ in 0..MAX_PARENTS {
+        deep.push("x");
+        fs::create_dir(&deep).unwrap();
+        symlink(sys.0.join("bus/usb-serial"), deep.join("subsystem")).unwrap();
+    }
     symlink(deep, link).unwrap();
     assert!(linux::list(&sys.0).unwrap().is_empty());
 }
@@ -182,4 +196,47 @@ fn mac_enforces_byte_limits_and_requires_both_numeric_ids() {
         Property::Text(format!("/dev/cu.{}", "z".repeat(MAX_TEXT))),
     );
     assert!(parse(&props).is_none());
+}
+
+fn add_hub(sys: &Tree, usb: &Path) {
+    let hub = usb.parent().unwrap();
+    symlink(sys.0.join("bus/usb"), hub.join("subsystem")).unwrap();
+    fs::write(hub.join("idVendor"), b"303a\n").unwrap();
+    fs::write(hub.join("idProduct"), b"1001\n").unwrap();
+}
+
+#[test]
+fn linux_never_uses_hub_ids_when_all_child_attributes_vanish() {
+    let sys = Tree::new();
+    let usb = sys.device("ttyUSB0");
+    add_hub(&sys, &usb);
+    fs::remove_file(usb.join("idVendor")).unwrap();
+    fs::remove_file(usb.join("idProduct")).unwrap();
+    assert!(linux::list(&sys.0).unwrap().is_empty());
+}
+
+#[test]
+fn linux_stops_when_the_child_disappears_after_resolution() {
+    let sys = Tree::new();
+    let tty = "ttyACM1";
+    let usb = sys.device(tty);
+    add_hub(&sys, &usb);
+    let root = fs::canonicalize(&sys.0).unwrap();
+    let device = fs::canonicalize(root.join("class/tty/ttyACM1/device")).unwrap();
+    fs::remove_dir_all(usb).unwrap();
+    assert!(linux::describe(&root, &device, tty).is_none());
+}
+
+#[test]
+fn linux_stops_at_a_direct_usb_device_even_without_an_interface() {
+    let sys = Tree::new();
+    let usb = sys.device("ttyACM1");
+    add_hub(&sys, &usb);
+    let link = sys.0.join("class/tty/ttyACM1/device");
+    fs::remove_file(&link).unwrap();
+    symlink(&usb, link).unwrap();
+    assert_eq!(linux::list(&sys.0).unwrap()[0].vendor_id, 0xabcd);
+    fs::remove_file(usb.join("idVendor")).unwrap();
+    fs::remove_file(usb.join("idProduct")).unwrap();
+    assert!(linux::list(&sys.0).unwrap().is_empty());
 }
