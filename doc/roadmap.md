@@ -117,8 +117,10 @@ and the tree schema.
   and Linux. The wallet still needs Frostsnap framing and the signer protocol.
 - **4, send.** Phase 4 builds, signs and broadcasts transactions, with coin control, PSBTs,
   labels, RBF and CPFP. [`ofw-select`](modules/ofw-select.md) handles manual and automatic coin
-  selection, send max and change for Taproot key-path spends. The send view and wallet engine
-  still need to call `ofw-select`.
+  selection, send max and change for Taproot key-path spends. It accounts for signature
+  operations in replacement fees. It checks package sizes and enforces the child
+  version and size limits for version 3 parents. The send view and wallet
+  engine still need to call `ofw-select`.
 - **5, remote.** Phase 5 finishes the animated QR codes and wallet-side files for offline
   signers, if phase 3 leaves any of that work. Signatures use PSBTs, and setup and recovery use the
   offline envelope. [`ofw-nostr`](modules/ofw-nostr.md) implements the Draft 0.1 wire format for
