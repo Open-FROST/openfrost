@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 /// Section 10 gives the whole connection two seconds.
 pub const CONNECT_LIMIT: Duration = Duration::from_secs(2);
+pub(crate) const CLOSE_LIMIT: Duration = Duration::from_millis(200);
 const NORMAL_CLOSE: u16 = 1000;
 const UNSUPPORTED_DATA: u16 = 1003;
 
@@ -98,9 +99,11 @@ impl Connection {
         }
     }
 
-    /// Send a normal WebSocket close and release the transport.
+    /// Send a normal WebSocket close. The close and best-effort TLS alert
+    /// share at most 200 ms, ending no later than the supplied deadline.
     pub fn close(mut self, deadline: Instant) -> Result<(), Error> {
-        self.perform(deadline, |socket| {
+        let end = deadline.min(Instant::now() + CLOSE_LIMIT);
+        self.perform(end, |socket| {
             socket.get_ref().closing();
             socket.close(NORMAL_CLOSE)
         })
@@ -112,7 +115,6 @@ impl Connection {
         op: impl FnOnce(&mut WebSocket<Wire>) -> Result<T, WsError>,
     ) -> Result<T, Error> {
         let mut socket = self.socket.take().ok_or(Error::Closed)?;
-        // Dropping TLS can write a close alert even on an early error.
         socket.get_ref().until(deadline);
         remaining(deadline)?;
         let value = op(&mut socket)?;

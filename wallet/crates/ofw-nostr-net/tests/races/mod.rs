@@ -81,3 +81,46 @@ fn redundant_close_after_closed_preserves_the_session() {
 fn redundant_close_after_expiry_preserves_the_session() {
     redundant_close(true);
 }
+
+#[test]
+fn an_expired_queued_send_cannot_write_a_tls_alert() {
+    let (ep, task) = serve(|tls| {
+        upgrade(tls);
+        assert!(tls.read_some(&mut [0]).is_err());
+    });
+    let mut worker = Worker::start(ep, || Duration::ZERO).unwrap();
+    let tx = link(&mut worker);
+    let c = ChannelSecret::from_bytes(&[2; 16]).channel(Scope::Protocol);
+    tx.send(Client::Count("expired", Filter::new(&c)), Duration::ZERO)
+        .unwrap();
+    assert_eq!(
+        worker.recv_timeout(WAIT).err(),
+        Some(ofw_nostr_net::Error::TimedOut)
+    );
+    task.join().unwrap();
+}
+
+#[test]
+fn implicit_drop_cannot_spend_a_previous_reads_budget() {
+    let (ep, task) = serve(|tls| {
+        upgrade(tls);
+        text(tls, "ready");
+        assert!(tls.read_some(&mut [0]).is_err());
+    });
+    let mut conn = ofw_nostr_net::connect(&ep, Instant::now() + WAIT).unwrap();
+    assert_eq!(conn.read(Instant::now() + WAIT).unwrap().as_str(), "ready");
+    drop(conn);
+    task.join().unwrap();
+}
+
+#[test]
+fn an_explicit_close_can_send_both_close_frames() {
+    let (ep, task) = serve(|tls| {
+        upgrade(tls);
+        assert_eq!(request(tls, 8), 1000u16.to_be_bytes());
+        assert_eq!(tls.read_some(&mut [0]).unwrap(), 0);
+    });
+    let conn = ofw_nostr_net::connect(&ep, Instant::now() + WAIT).unwrap();
+    conn.close(Instant::now() + WAIT).unwrap();
+    task.join().unwrap();
+}

@@ -21,7 +21,9 @@ It uses the wallet's `ofw-tls` and `ofw-ws` clients. The current TLS backend run
 
 Each `Connection` operation takes one absolute deadline. The transport updates socket
 timeouts before each read, write and flush. This covers WebSocket replies to control frames.
-The driver also checks buffered TLS reads. Cleanup uses the current deadline, including the TLS close alert.
+The driver also checks buffered TLS reads. An implicit drop disables TLS writes.
+Call `Connection::close` for a normal WebSocket close and a best-effort TLS alert.
+They share a 200 ms limit and the caller's earlier deadline.
 Any failed operation ends the connection.
 `read` accepts only text and returns the wiping `ofw_nostr::Text` wrapper.
 The frame and message limits both use `ofw_nostr::relay::MAX_FRAME` (129 KiB).

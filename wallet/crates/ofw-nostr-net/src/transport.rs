@@ -130,6 +130,18 @@ impl Wire {
     }
 }
 
+impl Drop for Wire {
+    fn drop(&mut self) {
+        // TLS can write on drop. Only an explicit close grants a shutdown budget.
+        // In particular, an expired queued send never enters Connection::send.
+        let tcp = self.0.get_ref();
+        tcp.idle.set(None);
+        if !tcp.closing.get() {
+            tcp.deadline.set(Instant::now());
+        }
+    }
+}
+
 impl Read for Wire {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         remaining(self.0.get_ref().deadline.get())?;

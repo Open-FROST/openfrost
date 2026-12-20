@@ -1,7 +1,7 @@
 //! Drive one connection. Check timers before accepting any reply, even
 //! when the last byte of the message arrived exactly at the deadline.
 use crate::{
-    connection::connect_until,
+    connection::{connect_until, CLOSE_LIMIT},
     worker::{Command, Control},
     Connection, Endpoint, Error, Link, Update, QUEUE_SIZE,
 };
@@ -18,7 +18,6 @@ use std::{
 pub const MAX_PENDING: usize = 64;
 const IDLE_POLL: Duration = Duration::from_millis(25);
 const FRAME_LIMIT: Duration = Duration::from_secs(2);
-const CLOSE_LIMIT: Duration = Duration::from_millis(200);
 
 struct Pump<'a> {
     connection: Connection,
