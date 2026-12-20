@@ -2,7 +2,9 @@
 
 use crate::automatic::{eligible, total_value};
 use crate::selection::Target;
-use crate::{dust_limit, Coin, Error, FeeRate, Method, Policy, Recipient, Script, Selection};
+use crate::{
+    dust_limit, Coin, Error, FeeRate, Flags, Method, Output, Policy, Recipient, Script, Selection,
+};
 
 /// Pays one recipient the total eligible value less the exact one-output fee.
 /// Applies the same freeze, confirmation and positive-effective-value rules as
@@ -13,16 +15,14 @@ pub fn send_max(
     rate: FeeRate,
     policy: Policy,
 ) -> Result<Selection, Error> {
-    let floor = Recipient {
-        script,
-        value: dust_limit(script)?,
-    };
-    let target = Target::new(&[floor], rate)?;
     let pool = eligible(coins, rate, policy)?;
     let total = total_value(&pool)?;
-    target.ensure_funded(pool.len(), total)?;
-    let (weight, fee) = target.quote(pool.len(), false)?;
+    let (weight, fee) = quote(script, rate, pool.len(), total)?;
     let sent = total.checked_sub(fee).ok_or(Error::Overflow)?;
+    let output = Recipient {
+        script,
+        value: sent,
+    };
     Ok(Selection {
         coins: pool,
         method: Method::SendMax,
@@ -30,7 +30,18 @@ pub fn send_max(
         weight,
         sent,
         fee,
-        change: None,
+        outputs: Output::list(&[output], None),
+        flags: Flags::new(fee, 0, sent)?,
         extra_fee: 0,
     })
+}
+
+fn quote(script: Script, rate: FeeRate, count: usize, total: u64) -> Result<(u64, u64), Error> {
+    let floor = [Recipient {
+        script,
+        value: dust_limit(script)?,
+    }];
+    let target = Target::new(&floor, rate)?;
+    target.ensure_funded(count, total)?;
+    target.quote(count, false)
 }

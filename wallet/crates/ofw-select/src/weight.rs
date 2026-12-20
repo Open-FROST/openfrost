@@ -56,11 +56,15 @@ impl FeeRate {
 
 // CompactSize prefixes the value with a tag for the three wider encodings.
 fn compact_size(value: u64) -> u64 {
+    const LAST_INLINE: u64 = 0xfc;
+    const TAG_AND_U16: u64 = 3;
+    const TAG_AND_U32: u64 = 5;
+    const TAG_AND_U64: u64 = 9;
     match value {
-        0..=0xfc => SMALL_COUNT_BYTES,
-        0xfd..=0xffff => 3,
-        0x1_0000..=0xffff_ffff => 5,
-        _ => 9,
+        0..=LAST_INLINE => SMALL_COUNT_BYTES,
+        n if u16::try_from(n).is_ok() => TAG_AND_U16,
+        n if u32::try_from(n).is_ok() => TAG_AND_U32,
+        _ => TAG_AND_U64,
     }
 }
 

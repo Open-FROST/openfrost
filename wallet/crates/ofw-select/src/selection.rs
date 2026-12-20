@@ -3,47 +3,7 @@
 use std::collections::BTreeSet;
 
 use crate::weight::Payments;
-use crate::{add_money, money, Coin, Error, FeeRate, Recipient};
-
-/// How the selected inputs were found.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Method {
-    /// The user's explicit picks.
-    Manual,
-    /// A subset within the cost of making and spending change.
-    BranchAndBound,
-    /// The first funded prefix by descending effective value.
-    LargestFirst,
-    /// All eligible coins paid to one recipient.
-    SendMax,
-}
-
-/// A funded transaction in input order.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Selection {
-    /// The strategy that produced this selection.
-    pub method: Method,
-    /// Number of branch-and-bound candidates tested.
-    pub search_steps: usize,
-    /// Each input appears exactly once.
-    pub coins: Vec<Coin>,
-    /// Satoshis above the target fee because no change was returned.
-    pub extra_fee: u64,
-    /// Total sent to recipients, excluding fees and change.
-    pub sent: u64,
-    /// Total satoshis paid to miners.
-    pub fee: u64,
-    /// Final transaction weight including change when present.
-    pub weight: u64,
-    pub(crate) change: Option<u64>,
-}
-
-impl Selection {
-    /// The P2TR change amount, if an output was added.
-    pub fn change(&self) -> Option<u64> {
-        self.change
-    }
-}
+use crate::{add_money, money, Coin, Error, FeeRate, Flags, Method, Output, Recipient, Selection};
 
 /// Spends exactly the selected inputs in order, including small or unconfirmed picks.
 /// Frozen inputs require a separate user action. Returns every frozen outpoint together.
@@ -77,19 +37,24 @@ pub(crate) fn validate(coins: &[Coin]) -> Result<u64, Error> {
     Ok(total)
 }
 
-pub(crate) struct Target {
+pub(crate) struct Target<'a> {
+    recipients: &'a [Recipient],
     pub(crate) payments: Payments,
     pub(crate) rate: FeeRate,
 }
 
-impl Target {
-    pub(crate) fn new(recipients: &[Recipient], rate: FeeRate) -> Result<Self, Error> {
+impl<'a> Target<'a> {
+    pub(crate) fn new(recipients: &'a [Recipient], rate: FeeRate) -> Result<Self, Error> {
         if recipients.is_empty() {
             return Err(Error::NoRecipients);
         }
         let payments = Payments::new(recipients)?;
         crate::dust::check(recipients)?;
-        Ok(Self { payments, rate })
+        Ok(Self {
+            payments,
+            rate,
+            recipients,
+        })
     }
 
     pub(crate) fn quote(&self, count: usize, change: bool) -> Result<(u64, u64), Error> {
@@ -143,8 +108,9 @@ impl Target {
             coins: coins.to_vec(),
             weight,
             fee,
-            change,
             extra_fee,
+            outputs: Output::list(self.recipients, change),
+            flags: Flags::new(fee, extra_fee, self.payments.amount)?,
         })
     }
 }

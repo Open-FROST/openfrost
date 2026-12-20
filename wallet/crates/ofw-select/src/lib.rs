@@ -8,17 +8,18 @@
 
 mod automatic;
 mod dust;
+mod result;
 mod search;
+mod selection;
+mod sweep;
+mod weight;
+
 pub use automatic::{automatic, Policy};
 pub use dust::{dust_limit, P2TR_DUST};
+pub use result::{Flags, Method, Output, Selection, HIGH_FEE_PERCENT};
 pub use search::MAX_BNB_STEPS;
-
-mod sweep;
+pub use selection::manual;
 pub use sweep::send_max;
-mod selection;
-pub use selection::{manual, Method, Selection};
-
-mod weight;
 pub use weight::{
     output_weight, transaction_weight, FeeRate, KEY_PATH_INPUT_WEIGHT, P2TR_OUTPUT_WEIGHT,
     TX_OVERHEAD_WEIGHT,

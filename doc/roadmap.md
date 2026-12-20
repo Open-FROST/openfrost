@@ -114,7 +114,9 @@ and the tree schema.
 - **3, signers.** Phase 3 connects Frostsnap devices over USB and phone signers by QR, with
   keygen, the Signers view and a restore from devices.
 - **4, send.** Phase 4 builds, signs and broadcasts transactions, with coin control, PSBTs,
-  labels, RBF and CPFP.
+  labels, RBF and CPFP. [`ofw-select`](modules/ofw-select.md) handles manual and automatic coin
+  selection, send max and change for Taproot key-path spends. The send view and wallet engine
+  still need to call it.
 - **5, remote.** Phase 5 finishes the animated QR codes and wallet-side files for offline
   signers, if phase 3 leaves any of that work. Signatures use PSBTs, and setup and recovery use the
   offline envelope. [`ofw-nostr`](modules/ofw-nostr.md) implements the Draft 0.1 wire format for

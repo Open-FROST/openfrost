@@ -35,7 +35,7 @@ impl Branch {
 }
 
 struct Search<'a> {
-    target: &'a Target,
+    target: &'a Target<'a>,
     input_fee: u64,
     cost: u64,
     max_count_weight: u64,
@@ -44,7 +44,7 @@ struct Search<'a> {
 }
 
 impl<'a> Search<'a> {
-    fn new(target: &'a Target, size: usize) -> Result<Self, Error> {
+    fn new(target: &'a Target<'a>, size: usize) -> Result<Self, Error> {
         let input_fee = target.rate.fee_for_weight(KEY_PATH_INPUT_WEIGHT)?;
         let change = target
             .quote(1, true)?

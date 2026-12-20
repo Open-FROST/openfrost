@@ -84,14 +84,17 @@ fn brute(values: &[u64], send: u64, rate: FeeRate) -> Option<(u64, usize)> {
         if picked.iter().any(|&v| v <= input) {
             continue;
         }
-        let fee = rate
-            .fee_for_weight(214 + 230 * picked.len() as u64)
-            .unwrap();
+        let weight = 214 + 230 * picked.len() as u64;
+        let fee = rate.fee_for_weight(weight).unwrap();
+        let with_change = rate.fee_for_weight(weight + 172).unwrap();
         let Some(excess) = picked.iter().sum::<u64>().checked_sub(send + fee) else {
             continue;
         };
         let score = (excess, picked.len());
-        if excess <= ceiling && best.is_none_or(|current| score < current) {
+        if excess <= ceiling
+            && excess < with_change - fee + 330
+            && best.is_none_or(|current| score < current)
+        {
             best = Some(score);
         }
     }
@@ -106,20 +109,16 @@ fn branch_and_bound_matches_every_subset_on_small_examples() {
         .enumerate()
         .map(|(i, &v)| coin(i as u32, v))
         .collect();
-    for sat in [1, 999, 1_500, 2_341, 5_000] {
+    for sat in [1, 999, 1_500, 2_341, 5_000, 10_000] {
         let rate = rate(sat);
         for send in (330..11_000).step_by(113) {
             let expected = brute(&values, send, rate);
             let got = automatic(&pool, &[pay(send)], rate, Policy::ConfirmedOnly);
+            assert!(matches!(got, Ok(_) | Err(Error::Insufficient { .. })));
             let actual = got
                 .ok()
                 .filter(|s| s.method == Method::BranchAndBound)
-                .map(|s| {
-                    (
-                        s.fee - rate.fee_for_weight(s.weight).unwrap(),
-                        s.coins.len(),
-                    )
-                });
+                .map(|s| (s.extra_fee, s.coins.len()));
             assert_eq!(actual, expected, "rate {sat} amount {send}");
         }
     }
