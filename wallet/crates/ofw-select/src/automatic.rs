@@ -30,7 +30,7 @@ pub fn automatic(
         let total = total_value(&picks)?;
         target.settle(&picks, total, Method::BranchAndBound)?
     } else {
-        largest_first(&pool, &target)?
+        largest_first(&pool, &target, 0, target.needed(1)?)?
     };
     result.search_steps = steps;
     Ok(result)
@@ -60,10 +60,28 @@ pub(crate) fn total_value(coins: &[Coin]) -> Result<u64, Error> {
         .try_fold(0, |total, c| add_money(total, c.value))
 }
 
-fn largest_first(pool: &[Coin], target: &Target) -> Result<Selection, Error> {
-    let change_cost = target.change_cost()?;
-    let mut shortfall = target.needed(1)?;
-    let mut total = 0;
+pub(crate) trait PrefixGoal {
+    type Output;
+
+    fn needed(&self, count: usize) -> Result<u64, Error>;
+    fn covers_cost(&self, count: usize, total: u64) -> Result<bool, Error>;
+    fn accept(
+        &self,
+        pool: &[Coin],
+        count: usize,
+        total: u64,
+        required: u64,
+    ) -> Result<Self::Output, Error>;
+}
+
+// Only a funded prefix can explain a size failure. Preserve earlier fee
+// rejections and the best in-bounds gap across speculative additions.
+pub(crate) fn largest_first<G: PrefixGoal>(
+    pool: &[Coin],
+    target: &G,
+    mut total: u64,
+    mut shortfall: u64,
+) -> Result<G::Output, Error> {
     let mut rejected = None;
     for (index, coin) in pool.iter().enumerate() {
         total = add_money(total, coin.value)?;
@@ -74,12 +92,11 @@ fn largest_first(pool: &[Coin], target: &Target) -> Result<Selection, Error> {
             Err(Error::TooLarge) if !target.covers_cost(count, total)? => continue,
             result => result?,
         };
-        let Some(extra_fee) = total.checked_sub(required) else {
-            // A wider input count can raise the fee by more than the last coin adds.
+        if total < required {
             shortfall = shortfall.min(required.checked_sub(total).ok_or(Error::Overflow)?);
             continue;
-        };
-        match try_prefix(&pool[..count], target, total, extra_fee, change_cost) {
+        }
+        match target.accept(pool, count, total, required) {
             Err(Error::TooLarge) if rejected.is_some() => break,
             Err(Error::TooSmall) if count < pool.len() => continue,
             Err(err @ Error::ExcessFee { .. }) => rejected.get_or_insert(err),
@@ -89,18 +106,32 @@ fn largest_first(pool: &[Coin], target: &Target) -> Result<Selection, Error> {
     Err(rejected.unwrap_or(Error::Insufficient { shortfall }))
 }
 
-fn try_prefix(
-    coins: &[Coin],
-    target: &Target,
-    total: u64,
-    extra_fee: u64,
-    change_cost: u64,
-) -> Result<Selection, Error> {
-    if target.change(coins.len(), total)?.is_none() && extra_fee > change_cost {
-        return Err(Error::ExcessFee {
-            extra_fee,
-            change_cost,
-        });
+impl PrefixGoal for Target<'_> {
+    type Output = Selection;
+
+    fn needed(&self, count: usize) -> Result<u64, Error> {
+        self.needed(count)
     }
-    target.settle(coins, total, Method::LargestFirst)
+
+    fn covers_cost(&self, count: usize, total: u64) -> Result<bool, Error> {
+        self.covers_cost(count, total)
+    }
+
+    fn accept(
+        &self,
+        pool: &[Coin],
+        count: usize,
+        total: u64,
+        required: u64,
+    ) -> Result<Selection, Error> {
+        let extra_fee = total.checked_sub(required).ok_or(Error::Overflow)?;
+        let change_cost = self.change_cost()?;
+        if self.change(count, total)?.is_none() && extra_fee > change_cost {
+            return Err(Error::ExcessFee {
+                extra_fee,
+                change_cost,
+            });
+        }
+        self.settle(&pool[..count], total, Method::LargestFirst)
+    }
 }

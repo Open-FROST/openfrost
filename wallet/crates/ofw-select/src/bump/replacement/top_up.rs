@@ -1,9 +1,9 @@
 //! The original outpoints stay fixed while the selector searches the confirmed pool.
 
 use super::{BumpError, Funding, Replacement, Target, TxFee};
-use crate::automatic::total_value;
+use crate::automatic::{largest_first, total_value, PrefixGoal};
 use crate::search::{find_with, Branch, Candidate, Goal};
-use crate::{add_money, Coin, Error, MAX_STANDARD_TX_WEIGHT};
+use crate::{add_money, Coin, Error};
 
 pub(super) struct Plan {
     pub tx: TxFee,
@@ -33,7 +33,10 @@ pub(super) fn choose(
         policy,
         payment,
         original_count: funds.inputs.len(),
-        change_cost: add_money(input_cost, policy.cost(change_weight)?)?,
+        // This comparison threshold is not a transaction amount.
+        change_cost: input_cost
+            .checked_add(policy.cost(change_weight)?)
+            .ok_or(Error::Overflow)?,
     };
     goal.select(funds)
 }
@@ -66,7 +69,7 @@ impl TopUp<'_> {
         }
         match original {
             Some(plan) => Ok(plan),
-            None => self.largest_first(funds),
+            None => self.fallback(funds, required),
         }
     }
 
@@ -129,33 +132,71 @@ impl TopUp<'_> {
         })
     }
 
-    fn largest_first(&self, funds: &mut Funding) -> Result<Plan, BumpError> {
-        let mut rejected = None;
-        loop {
-            let added = funds.added_inputs()?;
-            let required = self.required(added)?;
-            if funds.total >= required {
-                if self.full_weight(added)? > MAX_STANDARD_TX_WEIGHT {
-                    funds.fit_last(required)?;
-                }
-                match self.plan(added, funds.total, required) {
-                    Err(Error::TooSmall) if !funds.remaining().is_empty() => (),
-                    Err(err @ Error::ExcessFee { .. }) => {
-                        rejected.get_or_insert(err.into());
-                    }
-                    result => return result.map_err(Into::into),
-                }
+    fn fallback(&self, funds: &mut Funding, required: u64) -> Result<Plan, BumpError> {
+        let gap = required.saturating_sub(funds.total);
+        match largest_first(funds.remaining(), self, funds.total, gap) {
+            Ok((plan, picks)) => {
+                funds.add_picks(&picks)?;
+                Ok(plan)
             }
-            if !funds.extend()? {
-                if let Some(err) = rejected {
-                    return Err(err);
-                }
+            Err(Error::Insufficient { shortfall: 0 }) => Err(Error::TooSmall.into()),
+            Err(Error::Insufficient { shortfall }) => {
                 funds.check_frozen()?;
-                let shortfall = required.checked_sub(funds.total).ok_or(Error::Overflow)?;
-                return Err(BumpError::NoCoins { shortfall });
+                Err(BumpError::NoCoins { shortfall })
             }
+            Err(err) => Err(err.into()),
         }
     }
+}
+
+impl PrefixGoal for TopUp<'_> {
+    type Output = (Plan, Vec<Coin>);
+
+    fn needed(&self, count: usize) -> Result<u64, Error> {
+        self.required(count)
+    }
+
+    fn covers_cost(&self, count: usize, total: u64) -> Result<bool, Error> {
+        let outputs = &self.payment.payments;
+        let n = u64::try_from(self.count(count)?).map_err(|_| Error::Overflow)?;
+        match self.policy.fee(outputs.weight(n, false)?) {
+            Ok(fee) => Ok(total.checked_sub(outputs.amount).is_some_and(|v| v >= fee)),
+            Err(Error::AmountOutOfRange) => Ok(false),
+            Err(err) => Err(err),
+        }
+    }
+
+    fn accept(
+        &self,
+        pool: &[Coin],
+        count: usize,
+        total: u64,
+        required: u64,
+    ) -> Result<Self::Output, Error> {
+        match self.plan(count, total, required) {
+            Ok(plan) => return Ok((plan, pool[..count].to_vec())),
+            Err(Error::TooLarge) => (),
+            Err(err) => return Err(err),
+        }
+        // Only change is overweight. Try a smaller last coin without consuming
+        // anything from the pool until a complete plan wins.
+        let (last, prefix) = pool[..count].split_last().ok_or(Error::Overflow)?;
+        let base = total.checked_sub(last.value).ok_or(Error::Overflow)?;
+        let tail = &pool[count..];
+        let needed = required.saturating_sub(base);
+        let coin = smallest_sufficient(tail, needed).ok_or(Error::TooLarge)?;
+        let plan = self.plan(count, add_money(base, coin.value)?, required)?;
+        let mut picks = prefix.to_vec();
+        picks.push(coin);
+        Ok((plan, picks))
+    }
+}
+
+fn smallest_sufficient(pool: &[Coin], needed: u64) -> Option<Coin> {
+    let end = pool.partition_point(|c| c.value >= needed);
+    let value = pool[..end].last()?.value;
+    let first = pool.partition_point(|c| c.value > value);
+    pool.get(first).copied()
 }
 
 impl Goal for TopUp<'_> {

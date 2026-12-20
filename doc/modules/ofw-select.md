@@ -158,8 +158,11 @@ The selector checks for an exact single coin and then searches subsets within
 funded subset when another input cannot save money. An automatic top-up cannot
 drop more than the cost of making and spending change. A replacement using only
 its original inputs reports any dropped remainder. If the search misses, the
-selector tries largest first. It tries a smaller last coin if change would exceed
-the weight limit. It never turns spendable change into a fee.
+selector uses the same largest-first fallback as an ordinary payment. It tries
+a smaller last coin if change would exceed the weight limit. A later size or
+money limit preserves the first excess fee. An unaffordable overweight prefix
+leaves the smallest shortfall at a standard size. A hypothetical change cost
+above the money limit cannot invalidate a funded payment.
 
 The selector takes the highest of three fee requirements for the actual replacement size.
 
@@ -227,8 +230,8 @@ to requested rates. The actual rate can exceed that limit.
   The comparison uses the original recipients for a replacement and the wallet return for a child.
 
 `BumpError::NoCoins` reports a replacement shortfall. `BumpError::OutputTooSmall`
-reports a child shortfall, including the minimum output. Each shortfall uses the
-last candidate's input count. Another input can raise the fee.
+reports a child shortfall, including the minimum output. Replacements report
+the smallest gap across standard input counts. Another input can raise the fee.
 `BumpError::TooManyEvictions` gives the count including the original payment.
 `BumpError::Selection` preserves the selector's errors, including frozen picks,
 repeated outpoints, amount limits and overweight transactions.
