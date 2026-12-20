@@ -90,3 +90,86 @@ fn keychain_missing_adapter_fails_closed_on_create_and_open() {
     assert_eq!(err, OpenError::FactorKey(KeyError::Unavailable));
     assert_wiped(0);
 }
+
+/// In reversed input order another salt may fail while the first secret is still held.
+/// By the time the wrap requests entropy, the deposit buffer must already be gone.
+#[derive(Default)]
+struct ObserveDeposit {
+    inner: ScriptedEntropy,
+    fail_second_salt: bool,
+}
+
+impl crate::Entropy for ObserveDeposit {
+    fn fill(&mut self, draw: Draw, out: &mut [u8]) -> Result<(), EntropyError> {
+        if self.fail_second_salt
+            && draw == Draw::FactorSalt
+            && self
+                .inner
+                .log()
+                .iter()
+                .any(|(d, _)| *d == Draw::KeychainSecret)
+        {
+            return Err(EntropyError);
+        }
+        if draw == Draw::WrapEphemeral {
+            assert_wiped(1);
+        }
+        self.inner.fill(draw, out)
+    }
+}
+
+#[test]
+fn keychain_secret_wipes_if_the_next_factor_salt_fails() {
+    let mut rng = ObserveDeposit {
+        fail_second_salt: true,
+        ..Default::default()
+    };
+    let mut items = Items::default();
+    let typed = Password::from_bytes(b"first correct password").unwrap();
+    let again = Password::from_bytes(b"first correct password").unwrap();
+    let factors = [
+        NewFactor::Keychain,
+        NewFactor::Password {
+            typed: &typed,
+            retyped: &again,
+        },
+    ];
+    let spec = NewSlot { factors: &factors };
+    let err = items
+        .run(&FakeWorld::new(), |e| {
+            Store::create(e, &mut rng, Platform::Desktop, &spec)
+        })
+        .unwrap_err();
+    assert_eq!(
+        err,
+        ChangeError::NotCommitted(ChangeCause::Entropy(EntropyError))
+    );
+    assert!(items.deposited.is_empty() && items.deleted.is_empty());
+    assert_wiped(1);
+}
+
+#[test]
+fn keychain_uncertain_rename_preserves_the_item_but_wipes_both_buffers() {
+    let world = FakeWorld::new();
+    world.0.borrow_mut().fail_replace_after_rename = true;
+    let mut items = Items::default();
+    let mut rng = ObserveDeposit::default();
+    let err = items
+        .run(&world, |e| {
+            Store::create(e, &mut rng, Platform::Desktop, &ONLY)
+        })
+        .unwrap_err();
+    assert!(matches!(err, ChangeError::Uncertain(_)));
+    assert!(items.deleted.is_empty());
+    assert_eq!(items.values.len(), 1);
+    assert_wiped(1);
+    let bytes = world.0.borrow().volatile_keyring.clone().unwrap();
+    let kr = Keyring::parse(&bytes, Platform::Desktop).unwrap();
+    let inputs = Inputs::default();
+    items
+        .run(&world, |env| {
+            Store::open(env, &kr, kr.slots()[0].id, &inputs, MissingFloor::Accept)
+        })
+        .unwrap();
+    assert_wiped(1);
+}
