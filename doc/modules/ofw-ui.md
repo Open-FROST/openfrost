@@ -632,7 +632,8 @@ chrome widgets.
 - **Satoshi formatting.** `widgets/sats.rs` formats Bitcoin amounts with exact integer math.
   `format_btc_sats` formats any `u64` satoshi count without floats. `checked_sum_sats` and
   `sats_a11y_value` enforce the `MAX_BTC_SATS` (`2_100_000_000_000_000`) supply cap.
-  `sats_a11y_value` maps missing or over-cap amounts to `A11yValue::unknown_int()`.
+  `sats_a11y_value` keeps missing amounts unknown. Above the cap, the header and transaction
+  boxes display and speak `Amount invalid`. The integer carries no number.
   `format_fee_rate_tenths` computes BIP-141 `sat/vB` tenths using `weight_wu.div_ceil(4)`.
 - **Live speech queue.** `LiveQueue` holds up to `MAX_QUEUED_SPEECH` (16) wallet announcements and
   escapes warning details with `sanitize_live_arg`. A signer template names the signer by

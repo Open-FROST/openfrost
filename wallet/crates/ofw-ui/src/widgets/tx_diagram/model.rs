@@ -6,7 +6,8 @@ use ofw_font::display_safe;
 use crate::access::A11yValue;
 use crate::access_escape::a11y_label;
 use crate::widgets::sats::{
-    checked_sum_sats, format_btc_sats, format_fee_rate_tenths, sats_a11y_value, MAX_BTC_SATS,
+    amount_text, checked_sum_sats, format_btc_sats, format_fee_rate_tenths, sats_a11y_value,
+    MAX_BTC_SATS,
 };
 
 /// This constant caps visual flow boxes and curves per side to bound rendering work.
@@ -172,10 +173,7 @@ pub(super) fn input_box_lines(inp: &TxInput) -> BoxLines {
         .map(|l| display_safe(l, MAX_LABEL_CHARS))
         .filter(|s| !s.trim().is_empty())
         .map(|lbl| format!("Wallet label, {lbl}"));
-    let amount = match inp.value_sats.filter(|&v| v <= MAX_BTC_SATS) {
-        Some(v) => format_btc_sats(v),
-        None => "Amount unknown".to_string(),
-    };
+    let amount = amount_text(inp.value_sats, "Amount unknown");
     BoxLines {
         primary,
         tag,
@@ -202,11 +200,7 @@ pub(super) fn output_box_lines(out: &TxOutput) -> BoxLines {
         (false, Some(l)) => Some(format!("Wallet label, {l}")),
         (false, None) => None,
     };
-    let amount = if out.value_sats <= MAX_BTC_SATS {
-        format_btc_sats(out.value_sats)
-    } else {
-        "Amount invalid".to_string()
-    };
+    let amount = amount_text(Some(out.value_sats), "Amount unknown");
     BoxLines {
         primary,
         tag,

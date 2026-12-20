@@ -227,3 +227,21 @@ fn sync_progress_speaks_the_latest_block_once_and_drops_stale_progress() {
     let effects = update_backend(&mut app, vec![syncing(812_401), offline]);
     assert!(!effects.iter().any(speech));
 }
+
+#[test]
+fn over_cap_balance_is_invalid() {
+    let (app, _, _, _) = build_header_app(NetworkKind::Mainnet, false, Some(u64::MAX));
+    let snap = app.a11y_snapshot();
+    let balance = snap
+        .nodes
+        .iter()
+        .find(|n| n.name == "Wallet balance")
+        .unwrap();
+    assert_eq!(
+        balance.value,
+        Some(A11yValue::Int {
+            value: None,
+            text: "Amount invalid".into()
+        })
+    );
+}

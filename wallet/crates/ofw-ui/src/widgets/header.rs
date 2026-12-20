@@ -15,7 +15,7 @@ use crate::geometry::{non_neg, Point, Rect, Size};
 use crate::render::PaintCx;
 use crate::theme::TextStyle;
 use crate::widget::{subtree_ids, EventCx, LayoutCx, Widget};
-use crate::widgets::sats::{format_btc_sats, sats_a11y_value, MAX_BTC_SATS};
+use crate::widgets::sats::{amount_text, sats_a11y_value};
 use crate::widgets::whole::encloses;
 
 const FALLBACK_WALLET: &str = "Wallet";
@@ -136,10 +136,7 @@ impl Header {
     }
 
     pub(super) fn balance_text(&self) -> String {
-        match self.balance_sats.filter(|&v| v <= MAX_BTC_SATS) {
-            Some(v) => format_btc_sats(v),
-            None => "Balance unknown".to_string(),
-        }
+        amount_text(self.balance_sats, "Balance unknown")
     }
 
     /// `action_visible` reports whether the header shows all of its action. A control cut by the

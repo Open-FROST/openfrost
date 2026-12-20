@@ -203,3 +203,27 @@ fn transaction_name_warnings_sighash_and_wallet_labels_escape_tokens() {
         Some(A11yValue::Text(escaped.into()))
     );
 }
+
+#[test]
+fn over_cap_amounts_are_invalid_in_both_directions_but_missing_stays_unknown() {
+    let mut model = sample_model();
+    model.inputs[0].value_sats = Some(MAX_BTC_SATS + 1);
+    model.inputs[1].value_sats = None;
+    model.outputs[0].value_sats = u64::MAX;
+    let mut app = App::new(Box::new(TxDiagram::new(model)), Theme::light());
+    app.resize(Size::new(760.0, 360.0), 1.0);
+    let snap = app.a11y_snapshot();
+    let amounts: Vec<_> = snap
+        .nodes
+        .iter()
+        .filter(|n| n.name == "Amount")
+        .map(|n| n.value.as_ref().unwrap())
+        .collect();
+    let invalid = A11yValue::Int {
+        value: None,
+        text: "Amount invalid".into(),
+    };
+    assert_eq!(amounts[0], &invalid);
+    assert_eq!(amounts[1], &A11yValue::unknown_int());
+    assert_eq!(amounts[2], &invalid);
+}
