@@ -28,6 +28,8 @@ pub enum Draw {
     SlotId,
     /// Per-factor salt drawn when enrolling a new slot.
     FactorSalt,
+    /// Secret stored under a desktop keychain factor's account.
+    KeychainSecret,
     /// Per-seal salt `r` drawn when sealing the slot set.
     SlotSetR,
     /// Ephemeral input keying material drawn for one HPKE wrap.
@@ -36,13 +38,14 @@ pub enum Draw {
 
 impl Draw {
     /// Every draw site in this crate, in registry order.
-    pub const ALL: [Draw; 8] = [
+    pub const ALL: [Draw; 9] = [
         Draw::StoreId,
         Draw::SenderKey,
         Draw::MasterKey,
         Draw::BindingId,
         Draw::SlotId,
         Draw::FactorSalt,
+        Draw::KeychainSecret,
         Draw::SlotSetR,
         Draw::WrapEphemeral,
     ];
@@ -56,6 +59,7 @@ impl Draw {
             Draw::BindingId => "openfrost/keyslot/v1/draw/binding-id",
             Draw::SlotId => "openfrost/keyslot/v1/draw/slot-id",
             Draw::FactorSalt => "openfrost/keyslot/v1/draw/factor-salt",
+            Draw::KeychainSecret => "openfrost/keyslot/v1/draw/keychain-secret",
             Draw::SlotSetR => "openfrost/keyslot/v1/draw/slot-set-r",
             Draw::WrapEphemeral => "openfrost/keyslot/v1/draw/wrap-ephemeral",
         }
@@ -68,6 +72,7 @@ impl Draw {
             Draw::SenderKey
             | Draw::MasterKey
             | Draw::FactorSalt
+            | Draw::KeychainSecret
             | Draw::SlotSetR
             | Draw::WrapEphemeral => SECRET_DRAW_LEN,
         }

@@ -167,7 +167,7 @@ locked or unavailable keychain fails closed rather than bypassing rollback check
   `KeychainDomain::VersionFloor` uses `org.openfrost.wallet.floor`.
   `MacKeychain::with_service_prefix` overrides the reverse-DNS prefix for isolated testing.
 - **Account schema.** Live keychain unlock slots use `pwslot.<store_id>.<slot_id>`, staying
-  separate from `ofw-keyslot`'s reserved `ks.<store_id>.` prefix for future native `0x06` factors.
+  separate from the `ks.<store_id>.` prefix that `ofw-keyslot` uses for native `0x06` factors.
   Crash-safe creation staging uses `staging.<sha256(canonical_path)>`. Desktop version floors use
   `floor.<store_id>` with 8-byte little-endian monotone values.
 - **macOS login-keychain semantics.** Every `SecItemAdd`, `SecItemCopyMatching`, `SecItemUpdate`

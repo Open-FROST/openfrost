@@ -29,7 +29,7 @@ pub(super) fn fail_rolling_back<T>(
         Ok(val) => Ok(val),
         Err(StageError::Abort(err)) => Err(err),
         Err(StageError::Rollback(cause)) => {
-            created.rollback(env, owner)?;
+            created.rollback(env, owner, Some(cause))?;
             Err(ChangeError::NotCommitted(cause))
         }
     }
@@ -44,24 +44,39 @@ pub(super) fn require_empty_root(env: &mut Env<'_>) -> Result<(), ChangeError> {
     }
 }
 
+impl From<FloorCheckError> for ChangeError {
+    fn from(err: FloorCheckError) -> Self {
+        match err {
+            FloorCheckError::BelowFloor => Self::BelowFloor,
+            FloorCheckError::Unreadable(err) => Self::FloorUnreadable(err),
+        }
+    }
+}
+
+impl FloorCheckError {
+    pub(super) fn creation_cause(&self) -> ChangeCause {
+        match self {
+            Self::BelowFloor => ChangeCause::FloorExists,
+            Self::Unreadable(err) => ChangeCause::FloorUnreadable(*err),
+        }
+    }
+}
+
 /// Reads the desktop version floor for a new store identifier, requiring `Ok(None)` to proceed.
 pub(super) fn check_create_floor(
     env: &mut Env<'_>,
     platform: Platform,
     store_id: StoreId,
-) -> Result<(), ChangeError> {
+) -> Result<(), FloorCheckError> {
     if platform != Platform::Desktop {
         return Ok(());
     }
     let Some(floor) = env.floor.as_deref_mut() else {
         return Ok(());
     };
-    match floor
-        .read(&store_id)
-        .map_err(ChangeError::FloorUnreadable)?
-    {
+    match floor.read(&store_id).map_err(FloorCheckError::Unreadable)? {
         None => Ok(()),
-        Some(_) => Err(ChangeError::BelowFloor),
+        Some(_) => Err(FloorCheckError::BelowFloor),
     }
 }
 
@@ -85,17 +100,10 @@ impl Store {
     }
 
     pub(super) fn require_floor_current(&mut self, env: &mut Env<'_>) -> Result<(), ChangeError> {
-        match self.check_desktop_floor(env) {
-            Ok(()) => Ok(()),
-            Err(FloorCheckError::Unreadable(err)) => {
-                self.lock();
-                Err(ChangeError::FloorUnreadable(err))
-            }
-            Err(FloorCheckError::BelowFloor) => {
-                self.lock();
-                Err(ChangeError::BelowFloor)
-            }
-        }
+        self.check_desktop_floor(env).map_err(|err| {
+            self.lock();
+            err.into()
+        })
     }
 
     pub(super) fn require_on_disk(&mut self, env: &mut Env<'_>) -> Result<(), ChangeError> {

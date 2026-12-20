@@ -192,6 +192,10 @@ secret_newtype!(
 );
 
 impl FactorOutput {
+    pub(crate) fn secret(&self) -> &Secret {
+        &self.0
+    }
+
     /// Allocates a zeroed 32-byte buffer before asking a factor or platform adapter to fill the buffer.
     pub fn zeroed() -> Self {
         Self::alloc_zeroed()

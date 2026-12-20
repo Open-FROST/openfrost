@@ -1,22 +1,53 @@
 //! Atomic keyring commit, pre-rename rollback and post-commit deletion checks.
 
+use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
+
 use crate::change::{ChangeCause, ChangeError, CleanupIssue};
 use crate::cleanup::{run_cleanup_deletions, CleanupError, PlanStep};
 use crate::format::Platform;
 use crate::keys::StoreId;
 use crate::platform::Env;
-use crate::store::{FloorCheckError, Store};
+use crate::store::Store;
 
 /// Artifacts created during an in-progress change, deleted on any pre-rename failure.
 #[derive(Default)]
 pub(crate) struct Created {
+    pub(crate) new_keychain: Option<crate::keychain::ItemId>,
     pub(crate) new_factor_aliases: Vec<String>,
     pub(crate) new_binding_alias: Option<String>,
     pub(crate) new_state_dir: Option<String>,
     pub(crate) wrote_temp: bool,
+    rollback_disarmed: bool,
 }
 
 impl Created {
+    /// Keep the artifact record outside the unwinding operation. Recovery always
+    /// rechecks ownership, invalidates the interrupted session and resumes the panic.
+    pub(crate) fn run<T>(
+        env: &mut Env<'_>,
+        mut owner: Option<&mut Store>,
+        operation: impl FnOnce(&mut Env<'_>, Option<&mut Store>, &mut Self) -> Result<T, ChangeError>,
+    ) -> Result<T, ChangeError> {
+        let mut created = Self::default();
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            operation(env, owner.as_deref_mut(), &mut created)
+        }));
+        match result {
+            Ok(result) => result.map_err(|err| err.with_pending_item(created.new_keychain)),
+            Err(payload) => {
+                if !created.rollback_disarmed {
+                    let _ = catch_unwind(AssertUnwindSafe(|| {
+                        created.rollback(env, owner.as_deref(), None)
+                    }));
+                }
+                if let Some(store) = owner {
+                    store.lock();
+                }
+                resume_unwind(payload)
+            }
+        }
+    }
+
     /// Deletes created artifacts only when [`verify_owner`] passes for `owner`.
     ///
     /// `owner` is the open store a change runs on, or `None` for `create`. The guard runs even
@@ -27,13 +58,27 @@ impl Created {
         &mut self,
         env: &mut Env<'_>,
         owner: Option<&Store>,
+        cause: Option<ChangeCause>,
     ) -> Result<(), ChangeError> {
+        // Never repeat a partially completed rollback if a platform call panics.
+        self.rollback_disarmed = true;
         verify_owner(env, owner)?;
-        self.delete_all(env);
+        self.delete_files_and_aliases(env);
+        if let Some((store, slot, salt)) = self.new_keychain.take() {
+            crate::keychain_names(store, slot, salt)
+                .delete_verified(env.keystore)
+                .map_err(|issue| ChangeError::KeychainRollback {
+                    store,
+                    slot,
+                    salt,
+                    issue,
+                    cause,
+                })?;
+        }
         Ok(())
     }
 
-    fn delete_all(&mut self, env: &mut Env<'_>) {
+    fn delete_files_and_aliases(&mut self, env: &mut Env<'_>) {
         let mut touched_root = false;
         if self.wrote_temp {
             let _ = env.root.delete_temp();
@@ -91,11 +136,7 @@ pub(crate) fn verify_owner(env: &mut Env<'_>, owner: Option<&Store>) -> Result<(
     let Some(store) = owner else {
         return verify_disk_keyring(env, None);
     };
-    match store.check_desktop_floor(env) {
-        Ok(()) => {}
-        Err(FloorCheckError::Unreadable(err)) => return Err(ChangeError::FloorUnreadable(err)),
-        Err(FloorCheckError::BelowFloor) => return Err(ChangeError::BelowFloor),
-    }
+    store.check_desktop_floor(env)?;
     verify_disk_keyring(env, Some(&store.keyring().to_bytes()))
 }
 
@@ -117,12 +158,14 @@ pub(crate) fn commit_bytes(
     verify_disk_keyring(env, previous.as_deref())?;
     created.wrote_temp = true;
     if let Err(err) = env.root.write_temp(bytes) {
-        created.rollback(env, owner)?;
+        created.rollback(env, owner, Some(ChangeCause::Io(err)))?;
         return Err(ChangeError::NotCommitted(ChangeCause::Io(err)));
     }
+    // Even a panic inside rename can leave the new keyring live.
+    created.rollback_disarmed = true;
     if let Err(err) = env.root.replace_keyring() {
         if keyring_unchanged(env, previous.as_deref()) {
-            created.rollback(env, owner)?;
+            created.rollback(env, owner, Some(ChangeCause::Io(err)))?;
             return Err(ChangeError::NotCommitted(ChangeCause::Io(err)));
         }
         return Err(ChangeError::Uncertain(err));
@@ -140,20 +183,21 @@ fn keyring_unchanged(env: &mut Env<'_>, previous_keyring: Option<&[u8]>) -> bool
     }
 }
 
-/// Executes step 7 of a re-key by sweeping everything `store`'s keyring no longer names,
-/// verifying deletion and raising the desktop version floor.
+/// Runs step 7 for state, phone keys and the explicitly removed desktop item, if any.
+/// Verifies deletion and raises the desktop version floor.
 ///
 /// After listing entries and before the first deletion, this function re-reads the desktop floor
 /// and the disk keyring. On a different keyring, a read error or a floor refusal, it deletes
 /// nothing, locks `store`, skips raising the floor and returns the matching [`CleanupIssue`].
 /// Raising the desktop floor still runs when a listing, deletion or verification fails, with a
 /// floor error taking precedence. Every step-7 failure locks `store`, and the next unlock's
-/// cleanup tries again.
+/// cleanup retries state and phone keys. Native items require the original slot names.
 pub(crate) fn finish_rekey_step_seven(
     store: &mut Store,
     env: &mut Env<'_>,
+    retired: &mut Option<crate::keychain::ItemId>,
 ) -> Result<(), ChangeError> {
-    let first_err = match run_cleanup_deletions(store, env) {
+    let first_err = match run_cleanup_deletions(store, env, retired) {
         PlanStep::Abort(err) => {
             store.lock();
             return Err(ChangeError::Cleanup(map_cleanup_issue(err)));
