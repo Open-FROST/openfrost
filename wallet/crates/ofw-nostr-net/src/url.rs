@@ -1,22 +1,33 @@
 use crate::Error::{self, InvalidUrl};
+use ofw_nostr::Text;
 use ofw_tls::{CertPin, ServerName, TrustPolicy};
 use std::net::{IpAddr, SocketAddr};
+use std::sync::Arc;
 
 /// The URL length limit includes the scheme, authority, path and query.
 pub const MAX_URL_BYTES: usize = 2048;
 const DEFAULT_PORT: u16 = 443;
 
-/// A validated WSS URL. The driver never logs its path or query.
+/// A validated public WSS URL. The driver never logs its path or query.
+/// Clones share the request target. Its storage is wiped on final drop.
+///
+/// ```compile_fail
+/// fn log(url: &ofw_nostr_net::RelayUrl) {
+///     eprintln!("{url:?}");
+/// }
+/// ```
 #[derive(Clone)]
 pub struct RelayUrl {
     name: ServerName,
     port: u16,
     host: String,
-    path: String,
+    path: Arc<Text>,
 }
 
 impl RelayUrl {
     /// Parse a WSS URL with an ASCII DNS name, IPv4 address or bracketed IPv6 address.
+    /// Keep secrets out of the URL. The HTTP upgrade copies the path and
+    /// query into an ordinary request buffer.
     pub fn parse(raw: &str) -> Result<Self, Error> {
         if raw.len() > MAX_URL_BYTES {
             return Err(InvalidUrl);
@@ -36,7 +47,7 @@ impl RelayUrl {
             name,
             host,
             port: explicit.unwrap_or(DEFAULT_PORT),
-            path: request_path(target)?,
+            path: Arc::new(request_path(target)?),
         })
     }
 
@@ -97,7 +108,7 @@ fn authority_parts(authority: &str) -> Result<(ServerName, Option<u16>), Error> 
     Ok((name, Some(port)))
 }
 
-fn request_path(target: &str) -> Result<String, Error> {
+fn request_path(target: &str) -> Result<Text, Error> {
     let mut bytes = target.bytes();
     while let Some(b) = bytes.next() {
         if b == b'%' {
@@ -113,7 +124,7 @@ fn request_path(target: &str) -> Result<String, Error> {
     if target.starts_with('/') {
         Ok(target.into())
     } else {
-        Ok(format!("/{target}"))
+        Ok(format!("/{target}").into())
     }
 }
 

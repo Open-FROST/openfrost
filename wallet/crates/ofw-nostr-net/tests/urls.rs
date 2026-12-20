@@ -63,3 +63,12 @@ fn a_literal_cannot_change_address_during_resolution() {
     let url = RelayUrl::parse("wss://[::1]").unwrap();
     assert!(url.resolve("127.0.0.1".parse().unwrap()).is_err());
 }
+
+#[test]
+fn relay_clones_share_the_request_target() {
+    let url = RelayUrl::parse("wss://relay.example/stream?region=west").unwrap();
+    let copy = url.clone();
+    assert!(std::ptr::eq(url.path(), copy.path()));
+    drop(url);
+    assert_eq!(copy.path(), "/stream?region=west");
+}

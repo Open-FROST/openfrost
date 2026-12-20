@@ -9,7 +9,9 @@ Other platforms return `Error::Unsupported` before starting TCP.
 1. Pass a `wss://` URL to `RelayUrl::parse`. The limit is 2,048 bytes.
    Use an ASCII DNS name, IPv4 address or bracketed IPv6 address.
    The URL may include a nonzero port, path and query. The defaults are 443 and `/`.
-   The parser rejects credentials, fragments, malformed percent escapes and raw whitespace.
+   The parser rejects userinfo, fragments, malformed percent escapes and raw whitespace.
+   Use only public URLs. Keep tokens and other secrets out of the path and query.
+   URL clones share a wiping buffer for the request target. The HTTP upgrade makes an ordinary copy.
 2. Resolve `server_name()` before starting a read. Pass one IP address to `resolve`.
    The caller owns DNS and its time limit. The endpoint keeps the URL host for TLS and HTTP.
    A literal IP address must match the address the caller supplies.
