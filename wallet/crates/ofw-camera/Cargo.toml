@@ -7,4 +7,5 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+ofw-qr = { path = "../ofw-qr" }
 ofw-secret = { path = "../ofw-secret" }

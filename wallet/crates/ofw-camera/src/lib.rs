@@ -10,7 +10,9 @@
 mod frames;
 #[cfg(target_os = "macos")]
 mod mac;
+mod scanner;
 pub use frames::Frames;
+pub use scanner::{Progress, Scanner};
 #[cfg(target_os = "macos")]
 mod capture;
 #[cfg(target_os = "macos")]
