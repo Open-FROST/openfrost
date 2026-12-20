@@ -4,7 +4,7 @@
 //! The caller supplies a snapshot of the wallet and builds the actual transaction.
 
 #![forbid(unsafe_code)]
-#![deny(missing_docs)]
+#![deny(missing_docs, clippy::disallowed_types)]
 
 mod automatic;
 mod dust;
