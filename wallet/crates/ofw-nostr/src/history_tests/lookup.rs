@@ -33,7 +33,7 @@ fn partial(c: &Channel, events: &[&Event]) -> Batch {
 fn first_verified_creation_wins_even_in_a_partial_batch() {
     let c = lobby();
     let mut lookup = Lookup::new(&c, None).unwrap();
-    assert!(lookup.start(START));
+    assert!(lookup.start(START, 1));
     let first = signed(40, 3, "old");
     let later = signed(40, 2, "new");
     let a = outer(&c, &first, 5);
@@ -45,7 +45,7 @@ fn first_verified_creation_wins_even_in_a_partial_batch() {
     lookup.finish(&batch, DEADLINE).unwrap();
     lookup.observe(b.json().as_bytes());
     assert_eq!(lookup.decision(), Decision::Use(first.id()));
-    assert!(!lookup.start(Duration::MAX));
+    assert!(!lookup.start(Duration::MAX, 1));
 }
 
 #[test]
@@ -55,12 +55,12 @@ fn a_local_or_live_creation_stops_lookups_and_prevents_publication() {
     for live in [false, true] {
         let mut lookup = Lookup::new(&c, None).unwrap();
         if live {
-            assert!(lookup.start(START));
+            assert!(lookup.start(START, 1));
             lookup.finish(&partial(&c, &[]), START).unwrap();
         }
         lookup.observe(outer(&c, &inner, 1).json().as_bytes());
         assert_eq!(lookup.decision(), Decision::Use(inner.id()));
-        assert!(!lookup.start(Duration::MAX));
+        assert!(!lookup.start(Duration::MAX, 1));
     }
 }
 
@@ -72,11 +72,11 @@ fn complete_absence_allows_immediate_publication_only_for_the_same_channel() {
     s.connect(0);
     s.end(0);
     s.read.tick(DEADLINE);
-    assert!(lookup.start(START));
+    assert!(lookup.start(START, 1));
     assert!(lookup.finish(&partial(&channel(), &[]), DEADLINE).is_err());
     lookup.finish(&s.finish(), DEADLINE).unwrap();
     assert_eq!(lookup.decision(), Decision::Publish);
-    assert!(!lookup.start(Duration::MAX));
+    assert!(!lookup.start(Duration::MAX, 1));
 }
 
 #[test]
@@ -84,21 +84,25 @@ fn six_inconclusive_lookups_double_the_delay_from_completion_then_publish_once()
     let c = lobby();
     let mut lookup = Lookup::new(&c, None).unwrap();
     let batch = partial(&c, &[]);
+    let mut round = 1;
     let mut now = START;
     assert!(lookup.finish(&batch, now).is_err());
     for delay in [2, 4, 8, 16, 32] {
-        assert!(lookup.start(now));
-        assert!(!lookup.start(now));
+        let batch = Read::new(&c, [], round, now).finish().unwrap();
+        assert!(lookup.start(now, round));
+        assert!(!lookup.start(now, round));
         now += Duration::from_secs(3);
         lookup.finish(&batch, now).unwrap();
+        round += 1;
         now += Duration::from_secs(delay);
         assert_eq!(lookup.decision(), Decision::Ready(now));
-        assert!(!lookup.start(now - Duration::from_nanos(1)));
+        assert!(!lookup.start(now - Duration::from_nanos(1), round));
     }
-    assert!(lookup.start(now));
+    let batch = Read::new(&c, [], round, now).finish().unwrap();
+    assert!(lookup.start(now, round));
     lookup.finish(&batch, now).unwrap();
     assert_eq!(lookup.decision(), Decision::Publish);
-    assert!(!lookup.start(Duration::MAX));
+    assert!(!lookup.start(Duration::MAX, 1));
     assert!(lookup.finish(&batch, now).is_err());
 }
 
@@ -151,7 +155,7 @@ fn live_creation_during_read_keeps_first_choice_and_finishes_once() {
     let c = lobby();
     let mut lookup = Lookup::new(&c, None).unwrap();
     let live = signed(40, 3, "live");
-    assert!(lookup.start(START));
+    assert!(lookup.start(START, 1));
     lookup.observe(outer(&c, &live, 3).json().as_bytes());
     let batch = partial(&c, &[&outer(&c, &signed(40, 1, "older"), 1)]);
     assert!(lookup.finish(&partial(&channel(), &[]), DEADLINE).is_err());
@@ -168,10 +172,22 @@ fn live_creation_before_publication_revokes_the_publish_decision() {
     s.connect(0);
     s.end(0);
     s.read.tick(DEADLINE);
-    assert!(lookup.start(START));
+    assert!(lookup.start(START, 1));
     lookup.finish(&s.finish(), DEADLINE).unwrap();
     assert_eq!(lookup.decision(), Decision::Publish);
     let peer = signed(40, 3, "peer");
     lookup.observe(outer(&c, &peer, 3).json().as_bytes());
     assert_eq!(lookup.decision(), Decision::Use(peer.id()));
+}
+
+#[test]
+fn stale_batch_cannot_advance_another_creation_attempt() {
+    let c = lobby();
+    let mut lookup = Lookup::new(&c, None).unwrap();
+    let batch = partial(&c, &[]);
+    assert!(lookup.start(START, 1));
+    lookup.finish(&batch, START).unwrap();
+    assert!(!lookup.start(DEADLINE, 1));
+    assert!(lookup.start(DEADLINE, 2));
+    assert_eq!(lookup.finish(&batch, DEADLINE), Err(Error::Unexpected));
 }

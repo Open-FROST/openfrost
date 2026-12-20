@@ -1,4 +1,4 @@
-use super::Batch;
+use super::{Batch, Rounds};
 use crate::{
     channel::Channel,
     relay::{Client, Filter},
@@ -20,6 +20,7 @@ enum Phase {
 pub struct Replay<'a> {
     channel: &'a Channel,
     phase: Phase,
+    rounds: Rounds,
     retries: usize,
 }
 
@@ -30,6 +31,7 @@ impl<'a> Replay<'a> {
         Self {
             channel,
             phase: Phase::Live,
+            rounds: Rounds::default(),
             retries: 0,
         }
     }
@@ -51,8 +53,9 @@ impl<'a> Replay<'a> {
     }
 
     /// Take the next read once its wait has elapsed.
-    pub fn start(&mut self, now: Duration) -> bool {
-        if matches!(self.phase, Phase::Ready(at) if now >= at) {
+    /// Pass the same strictly increasing round number to the new read.
+    pub fn start(&mut self, now: Duration, round: u64) -> bool {
+        if matches!(self.phase, Phase::Ready(at) if now >= at) && self.rounds.begin(round) {
             self.phase = Phase::Reading;
             return true;
         }
@@ -61,9 +64,7 @@ impl<'a> Replay<'a> {
 
     /// Signal that all retained events from this attempt have been processed.
     pub fn processed(&mut self, batch: &Batch, now: Duration) -> Result<()> {
-        if !matches!(self.phase, Phase::Reading) || !batch.matches(self.channel) {
-            return Err(Error::Unexpected);
-        }
+        self.rounds.finish(self.channel, batch)?;
         self.phase = match RETRIES.get(self.retries) {
             Some(&seconds) if !batch.complete() => {
                 self.retries += 1;

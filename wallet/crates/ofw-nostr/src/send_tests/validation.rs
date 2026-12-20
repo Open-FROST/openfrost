@@ -17,7 +17,7 @@ fn publication_requires_readable_creation_in_both_lobbies() {
     ] {
         let c = ChannelSecret::from_bytes(&[2; 16]).channel(scope);
         let mut lookup = Lookup::new(&c, None).unwrap();
-        assert!(lookup.start(DUE));
+        assert!(lookup.start(DUE, 1));
         lookup.finish(&empty(&c), DUE).unwrap();
         let invalid = seal(&c, &signed(40, 1, ""));
         assert!(Publication::new(&c, &invalid, [0], Gate::Creation(&mut lookup)).is_err());
@@ -40,7 +40,7 @@ fn publication_rejects_receive_only_invalid_start() {
     let c = lobby();
     let mut replay = Replay::after_local(&c);
     replay.live_opened().unwrap();
-    assert!(replay.start(DUE));
+    assert!(replay.start(DUE, 1));
     replay.processed(&empty(&c), DUE).unwrap();
     let start = payload(9002, "KeygenLobbyMessage::StartKeygen");
     assert!(matches!(

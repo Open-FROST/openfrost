@@ -60,10 +60,36 @@ impl Status {
     }
 }
 
+// A late completion from a previous read cannot count as a retry.
+#[derive(Default)]
+struct Rounds {
+    last: Option<u64>,
+    active: Option<u64>,
+}
+
+impl Rounds {
+    fn begin(&mut self, round: u64) -> bool {
+        if self.active.is_some() || self.last.is_some_and(|prev| round <= prev) {
+            return false;
+        }
+        self.active = Some(round);
+        true
+    }
+
+    fn finish(&mut self, channel: &Channel, batch: &Batch) -> Result<()> {
+        if !batch.matches(channel) || self.active != Some(batch.round) {
+            return Err(Error::Unexpected);
+        }
+        self.last = self.active.take();
+        Ok(())
+    }
+}
+
 /// Verified outer JSON retained for one read, including partial results.
 /// Keep the canonical bytes so a large number of tiny tags cannot inflate
 /// the retained event data beyond the byte budget.
 pub struct Batch {
+    round: u64,
     channel: Id,
     scope: Scope,
     events: BTreeMap<(u64, Reverse<Id>), Text>,
@@ -130,6 +156,7 @@ impl<'a> Read<'a> {
                 .map(|r| (r, Cursor::new(round)))
                 .collect(),
             batch: Batch {
+                round,
                 channel: channel.id(),
                 scope: channel.scope(),
                 events: BTreeMap::new(),

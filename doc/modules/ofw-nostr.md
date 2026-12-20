@@ -156,7 +156,9 @@ events as they arrive. A creator missing a local creation searches before
 processing other messages.
 
 1. When `Replay::start` returns true, start a `Read` with a fresh round
-   number. Pass the same relay numbers throughout that read. Call
+   number. Give `start` and `Read::new` the same strictly increasing round
+   number for each attempt, including creation lookups. Stale completions
+   cannot advance either schedule. Pass the same relay numbers throughout that read. Call
    `connected` on connection and `tick` for the two-second connect deadline.
 2. Send `Read::request` once on connection and after each EOSE or COUNT
    if the relay still has work. Use the session to close each page at

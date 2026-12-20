@@ -1,4 +1,4 @@
-use super::Batch;
+use super::{Batch, Rounds};
 use crate::{
     channel::{Channel, Scope},
     creation::{Owners, Wallet},
@@ -39,7 +39,7 @@ pub struct Lookup<'a> {
     wallet: Option<&'a Wallet<'a>>,
     decision: Decision,
     attempts: u8,
-    outstanding: bool,
+    rounds: Rounds,
     delay: Duration,
 }
 
@@ -61,7 +61,7 @@ impl<'a> Lookup<'a> {
             wallet,
             decision: Decision::Ready(Duration::ZERO),
             attempts: 0,
-            outstanding: false,
+            rounds: Rounds::default(),
             delay: FIRST,
         })
     }
@@ -109,11 +109,11 @@ impl<'a> Lookup<'a> {
     }
 
     /// Take one due lookup. Only one attempt may be outstanding.
-    pub fn start(&mut self, now: Duration) -> bool {
-        if matches!(self.decision, Decision::Ready(at) if now >= at) {
+    /// Pass the same strictly increasing round number to the new read.
+    pub fn start(&mut self, now: Duration, round: u64) -> bool {
+        if matches!(self.decision, Decision::Ready(at) if now >= at) && self.rounds.begin(round) {
             self.decision = Decision::Reading;
             self.attempts += 1;
-            self.outstanding = true;
             return true;
         }
         false
@@ -122,10 +122,7 @@ impl<'a> Lookup<'a> {
     /// Inspect the batch in replay order, even if the read was incomplete.
     /// The next wait begins when this lookup finishes.
     pub fn finish(&mut self, batch: &Batch, now: Duration) -> Result<()> {
-        if !self.outstanding || !batch.matches(self.channel) {
-            return Err(Error::Unexpected);
-        }
-        self.outstanding = false;
+        self.rounds.finish(self.channel, batch)?;
         // Live delivery can win while the matching read is in flight.
         if matches!(self.decision, Decision::Use(_)) {
             return Ok(());

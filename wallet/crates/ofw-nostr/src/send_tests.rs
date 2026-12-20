@@ -150,7 +150,7 @@ fn lobby_waits_for_replay_and_one_acceptance_even_if_another_relay_fails() {
     assert!(Publication::new(&c, &e, [0], Gate::Lobby(&replay)).is_err());
     replay.live_opened().unwrap();
     let mut read = Read::new(&c, [0], 1, DUE);
-    assert!(replay.start(DUE));
+    assert!(replay.start(DUE, 1));
     read.connected(0, DUE).unwrap();
     let end = Relay::parse(br#"["EOSE","history-1-1"]"#).unwrap();
     read.receive(0, end, |_| true).unwrap();
@@ -181,7 +181,7 @@ fn creation_needs_a_publish_decision_for_its_channel() {
         |_| true,
     )
     .unwrap();
-    assert!(lookup.start(DUE));
+    assert!(lookup.start(DUE, 1));
     lookup.finish(&read.finish().unwrap(), DUE).unwrap();
     assert!(Publication::new(&c, &e, [0], Gate::Creation(&mut lookup)).is_ok());
     assert!(Publication::new(&c, &e, [0], Gate::Creation(&mut lookup)).is_err());
@@ -194,7 +194,7 @@ fn one_channels_replay_cannot_release_another_lobbys_sends() {
     let mut replay = Replay::after_local(&c);
     replay.live_opened().unwrap();
     let mut read = Read::new(&c, [0], 1, DUE);
-    assert!(replay.start(DUE));
+    assert!(replay.start(DUE, 1));
     read.connected(0, DUE).unwrap();
     let end = Relay::parse(br#"["EOSE","history-1-1"]"#).unwrap();
     read.receive(0, end, |_| true).unwrap();
