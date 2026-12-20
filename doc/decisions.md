@@ -577,9 +577,5 @@ reports the failure, and erase stops with its record kept.
 Storage names each random draw in a registry, `StorageDraw`, like the registry in `ofw-keyslot`.
 Tests trace the draws, so a new draw can't appear without a name.
 
-Design 24 still describes the older keychain schema. A proposed amendment brings design 24's names,
-cleanup and erase rules to this schema. Dan reviews the amendment and commits the amendment in the
-studio repository, because the phone-signer machine shares that design.
-
 A moved folder's staging item survives an erase of the moved folder. The item opens the store
 only from its old path.
