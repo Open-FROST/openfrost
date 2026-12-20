@@ -53,7 +53,6 @@ impl Parent {
     fn package_vbytes(self, child_weight: u64) -> Result<u64, BumpError> {
         self.vbytes
             .checked_add(child_weight.div_ceil(WU_PER_BYTE))
-            .filter(|&size| size <= MAX_PACKAGE_VBYTES)
             .ok_or(BumpError::PackageTooLarge)
     }
 }

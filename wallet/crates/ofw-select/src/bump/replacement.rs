@@ -5,8 +5,8 @@ use super::{Bump, BumpError, TxFee};
 use crate::selection::Target;
 use crate::weight::{Payments, VBYTES_PER_KVB, WU_PER_BYTE};
 use crate::{
-    add_money, Coin, Error, FeeRate, Output, Recipient, MAX_MONEY, MAX_STANDARD_TX_WEIGHT,
-    P2TR_DUST,
+    add_money, Coin, Error, FeeRate, Output, Recipient, KEY_PATH_INPUT_WEIGHT, MAX_MONEY,
+    MAX_STANDARD_TX_WEIGHT, P2TR_DUST,
 };
 
 /// Bitcoin Core 30.0 sets the default incremental relay rate in satoshis per 1,000 vB.
@@ -55,7 +55,8 @@ pub fn rbf(
     let policy = Replacement::new(original.tx, descendants, target, incremental)?;
     let payment = Target::new(original.recipients, target)?;
     payment.quote(original.inputs.len(), false)?;
-    let mut funds = Funding::new(original.inputs, available, target)?;
+    let cost = policy.cost(KEY_PATH_INPUT_WEIGHT)?;
+    let mut funds = Funding::new(original.inputs, available, cost)?;
     original.check(&payment.payments, funds.total)?;
     loop {
         let (weight, _) = payment.quote(funds.inputs.len(), false)?;
@@ -77,8 +78,7 @@ pub fn rbf(
 struct Replacement {
     evicted: u64,
     original: TxFee,
-    strict_rate: u64,
-    target: FeeRate,
+    rate: u64,
     incremental: FeeRate,
 }
 
@@ -100,31 +100,42 @@ impl Replacement {
             evicted = add_money(evicted, tx.fee)?;
             highest = highest.max(super::result::sat_per_kvb(tx.fee, tx.vbytes())?);
         }
+        // The next whole sat/kvB also beats every exact fee/vsize ratio.
+        let strict = highest.checked_add(1).ok_or(Error::Overflow)?;
+        let rate = strict
+            .max(target.sat_per_kvb())
+            .max(incremental.sat_per_kvb());
         Ok(Self {
             evicted,
             original,
-            // The next whole sat/kvB also beats every exact fee/vsize ratio.
-            strict_rate: highest.checked_add(1).ok_or(Error::Overflow)?,
-            target,
+            rate,
             incremental,
         })
     }
 
+    fn rate_fee(&self, weight: u64) -> Result<u128, Error> {
+        let size = weight.div_ceil(WU_PER_BYTE);
+        Ok(product(self.rate, size)?.div_ceil(VBYTES_PER_KVB))
+    }
+
+    // Fixed eviction fees are paid once. Only rate-dependent charges scale with an input.
+    fn cost(&self, weight: u64) -> Result<u64, Error> {
+        let direct = product(self.original.fee, weight)?.div_ceil(self.original.weight.into());
+        u64::try_from(self.rate_fee(weight)?.max(direct)).map_err(|_| Error::Overflow)
+    }
+
     fn fee(&self, weight: u64) -> Result<u64, Error> {
         let absolute = add_money(self.evicted, self.incremental.fee_for_weight(weight)?)?;
-        let size = weight.div_ceil(WU_PER_BYTE);
-        let strict = product(self.strict_rate, size)?.div_ceil(VBYTES_PER_KVB);
         // For the direct key-path conflict, also compare unrounded weights.
         let direct = product(self.original.fee, weight)?
             .checked_div(self.original.weight.into())
             .and_then(|matched| matched.checked_add(1))
             .ok_or(Error::Overflow)?;
-        let floor = strict.max(direct);
+        let floor = self.rate_fee(weight)?.max(direct);
         if floor > u128::from(MAX_MONEY) {
             return Err(Error::AmountOutOfRange);
         }
-        let floor = u64::try_from(floor).map_err(|_| Error::Overflow)?;
-        Ok(self.target.fee_for_weight(weight)?.max(absolute).max(floor))
+        Ok(absolute.max(u64::try_from(floor).map_err(|_| Error::Overflow)?))
     }
 
     fn change(&self, budget: u64, weight: u64) -> Result<Option<u64>, Error> {

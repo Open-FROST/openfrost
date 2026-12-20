@@ -37,8 +37,11 @@ pub fn automatic(
 }
 
 pub(crate) fn eligible(coins: &[Coin], rate: FeeRate, policy: Policy) -> Result<Vec<Coin>, Error> {
+    eligible_above(coins, rate.fee_for_weight(KEY_PATH_INPUT_WEIGHT)?, policy)
+}
+
+pub(crate) fn eligible_above(coins: &[Coin], fee: u64, policy: Policy) -> Result<Vec<Coin>, Error> {
     validate(coins)?;
-    let fee = rate.fee_for_weight(KEY_PATH_INPUT_WEIGHT)?;
     let mut pool: Vec<_> = coins
         .iter()
         .copied()

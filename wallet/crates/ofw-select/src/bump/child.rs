@@ -1,13 +1,21 @@
 //! A child pays the outstanding package fee and returns a single output to the wallet.
 
 use super::funding::Funding;
-use super::{Bump, BumpError, Parent, TxFee};
+use super::{Bump, BumpError, Parent, TxFee, MAX_PACKAGE_VBYTES};
 use crate::selection::Target;
 use crate::weight::WU_PER_BYTE;
-use crate::{add_money, money, Coin, Error, FeeRate, Output, Recipient, Script, P2TR_DUST};
+use crate::{
+    add_money, money, Coin, Error, FeeRate, Output, Recipient, Script, KEY_PATH_INPUT_WEIGHT,
+    P2TR_DUST,
+};
 
 /// Bitcoin Core 30.0 sets this default minimum relay rate in satoshis per 1,000 vB.
 pub const DEFAULT_MIN_RELAY_SAT_PER_KVB: u64 = 100;
+
+const MINIMUM_RETURN: [Recipient; 1] = [Recipient {
+    script: Script::P2TR,
+    value: P2TR_DUST,
+}];
 
 /// This function spends one unconfirmed wallet output to a new wallet P2TR address.
 /// The child pays at least the minimum relay fee even when the parent covers the target.
@@ -20,24 +28,45 @@ pub fn cpfp(
     minimum_relay: FeeRate,
 ) -> Result<Bump, BumpError> {
     validate_parent(parent, output)?;
-    let mut funds = Funding::new(&[output], available, target)?;
-    let floor = [Recipient {
-        script: Script::P2TR,
-        value: P2TR_DUST,
-    }];
-    let child = Target::new(&floor, minimum_relay)?;
+    let input_fee = minimum_relay.fee_for_weight(KEY_PATH_INPUT_WEIGHT)?;
+    let mut funds = Funding::new(&[output], available, input_fee)?;
+    let child = Target::new(&MINIMUM_RETURN, minimum_relay)?;
     loop {
         let (weight, minimum) = child.quote(funds.inputs.len(), false)?;
-        let fee = package_fee(parent, weight, target)?.max(minimum);
+        let size = parent.package_vbytes(weight)?;
+        if size > MAX_PACKAGE_VBYTES {
+            return Err(BumpError::PackageTooLarge);
+        }
+        let fee = package_fee(parent, size, target)?.max(minimum);
         let required = add_money(P2TR_DUST, fee)?;
         if funds.total >= required {
             return payment(funds, TxFee { weight, fee }, parent);
         }
         let shortfall = required.checked_sub(funds.total).ok_or(Error::Overflow)?;
-        if !funds.extend()? {
+        if !can_extend(&funds, &child, parent, target)? || !funds.extend()? {
             return Err(BumpError::OutputTooSmall { shortfall });
         }
     }
+}
+
+fn can_extend(
+    funds: &Funding,
+    child: &Target<'_>,
+    parent: Parent,
+    target: FeeRate,
+) -> Result<bool, BumpError> {
+    let Some(coin) = funds.remaining().first() else {
+        return Ok(false);
+    };
+    if coin.value > target.fee_for_weight(KEY_PATH_INPUT_WEIGHT)? {
+        return Ok(true);
+    }
+    // A prepaid package only needs the relay minimum, even with the new input.
+    let count = funds.inputs.len().checked_add(1).ok_or(Error::Overflow)?;
+    let n = u64::try_from(count).map_err(|_| Error::Overflow)?;
+    let weight = child.payments.weight(n, false)?;
+    let size = parent.package_vbytes(weight)?;
+    Ok(package_fee(parent, size, target)? <= child.rate.fee_for_weight(weight)?)
 }
 
 fn validate_parent(parent: Parent, output: Coin) -> Result<(), BumpError> {
@@ -52,8 +81,7 @@ fn validate_parent(parent: Parent, output: Coin) -> Result<(), BumpError> {
     Ok(())
 }
 
-fn package_fee(parent: Parent, child_weight: u64, target: FeeRate) -> Result<u64, BumpError> {
-    let vbytes = parent.package_vbytes(child_weight)?;
+fn package_fee(parent: Parent, vbytes: u64, target: FeeRate) -> Result<u64, Error> {
     let billed_weight = vbytes.checked_mul(WU_PER_BYTE).ok_or(Error::Overflow)?;
     let required = target.fee_for_weight(billed_weight)?;
     // A parent can already pay more than the entire package target.

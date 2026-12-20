@@ -193,9 +193,13 @@ the 25-transaction limit. The caller must check for other unconfirmed relatives.
 
 `Bump::fee` and `Bump::weight` describe only the new transaction.
 `Bump::added_inputs` counts the wallet coins that the selector adds to the required inputs.
-Both paths use the existing selector's confirmation, freeze and positive effective value
-checks for these coins. The selector uses the target rate for the input cost.
-The required parent coin and original inputs do not need a positive effective value.
+Additional coins must be confirmed and unfrozen. Each must exceed the fee for a
+standalone key-path input. Replacements use the highest of the target, incremental
+relay and required replacement rates. The fixed eviction fees apply only once.
+A child uses the higher of its relay minimum and the package target. If the parent
+and the minimum child fee still cover the package target after adding the input,
+only the relay minimum applies. The required parent coin and original inputs do
+not need a positive effective value.
 
 For a replacement, `Bump::rate` describes the final transaction alone. For a child,
 the rate covers the parent and child together. `EffectiveRate` preserves the total fee and

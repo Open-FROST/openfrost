@@ -1,9 +1,9 @@
 //! Both funding paths must retain the required outpoints, including their order.
 
 use super::BumpError;
-use crate::automatic::{eligible, total_value};
+use crate::automatic::{eligible_above, total_value};
 use crate::selection::validate;
-use crate::{add_money, Coin, Error, FeeRate, Policy};
+use crate::{add_money, Coin, Error, Policy};
 use std::collections::BTreeSet;
 
 pub(super) struct Funding {
@@ -14,9 +14,9 @@ pub(super) struct Funding {
 }
 
 impl Funding {
-    pub fn new(required: &[Coin], available: &[Coin], rate: FeeRate) -> Result<Self, BumpError> {
+    pub fn new(required: &[Coin], available: &[Coin], input_fee: u64) -> Result<Self, BumpError> {
         let total = validate(required)?;
-        let pool = eligible(available, rate, Policy::ConfirmedOnly)?;
+        let pool = eligible_above(available, input_fee, Policy::ConfirmedOnly)?;
         let taken: BTreeSet<_> = required.iter().map(|c| c.outpoint).collect();
         if let Some(coin) = available.iter().find(|coin| taken.contains(&coin.outpoint)) {
             return Err(Error::Duplicate(coin.outpoint).into());
@@ -43,6 +43,10 @@ impl Funding {
             .len()
             .checked_sub(self.required_count)
             .ok_or(Error::Overflow)
+    }
+
+    pub fn remaining(&self) -> &[Coin] {
+        self.remaining.as_slice()
     }
 
     // Each added input changes the policy fee. Reprice the whole candidate
