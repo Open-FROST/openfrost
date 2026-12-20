@@ -60,8 +60,9 @@ fn raw_flags_disable_parity_echo_and_both_kinds_of_flow_control() {
     assert_eq!(settings.c_cflag & libc::CSIZE, libc::CS8);
     assert_ne!(settings.c_cflag & libc::CLOCAL, 0);
     // SAFETY: the settings are initialized and only borrowed during these calls.
-    let speeds = unsafe { (libc::cfgetispeed(&settings), libc::cfgetospeed(&settings)) };
-    assert_eq!(speeds, (libc::B19200, libc::B19200));
+    let (input, output) = unsafe { (libc::cfgetispeed(&settings), libc::cfgetospeed(&settings)) };
+    assert_eq!(output, libc::B19200);
+    assert!(input == 0 || input == output);
 }
 
 #[test]

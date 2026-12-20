@@ -85,16 +85,30 @@ fn requested(mut settings: libc::termios) -> Result<libc::termios, Error> {
     Ok(settings)
 }
 
+fn speeds_match(input: libc::speed_t, output: libc::speed_t) -> bool {
+    // musl can report zero for an input speed that follows the output speed.
+    output == LINE_SPEED && (input == 0 || input == LINE_SPEED)
+}
+
+fn control_flags(flags: libc::tcflag_t) -> libc::tcflag_t {
+    // Linux can encode that same choice in the input baud bits of c_cflag.
+    #[cfg(target_os = "linux")]
+    if flags & libc::CIBAUD == LINE_SPEED << libc::IBSHIFT {
+        return flags & !libc::CIBAUD;
+    }
+    flags
+}
+
 fn verify(wanted: &libc::termios, actual: &libc::termios) -> Result<(), Error> {
     // SAFETY: actual is initialized and remains borrowed through both calls.
-    let speeds = unsafe { (libc::cfgetispeed(actual), libc::cfgetospeed(actual)) };
+    let (input, output) = unsafe { (libc::cfgetispeed(actual), libc::cfgetospeed(actual)) };
     if actual.c_iflag != wanted.c_iflag
         || actual.c_oflag != wanted.c_oflag
         || actual.c_lflag != wanted.c_lflag
-        || actual.c_cflag != wanted.c_cflag
+        || control_flags(actual.c_cflag) != control_flags(wanted.c_cflag)
         || actual.c_cc[libc::VMIN] != wanted.c_cc[libc::VMIN]
         || actual.c_cc[libc::VTIME] != wanted.c_cc[libc::VTIME]
-        || speeds != (LINE_SPEED, LINE_SPEED)
+        || !speeds_match(input, output)
     {
         return Err(Error::SettingsRejected);
     }
@@ -196,5 +210,22 @@ mod tests {
                 Err(Error::Disconnected)
             ));
         }
+    }
+
+    #[test]
+    fn zero_input_speed_follows_only_the_requested_output_speed() {
+        assert!(speeds_match(0, LINE_SPEED));
+        assert!(speeds_match(LINE_SPEED, LINE_SPEED));
+        assert!(!speeds_match(0, libc::B9600));
+        assert!(!speeds_match(libc::B9600, LINE_SPEED));
+        assert!(!speeds_match(LINE_SPEED, 0));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn explicit_and_implicit_input_baud_bits_agree() {
+        let flags = libc::CS8 | libc::CREAD | LINE_SPEED;
+        assert_eq!(control_flags(flags | (LINE_SPEED << libc::IBSHIFT)), flags);
+        assert_ne!(control_flags(flags | (libc::B9600 << libc::IBSHIFT)), flags);
     }
 }

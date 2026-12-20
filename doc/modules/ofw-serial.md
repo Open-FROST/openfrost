@@ -50,7 +50,8 @@ Exclusive access does not revoke handles another process already holds. The port
 The line uses raw 19,200 baud, eight data bits, no parity and one stop bit. The port disables
 software and hardware flow control and hangup on close. It clears input, output and local
 flags so a previous opener cannot leave byte conversions or output flushing enabled. It reads
-back the flags, both speeds, `VMIN` and `VTIME`. A mismatch returns `Error::SettingsRejected`.
+back the flags, both effective speeds, `VMIN` and `VTIME`. An input speed of zero follows
+the output speed. A mismatch returns `Error::SettingsRejected`.
 The port resumes output in case an earlier opener or an incoming XOFF stopped it. It requests
 DTR and RTS together once for CDC-ACM. Terminals that lack this modem control operation can
 still carry bytes.
