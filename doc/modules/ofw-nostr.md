@@ -192,8 +192,9 @@ per page. A separate 256 MiB scan limit per relay counts canonical JSON
 even for repeated or undecryptable envelopes. Exceeding a bound, a timeout, a failed relay, an unchecked second,
 an increase in page timestamps or an event outside the filter leaves the read incomplete.
 A full read needs at least one full relay. The only other allowed outcomes
-are a missed connection deadline or CLOSED with an `auth-required:`,
-`restricted:` or `blocked:` prefix.
+are a missed connection deadline or an initial CLOSED with an
+`auth-required:`, `restricted:` or `blocked:` prefix before any events.
+A later CLOSED fails the read. A refused COUNT leaves a second unchecked.
 
 ## Creation and publication
 

@@ -100,12 +100,7 @@ impl Cursor {
     pub fn receive(&mut self, channel: &Channel, reply: Relay) -> Result<Option<Event>> {
         match (self.query, reply) {
             (_, Relay::Closed(id, why)) if self.matches(&id) => {
-                self.status = match why.kind() {
-                    Reason::Other => Status::Failed(Fault::Relay),
-                    Reason::AuthRequired | Reason::Blocked | Reason::Restricted => {
-                        Status::Unreachable
-                    }
-                };
+                self.status = self.refusal(why.kind());
             }
             (Query::Page { until, limit }, Relay::Event(id, e)) if self.matches(&id) => {
                 match self.observe(channel, &e, until, limit) {
@@ -122,6 +117,18 @@ impl Cursor {
             _ => return Err(Error::Unexpected),
         }
         Ok(None)
+    }
+
+    fn refusal(&self, reason: Reason) -> Status {
+        match self.query {
+            Query::Count(_) => Status::Failed(Fault::Unchecked),
+            Query::Page { .. }
+                if self.pages == 1 && self.received == 0 && reason != Reason::Other =>
+            {
+                Status::Unreachable
+            }
+            Query::Page { .. } => Status::Failed(Fault::Relay),
+        }
     }
 
     fn observe(

@@ -237,3 +237,29 @@ fn page_order_checks_the_previous_event_even_below_until() {
     s.event(0, &signed(4, 6, ""));
     assert_eq!(s.read.status(0), Some(Status::Failed(Fault::Newer)));
 }
+
+#[test]
+fn late_access_refusals_never_hide_a_partial_read_or_an_unchecked_count() {
+    for prefix in ["auth-required:", "restricted:", "blocked:"] {
+        for stage in ["partial", "next", "count"] {
+            let c = channel();
+            let mut s = Script::new(&c);
+            s.connect(1);
+            s.end(1);
+            let expected = if stage == "count" {
+                stalled(&mut s, 10);
+                Fault::Unchecked
+            } else {
+                s.connect(0);
+                s.event(0, &signed(4, 10, "reject"));
+                if stage == "next" {
+                    s.end(0);
+                }
+                Fault::Relay
+            };
+            s.reply(0, &format!(r#"["CLOSED","{}","{prefix} denied"]"#, s.id(0)));
+            assert_eq!(s.read.status(0), Some(Status::Failed(expected)));
+            assert!(!s.finish().complete());
+        }
+    }
+}
