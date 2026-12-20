@@ -233,5 +233,6 @@ fn fail_draw(rng: &mut ScriptedEntropy, draw: Draw) {
 }
 
 mod cleanup;
+mod entropy;
 mod faults;
 mod rollback;

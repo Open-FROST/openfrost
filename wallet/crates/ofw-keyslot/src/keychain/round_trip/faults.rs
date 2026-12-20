@@ -197,3 +197,25 @@ fn oversized_native_item_only_uses_a_fixed_read_buffer() {
     assert_eq!(after.bytes.len(), KEY_LEN);
     assert!(after.bytes.iter().all(|b| *b == 0));
 }
+
+#[test]
+fn keychain_adapter_unwind_wipes_deposit_and_read_buffers() {
+    let _checks = watch_drops();
+    for during_read in [false, true] {
+        let world = FakeWorld::new();
+        let mut items = Items {
+            panic_deposit: !during_read,
+            panic_read: during_read,
+            ..Default::default()
+        };
+        let mut rng = ScriptedEntropy::new();
+        let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            items.run(&world, |env| {
+                Store::create(env, &mut rng, Platform::Desktop, &ONLY)
+            })
+        }));
+        assert!(panic.is_err());
+        assert_wiped(if during_read { 2 } else { 1 });
+        assert!(world.0.borrow().durable_keyring.is_none());
+    }
+}

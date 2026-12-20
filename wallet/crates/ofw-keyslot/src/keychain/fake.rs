@@ -18,6 +18,8 @@ pub(crate) struct Items {
     pub(crate) fail_write: bool,
     pub(crate) fail_read: bool,
     pub(crate) fail_delete: bool,
+    pub(crate) panic_deposit: bool,
+    pub(crate) panic_read: bool,
 }
 
 impl Items {
@@ -48,6 +50,7 @@ impl Keychain for Items {
         let mut encoded = Vec::new();
         entry.write_to(&mut encoded);
         self.outward.push(encoded);
+        assert!(!self.panic_deposit, "deposit unwound");
         self.deposited.push((names.clone(), entry.clone()));
         if self.fail_write || self.values.contains_key(names.account()) {
             return Err(KeyError::Unavailable);
@@ -73,6 +76,7 @@ impl Keychain for Items {
         if value.len() == out.len() {
             out.copy_from_slice(value.as_bytes());
         }
+        assert!(!self.panic_read, "read unwound");
         Ok(value.len())
     }
 

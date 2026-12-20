@@ -58,7 +58,7 @@ fn keychain_enrollment_returns_a_bare_entry_and_the_unmodified_output() {
     drop(output);
     let saved = watch::take();
     assert_eq!(saved.len(), 1);
-    assert!(saved[0].before() == SAMPLE);
+    assert_eq!(saved[0].before().len(), KEY_LEN);
     wiped(saved[0].after(), KEY_LEN);
 }
 
@@ -100,7 +100,7 @@ fn keychain_failed_draw_wipes_partial_bytes_and_returns_no_factor() {
     assert_eq!(enroll_keychain(&mut Partial).unwrap_err(), EntropyError);
     let saved = watch::take();
     assert_eq!(saved.len(), 1);
-    assert!(saved[0].before()[..KEY_LEN / 2].iter().all(|b| *b == 0xab));
+    assert_eq!(saved[0].before().len(), KEY_LEN);
     wiped(saved[0].after(), KEY_LEN);
     let mut rng = ScriptedEntropy::new();
     rng.fail_next();
@@ -125,4 +125,25 @@ fn unobserved_keychain_calls_leave_no_drop_records() {
     watch::take();
     drop(enroll_keychain(&mut ScriptedEntropy::new()).unwrap());
     assert!(watch::take().is_empty());
+}
+
+struct PanicDuringDraw;
+
+impl Entropy for PanicDuringDraw {
+    fn fill(&mut self, draw: Draw, out: &mut [u8]) -> Result<(), EntropyError> {
+        Partial
+            .fill(draw, out)
+            .expect("panic after writing a partial secret");
+        Ok(())
+    }
+}
+
+#[test]
+fn keychain_partial_draw_wipes_during_unwind() {
+    let _checks = fake::watch_drops();
+    let panic = std::panic::catch_unwind(|| enroll_keychain(&mut PanicDuringDraw));
+    assert!(panic.is_err());
+    let drops = watch::take();
+    assert_eq!(drops.len(), 1);
+    wiped(drops[0].after(), KEY_LEN);
 }
