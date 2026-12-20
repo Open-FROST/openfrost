@@ -80,12 +80,14 @@ fn part_bounds(
     text: &str,
     count: usize,
 ) -> (Rect, Vec<Rect>) {
+    let empty = Rect::new(line.x, line.y, 0.0, 0.0);
     let Some(cap) = limit else {
-        return (Rect::new(line.x, line.y, 0.0, 0.0), Vec::new());
+        return (empty, Vec::new());
     };
     let len = text.chars().count();
     let shown = if len > cap || count > 1 { cap - 1 } else { len };
-    (line, item.bounds(line, len, shown))
+    let cells = item.bounds(line, len, shown);
+    (if cells.is_empty() { empty } else { line }, cells)
 }
 
 /// `part_name` names part `k` of `count`, and says on that part how much the parts leave out.

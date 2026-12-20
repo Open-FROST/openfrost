@@ -75,3 +75,13 @@ fn middle_ellipsis_keeps_combining_marks_with_their_base() {
         assert!(cells[1].w > 0.0);
     }
 }
+
+#[test]
+fn unpainted_identifier_keeps_text_without_hit_geometry() {
+    let snap = linear(model("5120aa"), 41.0).a11y_snapshot();
+    let outpoint = node(&snap, "Outpoint");
+    let text = outpoint.text.as_ref().unwrap();
+    assert_eq!(text.value, "deadbeef:0");
+    assert!(outpoint.bounds.is_empty());
+    assert!(text.char_bounds.is_empty());
+}

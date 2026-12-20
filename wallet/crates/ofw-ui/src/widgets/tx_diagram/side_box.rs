@@ -53,6 +53,9 @@ impl SideBox {
     /// A scalar hidden by either ellipsis has no painted area. The last character of a capped
     /// line is itself a replacement, so only indices below `shown` belong to the identifier.
     pub(super) fn bounds(&self, line: Rect, len: usize, shown: usize) -> Vec<Rect> {
+        if line.is_empty() || !self.cells.iter().any(|c| c.index < shown && c.width > 0.0) {
+            return Vec::new();
+        }
         let mut bounds = vec![Rect::new(line.x, line.y, 0.0, 0.0); len];
         for cell in &self.cells {
             if cell.index < shown {
