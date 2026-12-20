@@ -25,6 +25,14 @@ pub struct EffectiveRate {
     pub sat_per_kvb: u64,
 }
 
+pub(super) fn sat_per_kvb(fee: u64, vbytes: u64) -> Result<u64, Error> {
+    let rate = u128::from(fee)
+        .checked_mul(VBYTES_PER_KVB)
+        .and_then(|scaled| scaled.checked_div(u128::from(vbytes)))
+        .ok_or(Error::Overflow)?;
+    u64::try_from(rate).map_err(|_| Error::Overflow)
+}
+
 impl EffectiveRate {
     fn new(tx: TxFee, parent: Option<TxFee>) -> Result<Self, Error> {
         let (fee, vbytes) = match parent {
@@ -34,14 +42,10 @@ impl EffectiveRate {
             ),
             None => (tx.fee, tx.vbytes()),
         };
-        let rate = u128::from(fee)
-            .checked_mul(VBYTES_PER_KVB)
-            .and_then(|scaled| scaled.checked_div(u128::from(vbytes)))
-            .ok_or(Error::Overflow)?;
         Ok(Self {
             fee,
             vbytes,
-            sat_per_kvb: u64::try_from(rate).map_err(|_| Error::Overflow)?,
+            sat_per_kvb: sat_per_kvb(fee, vbytes)?,
         })
     }
 }

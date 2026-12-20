@@ -156,9 +156,9 @@ fn large_replacement_preserves_the_strict_rate_and_reports_its_exact_fee() {
     };
     let got = rbf(original, &[descendant], &[], rate(1_000), rate(100)).unwrap();
     check_balance(&got);
-    assert_eq!(got.fee, 1_151_980_000_000_001);
+    assert_eq!(got.fee, 1_151_980_000_000_058);
     assert_eq!(got.rate.fee, got.fee);
     assert_eq!(got.rate.vbytes, 57_599);
-    assert_eq!(got.rate.sat_per_kvb, 20_000_000_000_000);
+    assert_eq!(got.rate.sat_per_kvb, 20_000_000_000_001);
     assert!(got.flags.high_fee);
 }

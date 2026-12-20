@@ -264,3 +264,24 @@ fn a_hypothetical_overweight_change_output_cannot_block_an_exact_replacement() {
     let too_large = rbf(old, &[], &[coin(1_737, 20_000)], rate(1_000), increment());
     assert_eq!(too_large, Err(BumpError::Selection(Error::TooLarge)));
 }
+
+#[test]
+fn replacement_strictly_increases_whole_satoshis_per_kvb() {
+    let inputs: Vec<_> = (0..17).map(|i| coin(i, 6_490)).collect();
+    let recipients = [pay(100_020)];
+    let old = original(&inputs, &recipients, tx(10_310, 4_124));
+    // 11,321 sat at 1,132 vB still displays the original 10,000 sat/kvB.
+    let got = rbf(old, &[], &[coin(17, 2_000)], rate(1_000), increment()).unwrap();
+    assert_eq!((got.weight, got.fee), (4_526, 11_322));
+    assert_eq!(got.rate.sat_per_kvb, 10_001);
+}
+
+#[test]
+fn rounding_virtual_bytes_cannot_hide_a_lower_rate_per_weight_unit() {
+    let inputs = [coin(0, 5_000), coin(1, 5_338)];
+    let recipients = [pay(10_000)];
+    let old = original(&inputs, &recipients, tx(338, 674));
+    // 539 / 269 beats 338 / 169, but 539 / 1,076 falls below 338 / 674.
+    let got = rbf(old, &[], &[coin(2, 2_000)], rate(2_001), increment()).unwrap();
+    assert_eq!((got.weight, got.fee), (1_076, 540));
+}

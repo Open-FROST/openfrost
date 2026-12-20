@@ -152,8 +152,10 @@ The selector takes the highest of three fee requirements for the actual replacem
 
 - The fee must reach the target rate.
 - The fee must cover the sum of evicted fees plus the incremental relay charge.
-- The fee rate must strictly exceed every evicted transaction's rate. The calculation
-  uses exact ratios and rounds each transaction's weight up to whole virtual bytes.
+- The rate must strictly exceed each eviction's exact fee per virtual byte and
+  its rate rounded down to whole sat/kvB. The selector rounds each size up to
+  whole virtual bytes and charges at least the next whole sat/kvB, rounding the
+  fee up. It also beats the original payment's fee per weight unit.
 
 The [Bitcoin Core 30.0 policy defaults](https://bitcoincore.org/en/releases/30.0/#policy)
 set the incremental rate to 100 sat/kvB. Use `DEFAULT_INCREMENTAL_RELAY_SAT_PER_KVB`

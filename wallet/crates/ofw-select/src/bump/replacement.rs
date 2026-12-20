@@ -3,7 +3,7 @@
 use super::funding::Funding;
 use super::{Bump, BumpError, TxFee};
 use crate::selection::Target;
-use crate::weight::{Payments, WU_PER_BYTE};
+use crate::weight::{Payments, VBYTES_PER_KVB, WU_PER_BYTE};
 use crate::{
     add_money, Coin, Error, FeeRate, Output, Recipient, MAX_MONEY, MAX_STANDARD_TX_WEIGHT,
     P2TR_DUST,
@@ -76,7 +76,8 @@ pub fn rbf(
 
 struct Replacement {
     evicted: u64,
-    highest: TxFee,
+    original: TxFee,
+    strict_rate: u64,
     target: FeeRate,
     incremental: FeeRate,
 }
@@ -92,19 +93,18 @@ impl Replacement {
         if count > MAX_EVICTIONS {
             return Err(BumpError::TooManyEvictions { count });
         }
-        original.validate()?;
-        let mut evicted = original.fee;
-        let mut highest = original;
-        for &tx in descendants {
+        let mut evicted = 0;
+        let mut highest = 0;
+        for tx in std::iter::once(&original).chain(descendants) {
             tx.validate()?;
             evicted = add_money(evicted, tx.fee)?;
-            if product(tx.fee, highest.vbytes())? > product(highest.fee, tx.vbytes())? {
-                highest = tx;
-            }
+            highest = highest.max(super::result::sat_per_kvb(tx.fee, tx.vbytes())?);
         }
         Ok(Self {
             evicted,
-            highest,
+            original,
+            // The next whole sat/kvB also beats every exact fee/vsize ratio.
+            strict_rate: highest.checked_add(1).ok_or(Error::Overflow)?,
             target,
             incremental,
         })
@@ -113,19 +113,18 @@ impl Replacement {
     fn fee(&self, weight: u64) -> Result<u64, Error> {
         let absolute = add_money(self.evicted, self.incremental.fee_for_weight(weight)?)?;
         let size = weight.div_ceil(WU_PER_BYTE);
-        // Floor then add one so even an exact fee-rate tie loses.
-        let matched = product(self.highest.fee, size)?
-            .checked_div(u128::from(self.highest.vbytes()))
+        let strict = product(self.strict_rate, size)?.div_ceil(VBYTES_PER_KVB);
+        // For the direct key-path conflict, also compare unrounded weights.
+        let direct = product(self.original.fee, weight)?
+            .checked_div(self.original.weight.into())
+            .and_then(|matched| matched.checked_add(1))
             .ok_or(Error::Overflow)?;
-        if matched >= u128::from(MAX_MONEY) {
+        let floor = strict.max(direct);
+        if floor > u128::from(MAX_MONEY) {
             return Err(Error::AmountOutOfRange);
         }
-        let strict = add_money(u64::try_from(matched).map_err(|_| Error::Overflow)?, 1)?;
-        Ok(self
-            .target
-            .fee_for_weight(weight)?
-            .max(absolute)
-            .max(strict))
+        let floor = u64::try_from(floor).map_err(|_| Error::Overflow)?;
+        Ok(self.target.fee_for_weight(weight)?.max(absolute).max(floor))
     }
 
     fn change(&self, budget: u64, weight: u64) -> Result<Option<u64>, Error> {
@@ -168,8 +167,8 @@ impl Replacement {
     }
 }
 
-fn product(fee: u64, vbytes: u64) -> Result<u128, Error> {
+fn product(fee: u64, size: u64) -> Result<u128, Error> {
     u128::from(fee)
-        .checked_mul(vbytes.into())
+        .checked_mul(size.into())
         .ok_or(Error::Overflow)
 }
