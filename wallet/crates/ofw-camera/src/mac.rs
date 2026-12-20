@@ -46,7 +46,7 @@ pub fn request_access() -> Result<Authorization, Error> {
     })
 }
 
-fn contain_panic(body: impl FnOnce() -> bool) -> bool {
+pub(super) fn contain_panic(body: impl FnOnce() -> bool) -> bool {
     match catch_unwind(AssertUnwindSafe(body)) {
         Ok(result) => result,
         Err(payload) => {

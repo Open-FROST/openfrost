@@ -19,15 +19,18 @@ fn main() {
     println!("cargo:rerun-if-env-changed=SDKROOT");
     let mut archive = Command::new("ar");
     archive.arg("rcs").arg(out.join("libofw_camera.a"));
-    let object = out.join("devices.o");
-    compile("devices", arch, &object);
-    archive.arg(object);
+    for name in ["devices", "capture"] {
+        let object = out.join(format!("{name}.o"));
+        compile(name, arch, &object);
+        archive.arg(object);
+    }
     assert!(archive.status().unwrap().success());
     println!("cargo:rustc-link-search=native={}", out.display());
     println!("cargo:rustc-link-lib=static=ofw_camera");
     println!("cargo:rustc-link-lib=objc");
-    println!("cargo:rustc-link-lib=framework=Foundation");
-    println!("cargo:rustc-link-lib=framework=AVFoundation");
+    for framework in ["Foundation", "AVFoundation", "CoreVideo", "CoreMedia"] {
+        println!("cargo:rustc-link-lib=framework={framework}");
+    }
 }
 
 fn compile(name: &str, arch: &str, object: &std::path::Path) {

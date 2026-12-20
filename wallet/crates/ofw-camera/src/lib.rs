@@ -7,8 +7,14 @@
 #![deny(clippy::undocumented_unsafe_blocks)]
 #![warn(missing_docs)]
 
+mod frames;
 #[cfg(target_os = "macos")]
 mod mac;
+pub use frames::Frames;
+#[cfg(target_os = "macos")]
+mod capture;
+#[cfg(target_os = "macos")]
+pub use capture::Capture;
 #[cfg(target_os = "macos")]
 pub use mac::{authorization, devices, request_access};
 
@@ -53,6 +59,8 @@ pub struct Device {
 /// Reasons a camera operation could not proceed.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Error {
+    /// Camera access must be granted before creating a capture input.
+    Permission(Authorization),
     /// The host bundle needs a nonempty NSCameraUsageDescription before prompting.
     MissingUsageDescription,
     /// The system could not perform the camera operation.
@@ -62,6 +70,7 @@ pub enum Error {
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Permission(state) => write!(f, "camera access is {state:?}"),
             Self::MissingUsageDescription => f.write_str("missing camera usage description"),
             Self::Unavailable => f.write_str("camera service unavailable"),
         }
@@ -110,4 +119,13 @@ fn request_if_needed(
         request()?;
     }
     status
+}
+
+#[cfg(any(target_os = "macos", test))]
+pub(crate) fn require_access(state: Authorization) -> Result<(), Error> {
+    if state == Authorization::Authorized {
+        Ok(())
+    } else {
+        Err(Error::Permission(state))
+    }
 }

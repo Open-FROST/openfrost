@@ -1,0 +1,87 @@
+//! The session owns one callback reference until the serial queue has drained.
+
+use crate::frames::{publish, Layout, Slot};
+use crate::{authorization, mac::contain_panic, require_access, Error, Frames};
+use std::ffi::c_void;
+use std::ptr::NonNull;
+use std::sync::{Arc, Mutex};
+
+type Deliver = unsafe extern "C" fn(*const c_void, *const u8, usize, usize, usize, usize);
+
+extern "C" {
+    fn ofw_camera_open(
+        id: *const u8,
+        len: usize,
+        context: *const c_void,
+        deliver: Deliver,
+    ) -> *mut c_void;
+    fn ofw_camera_close(handle: *mut c_void);
+}
+
+/// A running capture session. Keep it on its opening thread. Drop stops capture.
+pub struct Capture {
+    handle: NonNull<c_void>,
+    frames: Frames,
+}
+
+impl Capture {
+    /// Starts the camera selected by [`crate::Device::id`]. Never requests permission.
+    /// Session startup and shutdown can block. Use a worker thread.
+    pub fn start(id: &str) -> Result<Self, Error> {
+        require_access(authorization()?)?;
+        let frames = Frames::new();
+        let context = Arc::as_ptr(&frames.0).cast();
+        // SAFETY: open copies id. On failure it drains callbacks before returning.
+        // On success the Arc keeps context alive through close in Drop.
+        let raw = unsafe { ofw_camera_open(id.as_ptr(), id.len(), context, deliver) };
+        let handle = NonNull::new(raw).ok_or(Error::Unavailable)?;
+        Ok(Self { handle, frames })
+    }
+
+    /// Clone this handle to read from another thread.
+    pub fn frames(&self) -> &Frames {
+        &self.frames
+    }
+
+    /// Detaches the delegate, stops capture and drains the serial queue.
+    pub fn stop(self) {
+        drop(self);
+    }
+}
+
+impl Drop for Capture {
+    fn drop(&mut self) {
+        // SAFETY: open returned one retained handle. Close consumes it exactly once,
+        // clears the callback on the delivery queue, and finishes before frames drops.
+        unsafe { ofw_camera_close(self.handle.as_ptr()) };
+        // A busy reader already has a wipe guard.
+        self.frames.read(|_, _, _| ());
+    }
+}
+
+unsafe extern "C" fn deliver(
+    context: *const c_void,
+    base: *const u8,
+    width: usize,
+    height: usize,
+    stride: usize,
+    size: usize,
+) {
+    contain_panic(|| {
+        let Some(layout) = Layout::new(width, height, stride, size) else {
+            return false;
+        };
+        if base.is_null() {
+            return false;
+        }
+        // SAFETY: the session holds this Arc allocation until the last callback returns.
+        let slot = unsafe { &*context.cast::<Mutex<Slot>>() };
+        publish(slot, layout, |offset, dest| {
+            // SAFETY: the bridge holds a read lock on plane zero of a full-range
+            // bi-planar buffer. Layout checks the last row and stride. Only visible
+            // bytes are initialized, so never form a slice over the padding.
+            let row = unsafe { std::slice::from_raw_parts(base.add(offset), dest.len()) };
+            dest.copy_from_slice(row);
+        })
+    });
+}
