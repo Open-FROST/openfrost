@@ -22,16 +22,21 @@ pub(super) fn open(path: &Path) -> Result<Port, Error> {
         .open(path)
         .map_err(Error::port)?;
     let fd = file.as_raw_fd();
-    // SAFETY: file holds a valid descriptor for the duration of isatty.
-    if unsafe { libc::isatty(fd) } != 1 {
-        return Err(Error::NotTerminal);
-    }
+    check_terminal(fd)?;
     exclusive(&file)?;
     // The guard also releases exclusivity on every setup failure.
     let port = Port { file };
     raw_mode(fd)?;
     modem_lines(fd)?;
     Ok(port)
+}
+
+fn check_terminal(fd: RawFd) -> Result<(), Error> {
+    // SAFETY: isatty queries an integer descriptor and reports invalid descriptors as errors.
+    if unsafe { libc::isatty(fd) } != 1 {
+        return Err(Error::port(io::Error::last_os_error()));
+    }
+    Ok(())
 }
 
 fn exclusive(file: &File) -> Result<(), Error> {
@@ -150,5 +155,18 @@ mod tests {
         // SAFETY: actual is initialized and B9600 is a standard speed.
         assert_eq!(unsafe { libc::cfsetspeed(&mut actual, libc::B9600) }, 0);
         assert!(verify(&raw, &actual).is_err());
+    }
+
+    #[test]
+    fn terminal_check_preserves_system_errors() {
+        assert!(
+            matches!(check_terminal(-1), Err(Error::Io(e)) if e.raw_os_error() == Some(libc::EBADF))
+        );
+        for errno in [libc::EIO, libc::ENODEV, libc::ENXIO] {
+            assert!(matches!(
+                Error::port(io::Error::from_raw_os_error(errno)),
+                Error::Disconnected
+            ));
+        }
     }
 }
