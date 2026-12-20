@@ -8,8 +8,8 @@ ChaCha20-Poly1305, and checked against the HPKE test-vector set before it makes 
 Usage: keyslot.py <hpke test-vectors.json> <output directory>
 
 The JSON is the test-vector set that the `hpke` crate ships, in
-wallet/patches/hpke-0.13.0/test-vectors-5f503c5.json. Every other input is a fixed value derived
-from a name, so a rerun writes the same files.
+wallet/patches/hpke-0.13.0/test-vectors-5f503c5.json. Other inputs use fixed names or explicit byte
+sequences, so a rerun writes the same files.
 """
 
 import json
@@ -22,11 +22,13 @@ from hpke_rfc9180 import (
 )
 from keyslot_format import (
     ARGON2_SET, FINGERPRINT, PASSWORD, PHONE, PIN, binding_message, build_keyring, description,
-    factor_message, fixed, header_bytes, psk_id, slot_outputs, slot_seed, slot_set_key, state_key,
+    factor_message, fixed, header_bytes, keychain_names, psk_id, slot_outputs, slot_seed, slot_set_key, state_key,
     transcript, wrap,
 )
 from keyslot_negative import format_cases, open_cases
-from keyslot_stores import add_slot, desktop_store, make_store, phone_keys_store, phone_store, rekeyed
+from keyslot_stores import (
+    add_slot, desktop_store, make_store, native_store, phone_keys_store, phone_store, rekeyed,
+)
 
 
 class Writer:
@@ -118,20 +120,39 @@ def write_derive_keypair(out, entries):
     w.save()
 
 
+def derivation_fields(store, slot):
+    static_header = header_bytes(store)[:87]
+    desc = description(slot)
+    t_i = transcript(static_header, desc)
+    outputs = slot_outputs(slot)
+    seed = slot_seed(t_i, outputs)
+    sk, pk = derive_key_pair(seed)
+    return [
+        ("static_header", static_header), ("description", desc), ("outputs", b"".join(outputs)),
+        ("transcript", t_i), ("seed", seed), ("sk", sk), ("pk", pk),
+    ]
+
+
+def native_fields(store):
+    slot = store["slots"][0]
+    password, keychain = slot["factors"]
+    account, tag = keychain_names(store["store_id"], slot["id"], keychain["salt"])
+    header, *rest = derivation_fields(store, slot)
+    return [
+        ("store_id", store["store_id"]), ("slot_id", slot["id"]), ("sender_ikm", store["sender_ikm"]),
+        ("password_salt", password["salt"]), ("keychain_salt", keychain["salt"]),
+        ("keychain_secret", keychain["output"]), ("password", password["password"]),
+        header, ("account", account), ("application_tag", tag), *rest,
+    ]
+
+
 def write_derive(out):
     w = Writer(out / "derive.txt", "The slot transcript T_i, the seed and the slot key pair.")
     for store in (phone_store(), desktop_store(), phone_keys_store()):
-        header = header_bytes(store)
         for slot in sorted(store["slots"], key=lambda s: s["id"]):
-            desc = description(slot)
-            t_i = transcript(header[:87], desc)
-            seed = slot_seed(t_i, slot_outputs(slot))
-            sk, pk = derive_key_pair(seed)
-            w.case(f"{store['name']}-{slot['id'].hex()[:8]}", [
-                ("static_header", header[:87]), ("description", desc),
-                ("outputs", b"".join(slot_outputs(slot))), ("transcript", t_i), ("seed", seed),
-                ("sk", sk), ("pk", pk),
-            ])
+            w.case(f"{store['name']}-{slot['id'].hex()[:8]}", derivation_fields(store, slot))
+    native = native_store()
+    w.case(native["name"], native_fields(native))
     w.save()
 
 
@@ -175,6 +196,9 @@ def write_keyrings(out):
                "Each slot's outputs are in canonical order, and slots are in keyring order.")
     for store in (phone_store(), desktop_store(), phone_keys_store()):
         w.case(store["name"], keyring_fields(store))
+    native = native_store()
+    draws = [("ikm_e", native["slots"][0]["ikm_e"]), ("r", native["r"])]
+    w.case(native["name"], keyring_fields(native) + draws)
     w.save()
 
 

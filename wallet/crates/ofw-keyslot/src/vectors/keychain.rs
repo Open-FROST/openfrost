@@ -5,7 +5,7 @@ use crate::fakes::{FakeWorld, ScriptedEntropy};
 use crate::keychain::fake::Items;
 use crate::{Draw, Inputs, MissingFloor, NewFactor, NewSlot, Password, Platform, Store};
 
-fn vector_draws(case: &Case) -> ScriptedEntropy {
+fn vector_draws(case: &Case, ring: &Case) -> ScriptedEntropy {
     let mut rng = ScriptedEntropy::new();
     for (draw, field) in [
         (Draw::StoreId, "store_id"),
@@ -17,11 +17,14 @@ fn vector_draws(case: &Case) -> ScriptedEntropy {
     ] {
         rng.queue(draw, case.hex(field));
     }
+    rng.queue(Draw::MasterKey, ring.hex("master_key"));
+    rng.queue(Draw::WrapEphemeral, ring.hex("ikm_e"));
+    rng.queue(Draw::SlotSetR, ring.hex("r"));
     rng
 }
 
-fn enroll(case: &Case, items: &mut Items, world: &FakeWorld, pwd: &Password) -> Store {
-    let mut rng = vector_draws(case);
+fn enroll(case: &Case, ring: &Case, items: &mut Items, world: &FakeWorld, pwd: &Password) -> Store {
+    let mut rng = vector_draws(case, ring);
     let again = Password::from_bytes(&case.hex("password")).unwrap();
     let factors = [
         NewFactor::Keychain,
@@ -38,8 +41,8 @@ fn enroll(case: &Case, items: &mut Items, world: &FakeWorld, pwd: &Password) -> 
         .unwrap()
 }
 
-fn mixed_slot_case() -> Case {
-    parse_cases(include_str!("../../tests/vectors/derive.txt"))
+fn mixed_slot_case(src: &str) -> Case {
+    parse_cases(src)
         .into_iter()
         .find(|c| c.name == "desktop-password-keychain")
         .expect("missing a native password and keychain vector")
@@ -47,12 +50,15 @@ fn mixed_slot_case() -> Case {
 
 #[test]
 fn vector_keychain_with_password() {
-    let case = mixed_slot_case();
+    let case = mixed_slot_case(include_str!("../../tests/vectors/derive.txt"));
+    let ring = mixed_slot_case(include_str!("../../tests/vectors/keyrings.txt"));
     let world = FakeWorld::new();
     let mut items = Items::default();
     let pwd = Password::from_bytes(&case.hex("password")).unwrap();
-    let store = enroll(&case, &mut items, &world, &pwd);
+    let store = enroll(&case, &ring, &mut items, &world, &pwd);
     let kr = store.keyring();
+    assert_eq!(kr.to_bytes(), ring.hex("keyring"));
+    assert!(store.master_key().bytes() == ring.hex("master_key"));
     let slot = &kr.slots()[0];
     assert_eq!(
         kr.header().static_bytes().as_slice(),
@@ -63,11 +69,17 @@ fn vector_keychain_with_password() {
     assert_eq!(names.account(), case.raw("account"));
     assert_eq!(names.application_tag(), case.raw("application_tag"));
     assert!(items.values[names.account()].as_bytes() == case.hex("keychain_secret"));
+    reopen(&mut items, &world, &store, &pwd, &case);
+}
+
+fn reopen(items: &mut Items, world: &FakeWorld, store: &Store, pwd: &Password, case: &Case) {
+    let kr = store.keyring();
+    let slot = &kr.slots()[0];
     let inputs = Inputs {
-        password: Some(&pwd),
+        password: Some(pwd),
     };
     let (opened, _) = items
-        .run(&world, |e| {
+        .run(world, |e| {
             Store::open(e, kr, slot.id, &inputs, MissingFloor::Refuse)
         })
         .unwrap();
