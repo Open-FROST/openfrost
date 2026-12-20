@@ -5,9 +5,24 @@ use std::collections::BTreeSet;
 use crate::weight::Payments;
 use crate::{add_money, money, Coin, Error, FeeRate, Recipient};
 
+/// How the selected inputs were found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Method {
+    /// The user's explicit picks.
+    Manual,
+    /// A subset within the cost of making and spending change.
+    BranchAndBound,
+    /// The first funded prefix by descending effective value.
+    LargestFirst,
+}
+
 /// A funded transaction in input order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Selection {
+    /// The strategy that produced this selection.
+    pub method: Method,
+    /// Number of branch-and-bound candidates tested.
+    pub search_steps: usize,
     /// Each input appears exactly once.
     pub coins: Vec<Coin>,
     /// Total satoshis paid to miners.
@@ -41,7 +56,7 @@ pub fn manual(
     }
     let total = validate(picked)?;
     let target = Target::new(recipients, rate)?;
-    target.settle(picked, total)
+    target.settle(picked, total, Method::Manual)
 }
 
 pub(crate) fn validate(coins: &[Coin]) -> Result<u64, Error> {
@@ -82,17 +97,26 @@ impl Target {
         add_money(self.payments.amount, self.quote(count, false)?.1)
     }
 
-    pub(crate) fn settle(&self, coins: &[Coin], total: u64) -> Result<Selection, Error> {
-        let required = self.needed(coins.len())?;
+    fn fee_budget(&self, count: usize, total: u64) -> Result<u64, Error> {
+        let required = self.needed(count)?;
         if total < required {
             let shortfall = required.checked_sub(total).ok_or(Error::Overflow)?;
             return Err(Error::Insufficient { shortfall });
         }
-        let budget = total
+        total
             .checked_sub(self.payments.amount)
-            .ok_or(Error::Overflow)?;
+            .ok_or(Error::Overflow)
+    }
+
+    pub(crate) fn settle(
+        &self,
+        coins: &[Coin],
+        total: u64,
+        method: Method,
+    ) -> Result<Selection, Error> {
+        let budget = self.fee_budget(coins.len(), total)?;
         let (weight, fee) = self.quote(coins.len(), true)?;
-        let (weight, fee, change) = if budget > fee {
+        let (weight, fee, change) = if method != Method::BranchAndBound && budget > fee {
             (
                 weight,
                 fee,
@@ -102,6 +126,8 @@ impl Target {
             (self.quote(coins.len(), false)?.0, budget, None)
         };
         Ok(Selection {
+            method,
+            search_steps: 0,
             coins: coins.to_vec(),
             weight,
             fee,

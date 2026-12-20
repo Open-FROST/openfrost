@@ -6,8 +6,13 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
+mod automatic;
+mod search;
+pub use automatic::{automatic, Policy};
+pub use search::MAX_BNB_STEPS;
+
 mod selection;
-pub use selection::{manual, Selection};
+pub use selection::{manual, Method, Selection};
 
 mod weight;
 pub use weight::{

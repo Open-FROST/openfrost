@@ -73,7 +73,7 @@ pub fn output_weight(script: Script) -> Result<u64, Error> {
         .ok_or(Error::Overflow)
 }
 
-fn extra_count_weight(count: u64) -> Result<u64, Error> {
+pub(crate) fn extra_count_weight(count: u64) -> Result<u64, Error> {
     compact_size(count)
         .checked_sub(SMALL_COUNT_BYTES)
         .and_then(|bytes| bytes.checked_mul(WU_PER_BYTE))
