@@ -39,9 +39,13 @@ impl fmt::Display for SlotConfigError {
 
 impl std::error::Error for SlotConfigError {}
 
-/// This enum names the cause of a [`ChangeError::NotCommitted`] failure before `replace_keyring`.
+/// The cause of a failed change before commit, including a failed creation floor check.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChangeCause {
+    /// A desktop floor record already exists for the new store id.
+    FloorExists,
+    /// The final desktop floor read failed during creation.
+    FloorUnreadable(FloorError),
     /// Drawing randomness from [`crate::Entropy`] failed.
     Entropy(EntropyError),
     /// A platform factor or hardware key operation failed.
@@ -69,6 +73,8 @@ pub enum ChangeCause {
 impl fmt::Display for ChangeCause {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            ChangeCause::FloorExists => f.write_str("the new store already has a floor record"),
+            ChangeCause::FloorUnreadable(err) => err.fmt(f),
             ChangeCause::Entropy(err) => err.fmt(f),
             ChangeCause::Keystore(err) => err.fmt(f),
             ChangeCause::Io(err) => err.fmt(f),
@@ -187,7 +193,7 @@ pub enum ChangeError {
         salt: crate::Salt,
         /// Why rollback could not confirm deletion.
         issue: crate::CleanupError,
-        /// The staging or write failure, or `None` for a refused final creation floor check.
+        /// The staging, creation floor or write failure. Only panic recovery has no cause.
         cause: Option<ChangeCause>,
     },
     /// A guard refused deletion, the commit is uncertain or the old item may remain.

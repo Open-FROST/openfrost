@@ -95,3 +95,47 @@ fn replacement_unwind_rolls_back_only_before_rename() {
         assert_eq!(items.deleted.is_empty(), renamed);
     }
 }
+
+fn create_for_floor_test(env: &mut crate::Env<'_>) -> Result<Store, ChangeError> {
+    Store::create(env, &mut ScriptedEntropy::new(), Platform::Desktop, &ONLY)
+}
+
+fn create_with_failed_floor_rollback(unreadable: bool) -> Option<ChangeCause> {
+    let probe = FakeWorld::new();
+    let store = Items::default().run(&probe, create_for_floor_test).unwrap();
+    let calls = probe.calls();
+    let at = calls.iter().rposition(|op| *op == "floor.read").unwrap();
+    let world = FakeWorld::new();
+    if unreadable {
+        world.set_fail_once_at(Some(at));
+    } else {
+        world.set_swap_at(Some(crate::fakes::WorldSwap {
+            at,
+            floor: Some((store.store_id(), store.generation())),
+            ..Default::default()
+        }));
+    }
+    let mut items = Items {
+        fail_delete: true,
+        ..Default::default()
+    };
+    let err = items.run(&world, create_for_floor_test).unwrap_err();
+    assert_eq!(err.keychain_names().unwrap(), items.deposited[0].0);
+    assert!(world.0.borrow().durable_keyring.is_none());
+    let ChangeError::KeychainRollback { cause, issue, .. } = err else {
+        panic!("{err:?}")
+    };
+    assert_eq!(issue, CleanupError::Keystore(KeyError::Unavailable));
+    cause
+}
+
+#[test]
+fn failed_floor_rollback_distinguishes_an_existing_record_from_an_io_error() {
+    let existing = create_with_failed_floor_rollback(false);
+    let unreadable = create_with_failed_floor_rollback(true);
+    assert_eq!(existing, Some(ChangeCause::FloorExists));
+    assert_eq!(
+        unreadable,
+        Some(ChangeCause::FloorUnreadable(crate::FloorError::Io))
+    );
+}

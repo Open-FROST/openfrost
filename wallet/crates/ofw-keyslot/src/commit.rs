@@ -7,7 +7,7 @@ use crate::cleanup::{run_cleanup_deletions, CleanupError, PlanStep};
 use crate::format::Platform;
 use crate::keys::StoreId;
 use crate::platform::Env;
-use crate::store::{FloorCheckError, Store};
+use crate::store::Store;
 
 /// Artifacts created during an in-progress change, deleted on any pre-rename failure.
 #[derive(Default)]
@@ -136,11 +136,7 @@ pub(crate) fn verify_owner(env: &mut Env<'_>, owner: Option<&Store>) -> Result<(
     let Some(store) = owner else {
         return verify_disk_keyring(env, None);
     };
-    match store.check_desktop_floor(env) {
-        Ok(()) => {}
-        Err(FloorCheckError::Unreadable(err)) => return Err(ChangeError::FloorUnreadable(err)),
-        Err(FloorCheckError::BelowFloor) => return Err(ChangeError::BelowFloor),
-    }
+    store.check_desktop_floor(env)?;
     verify_disk_keyring(env, Some(&store.keyring().to_bytes()))
 }
 

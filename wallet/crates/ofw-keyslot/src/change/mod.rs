@@ -89,8 +89,8 @@ impl Store {
             let staged = stage_create(env, rng, platform, first, created);
             let candidate = fail_rolling_back(env, None, created, staged)?;
             if let Err(err) = check_create_floor(env, platform, candidate.1.header().store_id) {
-                created.rollback(env, None, None)?;
-                return Err(err);
+                created.rollback(env, None, Some(err.creation_cause()))?;
+                return Err(err.into());
             }
             commit_bytes(env, &candidate.0, None, created)?;
             Ok(candidate)

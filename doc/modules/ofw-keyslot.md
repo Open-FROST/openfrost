@@ -141,7 +141,9 @@ keyrings reject this kind, and phone enrollment refuses it before any draw or pl
   to another copy or an enrollment in progress. Open, add and a standalone re-key never
   sweep native accounts. A failed rollback that cannot confirm deletion returns
   `ChangeError::KeychainRollback` with the public store id, slot id, salt and cleanup error.
-  The cause records the staging or write failure, or is absent for a final create floor refusal.
+  The cause records the staging or write failure. At the final creation floor check,
+  `FloorExists` distinguishes an existing record from `FloorUnreadable`, which keeps the
+  original floor error.
   A guard refusal or uncertain commit after deposit returns `ChangeError::KeychainPending`
   with the new item's identity and a `KeychainPendingCause`. Its `Damaged` and `Cleanup`
   cases instead name the old item when adoption failed or step 7 could not verify retirement.
