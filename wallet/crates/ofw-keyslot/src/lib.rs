@@ -17,6 +17,7 @@ mod entropy;
 #[cfg(test)]
 mod fakes;
 mod format;
+mod keychain;
 mod keys;
 mod keystore_calls;
 mod open;
@@ -47,6 +48,7 @@ pub use format::{
     PINNED_ARGON2_LANES, PINNED_ARGON2_MEMORY_KIB, PINNED_ARGON2_PASSES, STATIC_HEADER_LEN,
     TRANSPORT_NFC, TRANSPORT_USB, WRAP_CT_LEN,
 };
+pub use keychain::{derive_keychain_output, enroll_keychain, keychain_names, KeychainNames};
 pub use keys::{
     BindingAnswer, BindingId, FactorOutput, MasterKey, Salt, SlotId, StateKey, StoreId,
 };

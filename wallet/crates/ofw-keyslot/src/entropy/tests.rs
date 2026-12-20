@@ -7,7 +7,7 @@ use super::{
 };
 use crate::fakes::ScriptedEntropy;
 
-const REGISTRY: [(Draw, &str, usize); 8] = [
+const REGISTRY: [(Draw, &str, usize); 9] = [
     (
         Draw::StoreId,
         "openfrost/keyslot/v1/draw/store-id",
@@ -36,6 +36,11 @@ const REGISTRY: [(Draw, &str, usize); 8] = [
     (
         Draw::FactorSalt,
         "openfrost/keyslot/v1/draw/factor-salt",
+        SECRET_DRAW_LEN,
+    ),
+    (
+        Draw::KeychainSecret,
+        "openfrost/keyslot/v1/draw/keychain-secret",
         SECRET_DRAW_LEN,
     ),
     (
