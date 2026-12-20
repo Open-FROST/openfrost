@@ -232,6 +232,8 @@ filter's ranges, such as the Japanese voicing mark U+3099. If the pair cannot fi
 the truncation notice, speech omits both characters.
 When a line needs an ellipsis, `fonts::ellipsize` also keeps the pair together.
 It checks the width again because an accent can change the kerning before the ellipsis.
+Transaction identifiers use the same rule on both sides of a middle ellipsis,
+even when a fallback glyph gives an accent its own width.
 The same rule covers live announcements and the full signer title, including its prefix.
 Paint and speech test blank labels before truncation. A run of spaces of any length takes
 the empty fallback. Controls and line separators still have a visible replacement. A blank
