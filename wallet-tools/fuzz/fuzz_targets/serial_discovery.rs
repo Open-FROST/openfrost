@@ -15,17 +15,21 @@ fuzz_target!(|data: &[u8]| {
         assert!(!value.chars().any(char::is_control));
     }
     if let Some(value) = attribute(data, ID_WIDTH) {
-        if let Some(id) = usb_id(value) {
-            assert!(value.eq_ignore_ascii_case(&format!("{id:04x}")));
-        }
-    }
-    if data.len() > MAX_TEXT + 1 {
-        return;
+        check_id(value);
     }
     if let Ok(value) = std::str::from_utf8(data) {
         check_names(value);
+        check_id(value);
     }
 });
+
+fn check_id(value: &str) {
+    if let Some(id) = usb_id(value) {
+        assert!(value.eq_ignore_ascii_case(&format!("{id:04x}")));
+    } else {
+        assert!(value.len() != ID_WIDTH || !value.bytes().all(|b| b.is_ascii_hexdigit()));
+    }
+}
 
 fn check_names(value: &str) {
     if let Some(path) = callout(value) {
