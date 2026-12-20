@@ -276,13 +276,12 @@ impl App {
         if let Some(blocked) = check_a11y_gate(&self.snapshot, id, &action) {
             return (blocked, Vec::new());
         }
-        // Callbacks take widget-local points. An item within the widget can start several
-        // rows below it, so use the publisher's origin just as key delivery does.
+        // The first published node may be an inset panel inside the widget.
         let records = &self.build.records;
         let origin = records
             .publisher(id)
-            .and_then(|index| records.first_published(index, |node| self.snapshot.node(node)))
-            .map_or(Point::ZERO, |node| node.bounds.origin());
+            .and_then(|index| records.get(index))
+            .map_or(Point::ZERO, |record| record.origin);
         let result = self.run_a11y_action(id, origin, action.clone(), value);
         // Whatever the answer, the widget may have changed state or queued work, such as marking
         // itself invalid, so the call always drains and publishes.

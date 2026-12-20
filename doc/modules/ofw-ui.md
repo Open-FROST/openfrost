@@ -653,7 +653,8 @@ chrome widgets.
   with `RailItem` buttons and `active_descendant`. `Tab` crosses the rail in one stop, and arrow
   keys move across enabled items and scroll the active item into view. `Enter`, `Space` or clicks
   invoke `on_select(&SideRail, usize, &mut EventCx)` for enabled items only. Disabled items never
-  become current. Accessibility actions take the origin of the publisher's first published node.
+  become current. Accessibility actions use the publisher's placement origin.
+  A popup panel's inset does not shift its callbacks.
   A menu opened from an item uses the rail's coordinates on both a press and a click.
   The rail keeps `FocusRingStyle::OnRail` rings inside its navy bounds.
 - **Whole amounts.** `widgets/whole.rs` holds the rule that the chrome draws an amount whole or
