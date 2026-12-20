@@ -103,8 +103,10 @@ test harnesses. The Frostsnap app from the pinned fork still serves the parked l
   for the pinned protocol.
 - **Air gap.** For signing, the wallet shows and scans animated UR `crypto-psbt` QR codes. For
   pairing, keygen, backups, restore and `SyncNonceStreams` top-ups, it uses `ur:frost-envelope` QR
-  codes. Signing takes one round trip on the signer's live generation, and one extra scan after a
-  restart ([Signer Protocol v2](../protocol.md#signer-protocol-v2)).
+  codes. Signing takes one round trip when one unreserved live stream holds enough usable
+  precommitted nonces ([Signer Protocol v2](../protocol.md#signer-protocol-v2)). Spends of 31 to
+  90 inputs need a wide-window sync first. After a restart, signing needs one extra hello scan, or
+  one refusal exchange when the user skips the hello.
   [The signing exchange](phone-signer.md#signing-exchange) defines the PSBT fields and validation
   requirements. File exchanges use `.psbt` for signing and `.frost` for envelopes.
 
@@ -292,10 +294,15 @@ NSAccessibility on macOS and then AT-SPI on Linux.
 
 1. **Restore.** OpenFROST's own signers speak
    [Signer Protocol v2](../protocol.md#signer-protocol-v2), while Frostsnap devices and other v1
-   signers keep v1 ([protocol.md](../protocol.md)). Both wallet apps use `frostsnap_core`'s
-   restoration flow for Frostsnap devices and other v1 signers. The Frostsnap app does not speak
-   v2 or phone QR exchanges, so wallets with OpenFROST signers can't restore into the Frostsnap
-   app. OpenFROST plans no v2 or phone support in the Frostsnap app.
+   signers keep v1 ([protocol.md](../protocol.md)). OpenFROST Wallet will use `frostsnap_core`'s
+   restoration flow for Frostsnap devices, other v1 USB signers and v2 OpenFROST signers. The
+   released Frostsnap app restores Frostsnap devices only, because upstream has not merged draft PR
+   [frostsnap#696](https://github.com/frostsnap/frostsnap/pull/696). Only the draft-PR Frostsnap
+   app build adds other manufacturers' v1 USB signers. The Frostsnap app does not speak v2 or
+   phone QR exchanges, so OpenFROST signers cannot join a Frostsnap app restore. Restoring a mixed
+   wallet into the Frostsnap app succeeds only when enough compatible signers meet the threshold.
+   A user can also enter backup words onto Frostsnap devices to reach the threshold. OpenFROST
+   plans no v2 or phone support in the Frostsnap app.
 2. **Card.** The wallet card is a public file with no secrets. It holds the descriptor, threshold,
    signer list, birthday height and optional BIP-329 labels. OpenFROST specifies the card openly
    and plans no upstream Frostsnap PR. The wallet checks each signer before the signer signs.

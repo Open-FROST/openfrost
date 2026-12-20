@@ -64,9 +64,9 @@ shares on one phone do not provide independent protection.
   the model. Both apps and the wallet share the crate, its fuzz targets and its test vectors.
 
 Pairing, keygen, backups, restore and nonce top-ups use phase 8b's offline envelope, carried by
-animated `ur:frost-envelope` QR codes. Pairing uses the envelope's Hello, which carries the signer
-name and `GenerationNonces`. For a nonce top-up, the wallet sends `SyncNonceStreams`, and the
-signer answers with `GenerationNonces` ([Signer Protocol v2](../protocol.md#signer-protocol-v2)).
+animated `ur:frost-envelope` QR codes. Pairing uses the envelope's Hello, which carries `SetName`
+(when named) or `NeedName` (when unnamed), followed by `GenerationNonces`. For a nonce top-up, the
+wallet sends `SyncNonceStreams`, and the signer answers with `GenerationNonces` ([Signer Protocol v2](../protocol.md#signer-protocol-v2)).
 Envelope validation binds replies to the right request and signer. It caps messages and decoded
 envelopes before it allocates large buffers. The signer checks UR parts before the fountain decoder
 runs. Backup words never travel by QR.
@@ -88,16 +88,18 @@ BIP 373's MuSig2 fields. Under each signer id, the request carries one
 `(input, generation, stream, index)` nonce tuple per signed input
 ([Signer Protocol v2](../protocol.md#signer-protocol-v2)). It also carries aggregate nonce data
 and the session binding. One request signs at most 90 inputs per signer on one live stream, with
-consecutive indexes in sign-item order. The reply PSBT carries the replenished nonce segment after
-signing, or `GenerationNonces` with `refused` set and no partial signature on refusal. The fields
+consecutive indexes in sign-item order. The reply PSBT carries the mandatory 30-binonce
+replenishment segment after signing, or `GenerationNonces` with `refused` set and no partial
+signature on refusal. The fields
 use proprietary type `0xFC` with the `openfrost` prefix until a FROST PSBT standard exists. The
 project plans an open spec at `doc/protocol/frost-psbt.md`, with test vectors, so other
 manufacturers can implement the exchange. Neither the spec nor the fields are in a release yet.
 
-One round trip signs a transaction while the wallet holds the signer's live generation. After a
-restart, the signer opens a new generation, so signing needs one extra hello scan or one refusal
-exchange. Under [Signer Protocol v2](../protocol.md#signer-protocol-v2), the core opens a fresh
-generation at every start, restore and import. It refuses obsolete generations and non-replay used
+One round trip signs a transaction when the wallet holds enough usable precommitted nonces on one
+unreserved live stream. An ordinary 30-binonce window covers up to 30 inputs, while 31 to 90
+inputs need a wide-window sync first. After a restart, the signer opens a new generation. Signing
+then needs one extra hello scan, or one extra refusal exchange when the user skips the hello.
+Under [Signer Protocol v2](../protocol.md#signer-protocol-v2), the core opens a fresh generation at every start, restore and import. It refuses obsolete generations and non-replay used
 indexes, and commits nonce state before any signature share leaves.
 [The roadmap](../roadmap.md#limitations) tracks this nonce-generation fix until v2 adoption and
 its tests land.
@@ -274,7 +276,11 @@ this plan.
 1. Setup checks hardware protection, shows Strong or Standard and requires a phone PIN. It offers
    an optional device password through the app keypad, checks offline setup and pairs by QR.
 2. Keygen starts in the wallet. Each phone scans requests, shows the wallet name, threshold and
-   check code, and returns QR replies. It then shows the backup words and requires confirmation.
+   check code, and returns the earlier keygen QR replies. After finalizing the share, the phone
+   shows the backup words. User confirmation or an explicit skip then commits a reply-ready mark.
+   The phone returns the final exchange-4 QR reply carrying `GenerationNonces` only after that
+   committed decision. If the phone restarts before the first-address check, it rebuilds that
+   reply from the current live generation.
 3. Signing shows amounts, full addresses, change and the fee from Rust's validated transaction
    view. The user confirms with a hold and authenticates before the phone shows its reply QR.
 4. Restore accepts backup words through the app keypad, with completion from `frost_backup`'s
