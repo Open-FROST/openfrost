@@ -139,6 +139,7 @@ above the binary cap. It checks the encoded length and decodes the result
 to confirm that serialization preserves the maps. Use `bytes()` for a file, `base64()` for clipboard text or
 `qr(fragment_bytes)` for an `ofw_qr::ur::UrEncoder`. Call `next_part()` for
 each frame. The encoder uses `ur:psbt` and reports fragment and payload errors.
+The shared QR reader also accepts the older `ur:crypto-psbt` type.
 Export checks the unsigned transaction and rejects mixed network families
 in global extended keys. It has no wallet or expected network. Pass only
 packets from `build`, `Import` or the signing and finalization steps.

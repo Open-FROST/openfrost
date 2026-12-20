@@ -34,7 +34,8 @@ in place.
    the wallet. `ofw-keyslot` holds the keyslot code that the wallet and the phone signer will
    share.
 3. **PSBT-style signing.** Give every offline signer one round trip for each signature, by
-   animated UR `crypto-psbt` QR codes or by `.psbt` files, like Coldcard with Sparrow. Nonces come
+   animated `ur:psbt` QR codes or by `.psbt` files, like Coldcard with Sparrow. Readers also
+   accept `ur:crypto-psbt` for older QR codes. Nonces come
    from pre-committed nonce streams, so a signature needs no separate nonce exchange. The FROST data
    travels in OpenFROST PSBT fields, modelled on BIP 373's MuSig2 fields. The fields use proprietary
    type `0xFC` with the prefix `openfrost` until a FROST PSBT standard exists. Publish the open spec

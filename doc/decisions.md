@@ -362,7 +362,8 @@ inspect. FROST signing still needs support for the OpenFROST fields. The signer 
 nonces in nonce streams, so signing needs no separate nonce exchange. The core refuses used nonce
 indices and saves nonce state before a signature share leaves.
 
-Animated QR uses UR `crypto-psbt`, and files use `.psbt`. The FROST fields follow the shape of
+Animated QR writers use `ur:psbt`. Readers also accept the older `ur:crypto-psbt` type.
+Files use `.psbt`. The FROST fields follow the shape of
 BIP 373's MuSig2 fields. They use proprietary type `0xFC` with the `openfrost` prefix while no
 FROST PSBT standard exists. The planned open spec, `doc/protocol/frost-psbt.md`, will include
 vectors. The spec will give other manufacturers a path to a shared FROST PSBT standard. Signers
