@@ -58,13 +58,13 @@ pub(crate) fn join_bounded_name(prefix: &str, suffix: &str, max_chars: usize) ->
     }
     let pre_len = prefix.chars().count();
     if pre_len >= max_chars {
-        return prefix.chars().take(max_chars).collect();
+        return crate::access_escape::complete_prefix(prefix, max_chars).to_string();
     }
     let suf_len = suffix.chars().count();
     if pre_len + suf_len <= max_chars {
         return format!("{prefix}{suffix}");
     }
     let keep = max_chars.saturating_sub(pre_len + 1);
-    let cut: String = suffix.chars().take(keep).collect();
+    let cut = crate::access_escape::complete_prefix(suffix, keep);
     format!("{prefix}{cut}\u{2026}")
 }

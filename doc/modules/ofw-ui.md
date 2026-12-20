@@ -225,6 +225,8 @@ the cap, also when the prefix leaves no room for the notice: the prefix is cut t
 shorter than the notice cuts without one. The trusted prefix holds no `[`, which a debug assertion
 checks, because the label could close it into a token the name never held.
 
+Paint and speech keep a combining accent with its base at each label cap.
+The same rule covers live announcements and the full signer title, including its prefix.
 Paint and speech test blank labels before truncation. A run of spaces of any length takes
 the empty fallback. Controls and line separators still have a visible replacement. A blank
 table status leaves the data rows available. A row or column with a semantic role that
@@ -513,7 +515,8 @@ implement the basic controls alongside `widgets/table.rs`.
   `Key::Space` presses return `Handled::No` so the platform delivers `Event::Text`. The field
   handles selection, word jumps, pointer drag, `Cmd+A/C/X`, visible-slice painting, combining-mark
   hit testing, `ImePreedit`, `ImeCommit`, `ImeReplace` and text accessibility actions in composed
-  coordinates. `Tab` clears active preedit and unfocused fields hide preedit underlines. Every
+  coordinates. A painted accent shares the base character's rectangle in `TextInfo`.
+  `Tab` clears active preedit and unfocused fields hide preedit underlines. Every
   event or accessibility action that ends a composition counts as an edit, also when the committed
   text stays the same, so state tied to the composition clears. Selected
   ranges paint glacier with a 1-point navy border and navy text.

@@ -61,10 +61,14 @@ impl TextField {
         let text_y = bounds.y + (bounds.h - line_h).max(0.0) * HALF;
         let text_x = bounds.x + PAD_X - self.scroll_x;
         let (cells, _) = measure_cells(font, &safe, self.last_font_pt);
-        let char_bounds = cells
-            .into_iter()
-            .map(|(x, w)| Rect::new(text_x + x, text_y, w, line_h))
-            .collect();
+        let mut char_bounds = Vec::with_capacity(cells.len());
+        let mut base = Rect::ZERO;
+        for (x, w) in cells {
+            if w > 0.0 {
+                base = Rect::new(text_x + x, text_y, w, line_h);
+            }
+            char_bounds.push(base);
+        }
         let marked_range = self.buf.marked_range();
         let attributes = preedit_attributes(marked_range, self.invalid);
         TextInfo {

@@ -6,9 +6,10 @@
 
 use ofw_font::display_safe;
 
-use super::model::{complete_prefix, MAX_SCRIPT_CHARS};
+use super::model::MAX_SCRIPT_CHARS;
 use super::side_box::SideBox;
 use crate::access::{A11yBuilder, A11yKey, A11yNode, A11yValue, Role, States, TextInfo};
+use crate::access_escape::complete_prefix;
 use crate::geometry::Rect;
 
 /// `MAX_IDENTIFIER_PARTS` caps the nodes one identifier takes. Four parts of hex digits hold
