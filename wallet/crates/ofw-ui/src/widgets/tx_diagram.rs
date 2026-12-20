@@ -95,7 +95,9 @@ impl TxDiagram {
     /// the layout cut for the old model, so nothing paints or publishes that model's pages before
     /// the next layout.
     pub fn set_model(&mut self, model: TxModel) {
-        self.warning_keys = a11y_details::warning_keys(&model);
+        if self.model.warnings != model.warnings {
+            self.warning_keys = a11y_details::warning_keys(&model);
+        }
         self.model = model;
         self.scroll_y = 0.0;
         self.visual_page = 0;

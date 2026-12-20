@@ -204,7 +204,7 @@ fn emit_entry_parts(
     }
 }
 
-/// Compute the keys once per transaction. Count duplicates across all pages.
+/// Compute keys when warnings change. Count duplicates across all pages.
 /// A digest keeps the complete warning out of the map of retired keys.
 pub(super) fn warning_keys(model: &TxModel) -> Vec<String> {
     use sha2::{Digest, Sha256};
@@ -213,6 +213,8 @@ pub(super) fn warning_keys(model: &TxModel) -> Vec<String> {
         .warnings
         .iter()
         .map(|warn| {
+            #[cfg(test)]
+            tests::HASHES.set(tests::HASHES.get() + 1);
             let digest = Sha256::digest(warn.as_bytes());
             let count = seen.entry(digest).or_insert(0_usize);
             *count += 1;
@@ -237,4 +239,40 @@ fn emit_warning_detail(
     }
     node.value = Some(A11yValue::Text(text));
     b.add_leaf(node);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::TxModel;
+    use crate::TxDiagram;
+
+    thread_local! {
+        pub(super) static HASHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    #[test]
+    fn unchanged_warnings_skip_hashing_on_model_replacement() {
+        let mut model = TxModel {
+            version: 2,
+            lock_time: 0,
+            rbf_signaled: false,
+            weight_wu: None,
+            inputs: vec![],
+            outputs: vec![],
+            warnings: vec!["High fee".into(), "Change".into(), "Change".into()],
+        };
+        HASHES.set(0);
+        let mut diagram = TxDiagram::new(model.clone());
+        let mut old = diagram.warning_keys.clone();
+        assert_eq!(HASHES.get(), model.warnings.len());
+        HASHES.set(0);
+        model.weight_wu = Some(400);
+        diagram.set_model(model.clone());
+        assert_eq!(HASHES.get(), 0);
+        assert_eq!(diagram.warning_keys, old);
+        model.warnings.swap(0, 1);
+        diagram.set_model(model);
+        old.swap(0, 1);
+        assert_eq!(diagram.warning_keys, old);
+    }
 }

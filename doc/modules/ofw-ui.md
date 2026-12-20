@@ -730,6 +730,7 @@ chrome widgets.
   `A11yAction::ScrollTo`. The transaction card paints its warnings below the fee and metadata lines.
   Each warning key uses the diagram ID, the SHA-256 digest of the complete source and the occurrence number.
   A rebuild with the same diagram ID preserves warning identity across reorders.
+  `set_model` reuses the keys when the warnings and their order stay the same.
   A warning cut to 160 scalars for speech also has
   read-only text for navigation up to 65,536 escaped scalars.
   Each escape token shares the cell of its painted character. Spaces that wrapping removes,
@@ -869,6 +870,7 @@ chrome widgets.
 - `tests/access_more/serialization.rs` checks optional metadata and string escaping in canonical JSON.
   `tests/sync_republish.rs` checks recovered sync speech on focus changes and newer updates.
 - `widgets/tx_diagram/side_box.rs` bounds the number of width checks for a long script.
+  `widgets/tx_diagram/a11y_details.rs` checks that unchanged warnings skip hashing.
   `tests/tx_support/warning_edges.rs` checks warning cells and ink at narrow card widths.
   `tests/tx_support/identifier_edges.rs` checks blanks, hidden breaks, accents and part boundaries.
   `tests/tx_diagram_paging_regressions.rs` checks warning IDs after a rebuild and character
