@@ -214,37 +214,45 @@ fn keyring_unchanged(env: &mut Env<'_>, previous_keyring: Option<&[u8]>) -> bool
     }
 }
 
+impl Store {
+    // Disk has committed. Lock whichever session is live on failure, without
+    // re-entering rollback or deleting the newly committed native factor.
+    pub(crate) fn after_commit<T>(
+        &mut self,
+        finish: impl FnOnce(&mut Store) -> Result<T, ChangeError>,
+    ) -> Result<T, ChangeError> {
+        let outcome = catch_unwind(AssertUnwindSafe(|| finish(self)));
+        if !matches!(outcome, Ok(Ok(_))) {
+            self.lock();
+        }
+        match outcome {
+            Ok(result) => result,
+            Err(payload) => resume_unwind(payload),
+        }
+    }
+}
+
 /// Runs step 7 for state, phone keys and the explicitly removed desktop item, if any.
 /// Verifies deletion and raises the desktop version floor.
 ///
 /// After listing entries and before the first deletion, this function re-reads the desktop floor
 /// and the disk keyring. On a different keyring, a read error or a floor refusal, it deletes
-/// nothing, locks `store`, skips raising the floor and returns the matching [`CleanupIssue`].
+/// nothing, skips raising the floor and returns the matching [`CleanupIssue`].
 /// Raising the desktop floor still runs when a listing, deletion or verification fails, with a
-/// floor error taking precedence. Every step-7 failure locks `store`, and the next unlock's
+/// floor error taking precedence. The caller locks `store` on failure. The next unlock's
 /// cleanup retries state and phone keys. Native items require the original slot names.
 pub(crate) fn finish_rekey_step_seven(
-    store: &mut Store,
+    store: &Store,
     env: &mut Env<'_>,
     retired: &mut Option<crate::keychain::ItemId>,
 ) -> Result<(), ChangeError> {
     let first_err = match run_cleanup_deletions(store, env, retired) {
-        PlanStep::Abort(err) => {
-            store.lock();
-            return Err(ChangeError::Cleanup(map_cleanup_issue(err)));
-        }
+        PlanStep::Abort(err) => return Err(ChangeError::Cleanup(map_cleanup_issue(err))),
         PlanStep::Done(err) => err.map(map_cleanup_issue),
     };
-    let (platform, store_id, gen_num) = (store.platform(), store.store_id(), store.generation());
-    if let Err(err) = finish_floor_only_step_seven(env, platform, store_id, gen_num) {
-        store.lock();
-        return Err(err);
-    }
+    finish_floor_only_step_seven(env, store.platform(), store.store_id(), store.generation())?;
     match first_err {
-        Some(issue) => {
-            store.lock();
-            Err(ChangeError::Cleanup(issue))
-        }
+        Some(issue) => Err(ChangeError::Cleanup(issue)),
         None => Ok(()),
     }
 }

@@ -69,6 +69,8 @@ pub(crate) struct WorldInner {
     pub(crate) fail_replace_after_rename: bool,
     pub(crate) panic_after_rename: bool,
     pub(crate) panic_sync_root: bool,
+    pub(crate) panic_adopt: bool,
+    pub(crate) panic_raise: bool,
     /// Makes `Keystore::delete` return `KeyError::NotFound` when the alias is absent.
     pub(crate) not_found_on_absent_delete: bool,
     /// Makes `Keystore::delete` remove any non-sticky alias and still return `KeyError::NotFound`.

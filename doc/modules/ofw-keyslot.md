@@ -274,7 +274,9 @@ keyrings reject this kind, and phone enrollment refuses it before any draw or pl
   desktop floor raise, even when a listing, erase or key deletion failed, and a floor error takes
   precedence. `create` and `add` delete nothing in step 7 and only raise the desktop floor.
   Following design 21's rule that a failure after the rename locks the signer, every step-7 failure
-  locks the store session before returning `ChangeError::Cleanup`. The next unlock retries
+  locks the store session before returning `ChangeError::Cleanup`. If an adapter panics during
+  state adoption or step 7, the crate locks the active session before resuming the panic.
+  Rollback stays disabled after commit. The next unlock retries
   state, phone key and floor cleanup. Native recovery stays with the caller.
 - **Session and disk.** Only the newest session on a root stays live. Public `Store::open` (after
   the slot opens and before cleanup) and `Store::create` (after the commit) draw a session number

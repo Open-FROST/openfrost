@@ -255,6 +255,7 @@ impl States for FakeStates {
     fn adopt(&mut self, state_gen: u64, key: &StateKey) -> Result<(), StateError> {
         let mut w = self.0.borrow_mut();
         w.next_call("states.adopt").map_err(|_| StateError::Io)?;
+        assert!(!w.panic_adopt, "adopt unwound");
         let name = state_dir_name(state_gen);
         let key_id = WorldInner::key_id(key);
         match w.states.get(&name) {
@@ -281,6 +282,7 @@ impl VersionFloor for FakeFloor {
     fn raise(&mut self, store: &StoreId, generation: u64) -> Result<(), FloorError> {
         let mut w = self.0.borrow_mut();
         w.next_call("floor.raise").map_err(|_| FloorError::Io)?;
+        assert!(!w.panic_raise, "raise unwound");
         w.record_outward(&[store.as_bytes(), &generation.to_le_bytes()]);
         if let Some(err) = w.fail_floor_raise {
             return Err(err);

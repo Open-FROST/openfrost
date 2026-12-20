@@ -28,6 +28,8 @@ mod tests_factor_fault;
 #[cfg(test)]
 mod tests_locked;
 #[cfg(test)]
+pub(crate) mod tests_post_commit;
+#[cfg(test)]
 mod tests_races;
 #[cfg(test)]
 mod tests_races_swap;
@@ -127,14 +129,11 @@ impl Store {
             |store, env, created| stage_add(store, env, rng, next_gen, slot, created),
             |candidate| &candidate.0,
         )?;
-        self.replace_state(parsed, slot_set, None);
-        if let Err(err) =
-            finish_floor_only_step_seven(env, self.platform(), self.store_id(), self.generation())
-        {
-            self.lock();
-            return Err(err);
-        }
-        Ok(new_id)
+        self.after_commit(|store| {
+            store.replace_state(parsed, slot_set, None);
+            finish_floor_only_step_seven(env, store.platform(), store.store_id(), next_gen)?;
+            Ok(new_id)
+        })
     }
 
     /// Removes `slot` and re-keys the store, refusing the last slot or removing the last checked slot.
@@ -265,16 +264,16 @@ impl Store {
             },
             |candidate| &candidate.0,
         )?;
-        if let Err(err) = env.states.adopt(next_gen, &state_key) {
-            self.lock();
-            return Err(ChangeError::Damaged(err).with_pending_item(retired));
-        }
-        drop(state_key);
-        self.replace_state(parsed, slot_set, Some(new_mk));
-        finish_rekey_step_seven(self, env, &mut retired)
-            .map_err(|err| err.with_pending_item(retired))?;
-        // Step 7 swept and verified every leftover the open's cleanup may have left behind.
-        self.set_cleanup_issue(None);
-        Ok(new_id)
+        self.after_commit(|store| {
+            env.states
+                .adopt(next_gen, &state_key)
+                .map_err(|err| ChangeError::Damaged(err).with_pending_item(retired))?;
+            drop(state_key);
+            store.replace_state(parsed, slot_set, Some(new_mk));
+            finish_rekey_step_seven(store, env, &mut retired)
+                .map_err(|err| err.with_pending_item(retired))?;
+            store.set_cleanup_issue(None);
+            Ok(new_id)
+        })
     }
 }
