@@ -23,7 +23,8 @@ pub trait Keychain {
     /// Deletes only this item. A missing item already satisfies the request.
     fn delete(&mut self, names: &KeychainNames) -> Result<(), KeyError>;
 
-    /// Lists public account names for cleanup of one store. Refuse incomplete listings.
+    /// Lists public account names for cleanup of one store. Refuse incomplete listings
+    /// and services with more than 4,096 accounts. Never read secret data to list names.
     fn accounts(&mut self, store: StoreId) -> Result<Vec<String>, KeyError>;
 }
 

@@ -47,11 +47,11 @@ pub enum CleanupError {
     Sync(IoError),
     /// Listing or erasing obsolete `state-*` directories failed.
     Io(IoError),
-    /// Listing or deleting obsolete phone keystore aliases failed.
+    /// Listing or deleting obsolete factor items or hardware keys failed.
     Keystore(KeyError),
     /// An obsolete `state-*` directory remained when checked after erasure.
     StateStillPresent,
-    /// An obsolete phone keystore alias remained when checked after deletion.
+    /// An obsolete factor item or hardware alias remained when checked after deletion.
     AliasStillPresent,
     /// Reading or raising the desktop version floor failed, and the store session locked.
     Floor(FloorError),
@@ -74,7 +74,7 @@ impl fmt::Display for CleanupError {
                 f.write_str("an obsolete state directory remained after cleanup")
             }
             CleanupError::AliasStillPresent => {
-                f.write_str("an obsolete hardware key alias remained after cleanup")
+                f.write_str("an obsolete factor item or hardware alias remained after cleanup")
             }
             CleanupError::Floor(err) => err.fmt(f),
         }
@@ -176,7 +176,9 @@ pub(crate) fn list_cleanup_plan(
     } else {
         Vec::new()
     };
-    Ok(CleanupPlan::from_listings(keyring, &states, &aliases))
+    let mut plan = CleanupPlan::from_listings(keyring, &states, &aliases);
+    plan.keychain = crate::keychain::KeychainCleanup::list(keyring, env.keystore)?;
+    Ok(plan)
 }
 
 pub(crate) fn run_cleanup_deletions(store: &Store, env: &mut Env<'_>) -> PlanStep {
@@ -228,6 +230,11 @@ fn apply_plan(env: &mut Env<'_>, plan: &CleanupPlan) -> Result<(), CleanupError>
             record_err(&mut first_err, CleanupError::Keystore(err));
         }
     }
+    if let Some(items) = &plan.keychain {
+        if let Err(err) = items.delete(env.keystore) {
+            record_err(&mut first_err, err);
+        }
+    }
     match first_err {
         Some(err) => Err(err),
         None => Ok(()),
@@ -254,6 +261,9 @@ fn verify_plan(env: &mut Env<'_>, plan: &CleanupPlan) -> Result<(), CleanupError
         {
             return Err(CleanupError::AliasStillPresent);
         }
+    }
+    if let Some(items) = &plan.keychain {
+        items.verify(env.keystore)?;
     }
     Ok(())
 }

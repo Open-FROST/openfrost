@@ -228,4 +228,5 @@ fn fail_draw(rng: &mut ScriptedEntropy, draw: Draw) {
     rng.fail_at(i);
 }
 
+mod cleanup;
 mod faults;

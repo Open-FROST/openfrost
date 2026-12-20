@@ -13,6 +13,8 @@ pub(crate) struct Items {
     pub(crate) reads: Vec<KeychainNames>,
     pub(crate) deleted: Vec<KeychainNames>,
     pub(crate) reply: Option<Secret>,
+    pub(crate) sticky: bool,
+    pub(crate) raise_on_list: Option<FakeWorld>,
     pub(crate) fail_write: bool,
     pub(crate) fail_read: bool,
 }
@@ -67,11 +69,16 @@ impl Keychain for Items {
 
     fn delete(&mut self, names: &KeychainNames) -> Result<(), KeyError> {
         self.deleted.push(names.clone());
-        self.values.remove(names.account());
+        if !self.sticky {
+            self.values.remove(names.account());
+        }
         Ok(())
     }
 
-    fn accounts(&mut self, _store: StoreId) -> Result<Vec<String>, KeyError> {
+    fn accounts(&mut self, store: StoreId) -> Result<Vec<String>, KeyError> {
+        if let Some(world) = self.raise_on_list.take() {
+            world.0.borrow_mut().floor.insert(store, u64::MAX);
+        }
         Ok(self.values.keys().cloned().collect())
     }
 }

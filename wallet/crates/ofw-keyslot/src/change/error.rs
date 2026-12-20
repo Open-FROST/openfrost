@@ -104,11 +104,11 @@ pub enum CleanupIssue {
     BelowFloor,
     /// A root filesystem operation failed while listing, reading or erasing old state.
     Io(IoError),
-    /// The phone hardware keystore failed while deleting or listing old aliases.
+    /// The platform failed to delete or list old items.
     Keystore(KeyError),
     /// An old state directory remained present when checked after deletion.
     StateStillPresent,
-    /// An obsolete hardware key alias remained present when checked after deletion.
+    /// An obsolete factor item or hardware alias remained present when checked after deletion.
     AliasStillPresent,
     /// Reading or raising the desktop version floor failed, and the store session locked.
     Floor(FloorError),
@@ -130,7 +130,7 @@ impl fmt::Display for CleanupIssue {
                 f.write_str("the old state directory remained after deletion")
             }
             CleanupIssue::AliasStillPresent => {
-                f.write_str("an obsolete hardware key alias remained after deletion")
+                f.write_str("an obsolete factor item or hardware alias remained after deletion")
             }
             CleanupIssue::Floor(err) => err.fmt(f),
         }
