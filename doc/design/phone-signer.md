@@ -64,15 +64,18 @@ shares on one phone do not provide independent protection.
   the model. Both apps and the wallet share the crate, its fuzz targets and its test vectors.
 
 Pairing, keygen, backups, restore and nonce top-ups use phase 8b's offline envelope, carried by
-animated `ur:frost-envelope` QR codes. Pairing uses the envelope's Hello and signer name. Envelope
-validation binds replies to the right request and signer. It caps messages and decoded envelopes
-before it allocates large buffers. The signer checks UR parts before the fountain decoder runs.
-Backup words never travel by QR.
+animated `ur:frost-envelope` QR codes. Pairing uses the envelope's Hello, which carries the signer
+name and `GenerationNonces`. For a nonce top-up, the wallet sends `SyncNonceStreams`, and the
+signer answers with `GenerationNonces` ([Signer Protocol v2](../protocol.md#signer-protocol-v2)).
+Envelope validation binds replies to the right request and signer. It caps messages and decoded
+envelopes before it allocates large buffers. The signer checks UR parts before the fountain decoder
+runs. Backup words never travel by QR.
 
-Signer Protocol v1 and the Nostr Coordination Protocol don't change. At first, phones have no file
-or USB transport for wallet messages. The wallet must show wallet-side files as QR codes before a
-phone can read a request. Remote wallets use Nostr on their coordinators, never on the phone
-signer.
+Phone signers speak [Signer Protocol v2](../protocol.md#signer-protocol-v2) and refuse v1
+requests. Frostsnap devices and other v1 signers keep v1 ([protocol.md](../protocol.md)), and
+remote wallets keep the Nostr Coordination Protocol. At first, phones have no file or USB
+transport for wallet messages. The wallet must show requests as QR codes and scan QR replies to
+use a phone signer. Remote wallets use Nostr on their coordinators, never on the phone signer.
 
 ## Signing exchange
 
@@ -81,26 +84,35 @@ wallet sends a PSBT with OpenFROST fields, and the signer returns the same PSBT 
 share added. The wallet combines the shares, then finalizes and broadcasts the transaction.
 
 The container follows BIP 174, or BIP 370 if needed. OpenFROST's FROST fields follow the model of
-BIP 373's MuSig2 fields. They carry the signer id, the chosen nonce-stream index, aggregate nonce
-data and the session binding. They use proprietary type `0xFC` with the `openfrost` prefix until a
-FROST PSBT standard exists. The project plans an open spec at `doc/protocol/frost-psbt.md`, with
-test vectors, so other manufacturers can implement the exchange. Neither the spec nor the fields
-are in a release yet.
+BIP 373's MuSig2 fields. Under each signer id, the request carries one
+`(input, generation, stream, index)` nonce tuple per signed input
+([Signer Protocol v2](../protocol.md#signer-protocol-v2)). It also carries aggregate nonce data
+and the session binding. One request signs at most 90 inputs per signer on one live stream, with
+consecutive indexes in sign-item order. The reply PSBT carries the replenished nonce segment after
+signing, or `GenerationNonces` with `refused` set on refusal. The fields use proprietary type
+`0xFC` with the `openfrost` prefix until a FROST PSBT standard exists. The project plans an open
+spec at `doc/protocol/frost-psbt.md`, with test vectors, so other manufacturers can implement the
+exchange. Neither the spec nor the fields are in a release yet.
 
-One round trip is enough, because nonce streams hold pre-committed nonces. The core must refuse any
-nonce index that it already used, and must persist nonce state before it returns a signature share.
-The known rollback problem still needs the fix that [the roadmap](../roadmap.md#limitations)
-describes.
+One round trip signs a transaction while the wallet holds the signer's live generation. After a
+restart, the signer opens a new generation, so signing needs one extra hello scan or one refusal
+exchange. Under [Signer Protocol v2](../protocol.md#signer-protocol-v2), the core opens a fresh
+generation at every start, restore and import. It refuses obsolete generations and used indexes,
+and commits nonce state before any signature share leaves. [The roadmap](../roadmap.md#limitations)
+tracks this nonce-generation fix until the implementation and its tests land.
 
 Animated QR uses UR `crypto-psbt`. File exchanges use `.psbt` files on a USB stick or SD card.
 Phone signers use QR at first, while Signer OS supports both QR and files. Pairing, keygen,
 backups, restore and nonce top-ups stay in the offline envelope, because PSBT has no key-creation
-flow. This plan changes the signing container. Signer Protocol v1 doesn't change.
+flow. OpenFROST offline signers speak [Signer Protocol v2](../protocol.md#signer-protocol-v2) in
+both the offline envelope and PSBT fields. Frostsnap devices and other v1 signers keep v1
+([protocol.md](../protocol.md)).
 
-The signer refuses unknown PSBT fields and never ignores an unknown field. The core checks the
-PSBT's unsigned transaction and input data, and the signer shows the decoded transaction from that
-data. The screen shows amounts, full addresses with change marked, and the fee before the user
-confirms.
+The signer refuses unknown PSBT fields and never ignores an unknown field. The core validates the
+PSBT's unsigned transaction, input data and per-input nonce tuples before showing the transaction.
+It refuses tuples that miss or repeat an input, mix streams or generations, or break consecutive
+order. It also refuses any tuple for an input this key doesn't sign. The screen shows amounts, full
+addresses with change marked, and the fee before the user confirms.
 
 ## Separation from the wallet
 
@@ -204,9 +216,13 @@ State uses ChaCha20-Poly1305 through the shared core's sealed log in app-private
 sets `android:allowBackup="false"` and excludes app data through data-extraction rules. iOS
 excludes sealed state from backups and uses device-only keychain protection.
 
-Hardware binding is not rollback protection. Never restore or copy old state. Restore a share from
-its backup words onto a new signer. Resolve the known nonce rollback problem in the pinned fork
-before any claim of protection against state rollback.
+Hardware binding blocks state copies on another phone, while it provides no rollback protection on
+the same phone. Same-phone rollback needs root or a flash rewrite with the phone in hand. A flash
+rewrite needs no key, because verified boot doesn't cover user data.
+[Signer Protocol v2](../protocol.md#signer-protocol-v2) stops nonce reuse after rollback by opening
+a fresh generation at every start, restore and import. Generations protect nonces only and require
+the fork implementation before release. Never restore or copy old state. Restore a share from its
+backup words onto a new signer.
 
 ### Lifetime
 
