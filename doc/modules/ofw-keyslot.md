@@ -258,7 +258,9 @@ keyrings reject this kind, and phone enrollment refuses it before any draw or pl
   `CleanupIssue::Io`. Otherwise it deletes the plan's obsolete state directories, syncs the root and
   deletes obsolete binding and factor keys, and it treats `KeyError::NotFound` as already deleted.
   It verifies the plan by listing again. A removal or replacement then retires the exact native
-  item as described above. Unless the re-read stopped it, step 7 then tries the
+  item as described above. A failed state listing still permits this retirement after the
+  floor and keyring checks, since the old slot identifies the item. Step 7 keeps the listing
+  error. Unless the re-read stopped it, step 7 then tries the
   desktop floor raise, even when a listing, erase or key deletion failed, and a floor error takes
   precedence. `create` and `add` delete nothing in step 7 and only raise the desktop floor.
   Following design 21's rule that a failure after the rename locks the signer, every step-7 failure

@@ -213,3 +213,67 @@ fn removal_requires_the_native_adapter_before_staging() {
 fn replacement_requires_the_native_adapter_before_staging() {
     missing_retirement_adapter(true);
 }
+
+fn replace_with_listing_fault(
+    fault: impl FnOnce(&FakeWorld, &Store),
+) -> (FakeWorld, Items, Store, Result<SlotId, ChangeError>) {
+    let world = FakeWorld::new();
+    let mut items = Items::default();
+    let mut rng = ScriptedEntropy::new();
+    let mut store = create(&world, &mut items, &mut rng);
+    let old = store.slot_ids()[0];
+    let result = items.run(&world, |env| {
+        let fresh = store.reauthenticate(env, old, &Inputs::default()).unwrap();
+        world.clear_calls();
+        fault(&world, &store);
+        store.replace(env, &mut rng, fresh, old, &ONLY)
+    });
+    (world, items, store, result)
+}
+
+fn state_listing_call() -> usize {
+    let (world, _, _, result) = replace_with_listing_fault(|_, _| {});
+    result.unwrap();
+    world
+        .calls()
+        .iter()
+        .position(|op| *op == "root.states")
+        .unwrap()
+}
+
+#[test]
+fn failed_state_listing_still_retires_only_the_removed_item() {
+    let at = state_listing_call();
+    let (world, items, store, result) =
+        replace_with_listing_fault(|world, _| world.set_fail_once_at(Some(at)));
+    assert!(matches!(
+        result,
+        Err(ChangeError::Cleanup(CleanupIssue::Io(_)))
+    ));
+    assert!(store.is_locked());
+    assert_eq!(
+        world.0.borrow().floor[&store.store_id()],
+        store.generation()
+    );
+    assert_eq!(items.deleted, std::slice::from_ref(&items.deposited[0].0));
+    assert_eq!(items.values.len(), 1);
+    assert!(items.values.contains_key(items.deposited[1].0.account()));
+}
+
+#[test]
+fn failed_state_listing_rechecks_ownership_before_retiring_an_item() {
+    let at = state_listing_call();
+    let (world, items, store, result) = replace_with_listing_fault(|world, store| {
+        world.set_fail_once_at(Some(at));
+        world.set_swap_at(Some(crate::fakes::WorldSwap {
+            at,
+            floor: Some((store.store_id(), u64::MAX)),
+            ..Default::default()
+        }));
+    });
+    assert_eq!(result, Err(ChangeError::Cleanup(CleanupIssue::BelowFloor)));
+    assert!(store.is_locked());
+    assert!(!world.calls().contains(&"floor.raise"));
+    assert!(items.deleted.is_empty());
+    assert_eq!(items.values.len(), 2);
+}

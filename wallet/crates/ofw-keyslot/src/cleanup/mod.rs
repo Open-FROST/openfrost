@@ -184,10 +184,11 @@ pub(crate) fn run_cleanup_deletions(
     env: &mut Env<'_>,
     retired: Option<&crate::KeychainNames>,
 ) -> PlanStep {
-    let plan = match list_cleanup_plan(store.keyring(), env) {
-        Ok(plan) => plan,
-        Err(err) => return PlanStep::Done(Some(err)),
-    };
+    // The authenticated old slot identifies the retired item even if listing states fails.
+    let plan = list_cleanup_plan(store.keyring(), env);
+    if let (Err(err), None) = (&plan, retired) {
+        return PlanStep::Done(Some(*err));
+    }
     match store.check_desktop_floor(env) {
         Ok(()) => {}
         Err(FloorCheckError::Unreadable(err)) => return PlanStep::Abort(CleanupError::Floor(err)),
@@ -198,7 +199,7 @@ pub(crate) fn run_cleanup_deletions(
         Ok(false) => return PlanStep::Abort(CleanupError::KeyringChanged),
         Err(err) => return PlanStep::Abort(CleanupError::Io(err)),
     }
-    let mut issue = apply_and_verify_plan(env, &plan);
+    let mut issue = plan.map_or_else(Some, |plan| apply_and_verify_plan(env, &plan));
     if let Some(names) = retired {
         if let Err(err) = names.delete_verified(env.keystore) {
             record_err(&mut issue, err);
