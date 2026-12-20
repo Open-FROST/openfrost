@@ -37,7 +37,11 @@ pub(crate) fn decode(mut bytes: &[u8]) -> Result<Psbt> {
     }
     check_lengths(bytes)?;
     let p = Psbt::deserialize_from_reader(&mut bytes).map_err(|_| Error::Encoding)?;
-    if !bytes.is_empty() || p.version != 0 {
+    let wrong_depth = p
+        .xpub
+        .iter()
+        .any(|(key, (_, path))| usize::from(key.depth) != path.len());
+    if !bytes.is_empty() || p.version != 0 || wrong_depth {
         return Err(Error::Encoding);
     }
     Ok(p)

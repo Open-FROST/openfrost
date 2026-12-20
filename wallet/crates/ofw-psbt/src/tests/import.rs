@@ -129,7 +129,7 @@ fn psbt_v2_only_fields_and_wrong_network_xpubs_fail() {
     p.outputs[0].unknown.clear();
     let mut xpub: bitcoin::bip32::Xpub = XPUB.parse().unwrap();
     xpub.network = bitcoin::NetworkKind::Test;
-    p.xpub.insert(xpub, Default::default());
+    p.xpub.insert(xpub, account_origin());
     reject(&p, Error::Network);
 }
 
@@ -151,7 +151,7 @@ fn unusual() -> Psbt {
         },
         vec![],
     );
-    p.xpub.insert(XPUB.parse().unwrap(), Default::default());
+    p.xpub.insert(XPUB.parse().unwrap(), account_origin());
     p.inputs[0].unknown.insert(key.clone(), vec![]);
     p.outputs[1].unknown.insert(key, vec![]);
     p
@@ -173,4 +173,22 @@ fn warnings_show_every_nonstandard_setting_and_extension() {
         assert!(warnings.contains(&warning));
     }
     assert_eq!(review.psbt(), &p);
+}
+
+fn account_origin() -> bitcoin::bip32::KeySource {
+    ("73c5da0a".parse().unwrap(), "m/86'/0'/0'".parse().unwrap())
+}
+
+#[test]
+fn global_xpub_depth_must_match_the_path_in_both_directions() {
+    let mut p = proposal();
+    let xpub = XPUB.parse().unwrap();
+    for path in ["m", "m/86'/0'", "m/86'/0'/0'/0"] {
+        p.xpub
+            .insert(xpub, (account_origin().0, path.parse().unwrap()));
+        reject(&p, Error::Encoding);
+        assert_eq!(crate::Export::new(&p).err(), Some(Error::Encoding));
+    }
+    p.xpub.insert(xpub, account_origin());
+    assert_eq!(check(&p).unwrap().psbt(), &p);
 }
