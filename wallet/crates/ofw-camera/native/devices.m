@@ -1,6 +1,7 @@
 // Keep Objective-C exceptions and autoreleased strings on this side of the ABI.
 #import <AVFoundation/AVFoundation.h>
 #include <stdbool.h>
+#import "camera_limits.h"
 
 typedef bool (*Visit)(void *, const char *, size_t, const char *, size_t, NSInteger);
 
@@ -26,23 +27,43 @@ static NSArray<AVCaptureDevice *> *videoDevices(void) {
     return nil;
 }
 
+static bool copyText(NSString *text, char *bytes, NSUInteger *used) {
+    NSUInteger length = text.length;
+    if (length == 0 || length > MaxDeviceBytes) {
+        return false;
+    }
+    NSRange remaining = NSMakeRange(0, length);
+    BOOL ok = [text getBytes:bytes maxLength:MaxDeviceBytes usedLength:used
+                    encoding:NSUTF8StringEncoding options:0 range:NSMakeRange(0, length)
+              remainingRange:&remaining];
+    return ok && !remaining.length && *used && *used <= MaxDeviceBytes;
+}
+
+static bool visitDevices(NSArray *devices, void *context, Visit visit) {
+    NSUInteger count = MIN(devices.count, (NSUInteger)MaxDevices);
+    for (NSUInteger index = 0; index < count; ++index) {
+        @autoreleasepool {
+            @try {
+                AVCaptureDevice *device = devices[index];
+                char key[MaxDeviceBytes], label[MaxDeviceBytes];
+                NSUInteger keyLength = 0, labelLength = 0;
+                if (copyText(device.uniqueID, key, &keyLength) &&
+                    copyText(device.localizedName, label, &labelLength) &&
+                    !visit(context, key, keyLength, label, labelLength, device.position)) {
+                    return false;
+                }
+            } @catch (...) {
+                // An unusable device must not hide later entries.
+            }
+        }
+    }
+    return devices != nil;
+}
+
 bool ofw_camera_devices(void *context, Visit visit) {
     @autoreleasepool {
         @try {
-            NSArray *devices = videoDevices();
-            for (AVCaptureDevice *device in devices) {
-                NSString *uid = device.uniqueID;
-                NSString *name = device.localizedName;
-                const char *key = uid.UTF8String;
-                const char *label = name.UTF8String;
-                if (!key || !label ||
-                    !visit(context, key, [uid lengthOfBytesUsingEncoding:NSUTF8StringEncoding],
-                           label, [name lengthOfBytesUsingEncoding:NSUTF8StringEncoding],
-                           device.position)) {
-                    return false;
-                }
-            }
-            return devices != nil;
+            return visitDevices(videoDevices(), context, visit);
         } @catch (...) {
             return false;
         }

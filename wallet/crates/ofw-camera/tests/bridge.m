@@ -1,5 +1,6 @@
 // Synthetic buffers only. This executable never requests a camera or permission.
 #import "capture.m"
+#import "devices.m"
 #include <stdio.h>
 
 enum { Width = 16, Height = 12, Stride = 32, Planes = 2 };
@@ -50,8 +51,42 @@ static bool testPlanes(void) {
     return observed == NULL;
 }
 
+@interface TestDevice : NSObject
+@property(copy) NSString *uniqueID;
+@property(copy) NSString *localizedName;
+@property NSInteger position;
+@end
+@implementation TestDevice
+@end
+
+static bool inspectDevice(void *context, const char *key, size_t length, const char *name,
+                          size_t nameLength, NSInteger position) {
+    size_t *count = context;
+    *count += 1;
+    return length == 3 && !memcmp(key, "usb", length) && position == 1 &&
+           nameLength == strlen("Cámara") && !memcmp(name, "Cámara", nameLength);
+}
+
+static bool testListing(void) {
+    TestDevice *valid = [TestDevice new];
+    valid.uniqueID = @"usb";
+    valid.localizedName = @"Cámara";
+    valid.position = 1;
+    TestDevice *bad = [TestDevice new];
+    bad.uniqueID = @"bad";
+    bad.localizedName = [@"界" stringByPaddingToLength:500 withString:@"界" startingAtIndex:0];
+    NSMutableArray *items = [NSMutableArray arrayWithObjects:bad, NSNull.null, nil];
+    for (size_t i = 0; i < 100; ++i) {
+        [items addObject:valid];
+    }
+    size_t count = 0;
+    bool ok = visitDevices(items, &count, inspectDevice);
+    printf("Visited %zu valid entries within a 64-device cap, expected 62\n", count);
+    return ok && count == 62;
+}
+
 int main(void) {
     @autoreleasepool {
-        return testPlanes() ? EXIT_SUCCESS : EXIT_FAILURE;
+        return testPlanes() && testListing() ? EXIT_SUCCESS : EXIT_FAILURE;
     }
 }

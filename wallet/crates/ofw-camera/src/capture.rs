@@ -30,7 +30,7 @@ impl Capture {
     /// The host must supply NSCameraUsageDescription even with an existing grant.
     /// Session startup and shutdown can block. Use a worker thread.
     pub fn start(id: &str) -> Result<Self, Error> {
-        if id.is_empty() {
+        if id.is_empty() || id.len() > crate::mac::MAX_DEVICE_BYTES {
             return Err(Error::Unavailable);
         }
         // SAFETY: this only inspects the host bundle and returns a boolean.
@@ -120,7 +120,9 @@ mod tests {
     }
 
     #[test]
-    fn empty_device_id_is_rejected_before_bundle_or_camera_access() {
-        assert_eq!(Capture::start("").err(), Some(Error::Unavailable));
+    fn invalid_device_id_is_rejected_before_bundle_or_camera_access() {
+        for id in ["", &"x".repeat(crate::mac::MAX_DEVICE_BYTES + 1)] {
+            assert_eq!(Capture::start(id).err(), Some(Error::Unavailable));
+        }
     }
 }

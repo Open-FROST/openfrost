@@ -1,6 +1,7 @@
 // AVFoundation owns the sample. Its luma plane stays locked only during delivery.
 #import <AVFoundation/AVFoundation.h>
 #import <objc/runtime.h>
+#import "camera_limits.h"
 #include <stdbool.h>
 
 typedef void (*Deliver)(const void *, const uint8_t *, size_t, size_t, size_t, size_t);
@@ -182,7 +183,7 @@ static bool chooseSize(AVCaptureSession *session) {
 
 void *ofw_camera_open(const uint8_t *bytes, size_t length, const void *context, Deliver deliver) {
     @autoreleasepool {
-        if (!bytes || !length) {
+        if (!bytes || !length || length > MaxDeviceBytes) {
             return NULL;
         }
         OFWCameraSession *capture = nil;
