@@ -39,25 +39,36 @@ impl Reviewed {
         if owned.len() != signatures.len() {
             return Err(Error::SignatureCount);
         }
-        let secp = Secp256k1::verification_only();
         let mut psbt = self.psbt.clone();
-        let prevouts = Prevouts::All(self.prevouts());
-        let mut cache = SighashCache::new(&psbt.unsigned_tx);
         for (&vin, raw) in owned.iter().zip(signatures) {
             let map = psbt.inputs.get_mut(vin).ok_or(Error::WalletInput(vin))?;
-            let key = output_key(self.prevouts().get(vin)).ok_or(Error::WalletInput(vin))?;
-            let hash = cache
-                .taproot_key_spend_signature_hash(vin, &prevouts, TapSighashType::Default)
-                .map_err(|_| Error::Sighash(vin))?;
             let sig = taproot::Signature::from_slice(raw).map_err(|_| Error::Signature(vin))?;
             if map.tap_key_sig.is_some_and(|prev| prev != sig) {
                 return Err(Error::Signature(vin));
             }
-            secp.verify_schnorr(&sig.signature, &Message::from(hash), &key)
-                .map_err(|_| Error::Signature(vin))?;
             map.tap_key_sig = Some(sig);
         }
+        self.verify_signatures(&psbt.inputs)?;
         Ok(psbt)
+    }
+
+    pub(crate) fn verify_signatures(&self, inputs: &[Input]) -> Result<()> {
+        let secp = Secp256k1::verification_only();
+        let prevouts = Prevouts::All(self.prevouts());
+        let mut cache = SighashCache::new(&self.psbt.unsigned_tx);
+        for &vin in &self.review.owned_inputs {
+            let map = inputs.get(vin).ok_or(Error::WalletInput(vin))?;
+            let Some(sig) = map.tap_key_sig else {
+                continue;
+            };
+            let key = output_key(self.prevouts().get(vin)).ok_or(Error::WalletInput(vin))?;
+            let hash = cache
+                .taproot_key_spend_signature_hash(vin, &prevouts, TapSighashType::Default)
+                .map_err(|_| Error::Sighash(vin))?;
+            secp.verify_schnorr(&sig.signature, &Message::from(hash), &key)
+                .map_err(|_| Error::Signature(vin))?;
+        }
+        Ok(())
     }
 
     /// Verify the wallet signatures, finalize wallet inputs and extract the

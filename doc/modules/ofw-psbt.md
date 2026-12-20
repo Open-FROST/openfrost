@@ -108,7 +108,8 @@ Keep the immutable `Reviewed` object through approval. Use `review().owned_input
 for the signature order. `with_signatures` checks one 64-byte BIP-340 signature
 per wallet input against the reviewed output key and the default sighash over
 all previous outputs. It returns a PSBT with `tap_key_sig` for handoff to other
-signers. Existing signatures must match the supplied signatures.
+signers. Import verifies existing wallet signatures before review. They
+must match the supplied signatures at handoff or finalization.
 
 `finalize` performs the same checks, writes each one-item `final_script_witness`
 and removes the wallet input's temporary signing fields. It preserves UTXOs,

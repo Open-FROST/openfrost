@@ -41,6 +41,10 @@ pub(super) fn read(p: &Psbt, known: &[WalletCoin]) -> Reviewed {
 }
 
 pub(super) fn sign(r: &Reviewed, id: u8, vin: usize, tweak: bool) -> [u8; 64] {
+    sign_with_aux(r, id, vin, tweak, &[0; 32])
+}
+
+fn sign_with_aux(r: &Reviewed, id: u8, vin: usize, tweak: bool, aux: &[u8; 32]) -> [u8; 64] {
     let secp = Secp256k1::new();
     let input = &r.psbt().inputs[vin];
     let origin = &input.tap_key_origins.values().next().unwrap().1;
@@ -60,7 +64,7 @@ pub(super) fn sign(r: &Reviewed, id: u8, vin: usize, tweak: bool) -> [u8; 64] {
             TapSighashType::Default,
         )
         .unwrap();
-    secp.sign_schnorr_no_aux_rand(&Message::from(digest), &key)
+    secp.sign_schnorr_with_aux_rand(&Message::from(digest), &key, aux)
         .serialize()
 }
 
@@ -135,16 +139,17 @@ fn signatures_bind_payments_and_conflicting_signatures_are_never_overwritten() {
     let mut p = packet(1);
     let r = read(&p, &coins());
     let sigs = [sign(&r, 1, 0, true), sign(&r, 1, 1, true)];
-    let mut signed = r.with_signatures(&sigs).unwrap();
+    let signed = r.with_signatures(&sigs).unwrap();
     let already = read(&signed, &coins());
     assert!(already
         .review()
         .warnings
         .contains(&Warning::ExistingSignature(0)));
     assert!(already.finalize(&sigs).is_ok());
-    signed.inputs[0].tap_key_sig = signed.inputs[1].tap_key_sig;
+    let other = sign_with_aux(&r, 1, 0, true, &[1; 32]);
+    assert!(r.with_signatures(&[other, sigs[1]]).is_ok());
     assert_eq!(
-        read(&signed, &coins()).finalize(&sigs).err(),
+        already.finalize(&[other, sigs[1]]).err(),
         Some(Error::Signature(0))
     );
     p.unsigned_tx.output[0].value = bitcoin::Amount::from_sat(12_000);
@@ -192,4 +197,28 @@ fn extraction_keeps_the_bitcoin_fee_guard() {
     let r = read(&p, &known);
     let sigs = [sign(&r, 1, 0, true), sign(&r, 1, 1, true)];
     assert_eq!(r.finalize(&sigs).err(), Some(Error::Extraction));
+}
+
+#[test]
+fn invalid_existing_wallet_signatures_fail_before_a_signing_request() {
+    let mut p = packet(1);
+    let sig = sign(&read(&p, &coins()), 1, 1, true);
+    p.inputs[0].tap_key_sig = Some(bitcoin::taproot::Signature::from_slice(&sig).unwrap());
+    let reader = Import {
+        wallet: &signing_wallet(1),
+        coins: &coins(),
+        lock_time: lock(),
+        change_index: None,
+    };
+    assert_eq!(
+        reader.parse(&p.serialize()).err(),
+        Some(Error::Signature(0))
+    );
+    p.inputs[1].tap_key_sig = p.inputs[0].tap_key_sig.take();
+    assert!(reader.parse(&p.serialize()).is_ok());
+    p.unsigned_tx.output[0].value = bitcoin::Amount::from_sat(12_000);
+    assert_eq!(
+        reader.parse(&p.serialize()).err(),
+        Some(Error::Signature(1))
+    );
 }

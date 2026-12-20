@@ -26,11 +26,13 @@ impl Import<'_> {
         review.fee = total.checked_sub(spent).ok_or(Error::Amount)?;
         review.outputs(&psbt, &keys, self.change_index)?;
         review.rate(&psbt, &prevouts)?;
-        Ok(Reviewed {
+        let reviewed = Reviewed {
             psbt,
             review,
             prevouts,
-        })
+        };
+        reviewed.verify_signatures(&reviewed.psbt.inputs)?;
+        Ok(reviewed)
     }
 
     /// Read strict padded base64 with no whitespace.
