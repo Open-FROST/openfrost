@@ -280,8 +280,10 @@ buffers. Each buffer wipes its allocation when it drops, including on unwind.
   they skip majority retries. About 15 damaged version-40 codes in one frame use up the point
   budget, and a later clean code in that frame then fails to read. The despeckle pass also needs
   points left over.
-- **No wiping or randomness.** The crate holds no secret and wipes no buffers. Callers never place
-  backup words or private keys into QR codes.
+- **Buffer lifetime.** On drop the reader wipes the summed-area table, both binary masks and
+  any downsampled image. The caller owns the borrowed frame and returned payloads. The crate
+  leaves those bytes, QR module grids and solved or mixed UR fragments unwiped. It draws no
+  randomness. Keep backup words and private keys out of QR codes.
 
 ## Tests
 
@@ -308,10 +310,12 @@ buffers. Each buffer wipes its allocation when it drops, including on unwind.
   `400`. They check dropped parts, mixed-only recovery, reversed and permuted streams, duplicates,
   case folding, foreign-part rejection and changed fragment lengths. They also check distinct
   8-part switching, repeated or alternating static foreign parts, forged and valid `1-1`
-  multiparts and single-part scans leaving multipart state intact. Further tests check strict error
-  precedence, non-canonical CBOR, bad padding, bad checksums and `Debug` redaction.
+  multiparts and single-part scans leaving multipart state intact. `ur_scanning.rs` checks
+  `has_active()` and verifies that fingerprints include both type and payload. Further tests check
+  strict error precedence, non-canonical CBOR, bad padding, bad checksums and `Debug` redaction.
 - **Scan unit and integration tests (`src/scan/*.rs`, `tests/scan_*.rs`, `tests/common_qr/mod.rs`).**
-  Unit tests check Reed-Solomon correction up to `t` errors and refusal beyond `t`, segment
+  A unit test checks all four full-frame buffers for wipe guards. Other tests check
+  Reed-Solomon correction up to `t` errors and refusal beyond `t`, segment
   parsing, BCH damage, version mismatch and reference matrices. They also check frame validation,
   4K downsampling, flat and gradient binarizing and the cross-check budget on hostile striped
   frames, eviction floods and retiring floods. A store test counts each entry visit exactly, and
