@@ -51,7 +51,7 @@ fn expired_calls_do_not_consume_ready_bytes_or_write_anything() {
     assert_eq!(port.read(&mut b, deadline).unwrap(), 1);
     assert_eq!(b, [b'a']);
     assert_eq!(port.write(b"b", deadline).unwrap(), 1);
-    std::io::Read::read_exact(&mut pair.master, &mut b).unwrap();
+    common::read_reply(&mut pair.master, &mut b, deadline);
     assert_eq!(b, [b'b']);
 }
 

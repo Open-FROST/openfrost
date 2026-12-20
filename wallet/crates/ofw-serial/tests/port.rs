@@ -3,7 +3,7 @@
 mod common;
 use common::Pair;
 use ofw_serial::{open, Error};
-use std::io::{Read, Write};
+use std::io::Write;
 use std::time::{Duration, Instant};
 
 const WAIT: Duration = Duration::from_millis(50);
@@ -37,7 +37,7 @@ fn raw_round_trip_preserves_binary_and_caps_the_read() {
     assert_eq!(received, bytes);
     assert_eq!(port.write(bytes, deadline).unwrap(), bytes.len());
     let mut reply = [0; 7];
-    pair.master.read_exact(&mut reply).unwrap();
+    common::read_reply(&mut pair.master, &mut reply, deadline);
     assert_eq!(&reply, bytes);
 }
 
@@ -83,4 +83,14 @@ fn peer_hangup_is_distinct_from_timeout() {
         port.write(b"x", deadline),
         Err(Error::Disconnected)
     ));
+}
+
+#[test]
+fn master_reads_cannot_block_past_the_test_guard() {
+    use std::os::fd::AsRawFd;
+    let pair = Pair::new();
+    // SAFETY: the master stays open and F_GETFL takes no extra arguments.
+    let flags = unsafe { libc::fcntl(pair.master.as_raw_fd(), libc::F_GETFL) };
+    assert!(flags >= 0);
+    assert_ne!(flags & libc::O_NONBLOCK, 0);
 }
