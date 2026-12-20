@@ -141,3 +141,59 @@ fn large_labels_keep_an_exact_boundary_and_whole_tokens() {
     let count = (LIMIT - TRUNCATED.len()) / "[U+005B]".len();
     assert_eq!(escaped, format!("{}{TRUNCATED}", "[U+005B]".repeat(count)));
 }
+
+#[test]
+fn painted_label_drops_the_whole_accent_before_an_ellipsis() {
+    assert_eq!(super::paint_label("ae\u{301}bc", 3), "a…");
+    assert_eq!(super::paint_label("ae\u{301}", 3), "ae\u{301}");
+    assert_eq!(super::paint_label("ae\u{301}bc", 0), "");
+}
+
+#[test]
+fn name_and_cell_caps_preserve_the_accent_before_a_notice() {
+    let label = format!("ae\u{301}{}", "x".repeat(160));
+    assert_eq!(
+        a11y_name("", &label, TRUNCATED.len() + 2),
+        format!("a{TRUNCATED}")
+    );
+    assert_eq!(super::a11y_cell(&label, 5, 160), "a…");
+    assert_eq!(super::a11y_cell(&label, 7, 160), "ae\u{301}…");
+}
+
+#[test]
+fn live_speech_drops_the_whole_accent_before_a_notice() {
+    let prefix = "a".repeat(crate::MAX_LIVE_ARG_CHARS - TRUNCATED.len() - 1);
+    let text = format!("{prefix}e\u{301}{}", "x".repeat(80));
+    assert_eq!(
+        crate::sanitize_live_arg(&text),
+        format!("{prefix}{TRUNCATED}")
+    );
+}
+
+#[test]
+fn signer_title_drops_the_whole_accent_at_the_shared_cap() {
+    let prefix = "Signer 1, ";
+    let nick = format!("{}e\u{301}xx", "x".repeat(160 - prefix.len() - 2));
+    let title = crate::widgets::join_bounded_name(prefix, &nick, 160);
+    assert!(title.ends_with("x…"), "{title}");
+}
+
+#[test]
+fn blank_cells_ignore_spaces_but_keep_escaped_breaks() {
+    for raw in ["   ", " \u{2002} ", &" ".repeat(513)] {
+        assert!(super::a11y_cell(raw, 65_536, 512).is_empty());
+    }
+    assert_eq!(super::a11y_cell(" \n ", 65_536, 512), " [LF] ");
+}
+
+#[test]
+fn signer_prefix_cuts_reserve_the_ellipsis_and_keep_accents_whole() {
+    use crate::widgets::join_bounded_name as join;
+    assert_eq!(join("abcd", "", 3), "ab…");
+    assert_eq!(join("abc", "", 3), "abc");
+    assert_eq!(join("abc", "d", 3), "ab…");
+    assert_eq!(join("ae\u{301}b", "", 3), "a…");
+    assert_eq!(join("ae", "\u{301}b", 3), "a…");
+    assert_eq!(join("ab", "cd", 1), "…");
+    assert_eq!(join("ab", "cd", 0), "");
+}

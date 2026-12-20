@@ -1,8 +1,6 @@
 //! This module defines [`TxModel`], [`TxInput`], [`TxOutput`], [`TxFee`] and exact integer fee
 //! calculation for [`super::TxDiagram`].
 
-use ofw_font::display_safe;
-
 use crate::access::A11yValue;
 use crate::access_escape::a11y_label;
 use crate::widgets::sats::{
@@ -235,35 +233,11 @@ pub(super) fn identifier_text(raw: &str) -> &str {
 }
 
 fn primary_line(raw: &str, cap: usize, fallback: &str) -> String {
-    let mut safe = display_safe(identifier_text(raw), cap + 1);
+    let safe = crate::access_escape::paint_label(identifier_text(raw), cap);
     if safe.is_empty() {
         return fallback.to_string();
     }
-    if safe.chars().count() > cap {
-        let end = complete_prefix(&safe, cap - 1).len();
-        safe.truncate(end);
-        safe.push('…');
-    }
     safe
-}
-
-/// In an already sanitized line, a character that changes when shown alone
-/// needs its preceding base. Keep the pair on the same side of the cut.
-pub(super) fn complete_prefix(safe: &str, max: usize) -> &str {
-    let Some((end, next)) = safe.char_indices().nth(max) else {
-        return safe;
-    };
-    let prefix = &safe[..end];
-    let mut bytes = [0; 4];
-    let single: &str = next.encode_utf8(&mut bytes);
-    if !next.is_ascii() && display_safe(single, 1) != single {
-        prefix
-            .chars()
-            .next_back()
-            .map_or("", |base| &prefix[..end - base.len_utf8()])
-    } else {
-        prefix
-    }
 }
 
 /// `safe_label` makes an optional label safe to show, or gives `None` when it is blank.

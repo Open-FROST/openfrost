@@ -22,7 +22,15 @@ fn label_source(raw: &str) -> &str {
 }
 
 pub(crate) fn paint_label(raw: &str, limit: usize) -> String {
-    display_safe(label_source(raw), limit)
+    if limit == 0 {
+        return String::new();
+    }
+    let mut safe = display_safe(label_source(raw), limit.saturating_add(1));
+    if safe.chars().count() > limit {
+        safe.truncate(complete_prefix(&safe, limit - 1).len());
+        safe.push('…');
+    }
+    safe
 }
 
 /// Give a blank label the same fallback as paint.
@@ -99,27 +107,30 @@ pub(crate) fn a11y_cell(raw: &str, bytes: usize, chars: usize) -> String {
     } else {
         ""
     };
-    let mut text = bounded("", raw, bytes, chars, notice);
+    let mut text = bounded("", label_source(raw), bytes, chars, notice);
     text.shrink_to_fit();
     text
 }
 
-/// Save the last whole-token boundary with room for the notice. Each source
-/// scalar costs at least one byte and one scalar, so one lookahead suffices.
+/// Keep room for the notice at a whole token and accent boundary.
+/// Look past the next mark so the sanitizer cannot replace the mark with an ellipsis.
 fn bounded(prefix: &str, raw: &str, bytes: usize, chars: usize, notice: &str) -> String {
-    let shown = display_safe(raw, bytes.min(chars).saturating_add(1));
+    const LOOKAHEAD: usize = 2;
+    let shown = display_safe(raw, bytes.min(chars).saturating_add(LOOKAHEAD));
     let prefix = prefix.chars().map(|c| (c, c));
     let room = chars - notice.chars().count();
     let mut text = String::new();
     let (mut cut, mut count) = (0, 0);
-    for (c, s) in prefix.chain(raw.chars().zip(shown.chars())) {
+    let mut pieces = prefix.chain(raw.chars().zip(shown.chars())).peekable();
+    while let Some((c, s)) = pieces.next() {
         if count == chars || text.len() == bytes {
             text.truncate(cut);
             text.push_str(notice);
             break;
         }
         count += push_piece(&mut text, c, s);
-        if count <= room && text.len() <= bytes - notice.len() {
+        let fits = count <= room && text.len() <= bytes - notice.len();
+        if fits && pieces.peek().is_none_or(|&(_, next)| !needs_base(next)) {
             cut = text.len();
         } else if count > chars || text.len() > bytes {
             text.truncate(cut);
@@ -149,3 +160,35 @@ fn push_piece(text: &mut String, c: char, shown: char) -> usize {
 #[cfg(test)]
 #[path = "access_escape_tests.rs"]
 mod tests;
+
+/// Each painted scalar covers one whole escaped token or one literal scalar.
+pub(crate) fn escaped_widths<'a>(raw: &'a str, shown: &'a str) -> impl Iterator<Item = usize> + 'a {
+    let mut piece = String::new();
+    raw.chars().zip(shown.chars()).map(move |(c, s)| {
+        piece.clear();
+        push_piece(&mut piece, c, s)
+    })
+}
+
+/// A sanitized character that changes when shown alone needs its preceding base.
+pub(crate) fn needs_base(c: char) -> bool {
+    let mut bytes = [0; 4];
+    let single: &str = c.encode_utf8(&mut bytes);
+    !c.is_ascii() && display_safe(single, 1) != single
+}
+
+/// The sanitizer keeps at most one combining mark per base.
+pub(crate) fn complete_prefix(safe: &str, max: usize) -> &str {
+    let Some((end, next)) = safe.char_indices().nth(max) else {
+        return safe;
+    };
+    let prefix = &safe[..end];
+    if needs_base(next) {
+        prefix
+            .chars()
+            .next_back()
+            .map_or("", |base| &prefix[..end - base.len_utf8()])
+    } else {
+        prefix
+    }
+}

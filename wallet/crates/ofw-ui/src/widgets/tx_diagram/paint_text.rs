@@ -1,11 +1,12 @@
 //! This module paints individual [`super::TxDiagram`] boxes and single-line or middle-ellipsized
 //! transaction text.
 
-use ofw_font::{ellipsize, wrap, Font};
+use ofw_font::{wrap, Font};
 use ofw_raster::Color;
 
 use super::model::BoxLines;
 use super::side_box::SideBox;
+use crate::fonts::ellipsize;
 use crate::geometry::{non_neg, Point, Rect};
 use crate::render::PaintCx;
 use crate::theme::{TextStyle, CORNER_RADIUS};
@@ -115,7 +116,7 @@ pub(super) fn measure_amount_height(cx: &LayoutCx, text: &str, w: f32) -> f32 {
 /// `wrap_text` wraps small text to `w`, the lines a warning or the warning pager takes.
 pub(super) fn wrap_text(cx: &LayoutCx, text: &str, w: f32) -> Vec<String> {
     let pt = cx.theme().font_size(TextStyle::Small);
-    wrap(cx.fonts().for_style(TextStyle::Small), text, pt, w.max(1.0))
+    wrap(cx.fonts().for_style(TextStyle::Small), text, pt, w)
 }
 
 /// `draw_amount` draws amount text wrapped by the whole-amount rule, and only when the clip shows

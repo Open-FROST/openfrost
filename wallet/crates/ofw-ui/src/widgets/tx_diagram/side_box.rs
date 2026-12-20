@@ -2,11 +2,11 @@
 //! original scalar positions of the glyphs that survive, so a hit on the suffix finds the right
 //! character even if the identifier contains a literal ellipsis.
 
-use ofw_font::{ellipsize, layout_line, Font};
+use ofw_font::{layout_line, Font};
 
 use super::model::BoxLines;
 use super::paint_text::{BoxRows, BOX_PAD_X};
-use crate::fonts::measure_cells;
+use crate::fonts::{ellipsize, measure_cells};
 use crate::geometry::{Point, Rect};
 use crate::theme::TextStyle;
 use crate::widget::LayoutCx;

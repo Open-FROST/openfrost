@@ -2,11 +2,12 @@
 //! keyboard shortcut labels.
 
 use crate::access_escape::paint_label;
-use ofw_font::{ellipsize, layout_line};
+use ofw_font::layout_line;
 use ofw_raster::Color;
 
 use super::actions::is_selectable_at;
 use crate::event::{Key, MenuEntry, Mods};
+use crate::fonts::ellipsize;
 use crate::geometry::{non_neg, Point, Rect};
 use crate::render::PaintCx;
 use crate::theme::{TextStyle, CORNER_RADIUS};
@@ -143,6 +144,7 @@ pub(super) fn entry_title(entry: &MenuEntry) -> Option<&str> {
 /// never runs in place of the highlighted entry. `Tab` and `Shift+Tab` stay with focus traversal,
 /// which a popup runs by closing, so no menu traps them.
 pub(super) fn shortcut_is_reachable(key: Key, mods: Mods) -> bool {
+    let key = super::actions::menu_key(key);
     let menu_key = matches!(
         key,
         Key::Up
@@ -161,20 +163,25 @@ pub(super) fn shortcut_is_reachable(key: Key, mods: Mods) -> bool {
 }
 
 fn painted_shortcut(entry: &MenuEntry) -> Option<String> {
-    entry_shortcut(entry).map(|hint| paint_label(&hint, MAX_TITLE_CHARS))
+    entry_shortcut(entry, |label| paint_label(label, MAX_TITLE_CHARS))
 }
 
-pub(super) fn entry_shortcut(entry: &MenuEntry) -> Option<String> {
+/// Escape the key alone. A combining mark after a modifier would otherwise
+/// use the separator as a base and change the visible shortcut.
+pub(super) fn entry_shortcut(
+    entry: &MenuEntry,
+    escape: impl FnOnce(&str) -> String,
+) -> Option<String> {
     let (key, mods) = match *entry {
         MenuEntry::Item { key, .. }
         | MenuEntry::CheckItem { key, .. }
         | MenuEntry::RadioItem { key, .. } => key?,
         MenuEntry::Separator | MenuEntry::Submenu { .. } => return None,
     };
-    shortcut_is_reachable(key, mods).then(|| format_shortcut(key, mods))
+    shortcut_is_reachable(key, mods).then(|| format_shortcut(escape(&key_label(key)), mods))
 }
 
-pub(super) fn format_shortcut(key: Key, mods: Mods) -> String {
+fn format_shortcut(label: String, mods: Mods) -> String {
     let mut parts: Vec<String> = Vec::new();
     if mods.ctrl {
         parts.push("Ctrl".to_string());
@@ -188,14 +195,32 @@ pub(super) fn format_shortcut(key: Key, mods: Mods) -> String {
     if mods.cmd {
         parts.push("Cmd".to_string());
     }
-    parts.push(key_label(key));
+    parts.push(label);
     parts.join("+")
+}
+
+/// Some marks fall outside the sanitizer's ranges. Speech has no layout
+/// context, so check the bundled shortcut face once for both paths.
+fn needs_code_point(c: char) -> bool {
+    use ofw_font::{Font, GlyphId, REGULAR};
+    use std::sync::LazyLock;
+
+    static FACE: LazyLock<Font<'static>> =
+        LazyLock::new(|| Font::parse(REGULAR).expect("bundled regular font parses"));
+    if c.is_ascii() || crate::access_escape::needs_base(c) {
+        return false;
+    }
+    let id = FACE.glyph(c);
+    crate::access_escape::label_space(c)
+        || id == GlyphId::NOTDEF
+        || FACE.advance(id) == 0.0
+        || c.escape_debug().len() > 1
 }
 
 fn key_label(key: Key) -> String {
     match key {
         Key::Char(' ') | Key::Space => "Space".to_string(),
-        Key::Char(c) if crate::access_escape::label_space(c) => format!("U+{:04X}", u32::from(c)),
+        Key::Char(c) if needs_code_point(c) => format!("U+{:04X}", u32::from(c)),
         Key::Char(c) => c.to_ascii_uppercase().to_string(),
         Key::Enter => "Enter".to_string(),
         Key::Escape => "Esc".to_string(),
@@ -230,5 +255,32 @@ fn fn_key_label(key: Key) -> &'static str {
         Key::F11 => "F11",
         Key::F12 => "F12",
         _ => "",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn modified_keys_paint_standalone_labels_even_for_unsupported_marks() {
+        let mods = Mods {
+            ctrl: true,
+            ..Mods::NONE
+        };
+        for (key, label) in [
+            ('\u{301}', "◊"),
+            ('\u{3099}', "U+3099"),
+            ('\u{93E}', "U+093E"),
+            ('é', "é"),
+        ] {
+            let entry = MenuEntry::Item {
+                id: 1,
+                title: "Open".into(),
+                key: Some((Key::Char(key), mods)),
+                enabled: true,
+            };
+            assert_eq!(painted_shortcut(&entry), Some(format!("Ctrl+{label}")));
+        }
     }
 }

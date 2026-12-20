@@ -21,7 +21,7 @@ fn long_menu() -> Menu {
         .collect();
     let opener = MenuEntry::Submenu {
         title: "x".repeat(65_536),
-        spec: MenuSpec { items },
+        spec: MenuSpec { items }.with_submenu_id(1),
     };
     Menu::new(
         "Actions",

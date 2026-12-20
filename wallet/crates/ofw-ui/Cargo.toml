@@ -10,6 +10,8 @@ repository.workspace = true
 ofw-font = { path = "../ofw-font" }
 ofw-raster = { path = "../ofw-raster" }
 ofw-secret = { path = "../ofw-secret" }
+# Digest complete warnings so retired accessibility keys never hold unbounded source strings.
+sha2 = { version = "0.10.9", default-features = false }
 
 [dev-dependencies]
 ofw-secret = { path = "../ofw-secret", features = ["drop-hook"] }

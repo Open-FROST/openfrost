@@ -213,10 +213,14 @@ fn backend_folds_spaces_before_the_cap_and_preserves_hidden_breaks() {
 }
 
 fn shortcut_app(c: char) -> App {
+    shortcut_with_mods(c, Mods::NONE)
+}
+
+fn shortcut_with_mods(c: char, mods: Mods) -> App {
     let item = MenuEntry::Item {
         id: 4,
         title: "Select next wallet entry".into(),
-        key: Some((Key::Char(c), Mods::NONE)),
+        key: Some((Key::Char(c), mods)),
         enabled: true,
     };
     app(Menu::new("Actions", MenuSpec { items: vec![item] }))
@@ -235,10 +239,61 @@ fn shortcut_paint_and_measurement_use_the_safe_character() {
 }
 
 #[test]
-fn space_character_shortcuts_have_an_explicit_name() {
+fn plain_space_hides_its_unreachable_shortcut_name() {
     let snap = shortcut_app(' ').a11y_snapshot();
-    assert!(snap
+    let item = snap
         .nodes
         .iter()
-        .any(|n| n.description.as_deref() == Some("Shortcut Space")));
+        .find(|n| n.role == Role::MenuItem)
+        .unwrap();
+    assert_eq!(item.description, None);
+}
+
+#[test]
+fn a_modified_accent_does_not_attach_to_the_separator_in_speech() {
+    let mods = Mods {
+        ctrl: true,
+        shift: true,
+        ..Mods::NONE
+    };
+    for (c, expected) in [('\u{301}', "[U+0301]"), ('[', "[U+005B]")] {
+        let snap = shortcut_with_mods(c, mods).a11y_snapshot();
+        let item = snap
+            .nodes
+            .iter()
+            .find(|n| n.role == Role::MenuItem)
+            .unwrap();
+        assert_eq!(
+            item.description,
+            Some(format!("Shortcut Ctrl+Shift+{expected}"))
+        );
+    }
+}
+
+#[test]
+fn a_modified_accent_paints_and_measures_like_a_lozenge() {
+    let mods = Mods {
+        cmd: true,
+        ..Mods::NONE
+    };
+    let mut actual = shortcut_with_mods('\u{301}', mods);
+    let mut expected = shortcut_with_mods('◊', mods);
+    assert!(actual.render().pixels() == expected.render().pixels());
+}
+
+#[test]
+fn width_fit_keeps_a_label_accent_with_its_base_across_kerning() {
+    let fonts = ofw_ui::Fonts::bundled();
+    let pt = Theme::light().font_size(ofw_ui::TextStyle::Body);
+    let width = |s| ofw_font::layout_line(fonts.regular(), s, pt).width;
+    let render = |s: &str, w| {
+        let mut label = app(Label::new(s));
+        label.resize(Size::new(w, 50.0), 1.0);
+        label.render().pixels().to_vec()
+    };
+    let bare = width("y…");
+    let accented = width("y\u{301}…");
+    assert!(bare < accented);
+    assert!(render("y\u{301}W", bare) == render("…", bare));
+    assert!(render("y\u{301}W", accented) == render("y\u{301}…", accented));
 }

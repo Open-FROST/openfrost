@@ -3,8 +3,8 @@
 This page covers the core of the wallet's GUI toolkit in `wallet/crates/ofw-ui`. The crate lays
 out widgets in logical points, routes keyboard and pointer input, manages focus, paints frames
 through `ofw-raster` and `ofw-font`, and publishes an immutable accessibility tree snapshot for
-screen readers and tests. It depends only on `ofw-raster`, `ofw-font` and `ofw-secret`, forbids
-unsafe code, and runs without a platform window.
+screen readers and tests. It depends on `ofw-raster`, `ofw-font`, `ofw-secret` and `sha2`.
+It forbids unsafe code and runs without a platform window.
 
 A signer will link this crate, and the default hasher seeds itself from the OS outside the
 wallet's one randomness path in [decision 27](../decisions.md#27-never-our-own-crypto). The crate
@@ -129,7 +129,9 @@ and draw nothing.
   `States::MODAL`, traversal stays inside that modal subtree and the nodes it owns.
 - The widget that owns the focused node receives keyboard, text, paste, menu-command, IME and
   window-focus events first, and unhandled events bubble up its ancestor chain. Each widget receives
-  the window origin of its first published node. A focused `SecureTextField`'s character keys and
+  the window origin of its first published node, except for popup menus and modal dialog sheets.
+  Both standard and alert sheets and popup menus receive the widget placement origin.
+  A focused `SecureTextField`'s character keys and
   space bar without `Cmd` or `Ctrl`, `Text`, `Paste` and IME events never reach another widget. The
   rule covers presses and releases. Shortcuts with `Cmd` or `Ctrl` and keys that type nothing, such
   as `Enter`, `Tab`, arrows and `Backspace`, still bubble, so shortcuts and focus moves work.
@@ -224,6 +226,10 @@ the cap, also when the prefix leaves no room for the notice: the prefix is cut t
 shorter than the notice cuts without one. The trusted prefix holds no `[`, which a debug assertion
 checks, because the label could close it into a token the name never held.
 
+Paint and speech keep a combining accent with its base at each label cap.
+When a line needs an ellipsis, `fonts::ellipsize` also keeps the pair together.
+It checks the width again because an accent can change the kerning before the ellipsis.
+The same rule covers live announcements and the full signer title, including its prefix.
 Paint and speech test blank labels before truncation. A run of spaces of any length takes
 the empty fallback. Controls and line separators still have a visible replacement. A blank
 table status leaves the data rows available. A row or column with a semantic role that
@@ -345,9 +351,7 @@ and `TextInfo`, so selections and character bounds keep their offsets.
   retired without a key counts among the model records. Widget keys come from a fixed
   set of names in code. A key built from data, such as one per record, uses `A11yKey::model`. A key
   takes back a released id before it gets a fresh one. A key therefore keeps no more records than
-  the ids it held at once. Keyboard handlers get their window origin from their accessibility
-  node. A widget without one gets the window origin, so it doesn't place a menu it opens from a
-  key.
+  the ids it held at once. A widget without a published node gets the window origin for keyboard events.
 - **Secure fields.** `App` publishes a `SecureTextField` node as a leaf without `value` or `text`.
   It drops the nodes below the field, the nodes the field owns, and the nodes below or owned by
   those. A build that gives a secure field's id to a second node locks the window, as **Lock**
@@ -514,7 +518,8 @@ implement the basic controls alongside `widgets/table.rs`.
   `Key::Space` presses return `Handled::No` so the platform delivers `Event::Text`. The field
   handles selection, word jumps, pointer drag, `Cmd+A/C/X`, visible-slice painting, combining-mark
   hit testing, `ImePreedit`, `ImeCommit`, `ImeReplace` and text accessibility actions in composed
-  coordinates. `Tab` clears active preedit and unfocused fields hide preedit underlines. Every
+  coordinates. A painted accent shares the base character's rectangle in `TextInfo`.
+  `Tab` clears active preedit and unfocused fields hide preedit underlines. Every
   event or accessibility action that ends a composition counts as an edit, also when the committed
   text stays the same, so state tied to the composition clears. Selected
   ranges paint glacier with a 1-point navy border and navy text.
@@ -687,12 +692,14 @@ chrome widgets.
   compares heights on the final publish and sends the latest change once to each channel.
   A covered status bar updates its baseline silently. Dismissing a modal never replays its
   progress. A publish without an effect drain keeps the latest visible change until the
-  next drain. Covering the bar or leaving sync drops pending progress.
+  next drain. A focus change through `App::set_focus` also drains pending speech.
+  Covering the bar or leaving sync drops pending progress.
   A slot names one signer. Only its first entry shows. Its presence group keeps its node when
   other slots move or disappear.
   Presence groups use distinct shapes and words and names capped at 160 scalars. Backend
   names fold spaces before the length cap. The bar paints the lines it measured. Long backend
-  summaries wrap across lines for every backend state. When the bar is too short for every line, the
+  summaries wrap across lines for every backend state. A letter wider than the line
+  keeps its accent. When the bar is too short for every line, the
   name is ellipsized so the whole state, such as `connected, block 890,000`, stays on the first line
   when it fits there, and its first word does otherwise. A state that fits the line only by itself
   leaves the name out of view, and the accessible value keeps it. One fit test decides every line,
@@ -720,9 +727,15 @@ chrome widgets.
   whenever exact monetary amounts or fee lines would truncate. Box amounts, the fee and the fee rate
   follow the whole-amount rule. Tall diagrams scroll vertically by wheel, keyboard and
   `A11yAction::ScrollTo`. The transaction card paints its warnings below the fee and metadata lines.
-  On a model change the diagram matches warnings by their complete source and occurrence.
-  It retains a small ID for each warning. A warning cut to 160 scalars for speech also has
+  Each warning key uses the diagram ID, the SHA-256 digest of the complete source and the occurrence number.
+  A rebuild with the same diagram ID preserves warning identity across reorders.
+  `set_model` reuses the keys when the warnings and their order stay the same.
+  A warning cut to 160 scalars for speech also has
   read-only text for navigation up to 65,536 escaped scalars.
+  Each escape token shares the cell of its painted character. Spaces that wrapping removes,
+  hidden suffixes and the truncation notice have empty cells.
+  Paint and warning cells share the card's inner width. With no room between
+  the side padding, the warning keeps its text with empty bounds and cells.
   Input boxes keep outpoints visible alongside separate wallet labels. Output boxes middle-ellipsize
   long addresses or raw scripts and mark inferred change as `Believed change`. `compute_fee`
   enforces order-independent precedence where invalid sums override missing inputs, then returns
@@ -808,10 +821,14 @@ chrome widgets.
   errors through `described_by`, wraps narrow layouts and passes the entered caller into callbacks.
 - **Menu and MenuLayer.** `widgets/menu.rs` implements a keyboard and pointer `Role::Menu` with
   check items, radio items, separators and submenus. It supports shortcut labels and matching.
-  Submenu keys use the sorted command IDs within each group, down to the menu depth limit.
-  Renaming or reordering an opener keeps its identity. Changing its command set replaces it.
-  Identical command trees use occurrence order because the menu has no other identifier.
+  Call `MenuSpec::with_submenu_id` on each nested specification to give the opener a persistent ID.
+  Give sibling openers distinct IDs. The key stays with the opener across edits and reorders,
+  even when two openers have identical titles and command trees.
   A panel and its children refer to the opener by ID to keep the keys small.
+  Paint and speech escape the key before adding modifiers. A combining mark cannot attach to the separator.
+  A key the sanitizer leaves intact but the shortcut font cannot show alone gets a code
+  point label such as `U+3099` in both paths. Key matching still uses the original character.
+  The menu treats `Key::Char(' ')` and `Key::Space` as the same key in hints and input.
   `Escape` and the unmodified arrow, `Home`, `End`, `Enter` and `Space` keys stay with the menu,
   so an entry bound to one of them neither runs on it nor advertises it. `Tab` and `Shift+Tab` stay
   with focus traversal in a standalone menu and a popup alike, so an entry shortcut never traps
@@ -841,6 +858,23 @@ chrome widgets.
 
 ## Tests
 
+- `access_id_menu_tests.rs` checks key sizes for long submenu titles and many commands.
+  `tests/menu_identity.rs` reorders identical command trees and activates a saved opener.
+  `tests/menu_reserved_keys.rs` checks both forms of Space with and without modifiers.
+  `tests/chrome_callbacks.rs` compares popup placement across input paths.
+- `widgets/menu/paint_entry.rs` checks the labels used to paint and measure shortcut keys.
+- `tests/widget_escape.rs` compares paint and speech for labels and modified shortcuts.
+  `access_escape_tests.rs` checks accents in labels, signer titles, table cells and live speech.
+  `tests/text_field_a11y.rs` checks the visible range and caret at a trailing accent.
+- `tests/access_more/serialization.rs` checks optional metadata and string escaping in canonical JSON.
+  `tests/sync_republish.rs` checks recovered sync speech on focus changes and newer updates.
+- `widgets/tx_diagram/side_box.rs` bounds the number of width checks for a long script.
+  `widgets/tx_diagram/a11y_identifiers.rs` checks empty cells at a zero paint limit.
+  `widgets/tx_diagram/a11y_details.rs` checks that unchanged warnings skip hashing.
+  `tests/tx_support/warning_edges.rs` checks warning cells and ink at narrow card widths.
+  `tests/tx_support/identifier_edges.rs` checks blanks, hidden breaks, accents and part boundaries.
+  `tests/tx_diagram_paging_regressions.rs` checks warning IDs after a rebuild and character
+  rectangles on wrapped lines.
 - `theme.rs` verifies every documented relative luminance and all ten WCAG contrast ratios.
 - `tests/focus.rs`, `tests/focus_more.rs`, `tests/focus_changes.rs`, `tests/focus_stop_owner.rs`
   and `tests/keyboard_eligibility.rs` cover keyboard focus. They cover `Tab` and `Shift+Tab`
@@ -1044,10 +1078,9 @@ chrome widgets.
   `tests/tx_diagram_pages.rs` cover callbacks, modal focus and scrolling, a dialog under another
   modal, named and aliased popup return stops, menu stacking, clamping, whole amounts, transaction
   identifiers and transaction paging. Unit tests in `widgets/whole.rs`,
-  `widgets/tx_diagram/pages.rs`, `widgets/tx_diagram/paint_text.rs`, `render_path.rs`, `sats.rs` and
-  `live_queue_tests.rs` check whole-word amount wrapping, page runs, that a pager label wraps as
-  text while an amount keeps its rule, scaled path fills, BIP-141 fee-rate rounding and bounded
-  live-queue priority.
+  `widgets/tx_diagram/pages.rs`, `widgets/tx_diagram/paint_text.rs`, `render_path.rs`,
+  `widgets/sats.rs` and `widgets/live_queue_tests.rs` check amount wrapping, page runs, pager
+  labels, scaled path fills, BIP-141 fee-rate rounding and live speech priority.
 - `tests/chrome_goldens.rs` checks exact 1x and 2x PNG frames in `tests/screens/chrome-*.png`,
   canonical accessibility tree snapshots in `tests/trees/chrome_*.json` and the 200-percent text
   scale and reduced-motion scene matrix. By the macOS bridge's hit rules, a point on a diagram box's

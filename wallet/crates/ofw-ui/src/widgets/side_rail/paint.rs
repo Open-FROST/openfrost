@@ -1,11 +1,11 @@
 //! This module paints [`SideRail`] chrome, computes item rectangles and emits item accessibility
 //! nodes.
 
-use ofw_font::ellipsize;
 use ofw_raster::Color;
 
 use super::{sanitize_text, SideRail, FALLBACK_ITEM_LABEL, ITEM_GAP, RAIL_PAD_X, RAIL_PAD_Y};
 use crate::access::{A11yBuilder, A11yNode, NodeId, Role, SetInfo, States};
+use crate::fonts::ellipsize;
 use crate::geometry::{Point, Rect};
 use crate::render::PaintCx;
 use crate::theme::{

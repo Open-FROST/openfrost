@@ -279,3 +279,6 @@ fn a_collapsed_diagram_keeps_its_page() {
         );
     }
 }
+
+#[path = "tx_support/warning_edges.rs"]
+mod warning_edges;

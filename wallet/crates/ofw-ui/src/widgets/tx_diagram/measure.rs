@@ -99,6 +99,7 @@ pub(super) fn measure_sides(
 pub(super) struct TextBlock {
     pub(super) rect: Rect,
     pub(super) lines: Vec<String>,
+    pub(super) cells: Vec<Rect>,
 }
 
 /// `TxCard` holds the measured transaction card. Its rects start at the card's top left corner
@@ -123,21 +124,21 @@ impl TxCard {
 }
 
 pub(super) fn measure_tx_card(model: &TxModel, cx: &LayoutCx, box_w: f32, ps: &PageSpec) -> TxCard {
-    let inner_w = (box_w - BOX_PAD_X * 2.0).max(1.0);
+    let inner_w = (box_w - BOX_PAD_X * 2.0).max(0.0);
     let small = non_neg(cx.line_height(TextStyle::Small));
     let fee = fee_rect(model, cx, inner_w);
     let warns = &model.warnings[ps.warnings.range()];
-    let gap = if warns.is_empty() && !ps.warnings.paged {
-        0.0
-    } else {
-        WARNING_GAP
-    };
+    let gap = warning_gap(warns, ps.warnings.paged);
     let mut y = fee.bottom() + small + gap;
     let mut block = |text: &str| {
+        if inner_w == 0.0 {
+            return TextBlock::default();
+        }
         let lines = wrap_text(cx, text, inner_w);
         let rect = Rect::new(BOX_PAD_X, y, inner_w, lines.len() as f32 * small);
         y = rect.bottom();
-        TextBlock { rect, lines }
+        let cells = super::warning::line_cells(cx, text, &lines, small, inner_w);
+        TextBlock { rect, lines, cells }
     };
     let warnings = warns
         .iter()
@@ -208,4 +209,12 @@ fn side_boxes(
         boxes.push(measure(empty_side_lines(inputs)));
     }
     boxes
+}
+
+fn warning_gap(warnings: &[String], paged: bool) -> f32 {
+    if warnings.is_empty() && !paged {
+        0.0
+    } else {
+        WARNING_GAP
+    }
 }

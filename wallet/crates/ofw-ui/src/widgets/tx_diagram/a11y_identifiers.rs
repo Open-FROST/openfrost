@@ -6,9 +6,10 @@
 
 use ofw_font::display_safe;
 
-use super::model::{complete_prefix, MAX_SCRIPT_CHARS};
+use super::model::MAX_SCRIPT_CHARS;
 use super::side_box::SideBox;
 use crate::access::{A11yBuilder, A11yKey, A11yNode, A11yValue, Role, States, TextInfo};
+use crate::access_escape::complete_prefix;
 use crate::geometry::Rect;
 
 /// `MAX_IDENTIFIER_PARTS` caps the nodes one identifier takes. Four parts of hex digits hold
@@ -88,7 +89,7 @@ fn part_bounds(
     count: usize,
 ) -> (Rect, Vec<Rect>) {
     let empty = Rect::new(line.x, line.y, 0.0, 0.0);
-    let Some(cap) = limit else {
+    let Some(cap) = limit.filter(|&cap| cap > 0) else {
         return (empty, Vec::new());
     };
     let len = text.chars().count();
@@ -118,4 +119,29 @@ fn part_name(id: &Identifier<'_>, k: usize, count: usize, left_out: usize) -> St
         name.push_str(&format!(", {n} more {unit}{plural} not shown"));
     }
     name
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::model::empty_side_lines;
+    use super::{part_bounds, Rect, SideBox};
+    use crate::{Fonts, LayoutCx, Point, Theme};
+
+    #[test]
+    fn zero_paint_limit_exposes_no_identifier_cells() {
+        let (theme, fonts) = (Theme::light(), Fonts::bundled());
+        let cx = LayoutCx::new(&theme, &fonts, 1.0);
+        let rect = Rect::new(0.0, 0.0, 200.0, 80.0);
+        let mut lines = empty_side_lines(true);
+        lines.primary = "ab".into();
+        let item = SideBox::new(&cx, rect, lines);
+        let line = item.rows(Point::ZERO).primary;
+        for count in [1, 2] {
+            let (bounds, cells) = part_bounds(&item, line, Some(0), "ab", count);
+            assert!(bounds.is_empty() && cells.is_empty());
+        }
+        let (bounds, cells) = part_bounds(&item, line, Some(2), "ab", 1);
+        assert_eq!(bounds, line);
+        assert_eq!(cells.len(), 2);
+    }
 }

@@ -56,3 +56,26 @@ pub(crate) fn measure_cells(font: &Font, safe: &str, pt: f32) -> (Vec<(f32, f32)
     }
     (cells, line.width.max(0.0))
 }
+
+/// A base can kern against the ellipsis even when its accent would block that
+/// pair. If the width fitter kept just the base, refit without it or any newly
+/// exposed trailing spaces. The shorter line may have different kerning too.
+pub(crate) fn ellipsize(font: &Font, text: &str, pt: f32, width: f32) -> String {
+    const ELLIPSIS: char = '…';
+    let mut shown = ofw_font::ellipsize(font, text, pt, width);
+    while shown != text {
+        let Some(prefix) = shown.strip_suffix(ELLIPSIS) else {
+            break;
+        };
+        let mark = |c| font.advance(font.glyph(c)) == 0.0 || crate::access_escape::needs_base(c);
+        if prefix.is_empty() || !text[prefix.len()..].starts_with(mark) {
+            break;
+        }
+        let mut kept = prefix.chars();
+        kept.next_back();
+        shown.truncate(kept.as_str().trim_end().len());
+        shown.push(ELLIPSIS);
+        shown = ofw_font::ellipsize(font, &shown, pt, width);
+    }
+    shown
+}
