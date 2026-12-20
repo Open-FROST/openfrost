@@ -150,26 +150,31 @@ fn expired_operations_cannot_write_a_tls_alert_on_the_old_budget() {
 }
 
 #[test]
-fn full_output_fails_after_the_bounded_prefix() {
-    let (ep, task) = serve(|tls| {
+fn a_full_output_queue_preserves_replies_in_order() {
+    let (written, ready) = sync_channel(1);
+    let (ep, task) = serve(move |tls| {
         upgrade(tls);
-        let bytes = b"\x81\x0e[\"NOTICE\",\"x\"]".repeat(QUEUE_SIZE + 1);
-        tls.write_all(&bytes).unwrap();
-        assert!(!matches!(tls.read_some(&mut [0]), Ok(1)));
+        for n in 0..=QUEUE_SIZE {
+            text(tls, &format!(r#"["NOTICE","{n}"]"#));
+        }
+        written.send(()).unwrap();
+        assert_eq!(request(tls, 8), 1000u16.to_be_bytes());
     });
     let mut worker = Worker::start(ep, || Duration::ZERO).unwrap();
-    task.join().unwrap();
+    ready.recv_timeout(WAIT).unwrap();
+    thread::sleep(Duration::from_millis(100));
     assert!(matches!(
         worker.recv_timeout(WAIT),
         Ok(Some(Update::Connected(_)))
     ));
-    for _ in 1..QUEUE_SIZE {
-        assert!(matches!(
-            worker.recv_timeout(WAIT),
-            Ok(Some(Update::Reply(Relay::Notice(_))))
-        ));
+    for n in 0..=QUEUE_SIZE {
+        let update = worker.recv_timeout(WAIT).unwrap();
+        assert!(
+            matches!(update,Some(Update::Reply(Relay::Notice(t))) if t.as_str()==n.to_string())
+        );
     }
-    assert_eq!(worker.recv_timeout(WAIT).err(), Some(Error::Full));
+    worker.stop().unwrap();
+    task.join().unwrap();
 }
 
 #[test]

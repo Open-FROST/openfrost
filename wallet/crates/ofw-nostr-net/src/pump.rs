@@ -160,13 +160,26 @@ impl Pump<'_> {
             return Ok(());
         };
         match self.session.receive(frame.as_bytes()) {
-            Ok(reply) => self.control.emit(Update::Reply(reply)),
+            Ok(reply) => self
+                .control
+                .deliver(Update::Reply(reply), || self.wait_for_space()),
             Err(WireError::Unexpected) => Ok(()),
             Err(e) => Err(Error::Protocol(e)),
         }
     }
 
+    fn wait_for_space(&mut self) -> Result<Duration, Error> {
+        self.drain_due(true)?;
+        let cap = Instant::now() + IDLE_POLL;
+        let wake = deadline(self.clock, self.session.next_deadline(), cap);
+        Ok(wake.saturating_duration_since(Instant::now()))
+    }
+
     fn expire(&mut self) -> Result<(), Error> {
+        self.drain_due(false)
+    }
+
+    fn drain_due(&mut self, reply_waiting: bool) -> Result<(), Error> {
         for (timeout, end) in expired(&mut self.session, self.clock) {
             if self.control.stopped() {
                 break;
@@ -174,7 +187,7 @@ impl Pump<'_> {
             if let Timeout::Subscription(_, close) = &timeout {
                 self.connection.send(close, end)?;
             }
-            self.control.emit(Update::Expired(timeout))?;
+            self.control.expired(timeout, reply_waiting)?;
         }
         Ok(())
     }

@@ -27,7 +27,7 @@ pub enum Error {
     TooLarge,
     /// An outgoing request or relay reply failed a session check.
     Protocol(ofw_nostr::Error),
-    /// A bounded channel filled. A full output channel terminates the worker.
+    /// The command queue filled. The caller can try again after it drains.
     Full,
     /// The worker thread panicked.
     Worker,

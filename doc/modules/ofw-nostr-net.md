@@ -44,7 +44,13 @@ It checks timeouts before accepting a reply and skips late or unrelated replies.
 The worker discards a queued CLOSE if the subscription already ended. A CLOSE for an active COUNT remains an error.
 
 Each queue holds 16 items. A full command queue rejects the new request.
-A full output queue ends the worker. Read the terminal error after the buffered updates.
+A full update queue pauses reading and command processing. The worker holds at most
+one additional reply or connection update until the caller drains a slot. It still
+checks for stop and expires pending requests, sending any required CLOSE messages.
+An expiry notice that cannot fit or would overtake a waiting reply increments
+`Worker::dropped_expiries()`. This counter saturates at `usize::MAX` and spans reconnects.
+If it rises, check outstanding requests against their deadlines. Drain updates promptly.
+Any terminal error follows the buffered updates.
 The session holds at most 64 open subscriptions, count requests and publications in total.
 A malformed reply, conflicting request, missed send deadline or session overflow ends the connection.
 Binary data gives `Error::Binary`. Oversized frames and messages give `Error::TooLarge`.
@@ -82,7 +88,7 @@ Use `worker(index)` in endpoint order. Poll with `recv_timeout(Duration::ZERO)` 
 A failed attempt or broken connection gives `Update::Retry` with its cause and delay.
 The retry window starts at 250 ms and doubles to a maximum of 30 seconds.
 Each delay falls in the upper half of its window. A connection lasting 30 seconds resets the window.
-A failed random draw, unsupported platform or full output queue stops that worker.
+A failed random draw or unsupported platform stops that worker.
 On reconnect, use the new link. Resubmit work explicitly. The pool never replays a publication.
 
 Each worker starts its first connection window when its thread runs.

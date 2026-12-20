@@ -56,7 +56,7 @@ pub(crate) fn run(
         let error = match state.attempt(endpoint, clock, control) {
             Ok(()) => break,
             Err(_) if control.stopped() => break,
-            Err(e @ (Error::Full | Error::Unsupported)) => return Err(e),
+            Err(Error::Unsupported) => return Err(Error::Unsupported),
             Err(e) => e,
         };
         state.check_time(control)?;
