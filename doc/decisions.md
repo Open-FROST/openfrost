@@ -583,3 +583,53 @@ studio repository, because the phone-signer machine shares that design.
 
 A moved folder's staging item survives an erase of the moved folder. The item opens the store
 only from its old path.
+
+## 51. The signer names its nonce streams in generations
+
+The signer chooses its own nonce streams in random generations, and the wallet never names a
+stream for a v2 signer. At every start, restore and import, the signer draws a random 16-byte
+`GenerationId`. For each of its four slots (`NONCE_SLOTS` drops from 8 to 4), it draws a random
+16-byte stream id and 32-byte seed material. It starts each new stream at index `0`, wipes old
+seeds and saved shares and drops queued nonce jobs. It then commits the new state atomically to
+disk before answering any nonce or signing request. A running process keeps its live generation
+across lock and unlock only when the sealed state file matches the SHA-256 of its last commit.
+
+Each FROST signature share uses a one-time secret binonce, and reusing a binonce reveals the
+signer's share. Under Signer Protocol v1, the wallet names stream ids through `OpenNonceStreams`
+and keeps every cached stream across connections. The signer opens or evicts slots to match the
+wallet's list. A signer started from restored or rolled-back state holds older slot indexes than
+the wallet. On a top-up, that signer produces used nonces from its older index. The wallet then
+moves its stream view back over those used indexes
+([frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694)). Two signers started from
+copied state hold the same slots and sign different sessions at the same index. Emptying slots
+alone breaks signing, because a v1 wallet keeps stale public nonces for the same stream ids.
+
+Opening a fresh generation at every start also defeats silent rollback without trusting the
+wallet. Without a hardware counter, an older state partition put back whole looks clean to
+software checks. On a phone, per-session security-chip entropy gives each start fresh randomness
+even after a rollback. Laptops lack a security chip and rely on OS randomness, so their docs
+forbid running a signer in a snapshotted or cloned virtual machine.
+
+A v2 signer commits updated nonce state to disk before any byte of a signature share leaves the
+signer. It refuses `OpenNonceStreams` and any signing request outside its live generation. It also
+refuses any request over 90 sign items, below the stream's next unused index or with a mutated
+request digest. Within the live generation, an exact replay matching both `session_id` and the
+request digest returns the saved signature shares and uses no nonce. After a restart, the new
+generation wipes saved shares and unconditionally refuses every earlier replay. A crash during a
+signature then costs a new signing round with every co-signer and never causes nonce reuse.
+
+The wire change is [Signer Protocol v2](protocol.md#signer-protocol-v2), named "Signer Protocol,
+OpenFROST generations". It uses wire version `0x4f02` and reserves `0x4fxx` for OpenFROST so a
+future upstream v2 cannot collide with this protocol. It adds the `nonce_generations` feature flag
+and appends `SyncNonceStreams` and `GenerationNonces` without changing any v1 encoding.
+OpenFROST's Frostsnap fork holds the first stages of v2, and OpenFROST's signers (`signer-core`)
+and OpenFROST Wallet adopt v2 in a coming release. Frostsnap devices keep v1, and OpenFROST Wallet
+talks v1 to Frostsnap devices without change.
+
+This decision replaces [decision 5](#5-fresh-nonce-streams-wait-for-upstream-frostsnap694), which
+kept v1's wallet-named streams on disk and waited for upstream `frostsnap#694`. Upstream closed
+[frostsnap#697](https://github.com/frostsnap/frostsnap/pull/697) unmerged, and that proposal
+covered only an honest wallet. For v2 signers, it replaces `OpenNonceStreams`, wallet-driven slot
+eviction and v1's cross-restart replay rule. It also drops design 21's earlier restore gate, which
+trusted the wallet to confirm retirement of old streams. Because a v2 signer refuses v1 requests,
+`signer-core` signers stop working with v1-only apps such as the Frostsnap app once they adopt v2.
