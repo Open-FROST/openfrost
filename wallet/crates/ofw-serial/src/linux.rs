@@ -4,7 +4,7 @@ use super::fields::sysfs::{attribute, tty_name, usb_id, HEX_DIGITS};
 use super::{Error, PortInfo, MAX_ENTRIES, MAX_PARENTS, MAX_TEXT};
 use std::ffi::CStr;
 use std::fs::{self, File};
-use std::io::Read;
+use std::io::{self, Read};
 use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
@@ -12,21 +12,39 @@ use std::path::Path;
 pub(super) fn list(sys: &Path) -> Result<Vec<PortInfo>, Error> {
     let root = fs::canonicalize(sys).map_err(Error::Io)?;
     let entries = fs::read_dir(root.join("class/tty")).map_err(Error::Io)?;
+    scan(&root, entries)
+}
+
+pub(super) fn scan(
+    root: &Path,
+    entries: impl Iterator<Item = io::Result<fs::DirEntry>>,
+) -> Result<Vec<PortInfo>, Error> {
     let mut ports = Vec::new();
     for (i, entry) in entries.enumerate() {
         if i >= MAX_ENTRIES {
             return Err(Error::ScanLimit);
         }
-        let entry = entry.map_err(Error::Io)?;
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(error) if vanished(&error) => continue,
+            Err(error) => return Err(Error::Io(error)),
+        };
         let name = entry.file_name();
         let Some(tty) = name.to_str().and_then(tty_name) else {
             continue;
         };
-        if let Some(port) = inspect(&root, &entry.path(), tty) {
+        if let Some(port) = inspect(root, &entry.path(), tty) {
             ports.push(port);
         }
     }
     Ok(ports)
+}
+
+fn vanished(error: &io::Error) -> bool {
+    matches!(
+        error.raw_os_error(),
+        Some(libc::ENOENT | libc::ENODEV | libc::ENXIO | libc::ESTALE | libc::EIO)
+    )
 }
 
 fn inspect(root: &Path, tty_entry: &Path, tty: &str) -> Option<PortInfo> {

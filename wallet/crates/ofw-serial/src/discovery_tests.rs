@@ -240,3 +240,24 @@ fn linux_stops_at_a_direct_usb_device_even_without_an_interface() {
     fs::remove_file(usb.join("idProduct")).unwrap();
     assert!(linux::list(&sys.0).unwrap().is_empty());
 }
+
+#[test]
+fn linux_scan_skips_vanished_entries_but_preserves_other_errors_and_the_limit() {
+    use std::io::Error as IoError;
+    let sys = Tree::new();
+    sys.device("ttyUSB0");
+    let root = fs::canonicalize(&sys.0).unwrap();
+    let gone = [libc::ENOENT, libc::ENODEV, libc::ENXIO, libc::EIO]
+        .into_iter()
+        .map(|code| Err(IoError::from_raw_os_error(code)));
+    let remaining = fs::read_dir(root.join("class/tty")).unwrap();
+    let ports = linux::scan(&root, gone.chain(remaining)).unwrap();
+    assert_eq!(ports.len(), 1);
+    let denied = std::iter::once(Err(IoError::from_raw_os_error(libc::EACCES)));
+    assert!(matches!(linux::scan(&root, denied), Err(Error::Io(_))));
+    let repeated = std::iter::repeat_with(|| Err(IoError::from_raw_os_error(libc::ENOENT)));
+    assert!(matches!(
+        linux::scan(&root, repeated),
+        Err(Error::ScanLimit)
+    ));
+}
