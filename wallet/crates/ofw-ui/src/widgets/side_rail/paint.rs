@@ -62,7 +62,7 @@ impl SideRail {
     }
 
     fn emit_item_a11y(&self, b: &mut A11yBuilder, idx: usize, item: &super::RailItem) -> NodeId {
-        let label = sanitize_text(&item.label, FALLBACK_ITEM_LABEL);
+        let label = crate::access_escape::a11y_label(&item.label, FALLBACK_ITEM_LABEL);
         let bounds = self.item_rect(idx).translate(b.origin());
         let mut node = A11yNode::new(item.id, Role::Button, label, bounds);
         node.set_info = Some(SetInfo {

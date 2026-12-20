@@ -117,7 +117,7 @@ impl App {
     /// `set_title` names the synthetic window root and publishes any semantic change. When the
     /// root widget publishes its own `Window` node, that node's name stands.
     pub fn set_title(&mut self, title: impl Into<String>) {
-        self.title = title.into();
+        self.title = crate::access_escape::a11y_label(&title.into(), DEFAULT_TITLE);
         self.publish_a11y(Vec::new(), false);
     }
 

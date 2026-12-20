@@ -33,18 +33,18 @@ pub(super) type SelectHandler = Box<dyn FnMut(&SideRail, usize, &mut EventCx)>;
 pub struct RailItem {
     /// This persistent identifier names the item's accessibility button node.
     pub id: NodeId,
-    /// This text gives the visible and accessible section label.
+    /// Paint and speech sanitize this source label separately.
     pub label: String,
     /// This flag controls whether the section accepts keyboard or pointer activation.
     pub enabled: bool,
 }
 
 impl RailItem {
-    /// `new` builds an enabled rail item with a sanitized label.
+    /// `new` builds an enabled rail item with the given label.
     pub fn new(label: impl Into<String>) -> RailItem {
         RailItem {
             id: NodeId::next(),
-            label: sanitize_text(&label.into(), FALLBACK_ITEM_LABEL),
+            label: label.into(),
             enabled: true,
         }
     }
@@ -111,7 +111,7 @@ impl SideRail {
 
     /// `with_name` sets the sanitized accessible landmark name.
     pub fn with_name(mut self, name: impl Into<String>) -> SideRail {
-        self.name = sanitize_text(&name.into(), DEFAULT_RAIL_NAME);
+        self.name = crate::access_escape::a11y_label(&name.into(), DEFAULT_RAIL_NAME);
         self
     }
 

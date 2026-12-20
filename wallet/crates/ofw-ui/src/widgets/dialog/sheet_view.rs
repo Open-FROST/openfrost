@@ -186,7 +186,7 @@ impl DialogSheet {
             DialogKind::Standard => Role::Dialog,
             DialogKind::Alert => Role::AlertDialog,
         };
-        let title = sanitized_title(&self.title);
+        let title = crate::access_escape::a11y_label(&self.title, DEFAULT_TITLE);
         let bounds = self.geom.card_rect.translate(builder.origin());
         let mut modal = A11yNode::new(self.id, role, &title, bounds);
         modal.states.insert(States::MODAL);
@@ -239,7 +239,7 @@ impl DialogSheet {
     }
 
     fn emit_desc_leaf(&self, b: &mut A11yBuilder, origin: Point) -> Option<NodeId> {
-        let desc = display_safe(&self.description, MAX_DESC_CHARS);
+        let desc = crate::access_escape::a11y_name("", &self.description, MAX_DESC_CHARS);
         if desc.trim().is_empty() {
             return None;
         }

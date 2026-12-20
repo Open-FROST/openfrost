@@ -26,6 +26,7 @@ pub(super) type PressHandler = Box<dyn FnMut(&Button, &mut EventCx)>;
 pub struct Button {
     pub(super) id: NodeId,
     pub(super) label: String,
+    name: String,
     pub(super) primary: bool,
     pub(super) disabled: bool,
     pub(super) pressed: bool,
@@ -41,9 +42,11 @@ pub struct Button {
 impl Button {
     /// `new` builds a button with a sanitized `text` label, using `"Button"` when blank.
     pub fn new(text: impl Into<String>) -> Button {
+        let text = text.into();
         Button {
             id: NodeId::next(),
-            label: sanitize_label(&text.into()),
+            label: sanitize_label(&text),
+            name: crate::access_escape::a11y_label(&text, FALLBACK_LABEL),
             primary: false,
             disabled: false,
             pressed: false,
@@ -154,12 +157,7 @@ impl Widget for Button {
     }
 
     fn build_a11y(&self, builder: &mut A11yBuilder) -> Option<NodeId> {
-        let mut node = A11yNode::new(
-            self.id,
-            Role::Button,
-            self.label.as_str(),
-            builder.bounds(self.size),
-        );
+        let mut node = A11yNode::new(self.id, Role::Button, &self.name, builder.bounds(self.size));
         if self.disabled {
             node.states.insert(States::DISABLED);
         } else {

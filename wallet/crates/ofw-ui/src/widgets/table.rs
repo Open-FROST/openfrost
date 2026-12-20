@@ -52,7 +52,7 @@ pub struct Table {
     id: NodeId,
     header_row_id: NodeId,
     name: String,
-    status: Option<String>,
+    status: Option<(String, String)>,
     columns: Vec<Column>,
     active_header: usize,
     model: Box<dyn TableModel>,
@@ -116,7 +116,7 @@ impl Table {
 
     /// `with_name` sets the sanitized accessible name published on the table node.
     pub fn with_name(mut self, name: impl Into<String>) -> Table {
-        let safe = display_safe(&name.into(), MAX_A11Y_NAME_CHARS);
+        let safe = crate::access_escape::a11y_label(&name.into(), "");
         if !safe.trim().is_empty() {
             self.name = safe;
         }
@@ -131,9 +131,11 @@ impl Table {
 
     /// `set_status` replaces the optional status message shown in place of body rows.
     pub fn set_status(&mut self, status: Option<String>) {
-        self.status = status
-            .map(|text| display_safe(&text, MAX_A11Y_NAME_CHARS))
-            .filter(|text| !text.trim().is_empty());
+        self.status = status.and_then(|raw| {
+            let paint = display_safe(&raw, MAX_A11Y_NAME_CHARS);
+            let speech = crate::access_escape::a11y_label(&raw, "");
+            (!paint.trim().is_empty()).then_some((paint, speech))
+        });
     }
 
     /// `on_activate` registers the callback invoked when `Enter` activates a row.

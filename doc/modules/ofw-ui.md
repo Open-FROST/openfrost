@@ -224,10 +224,12 @@ the cap, also when the prefix leaves no room for the notice: the prefix is cut t
 shorter than the notice cuts without one. The trusted prefix holds no `[`, which a debug assertion
 checks, because the label could close it into a token the name never held.
 
-The wallet heading, status bar signer names, menu and item names, transaction diagram name,
-wallet labels, sighash types and transaction warnings use this rule. Each name or label gets up
-to 160 scalars. Live warning details use the same tokens with a limit of 80 scalars. Paint still
-uses `◊`.
+Built-in widget names, field hints, status and recovery text, labels, dialog descriptions,
+menu shortcuts and table cells use this rule. Names, backend fields, wallet labels, sighash
+types and warnings each get up to 160 scalars. Live warning details get 80. A column width
+prompt allows 120 for the column name and a dialog description allows 512. Editable text and
+read-only transaction identifiers keep one display scalar per source scalar in both the value
+and `TextInfo`, so selections and character bounds keep their offsets.
 
 - **Identifiers.** `NodeIdMap::id_for_key` maps persistent `A11yKey` widget and model keys onto
   stable `NodeId` values starting at `1`. Kinds and names that start with `ofw-ui:` belong to the
@@ -493,7 +495,7 @@ scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
 implement the basic controls alongside `widgets/table.rs`.
 
 - **Label.** `Label` paints one line of `display_safe` text ellipsized to its laid-out width. It
-  publishes `Role::Text` with the complete sanitized string in `A11yValue::Text`, up to 65,536
+  publishes `Role::Text` with the escaped string in `A11yValue::Text`, up to 65,536
   scalars. Setting `decorative(true)` omits the accessibility node.
 - **Button.** `Button` paints normal, primary, pressed and disabled styles meeting WCAG 2.2 AA
   contrast rules, with a 32-point default height. Left click with pointer capture, focused `Enter`
@@ -609,8 +611,9 @@ implement the basic controls alongside `widgets/table.rs`.
   uses that row while the key still matches, and otherwise falls back to `row_for_key`. Header,
   status and row keys are model keys built from the table id, and their kinds start with `ofw-ui:`.
   The released-record cap covers tables rebuilt with new ids. Data rows avoid cell-joined names.
-  Visible rows and the active row carry full `display_safe` cell values capped at 64 KiB bytes with
-  no spare capacity, off-screen selected proxy rows carry the painted form capped at 512 characters
+  Visible rows and the active row carry escaped cell values capped at 64 KiB with
+  no spare capacity. An ellipsis replaces overflow after the last whole token that fits.
+  Off-screen selected proxy rows carry escaped values capped at 512 characters
   and unselected off-screen margin rows stay leaf proxies. Sanitized cell values cache by row index,
   row key, column and detail level for the current revision, so duplicate keys never share text and
   an unchanged publish skips re-sanitizing cells. `Table::status` or `"No rows"` for an empty model

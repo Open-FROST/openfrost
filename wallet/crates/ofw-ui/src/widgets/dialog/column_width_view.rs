@@ -16,7 +16,10 @@ const ICON_SIZE: f32 = 12.0;
 const MAX_NAME_CHARS: usize = 120;
 
 pub(super) fn format_prompt(raw: &str, range: Option<(u32, u32)>) -> String {
-    let safe = display_safe(raw, MAX_NAME_CHARS);
+    prompt_for(&display_safe(raw, MAX_NAME_CHARS), range)
+}
+
+fn prompt_for(safe: &str, range: Option<(u32, u32)>) -> String {
     let Some((min_w, max_w)) = range else {
         return if safe.trim().is_empty() {
             "No whole-point width fits the allowed column range.".to_string()
@@ -151,7 +154,8 @@ impl ColumnWidthDialog {
         let pid = b.id_for_key(A11yKey::model("ofw-ui:col-width-prompt", self.id.raw()));
         let bounds = self.prompt_rect.translate(b.origin());
         let mut p = A11yNode::new(pid, Role::Text, String::new(), bounds);
-        p.value = Some(A11yValue::Text(self.prompt.clone()));
+        let name = crate::access_escape::a11y_name("", &self.column_name, MAX_NAME_CHARS);
+        p.value = Some(A11yValue::Text(prompt_for(&name, self.shared.range.get())));
         b.add_leaf(p);
     }
 

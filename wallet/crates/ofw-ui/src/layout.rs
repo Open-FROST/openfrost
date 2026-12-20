@@ -63,7 +63,7 @@ impl Row {
 
     /// `with_a11y` makes this container emit a semantic node with `role` and `name`.
     pub fn with_a11y(mut self, role: Role, name: impl Into<String>) -> Row {
-        self.inner.role = Some((role, name.into()));
+        self.inner.role = Some((role, crate::access_escape::a11y_label(&name.into(), "")));
         self
     }
 
@@ -185,7 +185,7 @@ impl Column {
 
     /// `with_a11y` makes this container emit a semantic node with `role` and `name`.
     pub fn with_a11y(mut self, role: Role, name: impl Into<String>) -> Column {
-        self.inner.role = Some((role, name.into()));
+        self.inner.role = Some((role, crate::access_escape::a11y_label(&name.into(), "")));
         self
     }
 

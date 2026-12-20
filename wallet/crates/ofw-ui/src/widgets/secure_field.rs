@@ -99,12 +99,7 @@ impl SecureTextField {
 
     /// `with_name` sets the sanitized accessible name, using `"Password"` when blank.
     pub fn with_name(mut self, name: impl Into<String>) -> SecureTextField {
-        let safe = display_safe(&name.into(), MAX_META_CHARS);
-        self.name = if safe.trim().is_empty() {
-            FALLBACK_NAME.to_string()
-        } else {
-            safe
-        };
+        self.name = crate::access_escape::a11y_label(&name.into(), FALLBACK_NAME);
         self
     }
 

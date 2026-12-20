@@ -98,14 +98,40 @@ fn escaped_pieces(label: &str, limit: usize) -> Vec<String> {
     let shown = display_safe(&raw, usize::MAX);
     raw.chars()
         .zip(shown.chars())
-        .map(|(c, s)| {
-            if (s == LOZENGE && c != LOZENGE) || c == TOKEN_OPEN {
-                token(c)
-            } else {
-                c.to_string()
-            }
-        })
+        .map(|(c, s)| escape(c, s).unwrap_or_else(|| c.to_string()))
         .collect()
+}
+
+fn escape(c: char, shown: char) -> Option<String> {
+    ((shown == LOZENGE && c != LOZENGE) || c == TOKEN_OPEN).then(|| token(c))
+}
+
+/// Table cells have a byte budget. Save a whole-token boundary for the ellipsis.
+pub(crate) fn a11y_cell(raw: &str, bytes: usize, chars: usize) -> String {
+    const ELLIPSIS: char = '…';
+    let shown = display_safe(raw, bytes.min(chars).saturating_add(1));
+    let mut text = String::new();
+    let (mut cut, mut count) = (0, 0);
+    for (c, s) in raw.chars().zip(shown.chars()) {
+        if let Some(piece) = escape(c, s) {
+            count += piece.len(); // Tokens are ASCII.
+            text.push_str(&piece);
+        } else {
+            count += 1;
+            text.push(c);
+        }
+        if count < chars && text.len() + ELLIPSIS.len_utf8() <= bytes {
+            cut = text.len();
+        } else if count > chars || text.len() > bytes {
+            text.truncate(cut);
+            if chars > 0 && ELLIPSIS.len_utf8() <= bytes {
+                text.push(ELLIPSIS);
+            }
+            break;
+        }
+    }
+    text.shrink_to_fit();
+    text
 }
 
 fn token(c: char) -> String {

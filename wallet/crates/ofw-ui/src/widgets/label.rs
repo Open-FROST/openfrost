@@ -134,7 +134,11 @@ impl Widget for Label {
         }
         let bounds = builder.bounds(self.size);
         let mut node = A11yNode::new(self.id, Role::Text, String::new(), bounds);
-        node.value = Some(A11yValue::Text(display_safe(&self.raw, MAX_A11Y_CHARS)));
+        node.value = Some(A11yValue::Text(crate::access_escape::a11y_name(
+            "",
+            &self.raw,
+            MAX_A11Y_CHARS,
+        )));
         Some(builder.add_leaf(node))
     }
 

@@ -1,0 +1,132 @@
+#![forbid(unsafe_code)]
+
+use ofw_ui::{
+    A11yValue, App, BackendStatus, Button, Column, ColumnWidthDialog, Dialog, Key, Label, Menu,
+    MenuEntry, MenuSpec, Mods, RailItem, Role, Row, SecureTextField, SideRail, Size, StatusBar,
+    TextField, Theme, Widget,
+};
+
+const RAW: &str = "A\u{202E}\u{200B}[LF]";
+const SPOKEN: &str = "A[U+202E RLO][U+200B ZWSP][U+005B]LF]";
+const PAINT: &str = "A◊◊[LF]";
+
+fn app(widget: impl Widget + 'static) -> App {
+    let mut app = App::new(Box::new(widget), Theme::light());
+    app.resize(Size::new(650.0, 300.0), 1.0);
+    app.a11y_snapshot().validate().unwrap();
+    app
+}
+
+fn named(widget: impl Widget + 'static) {
+    let snap = app(widget).a11y_snapshot();
+    assert!(snap.nodes.iter().any(|node| node.name == SPOKEN));
+}
+
+#[test]
+fn button_and_rail_paint_lozenges_and_name_each_hidden_character() {
+    let button = Button::new(RAW);
+    assert_eq!(button.label(), PAINT);
+    named(button);
+    let rail = |name: &str| SideRail::new(vec![RailItem::new(name)]).with_name(name);
+    let mut actual = app(rail(RAW));
+    assert!(actual.render().pixels() == app(rail(PAINT)).render().pixels());
+    let snap = actual.a11y_snapshot();
+    assert_eq!(snap.nodes.iter().filter(|n| n.name == SPOKEN).count(), 2);
+}
+
+#[test]
+fn backend_name_and_recovery_have_distinct_tokens() {
+    let failed = |name: &str| {
+        StatusBar::new(BackendStatus::Failed {
+            name: name.into(),
+            recovery: name.into(),
+        })
+    };
+    let mut actual = app(failed(RAW));
+    assert!(actual.render().pixels() == app(failed(PAINT)).render().pixels());
+    let value = A11yValue::Text(format!("{SPOKEN} failed. {SPOKEN}"));
+    assert!(actual
+        .a11y_snapshot()
+        .nodes
+        .iter()
+        .any(|n| n.value.as_ref() == Some(&value)));
+}
+
+#[test]
+fn connected_backend_escapes_the_height_value_text() {
+    let actual = app(StatusBar::new(BackendStatus::Connected {
+        name: RAW.into(),
+        block_height: 42,
+    }));
+    let value = A11yValue::int(42, format!("{SPOKEN} connected, block 42"));
+    assert!(actual
+        .a11y_snapshot()
+        .nodes
+        .iter()
+        .any(|n| n.value.as_ref() == Some(&value)));
+}
+
+#[test]
+fn modal_title_heading_and_description_escape_once() {
+    let sheet = |raw: &str| {
+        let mut dlg = Dialog::new(Button::new("Behind"), Button::new("OK"))
+            .title(raw)
+            .description(raw);
+        let _ = dlg.open_from(None);
+        app(dlg)
+    };
+    let mut actual = sheet(RAW);
+    assert!(actual.render().pixels() == sheet(PAINT).render().pixels());
+    let snap = actual.a11y_snapshot();
+    assert_eq!(snap.nodes.iter().filter(|n| n.name == SPOKEN).count(), 2);
+    assert!(snap
+        .nodes
+        .iter()
+        .any(|n| n.value == Some(A11yValue::Text(SPOKEN.into()))));
+}
+
+#[test]
+fn column_width_prompt_escapes_the_column_name() {
+    let snap = app(ColumnWidthDialog::new(RAW, 140.0)).a11y_snapshot();
+    assert!(snap
+        .nodes
+        .iter()
+        .any(|n| { matches!(&n.value, Some(A11yValue::Text(s)) if s.contains(SPOKEN)) }));
+}
+
+#[test]
+fn field_metadata_escapes_independently_of_text_offsets() {
+    let field = TextField::new().with_name(RAW).placeholder(RAW);
+    let snap = app(field).a11y_snapshot();
+    let field = snap
+        .nodes
+        .iter()
+        .find(|n| n.role == Role::TextField)
+        .unwrap();
+    assert_eq!(field.name, SPOKEN);
+    assert_eq!(field.description.as_deref(), Some(SPOKEN));
+    named(SecureTextField::new(16).with_name(RAW));
+}
+
+#[test]
+fn window_and_layout_names_escape_once() {
+    named(Row::new().with_a11y(Role::Group, RAW));
+    named(Column::new().with_a11y(Role::Group, RAW));
+    let snap = app(Label::new("Body")).with_title(RAW).a11y_snapshot();
+    assert!(snap.nodes.iter().any(|node| node.name == SPOKEN));
+}
+
+#[test]
+fn shortcut_description_escapes_a_literal_token_opener() {
+    let item = MenuEntry::Item {
+        id: 3,
+        title: "Previous".into(),
+        key: Some((Key::Char('['), Mods::NONE)),
+        enabled: true,
+    };
+    let snap = app(Menu::new("Actions", MenuSpec { items: vec![item] })).a11y_snapshot();
+    assert!(snap
+        .nodes
+        .iter()
+        .any(|n| n.description.as_deref() == Some("Shortcut [U+005B]")));
+}

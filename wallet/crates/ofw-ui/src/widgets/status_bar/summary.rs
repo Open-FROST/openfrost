@@ -48,10 +48,15 @@ impl StatusBar {
     /// that follows it, such as `connected, block 890,000`. The painter keeps the state's first
     /// word beside the name, so the name gives way first when room runs out.
     pub(super) fn backend_parts(&self) -> (String, String) {
+        self.format_backend(|s| display_safe(s, MAX_TEXT_CHARS))
+    }
+
+    fn format_backend(&self, render: impl Fn(&str) -> String) -> (String, String) {
+        let backend = |name: &str| safe_or(&render(name), "Backend");
         match &self.backend {
             BackendStatus::Connected { name, block_height } => {
                 let h = format_grouped_u64(*block_height);
-                (safe_or(name, "Backend"), format!("connected, block {h}"))
+                (backend(name), format!("connected, block {h}"))
             }
             BackendStatus::Syncing {
                 name,
@@ -59,11 +64,11 @@ impl StatusBar {
                 target_height,
             } => {
                 let progress = block_progress(*current_height, *target_height);
-                (safe_or(name, "Backend"), format!("syncing. {progress}"))
+                (backend(name), format!("syncing. {progress}"))
             }
-            BackendStatus::Offline { name } => (safe_or(name, "Backend"), "offline".into()),
+            BackendStatus::Offline { name } => (backend(name), "offline".into()),
             BackendStatus::Failed { name, recovery } => {
-                (safe_or(name, "Backend"), failed_state(recovery))
+                (backend(name), failed_state(&render(recovery)))
             }
         }
     }
@@ -71,7 +76,7 @@ impl StatusBar {
     /// `backend_summary` returns the full summary text and the accessible value, which carries
     /// the block height while connected or syncing.
     pub(super) fn backend_summary(&self) -> (String, A11yValue) {
-        let (name, state) = self.backend_parts();
+        let (name, state) = self.format_backend(|s| crate::access_escape::a11y_label(s, ""));
         let text = format!("{name} {state}");
         let height = match &self.backend {
             BackendStatus::Connected { block_height, .. } => Some(*block_height),
@@ -106,10 +111,8 @@ pub(super) fn signer_a11y_name(dot: &SignerStatusDot) -> String {
     signer_name(dot.slot, &dot.name)
 }
 
-/// `safe_or` sanitizes a backend name and folds each run of whitespace into one space, so the
-/// painted name and the spoken name match the measured text.
-fn safe_or(raw: &str, fallback: &str) -> String {
-    let safe = display_safe(raw, MAX_TEXT_CHARS);
+/// Fold whitespace the same way for the measured and spoken backend name.
+fn safe_or(safe: &str, fallback: &str) -> String {
     let folded = safe.split_whitespace().collect::<Vec<_>>().join(" ");
     if folded.is_empty() {
         fallback.to_string()
@@ -118,8 +121,7 @@ fn safe_or(raw: &str, fallback: &str) -> String {
     }
 }
 
-fn failed_state(recovery: &str) -> String {
-    let r = display_safe(recovery, MAX_TEXT_CHARS);
+fn failed_state(r: &str) -> String {
     if r.trim().is_empty() {
         "failed".to_string()
     } else {
