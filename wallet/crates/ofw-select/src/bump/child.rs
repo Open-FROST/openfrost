@@ -31,8 +31,7 @@ pub fn cpfp(
         let fee = package_fee(parent, weight, target)?.max(minimum);
         let required = add_money(P2TR_DUST, fee)?;
         if funds.total >= required {
-            add_money(parent.fee, fee)?;
-            return payment(funds, weight, fee);
+            return payment(funds, TxFee { weight, fee }, parent);
         }
         let shortfall = required.checked_sub(funds.total).ok_or(Error::Overflow)?;
         if !funds.extend()? {
@@ -52,26 +51,17 @@ fn validate_parent(parent: TxFee, output: Coin) -> Result<(), BumpError> {
 
 fn package_fee(parent: TxFee, child_weight: u64, target: FeeRate) -> Result<u64, Error> {
     // Each transaction rounds up independently before package accounting.
-    let vbytes = parent
-        .vbytes()
-        .checked_add(child_weight.div_ceil(WU_PER_BYTE))
-        .ok_or(Error::Overflow)?;
+    let vbytes = parent.package_vbytes(child_weight)?;
     let billed_weight = vbytes.checked_mul(WU_PER_BYTE).ok_or(Error::Overflow)?;
     let required = target.fee_for_weight(billed_weight)?;
     // A parent can already pay more than the entire package target.
     Ok(required.saturating_sub(parent.fee))
 }
 
-fn payment(funds: Funding, weight: u64, fee: u64) -> Result<Bump, BumpError> {
+fn payment(funds: Funding, tx: TxFee, parent: TxFee) -> Result<Bump, BumpError> {
     let recipient = Recipient {
         script: Script::P2TR,
-        value: funds.total.checked_sub(fee).ok_or(Error::Overflow)?,
+        value: funds.total.checked_sub(tx.fee).ok_or(Error::Overflow)?,
     };
-    Ok(Bump {
-        inputs: funds.inputs,
-        outputs: Output::list(&[recipient], None),
-        weight,
-        fee,
-        extra_fee: 0,
-    })
+    funds.finish(Output::list(&[recipient], None), tx, 0, Some(parent))
 }

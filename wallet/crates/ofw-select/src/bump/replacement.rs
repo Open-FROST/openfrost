@@ -163,13 +163,8 @@ impl Replacement {
                 (minimum.weight, budget, extra)
             }
         };
-        Ok(Bump {
-            inputs: funds.inputs,
-            outputs: Output::list(recipients, change),
-            fee,
-            weight,
-            extra_fee,
-        })
+        let outputs = Output::list(recipients, change);
+        funds.finish(outputs, TxFee { fee, weight }, extra_fee, None)
     }
 }
 

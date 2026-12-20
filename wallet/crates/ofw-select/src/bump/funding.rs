@@ -10,6 +10,7 @@ pub(super) struct Funding {
     pub inputs: Vec<Coin>,
     pub total: u64,
     remaining: std::vec::IntoIter<Coin>,
+    required_count: usize,
 }
 
 impl Funding {
@@ -31,9 +32,17 @@ impl Funding {
         }
         Ok(Self {
             inputs: required.to_vec(),
+            required_count: required.len(),
             total,
             remaining: pool.into_iter(),
         })
+    }
+
+    pub fn added_inputs(&self) -> Result<usize, Error> {
+        self.inputs
+            .len()
+            .checked_sub(self.required_count)
+            .ok_or(Error::Overflow)
     }
 
     // Each added input changes the policy fee. Reprice the whole candidate

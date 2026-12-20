@@ -4,12 +4,14 @@
 mod child;
 mod funding;
 mod replacement;
+mod result;
 
 pub use child::{cpfp, DEFAULT_MIN_RELAY_SAT_PER_KVB};
 pub use replacement::{rbf, Original, DEFAULT_INCREMENTAL_RELAY_SAT_PER_KVB, MAX_EVICTIONS};
+pub use result::{Bump, BumpKind, EffectiveRate};
 
 use crate::weight::WU_PER_BYTE;
-use crate::{money, Coin, Error, Output, MAX_STANDARD_TX_WEIGHT};
+use crate::{money, Error, MAX_STANDARD_TX_WEIGHT};
 use std::fmt;
 
 /// Each unconfirmed transaction contributes its fee and weight.
@@ -30,24 +32,15 @@ impl TxFee {
         Ok(())
     }
 
+    fn package_vbytes(self, child_weight: u64) -> Result<u64, Error> {
+        self.vbytes()
+            .checked_add(child_weight.div_ceil(WU_PER_BYTE))
+            .ok_or(Error::Overflow)
+    }
+
     fn vbytes(self) -> u64 {
         self.weight.div_ceil(WU_PER_BYTE)
     }
-}
-
-/// The caller builds the new transaction from these inputs and ordered outputs.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Bump {
-    /// Required inputs precede additional wallet coins.
-    pub inputs: Vec<Coin>,
-    /// The transaction keeps recipient order and places any change last.
-    pub outputs: Vec<Output>,
-    /// The new transaction pays this many satoshis in fees.
-    pub fee: u64,
-    /// The final transaction weighs this many weight units.
-    pub weight: u64,
-    /// Dropping change adds this many satoshis above the required fee.
-    pub extra_fee: u64,
 }
 
 /// The caller can distinguish invalid requests from funding and relay limits.

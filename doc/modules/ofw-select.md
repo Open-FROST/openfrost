@@ -156,7 +156,8 @@ The selector takes the highest of three fee requirements for the actual replacem
   uses exact ratios and rounds each transaction's weight up to whole virtual bytes.
 
 The [Bitcoin Core 30.0 policy defaults](https://bitcoincore.org/en/releases/30.0/#policy)
-set the incremental rate to 100 sat/kvB. Pass the node setting if different.
+set the incremental rate to 100 sat/kvB. Use `DEFAULT_INCREMENTAL_RELAY_SAT_PER_KVB`
+with `FeeRate::from_sat_per_kvb` unless the node sets a different rate.
 The [replacement rules](https://github.com/bitcoin/bitcoin/blob/v30.0/doc/policy/mempool-replacements.md)
 limit this calculation to 100 evictions, including the original payment. This wallet also
 compares descendant rates. [Bitcoin Core 31.0](https://bitcoincore.org/en/releases/31.0/#mempool)
@@ -173,12 +174,39 @@ The selector rounds each transaction up to whole virtual bytes before adding the
 It multiplies that sum by the target rate, rounds the result up and subtracts the parent
 fee. The child pays at least its own minimum relay fee. The
 [Bitcoin Core 30.0 defaults](https://bitcoincore.org/en/releases/30.0/#policy)
-set this rate to 100 sat/kvB.
+set `DEFAULT_MIN_RELAY_SAT_PER_KVB` to 100 sat/kvB.
 
 The child must leave at least 330 sat for the wallet. If necessary, the selector adds
 confirmed coins in largest-first order and recalculates the fee after each addition.
 Supply an empty list to restrict the child to the parent coin. The calculation covers
 one parent and one child. The caller must check the actual ancestry and package policy.
+
+### Results
+
+`Bump::fee` and `Bump::weight` describe only the new transaction.
+`Bump::added_inputs` counts the wallet coins that the selector adds to the required inputs.
+Both paths use the existing selector's confirmation, freeze and positive effective value
+checks for these coins. The selector uses the target rate for the input cost.
+The required parent coin and original inputs do not need a positive effective value.
+
+For a replacement, `Bump::rate` describes the final transaction alone. For a child,
+the rate covers the parent and child together. `EffectiveRate` preserves the total fee and
+virtual size. Its `sat_per_kvb` field rounds down for display. The estimate limit applies
+to requested rates. The actual rate can exceed that limit.
+
+- `flags.dropped_change` indicates a positive `extra_fee`. This field measures the
+  replacement fee above the minimum for its final size when change cannot reach dust.
+- `flags.high_fee` warns when the new fee exceeds 10% of the amount paid.
+  The comparison uses the original recipients for a replacement and the wallet return for a child.
+
+`BumpError::NoCoins` reports a replacement shortfall. `BumpError::OutputTooSmall`
+reports a child shortfall, including the minimum output. Each shortfall uses the
+last candidate's input count. Another input can raise the fee.
+`BumpError::TooManyEvictions` gives the count including the original payment.
+`BumpError::Selection` preserves the selector's errors, including frozen picks,
+repeated outpoints, amount limits and overweight transactions.
+
+## Tests
 
 Run `cargo test --offline --locked -p ofw-select` from `wallet/`. Tests compare small
 searches with exhaustive subset enumeration and exercise the search limit on 40,000 coins.
