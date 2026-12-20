@@ -19,6 +19,10 @@ const DASH_LEN: f32 = 4.0;
 const DASH_GAP: f32 = 3.0;
 const HALF: f32 = 0.5;
 
+pub(super) fn content_clip(bounds: Rect) -> Rect {
+    bounds.inset(BORDER_INVALID)
+}
+
 pub(super) fn caret_x(cells: &[(f32, f32)], width: f32, pos: usize) -> f32 {
     cells.get(pos).map_or(width, |&(x, _)| x)
 }
@@ -63,7 +67,7 @@ impl TextField {
         }
         let bounds = self.local_rect();
         self.paint_box(cx, bounds);
-        let clip = bounds.inset(BORDER_INVALID);
+        let clip = content_clip(bounds);
         if clip.is_empty() {
             return;
         }

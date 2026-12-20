@@ -518,6 +518,7 @@ implement the basic controls alongside `widgets/table.rs`.
   handles selection, word jumps, pointer drag, `Cmd+A/C/X`, visible-slice painting, combining-mark
   hit testing, `ImePreedit`, `ImeCommit`, `ImeReplace` and text accessibility actions in composed
   coordinates. A painted accent shares the base character's rectangle in `TextInfo`.
+  Character rectangles stop at the same inset as paint. The field keeps its full hit area.
   `Tab` clears active preedit and unfocused fields hide preedit underlines. Every
   event or accessibility action that ends a composition counts as an edit, also when the committed
   text stays the same, so state tied to the composition clears. Selected
