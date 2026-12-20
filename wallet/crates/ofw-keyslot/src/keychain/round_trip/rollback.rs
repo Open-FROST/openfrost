@@ -63,3 +63,35 @@ fn failed_add_reports_a_sticky_item_and_keeps_the_live_factor() {
     open(&world, &mut items, store.keyring(), &Inputs::default()).unwrap();
     assert_eq!(items.values.len(), 2);
 }
+
+#[test]
+fn replacement_unwind_rolls_back_only_before_rename() {
+    for renamed in [false, true] {
+        let world = FakeWorld::new();
+        let mut rng = ScriptedEntropy::new();
+        let mut items = Items::default();
+        let mut store = items
+            .run(&world, |e| {
+                Store::create(e, &mut rng, Platform::Desktop, &ONLY)
+            })
+            .unwrap();
+        let old = store.slot_ids()[0];
+        let fresh = items
+            .run(&world, |e| store.reauthenticate(e, old, &Inputs::default()))
+            .unwrap();
+        world.0.borrow_mut().panic_after_rename = renamed;
+        items.panic_read = !renamed;
+        let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            items.run(&world, |e| store.replace(e, &mut rng, fresh, old, &ONLY))
+        }));
+        assert!(panic.is_err());
+        assert!(store.is_locked());
+        assert!(items.values.contains_key(items.deposited[0].0.account()));
+        assert_eq!(
+            items.values.contains_key(items.deposited[1].0.account()),
+            renamed
+        );
+        assert_eq!(world.0.borrow().states.len(), 1 + usize::from(renamed));
+        assert_eq!(items.deleted.is_empty(), renamed);
+    }
+}

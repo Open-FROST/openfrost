@@ -1,5 +1,7 @@
 //! Atomic keyring commit, pre-rename rollback and post-commit deletion checks.
 
+use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
+
 use crate::change::{ChangeCause, ChangeError, CleanupIssue};
 use crate::cleanup::{run_cleanup_deletions, CleanupError, PlanStep};
 use crate::format::Platform;
@@ -15,9 +17,37 @@ pub(crate) struct Created {
     pub(crate) new_binding_alias: Option<String>,
     pub(crate) new_state_dir: Option<String>,
     pub(crate) wrote_temp: bool,
+    rollback_disarmed: bool,
 }
 
 impl Created {
+    /// Keep the artifact record outside the unwinding operation. Recovery always
+    /// rechecks ownership, invalidates the interrupted session and resumes the panic.
+    pub(crate) fn run<T>(
+        env: &mut Env<'_>,
+        mut owner: Option<&mut Store>,
+        operation: impl FnOnce(&mut Env<'_>, Option<&mut Store>, &mut Self) -> Result<T, ChangeError>,
+    ) -> Result<T, ChangeError> {
+        let mut created = Self::default();
+        let result = catch_unwind(AssertUnwindSafe(|| {
+            operation(env, owner.as_deref_mut(), &mut created)
+        }));
+        match result {
+            Ok(result) => result,
+            Err(payload) => {
+                if !created.rollback_disarmed {
+                    let _ = catch_unwind(AssertUnwindSafe(|| {
+                        created.rollback(env, owner.as_deref(), None)
+                    }));
+                }
+                if let Some(store) = owner {
+                    store.lock();
+                }
+                resume_unwind(payload)
+            }
+        }
+    }
+
     /// Deletes created artifacts only when [`verify_owner`] passes for `owner`.
     ///
     /// `owner` is the open store a change runs on, or `None` for `create`. The guard runs even
@@ -30,6 +60,8 @@ impl Created {
         owner: Option<&Store>,
         cause: Option<ChangeCause>,
     ) -> Result<(), ChangeError> {
+        // Never repeat a partially completed rollback if a platform call panics.
+        self.rollback_disarmed = true;
         verify_owner(env, owner)?;
         self.delete_files_and_aliases(env);
         if let Some((store, slot, salt)) = self.new_keychain.take() {
@@ -133,6 +165,8 @@ pub(crate) fn commit_bytes(
         created.rollback(env, owner, Some(ChangeCause::Io(err)))?;
         return Err(ChangeError::NotCommitted(ChangeCause::Io(err)));
     }
+    // Even a panic inside rename can leave the new keyring live.
+    created.rollback_disarmed = true;
     if let Err(err) = env.root.replace_keyring() {
         if keyring_unchanged(env, previous.as_deref()) {
             created.rollback(env, owner, Some(ChangeCause::Io(err)))?;

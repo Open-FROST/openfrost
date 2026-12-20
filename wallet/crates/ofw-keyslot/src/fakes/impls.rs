@@ -51,6 +51,7 @@ impl Root for FakeRoot {
             .take()
             .ok_or_else(|| IoError::new("replace_keyring", io::ErrorKind::NotFound))?;
         w.volatile_keyring = Some(temp);
+        assert!(!w.panic_after_rename, "rename unwound");
         if w.fail_replace_after_rename {
             return Err(IoError::new("replace_keyring", io::ErrorKind::Other));
         }

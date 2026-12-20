@@ -201,7 +201,7 @@ fn oversized_native_item_only_uses_a_fixed_read_buffer() {
 #[test]
 fn keychain_adapter_unwind_wipes_deposit_and_read_buffers() {
     let _checks = watch_drops();
-    for during_read in [false, true] {
+    for during_read in [true, false] {
         let world = FakeWorld::new();
         let mut items = Items {
             panic_deposit: !during_read,
@@ -216,6 +216,9 @@ fn keychain_adapter_unwind_wipes_deposit_and_read_buffers() {
         }));
         assert!(panic.is_err());
         assert_wiped(if during_read { 2 } else { 1 });
+        assert!(items.values.is_empty());
+        assert_eq!(items.deleted.len(), usize::from(during_read));
+        assert!(world.0.borrow().states.is_empty());
         assert!(world.0.borrow().durable_keyring.is_none());
     }
 }
