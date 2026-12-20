@@ -542,8 +542,9 @@ profiles and synced folders.
   leaves, over QR codes, files and the cable alike. No reply exists before the nonce state is on
   disk.
 - **A lost reply is safe (v1 only).** Under v1, `frostsnap_core` keeps a session's shares in its
-  nonce slot. A second scan of the same request returns the same shares and uses no new nonce, as
-  long as no later session used that stream. Under v1, that rule held after a crash, after a
+  nonce slot. A second scan of the same request returns those saved shares and uses no new nonce.
+  That replay works only while the signer still holds that slot's saved record, without slot
+  eviction or a later session on that stream. Under v1, that rule held after a crash, after a
   restart and when nobody scanned the reply. Under
   [Signer Protocol v2](../protocol.md#signer-protocol-v2), an exact replay returns saved shares
   only within the live generation after user confirmation. The signer refuses every replay after a

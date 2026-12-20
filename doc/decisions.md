@@ -586,14 +586,14 @@ only from its old path.
 
 ## 51. The signer names its nonce streams in generations
 
-The signer chooses its own nonce streams in random generations, and the wallet never names a
-stream for a v2 signer. At every start, restore and import, the signer draws an independent
-random 16-byte `GenerationId`. `NONCE_SLOTS` in `signer-core` drops from 8 to 4. For each of its
-four slots, the signer draws a random 16-byte stream id and 32 bytes of seed material. No id or
+The signer chooses its own nonce streams in random generations. The wallet never creates a stream id
+or asks a v2 signer to open a wallet-chosen stream. At every start, restore and import, the signer
+draws an independent random 16-byte `GenerationId`. `NONCE_SLOTS` in `signer-core` drops from 8 to
+4. For each of its four slots, the signer draws a random 16-byte stream id and 32 bytes of seed material. No id or
 seed comes from another value, the device secret alone or disk state. The signer starts each new
 stream at index `0`, wipes old seeds and saved shares and drops queued nonce jobs. It commits the
-new state in one atomic write before answering any nonce or signing request, and shows "This
-signer can't save its state." until that commit succeeds. For a restore, the restored share and
+new state in one atomic write before answering any nonce or signing request. Until that commit
+succeeds, the signer shows "This signer can't save its state." For a restore, the restored share and
 the new generation go in that same atomic commit. Each seal draws a fresh random AEAD nonce. A
 running process keeps its live generation across unlocks only when one file read passes both
 checks. Those exact bytes must match the retained SHA-256 hash and decrypt to the retained live

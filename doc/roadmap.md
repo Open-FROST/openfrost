@@ -35,7 +35,9 @@ in place.
    share.
 3. **PSBT-style signing.** Give every offline signer one round trip for each signature, by
    animated UR `crypto-psbt` QR codes or by `.psbt` files, like Coldcard with Sparrow. Nonces come
-   from pre-committed nonce streams, so a signature needs no separate nonce exchange. The FROST data
+   from pre-committed nonce streams. A signature needs no separate nonce exchange when one
+   unreserved live stream already holds enough usable nonces. A restart or a spend of 31 to 90
+   inputs needs an extra hello scan or nonce sync. The FROST data
    travels in OpenFROST PSBT fields, modelled on BIP 373's MuSig2 fields. The fields use proprietary
    type `0xFC` with the prefix `openfrost` until a FROST PSBT standard exists. Publish the open spec
    with vectors at `doc/protocol/frost-psbt.md`. Pairing, keygen, backups, restore and nonce
