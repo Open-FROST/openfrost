@@ -285,3 +285,14 @@ fn rounding_virtual_bytes_cannot_hide_a_lower_rate_per_weight_unit() {
     let got = rbf(old, &[], &[coin(2, 2_000)], rate(2_001), increment()).unwrap();
     assert_eq!((got.weight, got.fee), (1_076, 540));
 }
+
+#[test]
+fn overweight_change_does_not_hide_a_smaller_top_up() {
+    let inputs: Vec<_> = (0..1_737).map(|i| coin(i, 10_000)).collect();
+    let recipients = [pay(17_270_067)];
+    let old = original(&inputs, &recipients, tx(99_933, 399_732));
+    let coins = [coin(1_737, 20_000), coin(1_738, 10_000)];
+    let got = rbf(old, &[], &coins, rate(1_000), increment()).unwrap();
+    assert_eq!((got.weight, got.fee), (399_962, 109_933));
+    assert_eq!(got.inputs.last(), Some(&coins[1]));
+}

@@ -156,15 +156,18 @@ impl Replacement {
         &self,
         recipients: &[Recipient],
         payments: &Payments,
-        funds: Funding,
+        mut funds: Funding,
         minimum: TxFee,
     ) -> Result<Bump, BumpError> {
+        let count = u64::try_from(funds.inputs.len()).map_err(|_| Error::Overflow)?;
+        let full = payments.weight(count, true)?;
+        if full > MAX_STANDARD_TX_WEIGHT {
+            funds.fit_last(add_money(payments.amount, minimum.fee)?)?;
+        }
         let budget = funds
             .total
             .checked_sub(payments.amount)
             .ok_or(Error::Overflow)?;
-        let count = u64::try_from(funds.inputs.len()).map_err(|_| Error::Overflow)?;
-        let full = payments.weight(count, true)?;
         let change = self.change(budget, full)?;
         let (weight, fee, extra_fee) = match change {
             Some(value) => (full, budget.checked_sub(value).ok_or(Error::Overflow)?, 0),

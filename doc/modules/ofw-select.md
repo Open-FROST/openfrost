@@ -147,6 +147,8 @@ change when the new output can pay its fee and still reach 330 sat. Otherwise it
 recalculates the fee without change. If the inputs still fall short, it adds eligible
 confirmed coins in largest-first order. Required inputs and additional coins must have
 distinct outpoints. The wallet reuses each recipient script at its original index.
+If change would exceed the weight limit, the selector tries the smallest sufficient
+last coin before rejecting the replacement. It never turns spendable change into a fee.
 
 The selector takes the highest of three fee requirements for the actual replacement size.
 

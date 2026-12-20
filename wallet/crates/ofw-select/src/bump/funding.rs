@@ -49,6 +49,25 @@ impl Funding {
         self.remaining.as_slice()
     }
 
+    // When only the changeless form fits, use the smallest sufficient last coin.
+    // Keep the first outpoint among equal values even at the end of a long pool.
+    pub fn fit_last(&mut self, required: u64) -> Result<(), Error> {
+        if self.added_inputs()? == 0 {
+            return Ok(());
+        }
+        let last = self.inputs.last_mut().ok_or(Error::Overflow)?;
+        let prefix = self.total.checked_sub(last.value).ok_or(Error::Overflow)?;
+        let needed = required.saturating_sub(prefix);
+        let pool = self.remaining.as_slice();
+        let end = pool.partition_point(|coin| coin.value >= needed);
+        if let Some(best) = pool[..end].last().filter(|coin| coin.value < last.value) {
+            let first = pool.partition_point(|coin| coin.value > best.value);
+            *last = pool[first];
+            self.total = add_money(prefix, last.value)?;
+        }
+        Ok(())
+    }
+
     // Each added input changes the policy fee. Reprice the whole candidate
     // after each largest-first pick, including any wider CompactSize count.
     pub fn extend(&mut self) -> Result<bool, Error> {
