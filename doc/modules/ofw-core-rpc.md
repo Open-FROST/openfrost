@@ -107,5 +107,7 @@ stay compatible with Bitcoin Core 24.0 through 27.0, including the older `next` 
   `listdescriptors`, malformed replies, and response caps.
 - `tests/loopback_mock/bounds.rs` checks the 64-header limit over TCP. It checks the request
   reader directly to verify that the server rejects lengths above 1 MiB before reading the body.
-- `wallet-tools/fuzz` holds the `core_rpc_parse` fuzz target in a separate workspace. Run that
-  target from `wallet-tools/fuzz` with `cargo +nightly fuzz run --fuzz-dir . core_rpc_parse`.
+- `wallet-tools/fuzz` holds the `core_rpc_parse` fuzz target in a separate workspace.
+  Its library tests call the same redaction checks with addresses that contain `label:` or `desc:`.
+  Run `cargo test --locked --lib` in `wallet-tools/fuzz` to check these cases.
+  Run the target there with `cargo +nightly fuzz run --fuzz-dir . core_rpc_parse`.
