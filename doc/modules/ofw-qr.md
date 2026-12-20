@@ -3,11 +3,11 @@
 This page covers the shared QR and UR crate in `wallet/crates/ofw-qr`. The crate encodes and
 decodes uniform resources with fountain parts, encodes QR Code Model 2 symbols and reads QR codes
 from grayscale camera frames. OpenFROST Wallet and the planned phone signers share this crate by
-path from the wallet workspace. Its one dependency is RustCrypto's `sha2` (`0.10.9`, default
-features off) for the deterministic fountain part chooser. Using `sha2` keeps hashing out of
-OpenFROST's own code
-([decision 27](../decisions.md#27-never-our-own-crypto)). The
-crate forbids unsafe code, denies panics in non-test builds and bans OS-seeded hash maps through
+path from the wallet workspace. The fountain part chooser and message fingerprints use RustCrypto's
+`sha2` (`0.10.9`, default features off) for hashing
+([decision 27](../decisions.md#27-never-our-own-crypto)). The reader uses `zeroize` (`1.9.2`)
+to wipe its frame buffers. The crate forbids unsafe code, denies panics in non-test builds
+and bans OS-seeded hash maps through
 `clippy.toml`.
 
 ## UR codes (`src/ur/`)
@@ -140,6 +140,9 @@ versions 1 (`21x21`) through 40 (`177x177`) and all four error-correction levels
 ## Reading frames (`src/scan/`)
 
 The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale camera frames.
+The caller owns and clears the borrowed input. The reader puts the summed-area table,
+binary mask, despeckled copy and any downsampled grayscale image in `zeroize::Zeroizing`
+buffers. Each buffer wipes its allocation when it drops, including on unwind.
 
 1. **Frame checks (`frame.rs`).** `Frame::new` refuses zero width or height (`Empty`), sides above
    `MAX_FRAME_SIDE` (`TooLarge`) and `stride < width` (`BadStride`). It also refuses buffers

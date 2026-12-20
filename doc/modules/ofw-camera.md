@@ -80,8 +80,9 @@ allocation. `Frames::offer` applies the same checks to borrowed in-memory input.
 owns the source bytes.
 
 The crate never saves frames. It wipes the QR byte strings returned by the reader, including
-unused candidates. The OS owns its sample buffers. The QR reader and UR decoder own their
-internal working data. The caller owns the completed payload.
+unused candidates. The QR reader wipes its summed-area table, both binary masks and any
+downsampled image on drop. The OS owns its sample buffers. The UR decoder owns its
+fragment data. The caller owns the completed payload.
 
 ## Native boundary
 

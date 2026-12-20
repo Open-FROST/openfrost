@@ -27,7 +27,7 @@ fn finds_three_finders_at_scale_1_and_scale_4() {
         let bin = BinaryImage {
             width: side,
             height: side,
-            dark,
+            dark: dark.into(),
         };
         let found = find_candidates(&bin);
         assert_eq!(found.len(), 3, "scale {scale}");
@@ -57,7 +57,7 @@ fn cross_check_budget_caps_hostile_striped_frame() {
     let bin = BinaryImage {
         width: w,
         height: h,
-        dark,
+        dark: dark.into(),
     };
     let found = find_candidates(&bin);
     assert!(found.len() <= MAX_FINDER_CANDIDATES);
@@ -82,7 +82,7 @@ fn decoy_flood_stays_within_budget_and_keeps_stronger_bottom_finder() {
     let bin = BinaryImage {
         width: w,
         height: h,
-        dark,
+        dark: dark.into(),
     };
     let found = find_candidates(&bin);
     assert!(found.len() <= MAX_FINDER_CANDIDATES);
@@ -124,7 +124,7 @@ fn evictions_draw_on_the_cross_check_budget() {
     let bin = BinaryImage {
         width: w,
         height: h,
-        dark,
+        dark: dark.into(),
     };
     find_candidates(&bin);
     let evictions = LAST_EVICTIONS.with(Cell::get);
@@ -152,7 +152,7 @@ fn retiring_finders_draw_on_the_cross_check_budget() {
     let bin = BinaryImage {
         width: w,
         height: h,
-        dark,
+        dark: dark.into(),
     };
     find_candidates(&bin);
     assert_eq!(LAST_EVICTIONS.with(Cell::get), 0);
