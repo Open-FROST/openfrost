@@ -37,7 +37,7 @@ impl StatusBar {
     }
 
     fn format_backend(&self, render: impl Fn(&str) -> String) -> (String, String) {
-        let backend = |name: &str| safe_or(&render(name), "Backend");
+        let backend = |name: &str| render(&folded_backend(name));
         match &self.backend {
             BackendStatus::Connected { name, block_height } => {
                 let h = format_grouped_u64(*block_height);
@@ -96,14 +96,31 @@ pub(super) fn signer_a11y_name(dot: &SignerStatusDot) -> String {
     signer_name(dot.slot, &dot.name)
 }
 
-/// Fold whitespace the same way for the measured and spoken backend name.
-fn safe_or(safe: &str, fallback: &str) -> String {
-    let folded = safe.split_whitespace().collect::<Vec<_>>().join(" ");
-    if folded.is_empty() {
-        fallback.to_string()
-    } else {
-        folded
+/// Fold before either cap. One extra character lets each renderer detect overflow.
+fn folded_backend(raw: &str) -> String {
+    let mut space = false;
+    let mut folded = String::new();
+    let mut count = 0;
+    for c in raw.chars() {
+        if crate::access_escape::label_space(c) {
+            space = !folded.is_empty();
+            continue;
+        }
+        if space {
+            folded.push(' ');
+            count += 1;
+            space = false;
+        }
+        folded.push(c);
+        count += 1;
+        if count > MAX_TEXT_CHARS {
+            break;
+        }
     }
+    if folded.is_empty() {
+        folded.push_str("Backend");
+    }
+    folded
 }
 
 fn failed_state(r: &str) -> String {

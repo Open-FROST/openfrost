@@ -690,7 +690,7 @@ chrome widgets.
   A slot names one signer. Only its first entry shows. Its presence group keeps its node when
   other slots move or disappear.
   Presence groups use distinct shapes and words and names capped at 160 scalars. Backend
-  names fold runs of whitespace, and the bar paints exactly the lines it measured. Long backend
+  names fold spaces before the length cap. The bar paints the lines it measured. Long backend
   summaries wrap across lines for every backend state. When the bar is too short for every line, the
   name is ellipsized so the whole state, such as `connected, block 890,000`, stays on the first line
   when it fits there, and its first word does otherwise. A state that fits the line only by itself

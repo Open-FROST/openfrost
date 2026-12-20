@@ -195,3 +195,19 @@ fn blank_container_names_fall_back_to_the_role() {
         assert_eq!(n.name, role.as_str());
     }
 }
+
+#[test]
+fn backend_folds_spaces_before_the_cap_and_preserves_hidden_breaks() {
+    let padded = format!("{}Core{}Node\n", " ".repeat(160), "\u{2002}".repeat(200));
+    let backend = |name: String| app(StatusBar::new(BackendStatus::Offline { name }));
+    let mut bar = backend(padded);
+    let mut expected = backend("Core Node\n".into());
+    assert_eq!(labels(&bar), labels(&expected));
+    assert!(bar.render().pixels() == expected.render().pixels());
+    let value = A11yValue::Text("Core Node[LF] offline".into());
+    assert!(bar
+        .a11y_snapshot()
+        .nodes
+        .iter()
+        .any(|n| n.value.as_ref() == Some(&value)));
+}
