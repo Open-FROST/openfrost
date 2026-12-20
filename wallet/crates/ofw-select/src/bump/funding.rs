@@ -14,14 +14,22 @@ pub(super) struct Funding {
 }
 
 impl Funding {
-    pub fn new(required: &[Coin], available: &[Coin], input_fee: u64) -> Result<Self, BumpError> {
+    pub fn new(
+        required: &[Coin],
+        available: &[Coin],
+        input_fee: u64,
+        parent_fee: u64,
+    ) -> Result<Self, BumpError> {
         let total = validate(required)?;
-        let pool = eligible_above(available, input_fee, Policy::ConfirmedOnly)?;
+        let available_total = validate(available)?;
         let taken: BTreeSet<_> = required.iter().map(|c| c.outpoint).collect();
         if let Some(coin) = available.iter().find(|coin| taken.contains(&coin.outpoint)) {
             return Err(Error::Duplicate(coin.outpoint).into());
         }
-        add_money(total, total_value(available)?)?;
+        // The parent's fee is outside the spendable pool. A replacement's
+        // original fee is already part of its required inputs.
+        add_money(parent_fee, add_money(total, available_total)?)?;
+        let pool = eligible_above(available, input_fee, Policy::ConfirmedOnly);
         Ok(Self {
             inputs: required.to_vec(),
             required_count: required.len(),

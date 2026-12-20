@@ -37,11 +37,12 @@ pub fn automatic(
 }
 
 pub(crate) fn eligible(coins: &[Coin], rate: FeeRate, policy: Policy) -> Result<Vec<Coin>, Error> {
-    eligible_above(coins, rate.fee_for_weight(KEY_PATH_INPUT_WEIGHT)?, policy)
+    validate(coins)?;
+    let fee = rate.fee_for_weight(KEY_PATH_INPUT_WEIGHT)?;
+    Ok(eligible_above(coins, fee, policy))
 }
 
-pub(crate) fn eligible_above(coins: &[Coin], fee: u64, policy: Policy) -> Result<Vec<Coin>, Error> {
-    validate(coins)?;
+pub(crate) fn eligible_above(coins: &[Coin], fee: u64, policy: Policy) -> Vec<Coin> {
     let mut pool: Vec<_> = coins
         .iter()
         .copied()
@@ -50,7 +51,7 @@ pub(crate) fn eligible_above(coins: &[Coin], fee: u64, policy: Policy) -> Result
         .collect();
     // Every key-path input costs the same. Face and effective value order coincide.
     pool.sort_unstable_by_key(|c| (Reverse(c.value), c.outpoint));
-    Ok(pool)
+    pool
 }
 
 pub(crate) fn total_value(coins: &[Coin]) -> Result<u64, Error> {

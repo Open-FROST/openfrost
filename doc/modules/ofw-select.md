@@ -185,6 +185,8 @@ operations can raise this size. A size below the rounded weight in virtual bytes
 returns `BumpError::InvalidParentSize`.
 The child spends the parent coin first. A frozen or confirmed parent coin blocks this
 operation. The caller provides a fresh P2TR address for the single wallet output.
+The parent fee, its wallet output and all additional coins together must fit
+the 21 million BTC supply limit, even if the child needs no additional coins.
 
 The selector adds the parent's mempool size to the child's rounded virtual size.
 It multiplies that sum by the target rate, rounds the result up and subtracts the parent

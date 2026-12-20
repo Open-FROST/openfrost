@@ -81,3 +81,51 @@ fn a_valid_shortfall_still_lists_frozen_outpoints_in_original_order() {
     let blocked = inputs.map(|coin| coin.outpoint).to_vec();
     assert_eq!(got, Err(BumpError::Selection(Error::Frozen(blocked))));
 }
+
+fn rich_parent(fee: u64) -> Parent {
+    Parent {
+        tx: TxFee { fee, weight: 444 },
+        vbytes: 111,
+    }
+}
+
+#[test]
+fn parent_fee_and_child_funds_can_reach_the_supply_cap_but_never_exceed_it() {
+    let output = Coin {
+        confirmed: false,
+        ..coin(0, 330)
+    };
+    let bump = |fee| {
+        cpfp(
+            rich_parent(fee),
+            output,
+            &[coin(1, 1_000)],
+            rate(1_000),
+            rate(100),
+        )
+    };
+    let cap = ofw_select::MAX_MONEY;
+    let got = bump(cap - 1_330).unwrap();
+    assert_eq!((got.fee, got.outputs[0].value), (17, 1_313));
+    assert_eq!(got.rate.fee + got.outputs[0].value, cap);
+    for fee in [cap - 1_329, cap - 330] {
+        assert_eq!(
+            bump(fee),
+            Err(BumpError::Selection(Error::AmountOutOfRange))
+        );
+    }
+}
+
+#[test]
+fn child_pool_cap_includes_unused_coins_before_filtering_or_unfreezing() {
+    let parent = rich_parent(ofw_select::MAX_MONEY - 1_000);
+    for frozen in [false, true] {
+        let output = Coin {
+            confirmed: false,
+            frozen,
+            ..coin(0, 1_000)
+        };
+        let got = cpfp(parent, output, &[coin(1, 1)], rate(1_000), rate(100));
+        assert_eq!(got, Err(BumpError::Selection(Error::AmountOutOfRange)));
+    }
+}

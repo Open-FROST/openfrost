@@ -58,7 +58,7 @@ pub fn rbf(
     let payment = Target::new(original.recipients, target)?;
     payment.quote(original.inputs.len(), false)?;
     let cost = policy.cost(KEY_PATH_INPUT_WEIGHT)?;
-    let mut funds = Funding::new(original.inputs, available, cost)?;
+    let mut funds = Funding::new(original.inputs, available, cost, 0)?;
     original.check(&payment.payments, funds.total)?;
     let plan = top_up::choose(&policy, &payment, &mut funds, cost)?;
     let outputs = Output::list(original.recipients, plan.change);

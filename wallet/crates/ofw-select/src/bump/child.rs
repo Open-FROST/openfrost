@@ -5,8 +5,7 @@ use super::{Bump, BumpError, Parent, TxFee, MAX_PACKAGE_VBYTES};
 use crate::selection::Target;
 use crate::weight::WU_PER_BYTE;
 use crate::{
-    add_money, money, Coin, Error, FeeRate, Output, Recipient, Script, KEY_PATH_INPUT_WEIGHT,
-    P2TR_DUST,
+    add_money, Coin, Error, FeeRate, Output, Recipient, Script, KEY_PATH_INPUT_WEIGHT, P2TR_DUST,
 };
 
 /// Bitcoin Core 30.0 sets this default minimum relay rate in satoshis per 1,000 vB.
@@ -29,7 +28,7 @@ pub fn cpfp(
 ) -> Result<Bump, BumpError> {
     validate_parent(parent, output)?;
     let input_fee = minimum_relay.fee_for_weight(KEY_PATH_INPUT_WEIGHT)?;
-    let mut funds = Funding::new(&[output], available, input_fee)?;
+    let mut funds = Funding::new(&[output], available, input_fee, parent.tx.fee)?;
     let child = Target::new(&MINIMUM_RETURN, minimum_relay)?;
     loop {
         let (weight, minimum) = child.quote(funds.inputs.len(), false)?;
@@ -75,7 +74,6 @@ fn validate_parent(parent: Parent, output: Coin) -> Result<(), BumpError> {
     if parent.vbytes < parent.tx.vbytes() {
         return Err(BumpError::InvalidParentSize);
     }
-    add_money(parent.tx.fee, money(output.value)?)?;
     if output.confirmed {
         return Err(BumpError::ConfirmedParent);
     }
