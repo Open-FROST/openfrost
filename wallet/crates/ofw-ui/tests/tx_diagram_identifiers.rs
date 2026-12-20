@@ -169,3 +169,15 @@ fn an_identifier_is_read_but_takes_no_caret_or_selection_move() {
         }
     }
 }
+
+#[test]
+fn blank_parts_cannot_hide_a_script_beyond_the_node_cap() {
+    let blank = " ".repeat(PART_CHARS * MAX_PARTS);
+    let snap = app_for(&format!("{blank}5120aa")).a11y_snapshot();
+    assert_eq!(
+        texts(&snap, node(&snap, "Output 1"), "Script"),
+        one("Script", "5120aa")
+    );
+    let snap = app_for(&blank).a11y_snapshot();
+    assert!(texts(&snap, node(&snap, "Output 1"), "Script").is_empty());
+}

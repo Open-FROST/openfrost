@@ -37,10 +37,13 @@ pub(super) fn split(raw: &str) -> (Vec<String>, usize) {
         if part.is_empty() {
             break;
         }
-        parts.push(display_safe(&part, MAX_SCRIPT_CHARS));
-    }
-    if parts.iter().all(|part| part.trim().is_empty()) {
-        return (Vec::new(), 0);
+        // Leading blank parts spend no nodes. Check after sanitizing because even a newline
+        // has a visible replacement. Keep whitespace inside a nonblank identifier.
+        let safe = display_safe(&part, MAX_SCRIPT_CHARS);
+        if parts.is_empty() && safe.trim().is_empty() {
+            continue;
+        }
+        parts.push(safe);
     }
     (parts, chars.count())
 }

@@ -728,7 +728,8 @@ chrome widgets.
   identifiers: an input's `Outpoint` and `Address or script`, and an output's `Address` and
   `Script`. Each identifier is a read-only `Text` node with `TextInfo`, so a screen reader moves
   through it by character and by word. It takes no caret or selection move. A blank one gets no
-  node. `BoxRows` in `tx_diagram/paint_text.rs` places a box's lines for paint and for these nodes
+  node. Leading parts that are blank after sanitization consume no nodes, so a long blank prefix
+  cannot hide the rest. `BoxRows` in `tx_diagram/paint_text.rs` places the lines for paint and nodes
   alike. The amount node takes the amount's rows. The identifier the box paints takes its primary
   line, and one it does not paint takes an empty rect at the line's start, so a pointer hit over
   painted text finds what is painted there. An identifier of up to 65,536 characters is one node. A
