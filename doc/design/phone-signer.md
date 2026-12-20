@@ -89,17 +89,18 @@ BIP 373's MuSig2 fields. Under each signer id, the request carries one
 ([Signer Protocol v2](../protocol.md#signer-protocol-v2)). It also carries aggregate nonce data
 and the session binding. One request signs at most 90 inputs per signer on one live stream, with
 consecutive indexes in sign-item order. The reply PSBT carries the replenished nonce segment after
-signing, or `GenerationNonces` with `refused` set on refusal. The fields use proprietary type
-`0xFC` with the `openfrost` prefix until a FROST PSBT standard exists. The project plans an open
-spec at `doc/protocol/frost-psbt.md`, with test vectors, so other manufacturers can implement the
-exchange. Neither the spec nor the fields are in a release yet.
+signing, or `GenerationNonces` with `refused` set and no partial signature on refusal. The fields
+use proprietary type `0xFC` with the `openfrost` prefix until a FROST PSBT standard exists. The
+project plans an open spec at `doc/protocol/frost-psbt.md`, with test vectors, so other
+manufacturers can implement the exchange. Neither the spec nor the fields are in a release yet.
 
 One round trip signs a transaction while the wallet holds the signer's live generation. After a
 restart, the signer opens a new generation, so signing needs one extra hello scan or one refusal
 exchange. Under [Signer Protocol v2](../protocol.md#signer-protocol-v2), the core opens a fresh
-generation at every start, restore and import. It refuses obsolete generations and used indexes,
-and commits nonce state before any signature share leaves. [The roadmap](../roadmap.md#limitations)
-tracks this nonce-generation fix until the implementation and its tests land.
+generation at every start, restore and import. It refuses obsolete generations and non-replay used
+indexes, and commits nonce state before any signature share leaves.
+[The roadmap](../roadmap.md#limitations) tracks this nonce-generation fix until v2 adoption and
+its tests land.
 
 Animated QR uses UR `crypto-psbt`. File exchanges use `.psbt` files on a USB stick or SD card.
 Phone signers use QR at first, while Signer OS supports both QR and files. Pairing, keygen,
@@ -110,9 +111,14 @@ both the offline envelope and PSBT fields. Frostsnap devices and other v1 signer
 
 The signer refuses unknown PSBT fields and never ignores an unknown field. The core validates the
 PSBT's unsigned transaction, input data and per-input nonce tuples before showing the transaction.
-It refuses tuples that miss or repeat an input, mix streams or generations, or break consecutive
-order. It also refuses any tuple for an input this key doesn't sign. The screen shows amounts, full
-addresses with change marked, and the fee before the user confirms.
+It refuses tuples that miss or repeat an input, mix streams or generations, break consecutive
+order or exceed the signing bounds. It also refuses any tuple for an input this key doesn't sign.
+One approval binds the request digest ([Signer Protocol v2](../protocol.md#signer-protocol-v2))
+and covers every signed input or none. An exact replay within the live generation still shows the
+confirmation and requires the user's hold. When the user confirms, the core checks the refusal
+rules again. It commits all consumed nonces and all shares in one atomic write, and never returns
+a partial set. The screen shows amounts, full addresses with change marked, and the fee before the
+user confirms.
 
 ## Separation from the wallet
 
@@ -219,10 +225,10 @@ excludes sealed state from backups and uses device-only keychain protection.
 Hardware binding blocks state copies on another phone, while it provides no rollback protection on
 the same phone. Same-phone rollback needs root or a flash rewrite with the phone in hand. A flash
 rewrite needs no key, because verified boot doesn't cover user data.
-[Signer Protocol v2](../protocol.md#signer-protocol-v2) stops nonce reuse after rollback by opening
-a fresh generation at every start, restore and import. Generations protect nonces only and require
-the fork implementation before release. Never restore or copy old state. Restore a share from its
-backup words onto a new signer.
+[Signer Protocol v2](../protocol.md#signer-protocol-v2) will stop nonce reuse after rollback by
+opening a fresh generation at every start, restore and import. Generations protect nonces only and
+require v2 adoption in `signer-core` and the wallet before release. Never restore or copy old
+state. Restore a share from its backup words onto a new signer.
 
 ### Lifetime
 

@@ -19,7 +19,7 @@ test harnesses. The Frostsnap app from the pinned fork still serves the parked l
 - **Ecosystem.** Compatible devices and remote wallet apps can share a wallet across apps.
   OpenFROST signers speak [Signer Protocol v2](../protocol.md#signer-protocol-v2), and phone
   signers use QR exchanges. They need OpenFROST Wallet or another v2 wallet, because the Frostsnap
-  app speaks only v1 and lacks QR exchanges (see [Interop](#interop)).
+  app does not speak v2 or phone QR exchanges (see [Interop](#interop)).
 - **Supply chain.** The wallet keeps third-party code as close to zero as possible, so malicious
   code in a dependency can't reach the wallet. The wallet allows third-party code only in three
   named exceptions (see [Dependencies](#dependencies)).
@@ -293,8 +293,8 @@ NSAccessibility on macOS and then AT-SPI on Linux.
 1. **Restore.** OpenFROST's own signers speak
    [Signer Protocol v2](../protocol.md#signer-protocol-v2), while Frostsnap devices and other v1
    signers keep v1 ([protocol.md](../protocol.md)). Both wallet apps use `frostsnap_core`'s
-   restoration flow for Frostsnap devices and other v1 signers. The Frostsnap app speaks only v1
-   and lacks phone QR exchanges, so wallets with OpenFROST signers can't restore into the Frostsnap
+   restoration flow for Frostsnap devices and other v1 signers. The Frostsnap app does not speak
+   v2 or phone QR exchanges, so wallets with OpenFROST signers can't restore into the Frostsnap
    app. OpenFROST plans no v2 or phone support in the Frostsnap app.
 2. **Card.** The wallet card is a public file with no secrets. It holds the descriptor, threshold,
    signer list, birthday height and optional BIP-329 labels. OpenFROST specifies the card openly
@@ -305,8 +305,9 @@ NSAccessibility on macOS and then AT-SPI on Linux.
   signers. The wallet therefore warns the user to stop using the wallet in the other app when the
   user imports a wallet card. For a v2 signer, the wallet syncs to the signer's live generation
   with `SyncNonceStreams` and drops obsolete generations
-  ([Signer Protocol v2](../protocol.md#signer-protocol-v2)). For a v1 signer, the wallet keeps v1
-  nonce-stream handling.
+  ([Signer Protocol v2](../protocol.md#signer-protocol-v2)). Once the wallet records v2 for a
+  signer id, the wallet refuses any later v1 announcement from that id. For a v1 signer, the
+  wallet keeps v1 nonce-stream handling.
 
 ## Security
 
