@@ -65,7 +65,8 @@ fn text(value: &str) -> Option<&str> {
 /// Lists USB callout devices with a valid pair of USB identifiers, ordered by path.
 ///
 /// Devices can disappear during enumeration. An incomplete entry is skipped.
-/// Unavailable or malformed optional descriptions appear as `None`.
+/// Missing or malformed optional descriptions appear as `None`. Directory read errors
+/// fail the scan so callers cannot mistake a partial list for a complete snapshot.
 pub fn list_ports() -> Result<Vec<PortInfo>, Error> {
     #[cfg(target_os = "linux")]
     let mut ports = linux::list(std::path::Path::new("/sys"))?;

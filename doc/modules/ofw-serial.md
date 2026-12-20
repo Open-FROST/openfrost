@@ -32,8 +32,9 @@ id pair, so `list_signer_ports()` skips that device.
   decimal digits. It follows the `device` link and stops at the first node in the USB subsystem.
   For an interface with `bInterfaceNumber`, only its immediate parent can supply the ids.
   It reads both four-digit hex ids and optional `product` and `serial` text through one open
-  directory. A missing node or a changed tty link skips the entry. The device node uses the
-  same tty name under `/dev`.
+  directory. A missing node or a changed tty link skips the entry. A directory enumeration
+  error or a hard I/O error during inspection fails the whole scan. The device node uses
+  the same tty name under `/dev`.
 - A scan accepts at most 4,096 registry clients or tty directory entries and walks at most 32
   levels per device. A longer listing returns `Error::ScanLimit`. Descriptor strings and macOS
   callout paths must fit 255 UTF-8 bytes and contain no control characters. A sysfs read allows

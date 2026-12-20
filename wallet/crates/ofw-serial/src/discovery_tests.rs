@@ -224,7 +224,9 @@ fn linux_stops_when_the_child_disappears_after_resolution() {
     let root = fs::canonicalize(&sys.0).unwrap();
     let device = fs::canonicalize(root.join("class/tty/ttyACM1/device")).unwrap();
     fs::remove_dir_all(usb).unwrap();
-    assert!(linux::describe(&root, &device, tty).is_none());
+    let error = linux::describe(&root, &device, tty).unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
+    assert!(linux::list(&sys.0).unwrap().is_empty());
 }
 
 #[test]
@@ -242,22 +244,51 @@ fn linux_stops_at_a_direct_usb_device_even_without_an_interface() {
 }
 
 #[test]
-fn linux_scan_skips_vanished_entries_but_preserves_other_errors_and_the_limit() {
-    use std::io::Error as IoError;
+fn linux_scan_discards_partial_results_on_directory_errors() {
     let sys = Tree::new();
     sys.device("ttyUSB0");
     let root = fs::canonicalize(&sys.0).unwrap();
-    let gone = [libc::ENOENT, libc::ENODEV, libc::ENXIO, libc::EIO]
-        .into_iter()
-        .map(|code| Err(IoError::from_raw_os_error(code)));
-    let remaining = fs::read_dir(root.join("class/tty")).unwrap();
-    let ports = linux::scan(&root, gone.chain(remaining)).unwrap();
-    assert_eq!(ports.len(), 1);
-    let denied = std::iter::once(Err(IoError::from_raw_os_error(libc::EACCES)));
-    assert!(matches!(linux::scan(&root, denied), Err(Error::Io(_))));
-    let repeated = std::iter::repeat_with(|| Err(IoError::from_raw_os_error(libc::ENOENT)));
+    for errno in [libc::EIO, libc::ENOENT, libc::EACCES] {
+        let entries = fs::read_dir(root.join("class/tty")).unwrap();
+        let failure = Err(std::io::Error::from_raw_os_error(errno));
+        let result = linux::scan(&root, entries.chain([failure]));
+        assert!(
+            matches!(&result, Err(Error::Io(e)) if e.raw_os_error() == Some(errno)),
+            "{result:?}"
+        );
+    }
+}
+
+#[test]
+fn linux_scan_skips_a_vanished_device_but_reports_a_broken_usb_directory() {
+    let sys = Tree::new();
+    sys.device("ttyUSB0");
+    let bad = sys.device("ttyUSB1");
+    let link = bad.join("subsystem");
+    fs::remove_file(&link).unwrap();
+    assert_eq!(linux::list(&sys.0).unwrap().len(), 1);
+    symlink("subsystem", &link).unwrap();
+    assert!(
+        matches!(linux::list(&sys.0), Err(Error::Io(e)) if e.raw_os_error() == Some(libc::ELOOP))
+    );
+}
+
+#[test]
+fn linux_scan_reports_attribute_io_errors() {
+    let sys = Tree::new();
+    let vendor = sys.device("ttyACM0").join("idVendor");
+    fs::remove_file(&vendor).unwrap();
+    fs::create_dir(vendor).unwrap();
+    assert!(matches!(linux::list(&sys.0), Err(Error::Io(_))));
+}
+
+#[test]
+fn linux_scan_counts_even_non_serial_entries_toward_the_limit() {
+    let sys = Tree::new();
+    let repeated =
+        std::iter::repeat_with(|| fs::read_dir(sys.0.join("bus")).unwrap().next().unwrap());
     assert!(matches!(
-        linux::scan(&root, repeated),
+        linux::scan(&sys.0, repeated),
         Err(Error::ScanLimit)
     ));
 }
