@@ -1,7 +1,7 @@
 mod common;
 
 use common::{coin, pay, rate};
-use ofw_select::bump::{cpfp, BumpError, TxFee, DEFAULT_MIN_RELAY_SAT_PER_KVB};
+use ofw_select::bump::{cpfp, BumpError, Parent, TxFee, DEFAULT_MIN_RELAY_SAT_PER_KVB};
 use ofw_select::{Coin, Error, FeeRate, Script, MAX_MONEY};
 
 fn output(value: u64) -> Coin {
@@ -10,10 +10,13 @@ fn output(value: u64) -> Coin {
     parent
 }
 
-fn parent() -> TxFee {
-    TxFee {
-        fee: 154,
-        weight: 616,
+fn parent() -> Parent {
+    Parent {
+        tx: TxFee {
+            fee: 154,
+            weight: 616,
+        },
+        vbytes: 154,
     }
 }
 
@@ -48,9 +51,12 @@ fn one_sat_below_child_fee_and_dust_is_too_small() {
 #[test]
 fn parent_overpayment_never_waives_the_child_relay_minimum() {
     assert_eq!(DEFAULT_MIN_RELAY_SAT_PER_KVB, 100);
-    let rich = TxFee {
-        fee: 1_000,
-        weight: 616,
+    let rich = Parent {
+        tx: TxFee {
+            fee: 1_000,
+            weight: 616,
+        },
+        vbytes: 154,
     };
     for (minimum, fee) in [(relay(), 12), (rate(1_501), 167)] {
         let got = cpfp(
@@ -69,9 +75,12 @@ fn parent_overpayment_never_waives_the_child_relay_minimum() {
 
 #[test]
 fn top_up_with_confirmed_coins_and_round_each_package_member_separately() {
-    let parent = TxFee {
-        fee: 100,
-        weight: 613,
+    let parent = Parent {
+        tx: TxFee {
+            fee: 100,
+            weight: 613,
+        },
+        vbytes: 154,
     };
     let mut coins = [coin(1, 2_000), coin(2, 1_000), coin(3, 3_000)];
     coins[0].frozen = true;
@@ -100,7 +109,10 @@ fn only_an_unconfirmed_parent_can_use_the_package_calculation() {
         Err(BumpError::ConfirmedParent)
     );
     for weight in [0, 400_001, u64::MAX] {
-        let invalid = TxFee { fee: 1_000, weight };
+        let invalid = Parent {
+            tx: TxFee { fee: 1_000, weight },
+            ..parent()
+        };
         assert_eq!(
             cpfp(invalid, output(2_000), &[], rate(2_000), relay()),
             Err(BumpError::InvalidWeight)
@@ -112,7 +124,10 @@ fn only_an_unconfirmed_parent_can_use_the_package_calculation() {
 fn child_rejects_duplicate_inputs_and_amounts_over_the_money_cap() {
     let invalid = Err(BumpError::Selection(Error::AmountOutOfRange));
     for fee in [MAX_MONEY, MAX_MONEY + 1, u64::MAX] {
-        let over = TxFee { fee, weight: 616 };
+        let over = Parent {
+            tx: TxFee { fee, weight: 616 },
+            ..parent()
+        };
         assert_eq!(cpfp(over, output(706), &[], rate(2_000), relay()), invalid);
     }
     assert_eq!(
@@ -153,10 +168,43 @@ fn additional_coins_must_also_pay_for_their_own_weight() {
 #[test]
 fn child_stops_at_the_standard_weight_limit() {
     let extras: Vec<_> = (1..=2_000).map(|i| coin(i, 580_001)).collect();
-    let big = TxFee {
-        fee: 0,
-        weight: 400_000,
+    let big = Parent {
+        tx: TxFee {
+            fee: 0,
+            weight: 400_000,
+        },
+        vbytes: 100_000,
     };
     let got = cpfp(big, output(500), &extras, rate(10_000_000), relay());
     assert_eq!(got, Err(BumpError::Selection(Error::TooLarge)));
+}
+
+#[test]
+fn parent_sigops_can_increase_the_package_size_and_fee() {
+    let parent = Parent {
+        tx: TxFee {
+            fee: 200,
+            weight: 600,
+        },
+        vbytes: 200,
+    };
+    let got = cpfp(parent, output(1_000), &[], rate(2_000), relay()).unwrap();
+    assert_eq!((got.fee, got.outputs[0].value), (422, 578));
+    assert_eq!((got.rate.fee, got.rate.vbytes), (622, 311));
+    assert_eq!(got.rate.sat_per_kvb, 2_000);
+}
+
+#[test]
+fn parent_vsize_must_cover_its_rounded_weight() {
+    for vbytes in [0, 153] {
+        let parent = Parent {
+            tx: TxFee {
+                fee: 100,
+                weight: 613,
+            },
+            vbytes,
+        };
+        let got = cpfp(parent, output(1_000), &[], rate(2_000), relay());
+        assert_eq!(got, Err(BumpError::InvalidParentSize));
+    }
 }

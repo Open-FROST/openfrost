@@ -1,7 +1,7 @@
 mod common;
 
 use common::{coin, pay, rate};
-use ofw_select::bump::{cpfp, rbf, Bump, BumpError, BumpKind, Original, TxFee};
+use ofw_select::bump::{cpfp, rbf, Bump, BumpError, BumpKind, Original, Parent, TxFee};
 use ofw_select::{transaction_weight, Recipient, MAX_MONEY};
 
 fn check_balance(bump: &Bump) {
@@ -67,9 +67,12 @@ fn warn_on_the_actual_fee_and_exclude_replacement_change() {
 fn report_the_combined_rate_separately_from_the_child_fee() {
     let mut output = coin(0, 400);
     output.confirmed = false;
-    let parent = TxFee {
-        fee: 100,
-        weight: 613,
+    let parent = Parent {
+        tx: TxFee {
+            fee: 100,
+            weight: 613,
+        },
+        vbytes: 154,
     };
     let got = cpfp(parent, output, &[coin(1, 1_000)], rate(2_001), rate(100)).unwrap();
     check_balance(&got);
@@ -84,9 +87,12 @@ fn report_the_combined_rate_separately_from_the_child_fee() {
 
 #[test]
 fn child_warning_uses_the_new_fee_and_the_wallet_return() {
-    let parent = TxFee {
-        fee: 1_000,
-        weight: 616,
+    let parent = Parent {
+        tx: TxFee {
+            fee: 1_000,
+            weight: 616,
+        },
+        vbytes: 154,
     };
     for (value, warn) in [(1_221, false), (1_220, true)] {
         let mut output = coin(0, value);
@@ -103,9 +109,12 @@ fn child_warning_uses_the_new_fee_and_the_wallet_return() {
 fn actual_rates_can_exceed_the_estimate_limit_without_wrapping() {
     let mut output = coin(0, 1_000);
     output.confirmed = false;
-    let parent = TxFee {
-        fee: MAX_MONEY - 1_000,
-        weight: 444,
+    let parent = Parent {
+        tx: TxFee {
+            fee: MAX_MONEY - 1_000,
+            weight: 444,
+        },
+        vbytes: 111,
     };
     let got = cpfp(parent, output, &[], rate(1_000), rate(100)).unwrap();
     check_balance(&got);
@@ -126,7 +135,11 @@ fn callers_can_distinguish_eviction_and_funding_failures() {
     };
     let mut small = coin(0, 500);
     small.confirmed = false;
-    let child = cpfp(payment.tx, small, &[], rate(2_000), rate(100)).unwrap_err();
+    let parent = Parent {
+        tx: payment.tx,
+        vbytes: 111,
+    };
+    let child = cpfp(parent, small, &[], rate(2_000), rate(100)).unwrap_err();
     let bump = |desc: &[TxFee]| rbf(payment, desc, &[], rate(2_000), rate(100)).unwrap_err();
     let missing = bump(&[]);
     let evictions = bump(&[payment.tx; 100]);

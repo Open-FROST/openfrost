@@ -32,14 +32,25 @@ impl TxFee {
         Ok(())
     }
 
-    fn package_vbytes(self, child_weight: u64) -> Result<u64, Error> {
-        self.vbytes()
-            .checked_add(child_weight.div_ceil(WU_PER_BYTE))
-            .ok_or(Error::Overflow)
-    }
-
     fn vbytes(self) -> u64 {
         self.weight.div_ceil(WU_PER_BYTE)
+    }
+}
+
+/// The node may charge more virtual bytes for a parent with many signature operations.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Parent {
+    /// The unconfirmed transaction's fee and signed weight.
+    pub tx: TxFee,
+    /// Use the virtual size reported by the node's mempool entry.
+    pub vbytes: u64,
+}
+
+impl Parent {
+    fn package_vbytes(self, child_weight: u64) -> Result<u64, Error> {
+        self.vbytes
+            .checked_add(child_weight.div_ceil(WU_PER_BYTE))
+            .ok_or(Error::Overflow)
     }
 }
 
@@ -50,6 +61,8 @@ pub enum BumpError {
     Selection(Error),
     /// A supplied transaction has zero weight or exceeds the standard weight limit.
     InvalidWeight,
+    /// The mempool size cannot be smaller than the parent's weight in virtual bytes.
+    InvalidParentSize,
     /// The inputs, fee, weight and implied change cannot describe this payment.
     InvalidOriginal,
     /// The parent output already has a confirmation.
@@ -82,6 +95,7 @@ impl fmt::Display for BumpError {
         match self {
             Self::Selection(error) => error.fmt(f),
             Self::InvalidWeight => f.write_str("The transaction weight is invalid."),
+            Self::InvalidParentSize => f.write_str("The parent virtual size is too small."),
             Self::InvalidOriginal => f.write_str("The original payment details disagree."),
             Self::ConfirmedParent => f.write_str("The parent already has a confirmation."),
             Self::OutputTooSmall { shortfall } => {

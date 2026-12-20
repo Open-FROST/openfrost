@@ -1,7 +1,7 @@
 //! A bump reports the new transaction separately from the package rate.
 
 use super::funding::Funding;
-use super::{BumpError, TxFee};
+use super::{BumpError, Parent, TxFee};
 use crate::weight::VBYTES_PER_KVB;
 use crate::{add_money, Coin, Error, Flags, Output};
 
@@ -34,10 +34,10 @@ pub(super) fn sat_per_kvb(fee: u64, vbytes: u64) -> Result<u64, Error> {
 }
 
 impl EffectiveRate {
-    fn new(tx: TxFee, parent: Option<TxFee>) -> Result<Self, Error> {
+    fn new(tx: TxFee, parent: Option<Parent>) -> Result<Self, Error> {
         let (fee, vbytes) = match parent {
             Some(parent) => (
-                add_money(tx.fee, parent.fee)?,
+                add_money(tx.fee, parent.tx.fee)?,
                 parent.package_vbytes(tx.weight)?,
             ),
             None => (tx.fee, tx.vbytes()),
@@ -79,7 +79,7 @@ impl Funding {
         outputs: Vec<Output>,
         tx: TxFee,
         extra_fee: u64,
-        parent: Option<TxFee>,
+        parent: Option<Parent>,
     ) -> Result<Bump, BumpError> {
         let amount = outputs
             .iter()

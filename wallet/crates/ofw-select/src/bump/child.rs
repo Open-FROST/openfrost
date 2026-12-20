@@ -1,7 +1,7 @@
 //! A child pays the outstanding package fee and returns a single output to the wallet.
 
 use super::funding::Funding;
-use super::{Bump, BumpError, TxFee};
+use super::{Bump, BumpError, Parent, TxFee};
 use crate::selection::Target;
 use crate::weight::WU_PER_BYTE;
 use crate::{add_money, money, Coin, Error, FeeRate, Output, Recipient, Script, P2TR_DUST};
@@ -13,7 +13,7 @@ pub const DEFAULT_MIN_RELAY_SAT_PER_KVB: u64 = 100;
 /// The child pays at least the minimum relay fee even when the parent covers the target.
 /// Supply confirmed coins for a possible shortfall or an empty slice to use only the parent.
 pub fn cpfp(
-    parent: TxFee,
+    parent: Parent,
     output: Coin,
     available: &[Coin],
     target: FeeRate,
@@ -40,25 +40,27 @@ pub fn cpfp(
     }
 }
 
-fn validate_parent(parent: TxFee, output: Coin) -> Result<(), BumpError> {
-    parent.validate()?;
-    add_money(parent.fee, money(output.value)?)?;
+fn validate_parent(parent: Parent, output: Coin) -> Result<(), BumpError> {
+    parent.tx.validate()?;
+    if parent.vbytes < parent.tx.vbytes() {
+        return Err(BumpError::InvalidParentSize);
+    }
+    add_money(parent.tx.fee, money(output.value)?)?;
     if output.confirmed {
         return Err(BumpError::ConfirmedParent);
     }
     Ok(())
 }
 
-fn package_fee(parent: TxFee, child_weight: u64, target: FeeRate) -> Result<u64, Error> {
-    // Each transaction rounds up independently before package accounting.
+fn package_fee(parent: Parent, child_weight: u64, target: FeeRate) -> Result<u64, Error> {
     let vbytes = parent.package_vbytes(child_weight)?;
     let billed_weight = vbytes.checked_mul(WU_PER_BYTE).ok_or(Error::Overflow)?;
     let required = target.fee_for_weight(billed_weight)?;
     // A parent can already pay more than the entire package target.
-    Ok(required.saturating_sub(parent.fee))
+    Ok(required.saturating_sub(parent.tx.fee))
 }
 
-fn payment(funds: Funding, tx: TxFee, parent: TxFee) -> Result<Bump, BumpError> {
+fn payment(funds: Funding, tx: TxFee, parent: Parent) -> Result<Bump, BumpError> {
     let recipient = Recipient {
         script: Script::P2TR,
         value: funds.total.checked_sub(tx.fee).ok_or(Error::Overflow)?,

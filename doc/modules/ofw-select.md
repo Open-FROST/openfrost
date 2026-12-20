@@ -167,12 +167,15 @@ checks the mempool fee-rate diagram. The snapshot cannot predict node acceptance
 
 ### Child pays for parent
 
-`bump::cpfp` takes a parent's fee and weight, one unconfirmed wallet coin from that
-parent, additional coins, a package target rate and a child minimum relay rate.
+`bump::cpfp` takes a `Parent`, one unconfirmed wallet coin from that parent,
+additional coins, a package target rate and a child minimum relay rate.
+Supply the parent's fee, signed weight and mempool entry's virtual size. Signature
+operations can raise this size. A size below the rounded weight in virtual bytes
+returns `BumpError::InvalidParentSize`.
 The child spends the parent coin first. A frozen or confirmed parent coin blocks this
 operation. The caller provides a fresh P2TR address for the single wallet output.
 
-The selector rounds each transaction up to whole virtual bytes before adding the sizes.
+The selector adds the parent's mempool size to the child's rounded virtual size.
 It multiplies that sum by the target rate, rounds the result up and subtracts the parent
 fee. The child pays at least its own minimum relay fee. The
 [Bitcoin Core 30.0 defaults](https://bitcoincore.org/en/releases/30.0/#policy)
