@@ -42,3 +42,24 @@ fn clock_sampling_cost_comes_out_of_the_budget() {
     );
     assert!(end <= Instant::now());
 }
+
+#[test]
+fn expired_subscriptions_share_one_close_budget() {
+    let mut session = Session::default();
+    let c = ChannelSecret::from_bytes(&[1; 16]).channel(Scope::Protocol);
+    let now = Duration::from_secs(1);
+    for id in ["first", "second"] {
+        session.send(Client::Req(id, Filter::new(&c)), now).unwrap();
+    }
+    let clock = || now;
+    let mut batch = expired(&mut session, &clock);
+    let (Timeout::Subscription(..), first) = batch.next().unwrap() else {
+        panic!("expected first subscription")
+    };
+    std::thread::sleep(Duration::from_millis(2));
+    let (Timeout::Subscription(..), second) = batch.next().unwrap() else {
+        panic!("expected second subscription")
+    };
+    assert_eq!(second, first);
+    assert!(batch.next().is_none());
+}

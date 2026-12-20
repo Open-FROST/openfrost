@@ -53,6 +53,7 @@ When the queue is empty it waits up to 25 ms for input.
 A standalone ping or pong also gives the command queue another turn.
 A partial TLS record or WebSocket message has at most two seconds to finish.
 The earliest session deadline bounds each read and write, including automatic CLOSE messages.
+All CLOSE messages from one expiry pass share a two-second budget.
 The driver samples the transport clock first. A slow caller clock can only shorten the budget.
 A timeout during a partial TLS record or WebSocket frame ends the connection.
 The driver tracks TLS record lengths to distinguish incomplete records from quiet waits.

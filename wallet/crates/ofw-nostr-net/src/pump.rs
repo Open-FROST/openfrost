@@ -34,6 +34,20 @@ fn deadline(
     cap.min(anchor + left)
 }
 
+fn expired<'a>(
+    session: &'a mut Session,
+    clock: &'a dyn Fn() -> Duration,
+) -> impl Iterator<Item = (Timeout, Instant)> + 'a {
+    // A slow relay gets one write budget across the whole batch.
+    let mut end = Instant::now() + FRAME_LIMIT;
+    session.tick(clock()).into_iter().map(move |timeout| {
+        if matches!(timeout, Timeout::Subscription(..)) {
+            end = deadline(clock, session, None, end);
+        }
+        (timeout, end)
+    })
+}
+
 struct Pump<'a> {
     connection: Connection,
     session: Session,
@@ -139,17 +153,11 @@ impl Pump<'_> {
     }
 
     fn expire(&mut self) -> Result<(), Error> {
-        for timeout in self.session.tick((self.clock)()) {
+        for (timeout, end) in expired(&mut self.session, self.clock) {
             if self.control.stopped() {
                 break;
             }
             if let Timeout::Subscription(_, close) = &timeout {
-                let end = deadline(
-                    self.clock,
-                    &self.session,
-                    None,
-                    Instant::now() + FRAME_LIMIT,
-                );
                 self.connection.send(close, end)?;
             }
             self.control.emit(Update::Expired(timeout))?;
