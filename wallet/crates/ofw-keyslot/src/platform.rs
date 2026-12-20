@@ -149,6 +149,13 @@ impl fmt::Display for FloorError {
 impl std::error::Error for FloorError {}
 
 /// Supplies phone HMAC operations or a desktop keychain. Unsupported operations fail closed.
+///
+/// Phone adapters must implement every hardware operation, including cleanup.
+///
+/// ```compile_fail,E0046
+/// struct IncompletePhone;
+/// impl ofw_keyslot::Keystore for IncompletePhone {}
+/// ```
 pub trait Keystore {
     /// Returns the caller's desktop factor adapter when configured.
     fn keychain(&mut self) -> Option<&mut dyn crate::Keychain> {
@@ -159,31 +166,39 @@ pub trait Keystore {
     ///
     /// When `alias` already exists, the adapter replaces the key under that alias. This crate
     /// never creates an alias that a live keyring names.
-    fn create(&mut self, _alias: &str, _role: KeyRole) -> Result<(), KeyError> {
-        Err(KeyError::Unavailable)
-    }
+    fn create(&mut self, alias: &str, role: KeyRole) -> Result<(), KeyError>;
 
     /// Computes HMAC-SHA256 of `message` under `alias` directly into `out` (32 bytes).
-    fn answer(&mut self, _alias: &str, _message: &[u8], _out: &mut [u8]) -> Result<(), KeyError> {
-        Err(KeyError::Unavailable)
-    }
+    fn answer(&mut self, alias: &str, message: &[u8], out: &mut [u8]) -> Result<(), KeyError>;
 
     /// Deletes the hardware key named by `alias`, returning `Ok(())` when the alias is absent.
-    fn delete(&mut self, _alias: &str) -> Result<(), KeyError> {
-        Err(KeyError::Unavailable)
-    }
+    fn delete(&mut self, alias: &str) -> Result<(), KeyError>;
 
     /// Lists every alias in the keystore whose name starts with `openfrost.`.
-    fn aliases(&mut self) -> Result<Vec<String>, KeyError> {
-        Err(KeyError::Unavailable)
-    }
+    fn aliases(&mut self) -> Result<Vec<String>, KeyError>;
 }
 
 /// This placeholder [`Keystore`] refuses every phone keystore call on desktop platforms.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct NoKeystore;
 
-impl Keystore for NoKeystore {}
+impl Keystore for NoKeystore {
+    fn create(&mut self, _alias: &str, _role: KeyRole) -> Result<(), KeyError> {
+        Err(KeyError::Unavailable)
+    }
+
+    fn answer(&mut self, _alias: &str, _message: &[u8], _out: &mut [u8]) -> Result<(), KeyError> {
+        Err(KeyError::Unavailable)
+    }
+
+    fn delete(&mut self, _alias: &str) -> Result<(), KeyError> {
+        Err(KeyError::Unavailable)
+    }
+
+    fn aliases(&mut self) -> Result<Vec<String>, KeyError> {
+        Err(KeyError::Unavailable)
+    }
+}
 
 /// This trait manages the store root holding `keyring`, `keyring.tmp` and `state-*` entries.
 ///

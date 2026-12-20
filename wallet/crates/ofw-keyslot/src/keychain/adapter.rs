@@ -1,7 +1,7 @@
 //! The desktop platform adapter. OS calls stay with the caller.
 
 use super::KeychainNames;
-use crate::{FactorEntry, KeyError, Keystore};
+use crate::{FactorEntry, KeyError, KeyRole, Keystore, NoKeystore};
 use ofw_secret::Secret;
 
 /// The caller's desktop factor store. Operations use the unlock service only.
@@ -38,5 +38,21 @@ pub struct DesktopKeystore<'a>(pub &'a mut dyn Keychain);
 impl Keystore for DesktopKeystore<'_> {
     fn keychain(&mut self) -> Option<&mut dyn Keychain> {
         Some(self.0)
+    }
+
+    fn create(&mut self, alias: &str, role: KeyRole) -> Result<(), KeyError> {
+        NoKeystore.create(alias, role)
+    }
+
+    fn answer(&mut self, alias: &str, message: &[u8], out: &mut [u8]) -> Result<(), KeyError> {
+        NoKeystore.answer(alias, message, out)
+    }
+
+    fn delete(&mut self, alias: &str) -> Result<(), KeyError> {
+        NoKeystore.delete(alias)
+    }
+
+    fn aliases(&mut self) -> Result<Vec<String>, KeyError> {
+        NoKeystore.aliases()
     }
 }
