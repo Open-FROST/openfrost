@@ -54,6 +54,8 @@ impl Error {
             Some(libc::ENOENT | libc::ENODEV | libc::ENXIO | libc::EIO | libc::EPIPE) => {
                 Self::Disconnected
             }
+            #[cfg(target_os = "macos")]
+            Some(libc::EPWROFF | libc::EDEVERR) => Self::Disconnected,
             Some(libc::EBUSY) => Self::Busy,
             Some(libc::ENOTTY) => Self::NotTerminal,
             _ => Self::Io(error),

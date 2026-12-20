@@ -115,16 +115,19 @@ fn modem_lines(fd: RawFd) -> Result<(), Error> {
     // SAFETY: fd is live and TIOCMBIS reads one int from the supplied pointer.
     let rc = unsafe { libc::ioctl(fd, libc::TIOCMBIS, &lines as *const libc::c_int) };
     if rc < 0 {
-        let error = io::Error::last_os_error();
-        // Pseudo-terminals and some USB drivers expose no modem control lines.
-        if !matches!(
-            error.raw_os_error(),
-            Some(libc::ENOTTY | libc::ENOTSUP | libc::EINVAL)
-        ) {
-            return Err(Error::port(error));
-        }
+        return modem_error(io::Error::last_os_error());
     }
     Ok(())
+}
+
+fn modem_error(error: io::Error) -> Result<(), Error> {
+    // Pseudo-terminals and some USB drivers expose no modem control lines.
+    match error.raw_os_error() {
+        #[cfg(target_os = "macos")]
+        Some(libc::EOPNOTSUPP) => Ok(()),
+        Some(libc::ENOTTY | libc::ENOTSUP | libc::EINVAL) => Ok(()),
+        _ => Err(Error::port(error)),
+    }
 }
 
 #[cfg(test)]
@@ -166,6 +169,28 @@ mod tests {
             assert!(matches!(
                 Error::port(io::Error::from_raw_os_error(errno)),
                 Error::Disconnected
+            ));
+        }
+    }
+
+    #[test]
+    fn modem_control_tolerates_both_unsupported_codes() {
+        for errno in [libc::ENOTSUP, libc::EOPNOTSUPP] {
+            modem_error(io::Error::from_raw_os_error(errno)).unwrap();
+        }
+        assert!(matches!(
+            modem_error(io::Error::from_raw_os_error(libc::EIO)),
+            Err(Error::Disconnected)
+        ));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn modem_control_reports_power_loss_as_disconnect() {
+        for errno in [libc::EPWROFF, libc::EDEVERR] {
+            assert!(matches!(
+                modem_error(io::Error::from_raw_os_error(errno)),
+                Err(Error::Disconnected)
             ));
         }
     }
