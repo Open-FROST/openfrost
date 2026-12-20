@@ -108,3 +108,37 @@ fn input_overflow_counts_characters_without_guessing_the_encoding() {
         );
     }
 }
+
+#[test]
+fn paint_caps_remove_the_whole_accented_character() {
+    for (name, cap) in [("Outpoint", 160), ("Address", PART_CHARS)] {
+        let mut tx = model("5120aa");
+        let value = format!("{}e\u{0301}z", "a".repeat(cap - 2));
+        let key = if name == "Outpoint" {
+            tx.inputs[0].outpoint = value;
+            "Outpoint"
+        } else {
+            tx.outputs[0].address = Some(value);
+            "Address, part 1 of 2"
+        };
+        let snap = linear(tx, 760.0).a11y_snapshot();
+        let cells = &node(&snap, key).text.as_ref().unwrap().char_bounds;
+        assert!(cells[cap - 3].w > 0.0);
+        assert_eq!(cells[cap - 2].h, 0.0, "{name} shows a bare base");
+        assert_eq!(cells[cap - 1].h, 0.0, "{name} shows an orphan mark");
+    }
+}
+
+#[test]
+fn identifier_parts_preserve_the_accent_with_its_base() {
+    let mut tx = model("5120aa");
+    let prefix = "a".repeat(PART_CHARS - 1);
+    tx.outputs[0].address = Some(format!("{prefix}e\u{0301}x"));
+    let snap = linear(tx, 760.0).a11y_snapshot();
+    let first = node(&snap, "Address, part 1 of 2").text.as_ref().unwrap();
+    let second = node(&snap, "Address, part 2 of 2").text.as_ref().unwrap();
+    assert_eq!(second.value, "e\u{0301}x");
+    assert_eq!(first.value, prefix);
+    assert_eq!(first.char_bounds.len(), PART_CHARS - 1);
+    assert!(first.char_bounds.last().unwrap().w > 0.0);
+}

@@ -763,8 +763,9 @@ chrome widgets.
   ellipsis have empty rectangles. Even an outpoint painted with a 160-character limit can need
   65,536 rectangles (1 MiB) if its first published part fills the text limit.
   An identifier of up to 65,536 characters is one node. A
-  longer one splits into parts of 65,536 characters, such as `Script, part 1 of 2`, so a hex script
-  splits between bytes. An identifier takes at most four parts, 131,072 bytes of script, more than
+  longer one splits into parts of up to 65,536 characters, such as `Script, part 1 of 2`.
+  Paint and part boundaries move back when a cut would separate a mark from its base.
+  A hex script splits between bytes. An identifier takes at most four parts, 131,072 bytes of script, more than
   the 100,000-byte data-carrier outputs Bitcoin Core 30 relays. Past that, its last part says how
   many bytes it leaves out for a script. The mixed input field counts characters because it
   has no encoding tag. An output script can say `Script, part 4 of 4, 3 more bytes not shown`.

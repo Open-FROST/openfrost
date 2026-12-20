@@ -167,7 +167,7 @@ pub(super) fn empty_side_lines(inputs: bool) -> BoxLines {
 }
 
 pub(super) fn input_box_lines(inp: &TxInput) -> BoxLines {
-    let primary = safe_or(identifier_text(&inp.outpoint), "Input");
+    let primary = primary_line(&inp.outpoint, MAX_LABEL_CHARS, "Input");
     let tag = inp
         .label
         .as_deref()
@@ -187,9 +187,9 @@ pub(super) fn output_box_lines(out: &TxOutput) -> BoxLines {
     let primary = out
         .address
         .as_deref()
-        .map(|a| safe_script_or(a, ""))
+        .map(|a| primary_line(a, MAX_SCRIPT_CHARS, ""))
         .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| safe_script_or(&out.script_hex, "Output script"));
+        .unwrap_or_else(|| primary_line(&out.script_hex, MAX_SCRIPT_CHARS, "Output script"));
     let lbl = out
         .label
         .as_deref()
@@ -234,12 +234,35 @@ pub(super) fn identifier_text(raw: &str) -> &str {
     raw.trim_start_matches(crate::access_escape::label_space)
 }
 
-fn safe_script_or(raw: &str, fallback: &str) -> String {
-    let safe = display_safe(identifier_text(raw), MAX_SCRIPT_CHARS);
-    if safe.trim().is_empty() {
-        fallback.to_string()
+fn primary_line(raw: &str, cap: usize, fallback: &str) -> String {
+    let mut safe = display_safe(identifier_text(raw), cap + 1);
+    if safe.is_empty() {
+        return fallback.to_string();
+    }
+    if safe.chars().count() > cap {
+        let end = complete_prefix(&safe, cap - 1).len();
+        safe.truncate(end);
+        safe.push('…');
+    }
+    safe
+}
+
+/// In an already sanitized line, a character that changes when shown alone
+/// needs its preceding base. Keep the pair on the same side of the cut.
+pub(super) fn complete_prefix(safe: &str, max: usize) -> &str {
+    let Some((end, next)) = safe.char_indices().nth(max) else {
+        return safe;
+    };
+    let prefix = &safe[..end];
+    let mut bytes = [0; 4];
+    let single: &str = next.encode_utf8(&mut bytes);
+    if !next.is_ascii() && display_safe(single, 1) != single {
+        prefix
+            .chars()
+            .next_back()
+            .map_or("", |base| &prefix[..end - base.len_utf8()])
     } else {
-        safe
+        prefix
     }
 }
 

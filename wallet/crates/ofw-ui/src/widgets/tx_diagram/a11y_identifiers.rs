@@ -6,7 +6,7 @@
 
 use ofw_font::display_safe;
 
-use super::model::MAX_SCRIPT_CHARS;
+use super::model::{complete_prefix, MAX_SCRIPT_CHARS};
 use super::side_box::SideBox;
 use crate::access::{A11yBuilder, A11yKey, A11yNode, A11yValue, Role, States, TextInfo};
 use crate::geometry::Rect;
@@ -31,16 +31,23 @@ pub(super) struct Identifier<'a> {
 /// `split` cuts `raw` into parts of at most `MAX_SCRIPT_CHARS` characters, each made safe to show,
 /// and counts the characters past the last part.
 fn split(raw: &str) -> (Vec<String>, usize) {
-    let mut chars = raw.chars();
+    // Sanitize across boundaries. Leave room for a lookahead mark and for
+    // display_safe's overflow ellipsis, neither of which can enter the last part.
+    const LOOKAHEAD: usize = 2;
+    let safe = display_safe(raw, MAX_SCRIPT_CHARS * MAX_IDENTIFIER_PARTS + LOOKAHEAD);
+    let mut rest = safe.as_str();
     let mut parts = Vec::new();
-    while parts.len() < MAX_IDENTIFIER_PARTS {
-        let part: String = chars.by_ref().take(MAX_SCRIPT_CHARS).collect();
-        if part.is_empty() {
-            break;
-        }
-        parts.push(display_safe(&part, MAX_SCRIPT_CHARS));
+    while !rest.is_empty() && parts.len() < MAX_IDENTIFIER_PARTS {
+        let part = complete_prefix(rest, MAX_SCRIPT_CHARS);
+        parts.push(part.to_string());
+        rest = &rest[part.len()..];
     }
-    (parts, chars.count())
+    let hidden = if rest.is_empty() {
+        0
+    } else {
+        raw.chars().count() - parts.iter().map(|p| p.chars().count()).sum::<usize>()
+    };
+    (parts, hidden)
 }
 
 /// `emit_identifier` publishes `id` beneath the entry keyed `key`, one read-only text node a part.
@@ -85,7 +92,11 @@ fn part_bounds(
         return (empty, Vec::new());
     };
     let len = text.chars().count();
-    let shown = if len > cap || count > 1 { cap - 1 } else { len };
+    let shown = if len > cap || count > 1 {
+        complete_prefix(text, cap - 1).chars().count()
+    } else {
+        len
+    };
     let cells = item.bounds(line, len, shown);
     (if cells.is_empty() { empty } else { line }, cells)
 }
