@@ -211,3 +211,34 @@ fn backend_folds_spaces_before_the_cap_and_preserves_hidden_breaks() {
         .iter()
         .any(|n| n.value.as_ref() == Some(&value)));
 }
+
+fn shortcut_app(c: char) -> App {
+    let item = MenuEntry::Item {
+        id: 4,
+        title: "Select next wallet entry".into(),
+        key: Some((Key::Char(c), Mods::NONE)),
+        enabled: true,
+    };
+    app(Menu::new("Actions", MenuSpec { items: vec![item] }))
+}
+
+#[test]
+fn shortcut_paint_and_measurement_use_the_safe_character() {
+    let mut actual = shortcut_app('\u{0347}');
+    let mut expected = shortcut_app('◊');
+    assert!(actual.render().pixels() == expected.render().pixels());
+    let snap = actual.a11y_snapshot();
+    assert!(snap
+        .nodes
+        .iter()
+        .any(|n| n.description.as_deref() == Some("Shortcut [U+0347]")));
+}
+
+#[test]
+fn space_character_shortcuts_have_an_explicit_name() {
+    let snap = shortcut_app(' ').a11y_snapshot();
+    assert!(snap
+        .nodes
+        .iter()
+        .any(|n| n.description.as_deref() == Some("Shortcut Space")));
+}

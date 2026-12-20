@@ -100,7 +100,7 @@ fn paint_entry_title(cx: &mut PaintCx, entry: &MenuEntry, rect: Rect, strong: bo
 
 fn paint_shortcut(cx: &mut PaintCx, entry: &MenuEntry, rect: Rect, color: Color) -> f32 {
     let base_right = rect.right() - ROW_PAD_X - SUB_ICON_W;
-    let Some(hint) = entry_shortcut(entry) else {
+    let Some(hint) = painted_shortcut(entry) else {
         return base_right;
     };
     let style = TextStyle::Small;
@@ -122,7 +122,7 @@ pub(super) fn measure_entry_width(cx: &LayoutCx, entry: &MenuEntry) -> Option<f3
         + MARK_W
         + SUB_ICON_W
         + 12.0;
-    if let Some(hint) = entry_shortcut(entry) {
+    if let Some(hint) = painted_shortcut(entry) {
         w += non_neg(cx.measure_line(&hint, TextStyle::Small).w) + SHORTCUT_GAP;
     }
     Some(w)
@@ -160,6 +160,10 @@ pub(super) fn shortcut_is_reachable(key: Key, mods: Mods) -> bool {
     !(key == Key::Tab && !mods.ctrl && !mods.alt && !mods.cmd)
 }
 
+fn painted_shortcut(entry: &MenuEntry) -> Option<String> {
+    entry_shortcut(entry).map(|hint| paint_label(&hint, MAX_TITLE_CHARS))
+}
+
 pub(super) fn entry_shortcut(entry: &MenuEntry) -> Option<String> {
     let (key, mods) = match *entry {
         MenuEntry::Item { key, .. }
@@ -190,11 +194,12 @@ pub(super) fn format_shortcut(key: Key, mods: Mods) -> String {
 
 fn key_label(key: Key) -> String {
     match key {
+        Key::Char(' ') | Key::Space => "Space".to_string(),
+        Key::Char(c) if crate::access_escape::label_space(c) => format!("U+{:04X}", u32::from(c)),
         Key::Char(c) => c.to_ascii_uppercase().to_string(),
         Key::Enter => "Enter".to_string(),
         Key::Escape => "Esc".to_string(),
         Key::Tab => "Tab".to_string(),
-        Key::Space => "Space".to_string(),
         Key::Backspace => "Backspace".to_string(),
         Key::Delete => "Delete".to_string(),
         Key::Left => "Left".to_string(),
