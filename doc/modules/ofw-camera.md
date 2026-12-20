@@ -38,7 +38,7 @@ and [ofw-qr](ofw-qr.md) for QR detection and UR decoding.
 
 Call `scanner.scan(&frames)` on a `Scanner::new()` as frames arrive. Each poll consumes at
 most one frame. The scanner tries distinct codes in reader order and returns the first
-completed reply. It skips invalid parts and repeats of the last result. A single-part UR or
+completed reply. It skips invalid parts and remembered replies. A single-part UR or
 a one-fragment fountain message such as `1-1` can finish immediately. An empty poll or an
 unfinished scan returns `None`. After a result the scanner wipes the remaining codes in that
 frame. A code later in the same frame needs another sighting.
@@ -69,12 +69,18 @@ The send view can read `scanner.state()` and `scanner.progress()`.
 unfinished animations held across frames. It excludes the completed reply. An animation
 stays in that count until it completes, fails reassembly, gets evicted or the caller resets.
 
-The scanner remembers one completed key. It skips every part with that key while other
-streams advance. A different completion replaces the key. For standalone replies it uses
-a fingerprint of the UR type and payload, so a matching `1-1` and static code count as one
-reply. A different sequence length gives an animation a different key.
+The scanner remembers up to four completed keys, enough for all the distinct codes the
+reader can return in a frame (`ofw_qr::scan::MAX_CODES_PER_FRAME`). It skips parts of
+remembered replies and refreshes their place in the list. A new completion at capacity
+displaces the least recently seen key. A displaced reply can finish again. These keys
+hold no payloads and take no decoder slots. Two repeating replies at the front of a
+frame therefore leave the next poll free to reach a third reply once both have finished.
 
-`scanner.reset()` clears all decoders, the completed key and progress. It also discards a
+Standalone replies use a fingerprint of the UR type and payload. A matching `1-1` and
+static code count as one reply. Animations use the stream key, so changing the sequence
+length or fragment length gives a different key.
+
+`scanner.reset()` clears all decoders, completed keys and progress. It also discards a
 pending frame from the last slot if available. A fresh frame can deliver the same reply
 again. Stop polling when the exchange ends. Always check the type, payload and exchange
 before using a result. Stream keys cannot authenticate a reply.

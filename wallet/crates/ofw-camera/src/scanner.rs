@@ -59,7 +59,8 @@ struct Stream {
 pub struct Scanner {
     // Oldest progress first. A repeated sighting cannot postpone eviction.
     streams: Vec<Stream>,
-    completed: Option<Completed>,
+    // Keep only keys, oldest sighting first. These never occupy a decoder slot.
+    completed: Vec<Completed>,
     winner_parts: Option<usize>,
     slot: Weak<Mutex<Slot>>,
 }
@@ -108,19 +109,20 @@ impl Scanner {
         }
     }
 
-    /// Drops every decoder and the completed key. Discards a pending frame in
+    /// Drops every decoder and all completed keys. Discards a pending frame in
     /// the last slot if available. A fresh frame may deliver the same reply.
     pub fn reset(&mut self) {
         if let Some(slot) = self.slot.upgrade() {
             Frames(slot).read(|_, _, _| ());
         }
         self.streams.clear();
-        self.completed = None;
+        self.completed.clear();
         self.winner_parts = None;
     }
 
-    /// Consumes at most one frame, skipping invalid codes and repeats of the
-    /// last completed stream. A new result replaces the remembered key.
+    /// Consumes at most one frame, skipping invalid codes and remembered replies.
+    /// The scanner retains up to [`ofw_qr::scan::MAX_CODES_PER_FRAME`] completed keys.
+    /// A new result displaces the least recently seen key when full.
     /// The caller must check the message type, payload and exchange.
     pub fn scan(&mut self, frames: &Frames) -> Option<UrMessage> {
         self.slot = Arc::downgrade(&frames.0);
@@ -140,20 +142,37 @@ impl Scanner {
             })
     }
 
+    fn is_repeat(&mut self, key: &Completed) -> bool {
+        let Some(index) = self.completed.iter().position(|seen| seen == key) else {
+            return false;
+        };
+        self.completed[index..].rotate_left(1);
+        true
+    }
+
+    fn finish(&mut self, key: Completed, parts_seen: usize) {
+        // One full frame of replies must fit so early codes cannot alternate
+        // as winners and keep the last code from reaching its decoder.
+        if self.completed.len() == scan::MAX_CODES_PER_FRAME {
+            self.completed.remove(0);
+        }
+        self.completed.push(key);
+        self.winner_parts = Some(parts_seen);
+    }
+
     fn standalone(&mut self, mut message: UrMessage) -> Option<UrMessage> {
         let key = Completed::Standalone(message.fingerprint());
-        if self.completed.as_ref() == Some(&key) {
+        if self.is_repeat(&key) {
             wipe(&mut message.payload);
             return None;
         }
-        self.completed = Some(key);
-        self.winner_parts = Some(1);
+        self.finish(key, 1);
         Some(message)
     }
 
     fn fragment(&mut self, part: UrFragment) -> Option<UrMessage> {
         let key = part.key();
-        if self.completed == Some(Completed::Animation(key)) {
+        if self.is_repeat(&Completed::Animation(key)) {
             return None;
         }
         let Some(index) = self.streams.iter().position(|stream| stream.key == key) else {
@@ -164,9 +183,9 @@ impl Scanner {
         let mixed = stream.decoder.mixed_store_len();
         match stream.decoder.receive_fragment(part) {
             Ok(Received::Complete(message)) => {
-                self.winner_parts = Some(stream.parts_seen.saturating_add(1));
-                self.completed = Some(Completed::Animation(key));
+                let parts_seen = stream.parts_seen.saturating_add(1);
                 self.streams.remove(index);
+                self.finish(Completed::Animation(key), parts_seen);
                 return Some(message);
             }
             Ok(Received::Partial(progress)) => self.record(index, progress, mixed),

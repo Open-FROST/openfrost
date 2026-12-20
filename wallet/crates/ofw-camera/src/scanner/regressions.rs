@@ -157,3 +157,60 @@ fn a_part_of_another_width_cannot_capture_the_animation() {
         assert_eq!(scanner.progress().streams, 0);
     }
 }
+
+#[test]
+fn two_repeating_replies_cannot_hide_a_third_completion() {
+    let (a, b, c) = (parts(1, 1), parts(2, 1), parts(3, SHORT));
+    let frame = [&a[0], &b[0], &c[1]];
+    let mut scanner = Scanner::new();
+    for _ in 0..2 {
+        assert!(scanner.receive_frame(&c[..1]).is_none());
+        assert_eq!(scanner.receive_frame(&frame).unwrap().payload, [1]);
+        assert_eq!(scanner.receive_frame(&frame).unwrap().payload, [2]);
+        assert_eq!(scanner.receive_frame(&frame).unwrap().payload, [3; SHORT]);
+        assert!(scanner.receive_frame(&frame).is_none());
+        assert_eq!(scanner.progress().parts_seen, 2);
+        assert_eq!(scanner.progress().streams, 0);
+        scanner.reset();
+    }
+}
+
+#[test]
+fn completed_animations_cannot_reclaim_slots_from_unfinished_scans() {
+    let (a, b) = (parts(1, SHORT), parts(2, SHORT));
+    let mut scanner = Scanner::new();
+    assert!(scanner.receive_frame(&a).is_some());
+    assert!(scanner.receive_frame(&b).is_some());
+    let active: Vec<_> = (0..MAX_STREAMS)
+        .map(|i| parts(3 + i as u8, SHORT))
+        .collect();
+    for stream in &active {
+        assert!(scanner.receive_frame(&stream[..1]).is_none());
+    }
+    let before = scanner.progress();
+    for (left, right) in a.iter().zip(&b) {
+        assert!(scanner.receive_frame(&[left, right]).is_none());
+        assert_eq!(scanner.progress(), before);
+    }
+    for (i, stream) in active.iter().enumerate() {
+        let reply = scanner.receive_frame(&stream[1..]).unwrap();
+        assert_eq!(reply.payload, [3 + i as u8; SHORT]);
+    }
+}
+
+#[test]
+fn one_full_frame_of_replies_stays_suppressed_until_a_key_ages_out() {
+    let frame: Vec<_> = (0..scan::MAX_CODES_PER_FRAME)
+        .map(|i| parts(i as u8, 1).remove(0))
+        .collect();
+    let mut scanner = Scanner::new();
+    for i in 0..frame.len() {
+        assert_eq!(scanner.receive_frame(&frame).unwrap().payload, [i as u8]);
+    }
+    assert!(scanner.receive_frame(&frame).is_none());
+    // Refresh the first key. The next completion should displace the second.
+    assert!(scanner.receive_frame(&frame[..1]).is_none());
+    assert!(scanner.receive_frame(&parts(99, 1)).is_some());
+    assert!(scanner.receive_frame(&frame[..1]).is_none());
+    assert_eq!(scanner.receive_frame(&frame[1..2]).unwrap().payload, [1]);
+}

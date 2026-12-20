@@ -141,7 +141,7 @@ fn completed_parts_are_ignored_while_another_stream_advances() {
 }
 
 #[test]
-fn reset_forgets_all_partial_decoders_and_the_completed_key() {
+fn reset_forgets_all_partial_decoders_and_completed_keys() {
     let mut scanner = Scanner::new();
     let mut a = animation(1, SHORT);
     let mut b = animation(2, SHORT);
