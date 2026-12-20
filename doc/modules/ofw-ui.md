@@ -708,7 +708,8 @@ chrome widgets.
   Input boxes keep outpoints visible alongside separate wallet labels. Output boxes middle-ellipsize
   long addresses or raw scripts and mark inferred change as `Believed change`. `compute_fee`
   enforces order-independent precedence where invalid sums override missing inputs, then returns
-  `TxFee::Unknown` when inputs are empty or missing. One page model in `tx_diagram/pages.rs` drives
+  `TxFee::Unknown` when inputs are empty or missing. Both fee nodes give the painted reason
+  for an invalid fee in the value itself. One page model in `tx_diagram/pages.rs` drives
   paint, the pointer pagers and `Linear details`. A list that fits shows on every page, and each
   entry of a list that pages shows on exactly one page. A side with more than
   `MAX_VISUAL_FLOW_NODES` (32) entries shows 31 a page and a pager box that names its run and the

@@ -131,10 +131,10 @@ pub(super) fn fee_a11y_parts(model: &TxModel) -> (A11yValue, Option<String>) {
                 .and_then(|w| format_fee_rate_tenths(sats, w)),
         ),
         TxFee::Unknown => (A11yValue::unknown_int(), Some("Fee unknown.".to_string())),
-        TxFee::Invalid(reason) => (
-            A11yValue::unknown_int(),
-            Some(format!("Fee invalid. {reason}")),
-        ),
+        fee @ TxFee::Invalid(_) => {
+            let (text, _) = fee_display_parts(fee, model.weight_wu);
+            (A11yValue::Int { value: None, text }, None)
+        }
     }
 }
 
