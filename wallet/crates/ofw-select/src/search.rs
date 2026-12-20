@@ -98,7 +98,10 @@ impl<'a> Search<'a> {
         let excess = total.checked_sub(required).ok_or(Error::Overflow)?;
         let link = self.links.len().checked_sub(1).ok_or(Error::Overflow)?;
         let score = (excess, count, link);
-        if excess <= self.cost && self.best.is_none_or(|best| score < best) {
+        if excess <= self.cost
+            && self.best.is_none_or(|best| score < best)
+            && self.target.change(count, total)?.is_none()
+        {
             self.best = Some(score);
         }
         // A positive-effective input always increases excess unless the CompactSize

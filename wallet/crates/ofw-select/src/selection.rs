@@ -25,6 +25,8 @@ pub struct Selection {
     pub search_steps: usize,
     /// Each input appears exactly once.
     pub coins: Vec<Coin>,
+    /// Satoshis above the target fee because no change was returned.
+    pub extra_fee: u64,
     /// Total satoshis paid to miners.
     pub fee: u64,
     /// Final transaction weight including change when present.
@@ -81,10 +83,9 @@ impl Target {
         if recipients.is_empty() {
             return Err(Error::NoRecipients);
         }
-        Ok(Self {
-            payments: Payments::new(recipients)?,
-            rate,
-        })
+        let payments = Payments::new(recipients)?;
+        crate::dust::check(recipients)?;
+        Ok(Self { payments, rate })
     }
 
     pub(crate) fn quote(&self, count: usize, change: bool) -> Result<(u64, u64), Error> {
@@ -108,23 +109,28 @@ impl Target {
             .ok_or(Error::Overflow)
     }
 
+    pub(crate) fn change(&self, count: usize, total: u64) -> Result<Option<u64>, Error> {
+        let budget = self.fee_budget(count, total)?;
+        let change_fee = self.quote(count, true)?.1;
+        // A failed subtraction here means the extra output itself is unaffordable.
+        Ok(budget
+            .checked_sub(change_fee)
+            .filter(|&amount| amount >= crate::P2TR_DUST))
+    }
+
     pub(crate) fn settle(
         &self,
         coins: &[Coin],
         total: u64,
         method: Method,
     ) -> Result<Selection, Error> {
-        let budget = self.fee_budget(coins.len(), total)?;
-        let (weight, fee) = self.quote(coins.len(), true)?;
-        let (weight, fee, change) = if method != Method::BranchAndBound && budget > fee {
-            (
-                weight,
-                fee,
-                Some(budget.checked_sub(fee).ok_or(Error::Overflow)?),
-            )
-        } else {
-            (self.quote(coins.len(), false)?.0, budget, None)
-        };
+        let change = self.change(coins.len(), total)?;
+        let (weight, minimum) = self.quote(coins.len(), change.is_some())?;
+        let fee = total
+            .checked_sub(self.payments.amount)
+            .and_then(|budget| budget.checked_sub(change.unwrap_or_default()))
+            .ok_or(Error::Overflow)?;
+        let extra_fee = fee.checked_sub(minimum).ok_or(Error::Overflow)?;
         Ok(Selection {
             method,
             search_steps: 0,
@@ -132,6 +138,7 @@ impl Target {
             weight,
             fee,
             change,
+            extra_fee,
         })
     }
 }

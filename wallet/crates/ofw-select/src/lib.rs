@@ -7,8 +7,10 @@
 #![deny(missing_docs)]
 
 mod automatic;
+mod dust;
 mod search;
 pub use automatic::{automatic, Policy};
+pub use dust::{dust_limit, P2TR_DUST};
 pub use search::MAX_BNB_STEPS;
 
 mod selection;
@@ -78,6 +80,13 @@ pub struct Recipient {
 /// Reasons the wallet cannot construct a selection.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
+    /// A recipient falls below the default relay dust limit.
+    Dust {
+        /// Zero-based index in the recipient list.
+        index: usize,
+        /// Minimum value in satoshis for that script.
+        minimum: u64,
+    },
     /// At least one payment is required.
     NoRecipients,
     /// The same outpoint appears more than once in the supplied list.
@@ -100,6 +109,9 @@ pub enum Error {
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Dust { index, minimum } => {
+                write!(f, "recipient {index} needs at least {minimum} satoshis")
+            }
             Self::NoRecipients => f.write_str("no recipients"),
             Self::Duplicate(_) => f.write_str("duplicate outpoint"),
             Self::Frozen(_) => f.write_str("unfreeze the selected frozen coins first"),
