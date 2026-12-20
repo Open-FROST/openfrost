@@ -2,47 +2,65 @@
 
 use crate::{frames::Slot, Frames};
 use ofw_qr::scan::{self, Frame};
-use ofw_qr::ur::{self, Received, UrDecoder, UrMessage};
+use ofw_qr::ur::{self, Received, StreamKey, UrDecoder, UrFragment, UrMessage, UrPart};
 use ofw_secret::wipe;
 use std::sync::{Arc, Mutex, Weak};
 
 const COMPLETE: u8 = 100;
-// Give an animation the same grace period as the decoder gives foreign parts.
-const STALLED_FRAMES: usize = ur::SWITCH_AFTER_PARTS;
+/// Maximum number of unfinished animations a scanner can retain.
+pub const MAX_STREAMS: usize = 4;
 
+#[cfg(test)]
+mod regressions;
+#[cfg(test)]
+mod streams;
 #[cfg(test)]
 mod tests;
 
-/// Current phase of a single reply scan.
+/// Current phase of the scanner.
 #[derive(Debug, Clone, Copy, Default, Eq, PartialEq)]
 pub enum State {
-    /// Waiting for a different reply from the last one delivered.
+    /// Waiting for a valid part.
     #[default]
     Idle,
-    /// The decoder has an unfinished multipart reply.
+    /// One or more animations are in progress.
     Collecting,
-    /// A reply has been delivered. Call [`Scanner::reset`] to accept another.
+    /// A reply was delivered. The next accepted part can start or resume another scan.
     Complete,
 }
 
-/// Progress for the current scan. A standalone takeover starts a fresh count.
+/// Progress of the leading animation or the most recent completion.
 #[derive(Debug, Clone, Copy, Default, Eq, PartialEq)]
 pub struct Progress {
-    /// Accepted UR part reads, including repeats of an active multipart scan.
+    /// Accepted sightings of this stream, including repeated parts.
     pub parts_seen: usize,
     /// Percentage of fragments solved, or 100 at completion.
     pub estimated_percent: u8,
+    /// Unfinished animations held in memory, at most [`MAX_STREAMS`].
+    pub streams: usize,
 }
 
-/// Reads a single reply. Reset before starting the next scan.
+#[derive(PartialEq, Eq)]
+enum Completed {
+    Animation(StreamKey),
+    Standalone([u8; 32]),
+}
+
+struct Stream {
+    key: StreamKey,
+    decoder: UrDecoder,
+    parts_seen: usize,
+    fragments: ur::Progress,
+}
+
+/// Tracks up to [`MAX_STREAMS`] animations. Each poll returns the first completion
+/// in reader order. The other decoders can still finish on later frames.
 #[derive(Default)]
 pub struct Scanner {
-    decoder: UrDecoder,
-    progress: Progress,
-    fragments: Option<ur::Progress>,
-    stalled_frames: usize,
-    state: State,
-    previous: Option<[u8; 32]>,
+    // Oldest progress first. A repeated sighting cannot postpone eviction.
+    streams: Vec<Stream>,
+    completed: Option<Completed>,
+    winner_parts: Option<usize>,
     slot: Weak<Mutex<Slot>>,
 }
 
@@ -54,41 +72,58 @@ impl Scanner {
 
     /// Returns the current phase.
     pub fn state(&self) -> State {
-        self.state
+        if self.winner_parts.is_some() {
+            State::Complete
+        } else if self.streams.is_empty() {
+            State::Idle
+        } else {
+            State::Collecting
+        }
     }
 
-    /// Returns the most recent progress, including after completion.
+    /// Reports the winner until another animation accepts a part. Otherwise,
+    /// the highest solved fraction leads. Most recent progress breaks ties.
     pub fn progress(&self) -> Progress {
-        self.progress
+        let streams = self.streams.len();
+        if let Some(parts_seen) = self.winner_parts {
+            return Progress {
+                streams,
+                parts_seen,
+                estimated_percent: COMPLETE,
+            };
+        }
+        // Compare exact fractions before rounding. Both factors are at most MAX_FRAGMENTS.
+        let leader = self.streams.iter().max_by(|a, b| {
+            let (a, b) = (a.fragments, b.fragments);
+            (a.fragments_known * b.fragments_total).cmp(&(b.fragments_known * a.fragments_total))
+        });
+        let Some(stream) = leader else {
+            return Progress::default();
+        };
+        let solved = stream.fragments.fragments_known * usize::from(COMPLETE);
+        Progress {
+            streams,
+            parts_seen: stream.parts_seen,
+            estimated_percent: (solved / stream.fragments.fragments_total) as u8,
+        }
     }
 
-    /// Clears pending input and progress. Keeps the previous reply's fingerprint
-    /// so a code still in view cannot complete the next exchange.
+    /// Drops every decoder and the completed key. Discards a pending frame in
+    /// the last slot if available. A fresh frame may deliver the same reply.
     pub fn reset(&mut self) {
         if let Some(slot) = self.slot.upgrade() {
             Frames(slot).read(|_, _, _| ());
         }
-        self.clear_progress();
+        self.streams.clear();
+        self.completed = None;
+        self.winner_parts = None;
     }
 
-    fn clear_progress(&mut self) {
-        self.decoder.reset();
-        self.progress = Progress::default();
-        self.fragments = None;
-        self.stalled_frames = 0;
-        self.state = State::Idle;
-    }
-
-    /// Consumes at most one frame. A standalone reply can replace a multipart
-    /// scan after eight frames without progress. New fragments take priority.
-    /// After completion each poll discards a pending frame until reset.
-    /// The caller must check the message type and validate the payload.
+    /// Consumes at most one frame, skipping invalid codes and repeats of the
+    /// last completed stream. A new result replaces the remembered key.
+    /// The caller must check the message type, payload and exchange.
     pub fn scan(&mut self, frames: &Frames) -> Option<UrMessage> {
         self.slot = Arc::downgrade(&frames.0);
-        if self.state == State::Complete {
-            frames.read(|_, _, _| ());
-            return None;
-        }
         let codes = frames.read(|pixels, width, height| {
             let frame = Frame::new(pixels, width, height, width).ok()?;
             Some(Codes(scan::read(&frame)))
@@ -97,85 +132,83 @@ impl Scanner {
     }
 
     fn receive_frame(&mut self, parts: &[impl AsRef<[u8]>]) -> Option<UrMessage> {
-        if self.state == State::Complete {
-            return None;
-        }
-        let mut fallback = Standalone(None);
-        if self.state == State::Collecting {
-            self.stalled_frames = self.stalled_frames.saturating_add(1);
-        }
-        for part in parts {
-            match self.decoder.receive(part.as_ref()) {
-                Ok(Received::Partial(progress)) => self.record(progress),
-                Ok(Received::Complete(message)) if self.decoder.has_active() => {
-                    fallback.consider(message, self.previous);
-                }
-                Ok(Received::Complete(message)) => {
-                    if let Some(reply) = self.finish(message) {
-                        return Some(reply);
-                    }
-                }
-                // Rejected parts preserve the decoder. Failed reassembly resets it.
-                Err(_) if !self.decoder.has_active() => self.clear_progress(),
-                Err(_) => {}
-            }
-        }
-        self.finish_if_stalled(fallback)
+        parts
+            .iter()
+            .find_map(|part| match UrPart::parse(part.as_ref()).ok()? {
+                UrPart::Complete(message) => self.standalone(message),
+                UrPart::Fragment(part) => self.fragment(part),
+            })
     }
 
-    fn finish_if_stalled(&mut self, mut fallback: Standalone) -> Option<UrMessage> {
-        if self.stalled_frames < STALLED_FRAMES {
-            return None;
-        }
-        let reply = fallback.0.take()?;
-        self.clear_progress();
-        self.finish(reply)
-    }
-
-    fn record(&mut self, progress: ur::Progress) {
-        // Repeated parts count as sightings. A rounded percentage can hide a new fragment.
-        if self.fragments != Some(progress) {
-            self.stalled_frames = 0;
-            self.fragments = Some(progress);
-        }
-        self.state = State::Collecting;
-        self.progress.parts_seen = self.progress.parts_seen.saturating_add(1);
-        let solved = progress.fragments_known * usize::from(COMPLETE);
-        self.progress.estimated_percent = (solved / progress.fragments_total) as u8;
-    }
-
-    fn finish(&mut self, mut message: UrMessage) -> Option<UrMessage> {
-        let fingerprint = message.fingerprint();
-        if self.previous == Some(fingerprint) {
+    fn standalone(&mut self, mut message: UrMessage) -> Option<UrMessage> {
+        let key = Completed::Standalone(message.fingerprint());
+        if self.completed.as_ref() == Some(&key) {
             wipe(&mut message.payload);
-            self.clear_progress();
             return None;
         }
-        self.previous = Some(fingerprint);
-        self.state = State::Complete;
-        self.progress.parts_seen = self.progress.parts_seen.saturating_add(1);
-        self.progress.estimated_percent = COMPLETE;
+        self.completed = Some(key);
+        self.winner_parts = Some(1);
         Some(message)
     }
-}
 
-// A later code in this frame can still advance or complete the animation.
-struct Standalone(Option<UrMessage>);
+    fn fragment(&mut self, part: UrFragment) -> Option<UrMessage> {
+        let key = part.key();
+        if self.completed == Some(Completed::Animation(key)) {
+            return None;
+        }
+        let Some(index) = self.streams.iter().position(|stream| stream.key == key) else {
+            self.start(part);
+            return None;
+        };
+        let stream = &mut self.streams[index];
+        let mixed = stream.decoder.mixed_store_len();
+        match stream.decoder.receive_fragment(part) {
+            Ok(Received::Complete(message)) => {
+                self.winner_parts = Some(stream.parts_seen.saturating_add(1));
+                self.completed = Some(Completed::Animation(key));
+                self.streams.remove(index);
+                return Some(message);
+            }
+            Ok(Received::Partial(progress)) => self.record(index, progress, mixed),
+            // A width mismatch leaves the stream intact. Failed reassembly clears only it.
+            Err(_) if !stream.decoder.has_active() => {
+                self.streams.remove(index);
+                self.winner_parts = None;
+            }
+            Err(_) => {}
+        }
+        None
+    }
 
-impl Standalone {
-    fn consider(&mut self, mut message: UrMessage, previous: Option<[u8; 32]>) {
-        if self.0.is_none() && Some(message.fingerprint()) != previous {
-            self.0 = Some(message);
-        } else {
-            wipe(&mut message.payload);
+    fn start(&mut self, part: UrFragment) {
+        // Evict before allocating the next fountain store. A validated animation
+        // needs at least two fragments, so its first part always leaves work.
+        if self.streams.len() == MAX_STREAMS {
+            self.streams.remove(0);
+        }
+        let key = part.key();
+        let mut decoder = UrDecoder::new();
+        if let Ok(Received::Partial(fragments)) = decoder.receive_fragment(part) {
+            self.streams.push(Stream {
+                key,
+                decoder,
+                parts_seen: 1,
+                fragments,
+            });
+            self.winner_parts = None;
         }
     }
-}
 
-impl Drop for Standalone {
-    fn drop(&mut self) {
-        if let Some(message) = &mut self.0 {
-            wipe(&mut message.payload);
+    fn record(&mut self, index: usize, progress: ur::Progress, previous_mixed: usize) {
+        self.winner_parts = None;
+        let stream = &mut self.streams[index];
+        stream.parts_seen = stream.parts_seen.saturating_add(1);
+        // A new mixed equation can help even before any fragment is solved.
+        if progress.fragments_known > stream.fragments.fragments_known
+            || stream.decoder.mixed_store_len() > previous_mixed
+        {
+            stream.fragments = progress;
+            self.streams[index..].rotate_left(1);
         }
     }
 }

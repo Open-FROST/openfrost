@@ -1,7 +1,7 @@
 //! Exercise the public scanner with real QR modules and padded camera rows.
 use ofw_camera::{Frames, Scanner};
 use ofw_qr::qr::{EcLevel, QrCode, QUIET_ZONE};
-use ofw_qr::ur::{UrEncoder, UrType, SWITCH_AFTER_PARTS};
+use ofw_qr::ur::{UrEncoder, UrType};
 use ofw_secret::Secret;
 
 const SCALE: usize = 5;
@@ -81,7 +81,7 @@ fn discard_a_repeat_polled_after_completion_before_the_next_scan() {
 }
 
 #[test]
-fn reset_discards_a_queued_repeat_and_ignores_new_frames_of_the_old_reply() {
+fn reset_discards_the_queued_repeat_and_accepts_a_fresh_frame() {
     let frames = Frames::new().unwrap();
     let mut scanner = Scanner::new();
     let old = UrEncoder::new(UrType::Psbt, b"one", FRAGMENT)
@@ -93,8 +93,8 @@ fn reset_discards_a_queued_repeat_and_ignores_new_frames_of_the_old_reply() {
     scanner.reset();
     assert!(frames.read(|_, _, _| ()).is_none());
     show(&frames, &old);
-    assert!(scanner.scan(&frames).is_none());
-    assert_eq!(scanner.progress().parts_seen, 0);
+    assert_eq!(scanner.scan(&frames).unwrap().payload, b"one");
+    assert_eq!(scanner.progress().parts_seen, 1);
     let new = UrEncoder::new(UrType::Psbt, b"two", FRAGMENT)
         .unwrap()
         .next_part();
@@ -119,13 +119,34 @@ fn a_stale_part_after_reset_cannot_block_a_new_static_reply() {
     let next = UrEncoder::new(UrType::Psbt, b"next", FRAGMENT)
         .unwrap()
         .next_part();
-    for _ in 1..SWITCH_AFTER_PARTS {
-        show(&frames, &next);
-        assert!(scanner.scan(&frames).is_none());
-        assert!(scanner.scan(&frames).is_none());
-    }
+    assert!(scanner.scan(&frames).is_none());
     show(&frames, &next);
     assert_eq!(scanner.scan(&frames).unwrap().payload, b"next");
     assert_eq!(scanner.progress().parts_seen, 1);
     assert_eq!(scanner.progress().estimated_percent, 100);
+}
+
+#[test]
+fn interleaved_animations_finish_in_order_and_reset_allows_a_repeat() {
+    let frames = Frames::new().unwrap();
+    let mut scanner = Scanner::new();
+    let mut a = UrEncoder::new(UrType::Psbt, &[1; FRAGMENT], FRAGMENT).unwrap();
+    let mut b = UrEncoder::new(UrType::Psbt, &[2; FRAGMENT], FRAGMENT).unwrap();
+    let first = a.next_part();
+    show(&frames, &first);
+    assert!(scanner.scan(&frames).is_none());
+    show(&frames, &b.next_part());
+    assert!(scanner.scan(&frames).is_none());
+    show(&frames, &a.next_part());
+    assert_eq!(scanner.scan(&frames).unwrap().payload, [1; FRAGMENT]);
+    show(&frames, &first);
+    assert!(scanner.scan(&frames).is_none());
+    show(&frames, &b.next_part());
+    assert_eq!(scanner.scan(&frames).unwrap().payload, [2; FRAGMENT]);
+    scanner.reset();
+    let mut replay = UrEncoder::new(UrType::Psbt, &[2; FRAGMENT], FRAGMENT).unwrap();
+    show(&frames, &replay.next_part());
+    assert!(scanner.scan(&frames).is_none());
+    show(&frames, &replay.next_part());
+    assert_eq!(scanner.scan(&frames).unwrap().payload, [2; FRAGMENT]);
 }

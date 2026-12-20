@@ -12,7 +12,7 @@ mod frames;
 mod mac;
 mod scanner;
 pub use frames::Frames;
-pub use scanner::{Progress, Scanner, State};
+pub use scanner::{Progress, Scanner, State, MAX_STREAMS};
 #[cfg(target_os = "macos")]
 mod capture;
 #[cfg(target_os = "macos")]

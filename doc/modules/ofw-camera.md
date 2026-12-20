@@ -34,39 +34,49 @@ and [ofw-qr](ofw-qr.md) for QR detection and UR decoding.
    cancellation or timeout. Startup and stop can block. The caller sets its own timeout if
    delivery stalls.
 
-## Scanning one reply
+## Scanning replies
 
 Call `scanner.scan(&frames)` on a `Scanner::new()` as frames arrive. Each poll consumes at
-most one frame. The scanner tries the distinct codes found in that frame in reader order.
-It skips codes that `UrDecoder` rejects. An empty poll or an unfinished scan returns `None`.
+most one frame. The scanner tries distinct codes in reader order and returns the first
+completed reply. It skips invalid parts and repeats of the last result. A single-part UR or
+a one-fragment fountain message such as `1-1` can finish immediately. An empty poll or an
+unfinished scan returns `None`. After a result the scanner wipes the remaining codes in that
+frame. A code later in the same frame needs another sighting.
+
+Each animation has its own `UrDecoder`. The scanner uses `UrPart::parse` to check each part
+before choosing a decoder. The stream key consists of the UR type, sequence length, message
+length and checksum. A part with the wrong fragment width for that key leaves its decoder
+intact. A failed reassembly removes only the affected decoder.
+
+The scanner holds at most four unfinished animations (`MAX_STREAMS`). Before starting a
+fifth it drops the stream that made progress least recently. A solved fragment or an increase
+in stored mixed equations counts as progress. Repeated sightings leave the eviction order
+unchanged. Four other streams can displace a reply between useful parts. Each decoder keeps
+the [ofw-qr limits](ofw-qr.md#ur-codes-srcur) of 1,024 fragments and up to 4,096 mixed
+equations. At most four such stores exist at once. Standalone replies use no decoder slot.
 
 The send view can read `scanner.state()` and `scanner.progress()`.
 
 | State | Behavior |
 | --- | --- |
-| `Idle` | Wait for a valid part. A complete standalone reply can finish the scan here. |
-| `Collecting` | Give multipart progress priority over standalone replies. Allow a standalone reply after eight frames without progress. |
-| `Complete` | Return the typed payload once. Discard later frames until reset. |
+| `Idle` | Wait for a valid part. |
+| `Collecting` | Show the animation with the highest fraction of solved fragments. The most recent progress breaks ties. |
+| `Complete` | Show the winning reply at 100% until another stream accepts a part. Other animations can still finish. |
 
-While collecting, each consumed frame counts once, even a blank frame or a frame with
-several codes. An empty poll does not count. A change in the number of solved or total
-fragments restarts the wait, even if the displayed percentage stays the same. Repeated
-parts leave the wait running. On the eighth stalled frame or later, the first standalone
-reply that differs from the previous reply can finish the scan. This includes a one-fragment
-multipart code such as `1-1`. A new solved fragment or multipart completion in that same
-frame takes priority in either order. A standalone reply that takes over counts as one part.
+`parts_seen` counts accepted sightings of the displayed stream, including repeated parts.
+`estimated_percent` rounds its solved fraction down to a whole percent. `streams` counts
+unfinished animations held across frames. It excludes the completed reply. An animation
+stays in that count until it completes, fails reassembly, gets evicted or the caller resets.
 
-`parts_seen` counts accepted sightings, including repeated multipart parts. The percentage
-uses solved fragments divided by the total and reaches 100 on completion. Invalid parts
-leave an active scan intact. A decoder switch after enough distinct foreign parts can
-lower the estimate. Failed reassembly clears both counters and returns to `Idle`.
+The scanner remembers one completed key. It skips every part with that key while other
+streams advance. A different completion replaces the key. For standalone replies it uses
+a fingerprint of the UR type and payload, so a matching `1-1` and static code count as one
+reply. A different sequence length gives an animation a different key.
 
-`scanner.reset()` clears progress and the decoder, returns to `Idle` and discards a pending
-frame from the last slot if available. The scanner retains a fingerprint of the last
-delivered type and payload. Repeated replies cannot complete the next scan until a different
-reply has completed, even if the same QR stays in view or the fragmentation changes.
-Creating a new scanner starts with no remembered reply. The caller still needs to check
-the UR type, payload and exchange. Duplicate suppression alone cannot validate a reply.
+`scanner.reset()` clears all decoders, the completed key and progress. It also discards a
+pending frame from the last slot if available. A fresh frame can deliver the same reply
+again. Stop polling when the exchange ends. Always check the type, payload and exchange
+before using a result. Stream keys cannot authenticate a reply.
 
 ## Frame lifetime and limits
 
@@ -113,9 +123,10 @@ in-flight use of the borrowed pointer. Failed starts follow the same cleanup pat
 ## Tests
 
 From `wallet/`, run `cargo test --offline --locked -p ofw-camera`. The default tests use
-synthetic inputs. The animation test draws QR symbols from the shared encoder, drops the
-first frame and recovers the payload from later fountain parts. It also checks that a stale
-frame after reset cannot block a new static reply.
+synthetic inputs. The animation tests draw QR symbols with the shared encoder.
+They recover a lost frame from later fountain parts, finish interleaved replies and check
+reset with both queued and fresh frames. Scanner tests cover mixed equations, progress
+ties, bad reassembly, stale fragments, repeat suppression and eviction under a flood of keys.
 
 On macOS the same command builds and runs two native tests. `tests/bridge.m` checks
 separate luma planes, invalid image types, device listing and preset fallback.
