@@ -162,5 +162,23 @@ limit this calculation to 100 evictions, including the original payment. This wa
 compares descendant rates. [Bitcoin Core 31.0](https://bitcoincore.org/en/releases/31.0/#mempool)
 checks the mempool fee-rate diagram. The snapshot cannot predict node acceptance.
 
+### Child pays for parent
+
+`bump::cpfp` takes a parent's fee and weight, one unconfirmed wallet coin from that
+parent, additional coins, a package target rate and a child minimum relay rate.
+The child spends the parent coin first. A frozen or confirmed parent coin blocks this
+operation. The caller provides a fresh P2TR address for the single wallet output.
+
+The selector rounds each transaction up to whole virtual bytes before adding the sizes.
+It multiplies that sum by the target rate, rounds the result up and subtracts the parent
+fee. The child pays at least its own minimum relay fee. The
+[Bitcoin Core 30.0 defaults](https://bitcoincore.org/en/releases/30.0/#policy)
+set this rate to 100 sat/kvB.
+
+The child must leave at least 330 sat for the wallet. If necessary, the selector adds
+confirmed coins in largest-first order and recalculates the fee after each addition.
+Supply an empty list to restrict the child to the parent coin. The calculation covers
+one parent and one child. The caller must check the actual ancestry and package policy.
+
 Run `cargo test --offline --locked -p ofw-select` from `wallet/`. Tests compare small
 searches with exhaustive subset enumeration and exercise the search limit on 40,000 coins.

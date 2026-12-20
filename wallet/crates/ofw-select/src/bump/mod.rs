@@ -1,9 +1,11 @@
-//! The wallet can replace an unconfirmed payment to raise its fee.
+//! The wallet can raise a fee through a replacement or a child transaction.
 //! The caller supplies a consistent wallet snapshot and retains the actual scripts.
 
+mod child;
 mod funding;
 mod replacement;
 
+pub use child::{cpfp, DEFAULT_MIN_RELAY_SAT_PER_KVB};
 pub use replacement::{rbf, Original, DEFAULT_INCREMENTAL_RELAY_SAT_PER_KVB, MAX_EVICTIONS};
 
 use crate::weight::WU_PER_BYTE;
@@ -57,6 +59,13 @@ pub enum BumpError {
     InvalidWeight,
     /// The inputs, fee, weight and implied change cannot describe this payment.
     InvalidOriginal,
+    /// The parent output already has a confirmation.
+    ConfirmedParent,
+    /// The parent output and any eligible additions cannot fund a spendable child.
+    OutputTooSmall {
+        /// The child needs these additional satoshis for its fee and the minimum output.
+        shortfall: u64,
+    },
     /// The replacement would remove too many transactions.
     TooManyEvictions {
         /// This count includes the original payment.
@@ -81,6 +90,10 @@ impl fmt::Display for BumpError {
             Self::Selection(error) => error.fmt(f),
             Self::InvalidWeight => f.write_str("The transaction weight is invalid."),
             Self::InvalidOriginal => f.write_str("The original payment details disagree."),
+            Self::ConfirmedParent => f.write_str("The parent already has a confirmation."),
+            Self::OutputTooSmall { shortfall } => {
+                write!(f, "The child needs {shortfall} more satoshis.")
+            }
             Self::TooManyEvictions { count } => {
                 write!(f, "The replacement would evict {count} transactions.")
             }
