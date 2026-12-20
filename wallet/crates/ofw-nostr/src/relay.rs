@@ -93,18 +93,20 @@ impl Client<'_> {
                 write!(out, r#"["EVENT",{}]"#, json.as_str()).map_err(|_| Error::Message)?;
                 return Ok(out.into());
             }
-            Self::Req(id, f) => ("REQ", id, Some(f)),
-            Self::Close(id) => ("CLOSE", id, None),
-            Self::Count(id, f) => ("COUNT", id, Some(f)),
+            Self::Req(id, f) => ("REQ", id, f),
+            Self::Close(id) => {
+                check_id(id)?;
+                return Ok(close_frame(id));
+            }
+            Self::Count(id, f) => ("COUNT", id, f),
         };
         check_id(id)?;
-        let id = Quoted(id);
-        Ok(match filter {
-            Some(f) => format!(r#"["{verb}",{id},{}]"#, f.json()?),
-            None => format!(r#"["{verb}",{id}]"#),
-        }
-        .into())
+        Ok(format!(r#"["{verb}",{},{}]"#, Quoted(id), filter.json()?).into())
     }
+}
+
+pub(crate) fn close_frame(id: &str) -> Text {
+    format!(r#"["CLOSE",{}]"#, Quoted(id)).into()
 }
 
 /// Refusal prefixes used in history completeness decisions.

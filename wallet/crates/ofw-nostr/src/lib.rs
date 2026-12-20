@@ -35,6 +35,8 @@ pub enum Error {
     Link,
     /// The wire value has an invalid encoding or field.
     Message,
+    /// The request or relay reply conflicts with the current session.
+    Unexpected,
 }
 
 impl fmt::Display for Error {
@@ -66,6 +68,7 @@ pub mod message;
 pub mod nip44;
 pub mod profile;
 pub mod relay;
+pub mod session;
 pub mod wire;
 
 #[cfg(test)]
@@ -88,3 +91,5 @@ mod wipe_tests;
 
 #[cfg(test)]
 mod relay_tests;
+#[cfg(test)]
+mod session_tests;
