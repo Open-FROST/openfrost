@@ -177,7 +177,7 @@ impl Widget for SideRail {
         self.item_height = (non_neg(cx.line_height(TextStyle::Strong)) + ITEM_PAD_Y * 2.0)
             .ceil()
             .max(DEFAULT_TARGET_SIZE);
-        let h = if max_h >= 8_192.0 {
+        let h = if cx.is_dialog_content() {
             let count = self.items.len().max(1) as f32;
             let gaps = self.items.len().saturating_sub(1) as f32 * ITEM_GAP;
             (RAIL_PAD_Y * 2.0 + count * self.item_height + gaps).min(max_h)

@@ -51,7 +51,10 @@ impl DialogSheet {
         let inner_w = (card_w - pad * 2.0).max(0.0);
         self.geom.focus_gutter = gutter;
         let (title_h, desc_h) = self.layout_header_text(cx, inner_w);
-        self.geom.content_size = self.content.layout(cx, Size::new(inner_w, MAX_CONTENT_H));
+        self.geom.content_size = self.content.layout(
+            &mut cx.for_dialog_content(),
+            Size::new(inner_w, MAX_CONTENT_H),
+        );
         let max_card_h = (self.geom.size.h - CARD_MARGIN * 2.0).max(self.geom.size.h.min(120.0));
         self.place_card(title_h, desc_h, card_w, max_card_h, pad);
         self.geom.size

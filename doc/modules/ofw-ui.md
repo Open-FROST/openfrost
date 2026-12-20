@@ -548,7 +548,11 @@ implement the basic controls alongside `widgets/table.rs`.
   range once. `Cmd+A` costs O(rows) once per user action, and a revision change with more than 64
   selected keys costs one model scan. Models hold finite in-memory collections bounded by the
   wallet's parser limits. A `usize::MAX`-row model is supported for scrolling and painting only.
-- **Layout and painting.** `Table` paints a sticky header row with a sort arrow and only the body
+- **Layout and painting.** A table fills its available height even at 8,192 points and above.
+  A dialog sheet uses a separate `LayoutCx` for its scrollable content. Inside that context a
+  table requests its header and one to twelve rows. Side rails and menu layers use the same
+  context to choose their height. A tall window alone never requests dialog sizing.
+  `Table` paints a sticky header row with a sort arrow and only the body
   rows inside the viewport clip. Header titles, cells and status text pass through `display_safe`
   and `ellipsize` inside device-pixel clips, with a 512-character paint cap. Scroll position stays
   exact as a row index plus an `f64` sub-row offset, so million-row tables avoid rounding rows
@@ -966,6 +970,8 @@ chrome widgets.
   window loses focus or when a resize drops its widget. Cursor resets follow `set_focus`, a release
   outside a capturing widget, a hover exit onto a sibling and panic recovery. A reset raised during
   an event wins over the cursor a widget chose in it.
+- `tests/tall_viewport.rs` compares window and dialog sizing and checks a menu anchor in a tall
+  window. It exercises table and rail heights on both sides of 8,192 points and at the boundary.
 - `tests/table.rs`, `tests/table_selection.rs`, `tests/table_revision.rs`, `tests/table_visual.rs`,
   `tests/table_focus.rs`, `tests/table_resize.rs`, `tests/table_resize_bounds.rs` and
   `tests/table_resize_requests.rs` cover 10,000-row virtualization, hostile text isolation,

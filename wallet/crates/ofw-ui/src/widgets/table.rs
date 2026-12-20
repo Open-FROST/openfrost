@@ -37,6 +37,7 @@ use crate::render::PaintCx;
 use crate::theme::{TextStyle, DEFAULT_TARGET_SIZE, MIN_TARGET_SIZE};
 use crate::widget::{EventCx, LayoutCx, Widget};
 
+const MAX_DIALOG_ROWS: usize = 12;
 const DEFAULT_TABLE_NAME: &str = "Table";
 const HEADER_VERTICAL_PAD: f32 = 14.0;
 const ROW_VERTICAL_PAD: f32 = 12.0;
@@ -164,8 +165,8 @@ impl Widget for Table {
             .ceil()
             .max(MIN_TARGET_SIZE);
         let max_h = non_neg(max.h);
-        let h = if max_h >= 8_192.0 {
-            let rows = self.model.rows().clamp(1, 12) as f32;
+        let h = if cx.is_dialog_content() {
+            let rows = self.model.rows().clamp(1, MAX_DIALOG_ROWS) as f32;
             (self.header_height + rows * self.row_height).min(max_h)
         } else {
             max_h
