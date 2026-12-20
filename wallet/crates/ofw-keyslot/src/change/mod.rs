@@ -89,7 +89,7 @@ impl Store {
         let (bytes, parsed, slot_set, mk, state_key) =
             fail_rolling_back(env, None, &mut created, staged)?;
         if let Err(err) = check_create_floor(env, platform, parsed.header().store_id) {
-            created.rollback(env, None)?;
+            created.rollback(env, None, None)?;
             return Err(err);
         }
         commit_bytes(env, &bytes, None, &mut created)?;

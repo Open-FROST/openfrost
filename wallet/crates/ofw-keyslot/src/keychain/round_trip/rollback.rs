@@ -1,0 +1,65 @@
+use super::*;
+use crate::CleanupError;
+
+fn check_rollback(err: ChangeError, items: &Items, issue: CleanupError) {
+    let ChangeError::KeychainRollback {
+        store,
+        slot,
+        salt,
+        issue: actual,
+        cause,
+    } = err
+    else {
+        panic!("missing keychain recovery information: {err}");
+    };
+    assert_eq!(cause, Some(ChangeCause::Keystore(KeyError::Unavailable)));
+    assert_eq!(actual, issue);
+    let names = keychain_names(store, slot, salt);
+    assert_eq!(names, items.deposited.last().unwrap().0);
+    assert_eq!(items.deleted, std::slice::from_ref(&names));
+    assert!(items.values.contains_key(names.account()));
+}
+
+#[test]
+fn failed_creation_reports_the_undeleted_item_without_a_keyring() {
+    let world = FakeWorld::new();
+    let mut rng = ScriptedEntropy::new();
+    let mut items = Items {
+        fail_read: true,
+        fail_delete: true,
+        ..Default::default()
+    };
+    let err = items
+        .run(&world, |e| {
+            Store::create(e, &mut rng, Platform::Desktop, &ONLY)
+        })
+        .unwrap_err();
+    check_rollback(err, &items, CleanupError::Keystore(KeyError::Unavailable));
+    assert!(world.0.borrow().durable_keyring.is_none());
+    assert!(world.0.borrow().states.is_empty());
+}
+
+#[test]
+fn failed_add_reports_a_sticky_item_and_keeps_the_live_factor() {
+    let world = FakeWorld::new();
+    let mut rng = ScriptedEntropy::new();
+    let mut items = Items::default();
+    let mut store = items
+        .run(&world, |e| {
+            Store::create(e, &mut rng, Platform::Desktop, &ONLY)
+        })
+        .unwrap();
+    let old = store.slot_ids()[0];
+    let fresh = items
+        .run(&world, |e| store.reauthenticate(e, old, &Inputs::default()))
+        .unwrap();
+    items.fail_read = true;
+    items.sticky = true;
+    let err = items
+        .run(&world, |e| store.add(e, &mut rng, fresh, &ONLY))
+        .unwrap_err();
+    check_rollback(err, &items, CleanupError::AliasStillPresent);
+    items.fail_read = false;
+    open(&world, &mut items, store.keyring(), &Inputs::default()).unwrap();
+    assert_eq!(items.values.len(), 2);
+}

@@ -10,7 +10,7 @@ use crate::store::{FloorCheckError, Store};
 /// Artifacts created during an in-progress change, deleted on any pre-rename failure.
 #[derive(Default)]
 pub(crate) struct Created {
-    pub(crate) new_keychain: Option<crate::KeychainNames>,
+    pub(crate) new_keychain: Option<(StoreId, crate::SlotId, crate::Salt)>,
     pub(crate) new_factor_aliases: Vec<String>,
     pub(crate) new_binding_alias: Option<String>,
     pub(crate) new_state_dir: Option<String>,
@@ -28,13 +28,25 @@ impl Created {
         &mut self,
         env: &mut Env<'_>,
         owner: Option<&Store>,
+        cause: Option<ChangeCause>,
     ) -> Result<(), ChangeError> {
         verify_owner(env, owner)?;
-        self.delete_all(env);
+        self.delete_files_and_aliases(env);
+        if let Some((store, slot, salt)) = self.new_keychain.take() {
+            crate::keychain_names(store, slot, salt)
+                .delete_verified(env.keystore)
+                .map_err(|issue| ChangeError::KeychainRollback {
+                    store,
+                    slot,
+                    salt,
+                    issue,
+                    cause,
+                })?;
+        }
         Ok(())
     }
 
-    fn delete_all(&mut self, env: &mut Env<'_>) {
+    fn delete_files_and_aliases(&mut self, env: &mut Env<'_>) {
         let mut touched_root = false;
         if self.wrote_temp {
             let _ = env.root.delete_temp();
@@ -50,11 +62,6 @@ impl Created {
         }
         if let Some(alias) = self.new_binding_alias.take() {
             let _ = env.keystore.delete(&alias);
-        }
-        if let Some(names) = self.new_keychain.take() {
-            if let Some(adapter) = env.keystore.keychain() {
-                let _ = adapter.delete(&names);
-            }
         }
         for alias in self.new_factor_aliases.drain(..) {
             let _ = env.keystore.delete(&alias);
@@ -123,12 +130,12 @@ pub(crate) fn commit_bytes(
     verify_disk_keyring(env, previous.as_deref())?;
     created.wrote_temp = true;
     if let Err(err) = env.root.write_temp(bytes) {
-        created.rollback(env, owner)?;
+        created.rollback(env, owner, Some(ChangeCause::Io(err)))?;
         return Err(ChangeError::NotCommitted(ChangeCause::Io(err)));
     }
     if let Err(err) = env.root.replace_keyring() {
         if keyring_unchanged(env, previous.as_deref()) {
-            created.rollback(env, owner)?;
+            created.rollback(env, owner, Some(ChangeCause::Io(err)))?;
             return Err(ChangeError::NotCommitted(ChangeCause::Io(err)));
         }
         return Err(ChangeError::Uncertain(err));

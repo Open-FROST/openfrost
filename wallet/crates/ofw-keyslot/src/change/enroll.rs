@@ -191,7 +191,7 @@ fn deposit_keychain(
                 .deposit(&names, entry, output.secret())
                 .map_err(ChangeCause::Keystore)?;
             // Only a successful insert belongs to this change. Never roll back a collision.
-            created.new_keychain = Some(names);
+            created.new_keychain = Some((store, slot, entry.salt));
         }
     }
     Ok(())

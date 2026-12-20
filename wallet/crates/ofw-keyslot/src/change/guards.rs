@@ -29,7 +29,7 @@ pub(super) fn fail_rolling_back<T>(
         Ok(val) => Ok(val),
         Err(StageError::Abort(err)) => Err(err),
         Err(StageError::Rollback(cause)) => {
-            created.rollback(env, owner)?;
+            created.rollback(env, owner, Some(cause))?;
             Err(ChangeError::NotCommitted(cause))
         }
     }

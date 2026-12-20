@@ -16,6 +16,7 @@ pub(crate) struct Items {
     pub(crate) sticky: bool,
     pub(crate) fail_write: bool,
     pub(crate) fail_read: bool,
+    pub(crate) fail_delete: bool,
 }
 
 impl Items {
@@ -68,6 +69,9 @@ impl Keychain for Items {
 
     fn delete(&mut self, names: &KeychainNames) -> Result<(), KeyError> {
         self.deleted.push(names.clone());
+        if self.fail_delete {
+            return Err(KeyError::Unavailable);
+        }
         if !self.sticky {
             self.values.remove(names.account());
         }
