@@ -101,6 +101,8 @@ These docs are for developers who work on this repository's code.
   for secret input and output.
 - [modules/ofw-core-rpc.md](modules/ofw-core-rpc.md) describes the Bitcoin Core JSON-RPC client,
   wiped cookie auth, fixed-point parsing, and watch-only wallet calls.
+- [modules/ofw-electrum.md](modules/ofw-electrum.md) describes the Electrum client and its
+  TLS deadline tests.
 - [modules/ofw-font.md](modules/ofw-font.md) describes how the wallet reads its font, draws glyphs
   and lays out text, and gives the bundled font's source.
 - [modules/ofw-http.md](modules/ofw-http.md) describes the HTTP client and how it keeps Basic auth
