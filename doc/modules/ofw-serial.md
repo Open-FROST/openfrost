@@ -47,7 +47,8 @@ id pair, so `list_signer_ports()` skips that device.
 `open(path)` takes an absolute terminal path and returns a `Port`. The system opens it
 nonblocking with `O_NOCTTY`, `O_CLOEXEC` and `O_NOFOLLOW`. An advisory lock also protects
 against a second wallet open on terminals that accept `TIOCEXCL` without enforcing it.
-The port retries each setup or release operation up to eight times when the operation reports an interruption.
+The port retries each setup or release operation up to eight times on interruption.
+Each initial open attempt makes one native `open` call so this limit covers opening the device.
 A ninth consecutive interruption ends setup with `Error::Io` or counts as a failed release.
 Exclusive access leaves existing handles open.
 

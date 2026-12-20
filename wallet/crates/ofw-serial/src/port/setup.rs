@@ -1,30 +1,20 @@
+mod device;
 #[cfg(any(target_os = "linux", test))]
 mod linux;
 
 use super::syscall::{check, retry_interrupted};
 use super::Port;
 use crate::Error;
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io;
 use std::mem::MaybeUninit;
 use std::os::fd::{AsRawFd, RawFd};
-use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
 const LINE_SPEED: libc::speed_t = libc::B19200;
 
 pub(super) fn open(path: &Path) -> Result<Port, Error> {
-    let name = path.as_os_str().as_bytes();
-    if name.len() >= libc::PATH_MAX as usize || !path.is_absolute() || name.contains(&0) {
-        return Err(Error::InvalidPath);
-    }
-    let mut options = OpenOptions::new();
-    options
-        .read(true)
-        .write(true)
-        .custom_flags(libc::O_NOCTTY | libc::O_NONBLOCK | libc::O_NOFOLLOW | libc::O_CLOEXEC);
-    let file = retry_interrupted(|| options.open(path).map_err(Error::port))?;
+    let file = device::open(path)?;
     let fd = file.as_raw_fd();
     retry_interrupted(|| check_terminal(fd))?;
     exclusive(&file)?;
