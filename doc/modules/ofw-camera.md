@@ -35,15 +35,25 @@ Call `scanner.scan(&frames)` on a `Scanner::new()` as frames arrive. Each poll c
 most one frame. The scanner tries the distinct codes found in that frame in reader order.
 It skips codes that `UrDecoder` rejects. An empty poll or an unfinished scan returns `None`.
 
-`scanner.progress().parts_seen` counts accepted part sightings since reset, including repeats.
-`estimated_percent` uses solved fragments divided by the total on the last accepted part.
-Repeated sightings leave that estimate unchanged. The decoder can switch to another message
-after enough distinct parts, so the percentage can go down. Completion sets it to 100.
+The send view can read `scanner.state()` and `scanner.progress()`.
 
-The first complete `UrMessage` carries the UR type and payload. The caller checks both against
-the expected operation. Until `scanner.reset()`, later polls discard pending frames. A reset
-clears decoder state and progress. Stop the old capture before a new exchange to keep
-unpolled frames from crossing exchanges.
+| State | Behavior |
+| --- | --- |
+| `Idle` | Wait for a valid part. A complete standalone reply can finish the scan here. |
+| `Collecting` | Keep the multipart decoder active. Ignore standalone replies, including a one-fragment multipart code. Continue trying other codes in the same frame. |
+| `Complete` | Return the typed payload once. Discard later frames until reset. |
+
+`parts_seen` counts accepted sightings, including repeated multipart parts. The percentage
+uses solved fragments divided by the total and reaches 100 on completion. Invalid parts
+leave an active scan intact. A decoder switch after enough distinct foreign parts can
+lower the estimate. Failed reassembly clears both counters and returns to `Idle`.
+
+`scanner.reset()` clears progress and the decoder, returns to `Idle` and discards a pending
+frame from the last slot if available. The scanner retains a fingerprint of the last
+delivered type and payload. Repeated replies cannot complete the next scan until a different
+reply has completed, even if the same QR stays in view or the fragmentation changes.
+Creating a new scanner starts with no remembered reply. The caller still needs to check
+the UR type, payload and exchange. Duplicate suppression alone cannot validate a reply.
 
 ## Frame lifetime and limits
 

@@ -79,3 +79,25 @@ fn discard_a_repeat_polled_after_completion_before_the_next_scan() {
         "stale repeat survived reset"
     );
 }
+
+#[test]
+fn reset_discards_a_queued_repeat_and_ignores_new_frames_of_the_old_reply() {
+    let frames = Frames::new();
+    let mut scanner = Scanner::new();
+    let old = UrEncoder::new(UrType::Psbt, b"one", FRAGMENT)
+        .unwrap()
+        .next_part();
+    show(&frames, &old);
+    assert!(scanner.scan(&frames).is_some());
+    show(&frames, &old);
+    scanner.reset();
+    assert!(frames.read(|_, _, _| ()).is_none());
+    show(&frames, &old);
+    assert!(scanner.scan(&frames).is_none());
+    assert_eq!(scanner.progress().parts_seen, 0);
+    let new = UrEncoder::new(UrType::Psbt, b"two", FRAGMENT)
+        .unwrap()
+        .next_part();
+    show(&frames, &new);
+    assert_eq!(scanner.scan(&frames).unwrap().payload, b"two");
+}

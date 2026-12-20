@@ -223,6 +223,20 @@ pub struct UrMessage {
     pub payload: Vec<u8>,
 }
 
+impl UrMessage {
+    /// Fingerprint for recognizing repeated camera replies independent of fragmentation.
+    /// Covers the lowercase UR type, a zero separator and the unwrapped payload.
+    /// A match is useful for deduplication only. Validate the reply separately.
+    pub fn fingerprint(&self) -> [u8; 32] {
+        use sha2::{Digest, Sha256};
+        let mut hash = Sha256::new();
+        hash.update(self.ur_type.name().as_bytes());
+        hash.update([0]);
+        hash.update(&self.payload);
+        hash.finalize().into()
+    }
+}
+
 impl fmt::Debug for UrMessage {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("UrMessage")

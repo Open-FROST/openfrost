@@ -81,7 +81,11 @@ fountain-coded multipart streams (BCR-2024-001).
   completes immediately and leaves any active scan untouched. Multipart completion, any reassembly
   failure or a call to
   `UrDecoder::reset` clears the decoder for the following scan. Repeating the previous `seqNum`
-  returns current progress without running the part chooser.
+  returns current progress without running the part chooser. `UrDecoder::has_active` tells a
+  scanner whether a multipart message still exists after a standalone completion or an error.
+- **Duplicate replies.** `UrMessage::fingerprint` hashes the lowercase UR type, a zero byte and
+  the decoded payload with SHA-256. A scanner can recognize a repeated reply across different
+  fragment sizes without retaining its payload. The caller still validates the exchange.
 - **Memory and mixed-part store (`fountain_decoder.rs`).** The peeling decoder holds solved
   fragments in a `BTreeMap<usize, Vec<u8>>` and mixed parts in a `BTreeMap<FragmentSet, Vec<u8>>`.
   It caps the mixed store at `4 * seq_len` (at most 4,096 entries) and drops new mixed entries once

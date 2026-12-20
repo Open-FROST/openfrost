@@ -112,6 +112,12 @@ impl UrDecoder {
         Self::default()
     }
 
+    /// True while a multipart message is unfinished, even if no fragments are solved.
+    /// A standalone completion leaves this state intact. A failed reassembly clears it.
+    pub fn has_active(&self) -> bool {
+        self.active.is_some()
+    }
+
     /// Clears any multipart message in progress and any pending switch count.
     pub fn reset(&mut self) {
         self.active = None;
