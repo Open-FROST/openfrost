@@ -11,11 +11,12 @@
 > repository. To update the v1 copy, copy the file again from a newer commit. Then change the
 > commit named in this note.
 
-Sections 1 to 3 and 5 to 9 describe Signer Protocol v1, which defines how a FROST signer talks to
-the Frostsnap app over USB. Frostsnap devices and third-party v1 signers speak v1, so one wallet
-can hold shares from different manufacturers. [Section 4](#signer-protocol-v2) specifies
-OpenFROST's Signer Protocol v2 (`0x4f02`) extension for signer-owned nonce generations over USB,
-offline envelopes and FROST PSBTs.
+Sections 1 to 3, 5 to 7 and 9 describe Signer Protocol v1, apart from the v2 entries marked in
+section 5. Section 8 describes the v1 threat model and notes how v2 addresses nonce rollback.
+Section 4 keeps v1's versioning rules and adds [Signer Protocol v2](#signer-protocol-v2)
+(`0x4f02`). That extension defines signer-owned nonce generations over USB, offline envelopes and
+FROST PSBTs. Frostsnap devices and third-party v1 signers speak v1 over USB, so one wallet can
+hold shares from different manufacturers.
 
 The Rust types that this document names are the authority. Where this document gives bytes, a test
 pins those bytes: `frostsnap_comms/src/signer_protocol.rs` for the frames, and
@@ -395,10 +396,13 @@ OpenFROST Wallet will adopt v2 in a coming release. Nothing in OpenFROST's curre
 wallet enforces v2 today. Frostsnap devices stay on v1, and OpenFROST Wallet will talk v1 to
 Frostsnap devices without change.
 
-This specification requires pinned wire byte vectors for `SyncNonceStreams`, `GenerationNonces`
-(including a refusal and a health-check reply), the request digest and a refused v1 request. Those
-wire byte vectors will land in this document with the adopting release when this repository
-updates its fork pin. Until those vectors land, this v2 specification is not final.
+OpenFROST's Frostsnap fork pins core and comms wire vectors in
+`frostsnap_comms/tests/generation_protocol.rs` (`AnnounceSigner` for `0x4f02`),
+`frostsnap_core/tests/generation_wire.rs` (`SyncNonceStreams` and `GenerationNonces`) and
+`frostsnap_core/tests/generations.rs` (`DeviceSignReq::request_digest`). Offline-envelope vectors
+for health-check replies and refused v1 requests await phase 8b. Published byte vectors will land
+in this document with the adopting release when this repository updates its fork pin. Until those
+vectors land, this v2 specification is not final.
 
 In v2, the signer owns every nonce stream and opens streams in random generations.
 `SignerProtocolVersion::features` sets `nonce_generations` to `true` for v2 and `false` for v1.
@@ -433,13 +437,25 @@ also keeps every v1 message except `OpenNonceStreams` and `NonceResponse`, which
   1. A generation that the request names is not the live generation, or its stream is not a live
      stream.
   2. The request breaks signing bounds. These bounds forbid 0 or over 90 sign items, `u32`
-     overflow on `first + count`, and any offline envelope limit breach. They also forbid a last
-     index (`first + count - 1`) over 120 ahead of the stream's next unused index, and
-     `first + count + 30 >= u32::MAX`.
+     overflow on `first + count`, and envelope limit breaches on offline envelope requests. They
+     also forbid a last index (`first + count - 1`) over 120 ahead of the stream's next unused
+     index, and `first + count + 30 >= u32::MAX`.
   3. A live slot holds the request's `session_id`, and the request names another stream or carries
      a different request digest.
   4. The request is not an exact replay under rule 3, and its starting index sits below its
      stream's next unused index.
+- **Request validation.** A v2 signer MUST also validate each request before prompting and again at
+  confirmation. If any check fails, the signer refuses the request with `GenerationNonces` naming
+  the session in `refused`.
+  - The signer holds the requested key and access structure. `group_sign_req.parties` is non-empty,
+    holds at least `threshold` parties and includes a share on this signer.
+  - `group_sign_req.agg_nonces` holds one aggregate binonce per sign item owned by this key, from 1
+    to 90. Every aggregate binonce has neither 33-byte point half all-zero, and all aggregate
+    binonces in the request are distinct. A v2 wallet enforces these same aggregate-binonce rules
+    before starting a session.
+  - For a Bitcoin transaction, input amounts and output amounts each sum without `u64` overflow.
+    Total inputs stay at or below `MAX_MONEY` (21,000,000 BTC), and total outputs stay at or below
+    total inputs.
 - **Exact replays.** Within the live generation, a request whose `session_id` and request digest
   match a live slot's saved record is an exact replay. An exact replay MUST still show the
   confirmation prompt and require the user's confirmation hold before releasing the saved shares.
@@ -452,15 +468,18 @@ also keeps every v1 message except `OpenNonceStreams` and `NonceResponse`, which
 At every start, restore and import, before answering any request that names or asks for nonces, a
 v2 signer MUST run these steps in order.
 
-1. Draw a random 16-byte `GenerationId`, plus a 16-byte stream id and 32 bytes of seed material
-   for each of the 4 live slots. Each value MUST be its own independent draw from a trusted
-   entropy source, derived from neither `GenerationId`, nor the device secret alone, nor disk
-   state. The device secret still keys the nonce PRF.
-2. Put the 4 new streams in every slot at index `0`, with no saved session.
+1. Draw a random 16-byte `GenerationId`. For each of the 4 slots, draw a 16-byte stream id and 32
+   bytes of seed material. Each value MUST come from an independent entropy draw, never from
+   `GenerationId`, the device secret alone or disk state. The device secret still keys the nonce
+   PRF. Fail closed on any entropy error or id collision. Reject a `GenerationId` that matches the
+   previous live generation or any stored slot's generation. Reject a stream id that matches any
+   loaded slot's stream id or another newly drawn stream id.
+2. Stage the 4 new streams in every slot at index `0`, with no saved session.
 3. Wipe every old seed and every saved signature share, in memory and in the new state.
 4. Drop every queued nonce job.
-5. Commit the new state in one atomic write to disk. For a restore (`Restoration(Consolidate)`),
-   the restored share and the new generation MUST go in that same atomic commit.
+5. Read back all 4 newly staged slots and verify every byte before granting live authority. Commit
+   the new state in one atomic write to disk. For a restore (`Restoration(Consolidate)`), commit
+   the restored share and the new generation in that same atomic write.
 6. Begin answering requests.
 
 Until step 5 succeeds, the signer MUST refuse every request that names or asks for nonces, and
@@ -487,25 +506,27 @@ when every condition below holds.
   writer.
 - **Signing sequence.** A v2 signer executes every signing request (`RequestSign` or PSBT) in
   these steps.
-  1. Parse the request and validate every input, including all PSBT per-input tuples. Check all
-     four refusal rules in order. Write nothing. If any check fails, reply with `GenerationNonces`
-     naming the session in `refused`, and show no confirmation prompt.
-  2. Show the confirmation prompt and wait for the user's confirmation hold. An exact replay goes
-     through this same confirmation and hold, and its digest-bound approval token releases the
-     saved shares without signing. One approval covers every signed input in the request or none.
-  3. When the user confirms, check all four refusal rules again against the current live slots. A
-     restore or another action can rotate the generation or advance a slot while the prompt shows.
-     If any check fails, reply with `GenerationNonces` naming the session in `refused`, and
-     release no share.
-  4. For a new signature, compute all `n` shares in memory on consecutive indexes `i + k` of one
-     live stream, and stage the slot. Staging advances the slot to `i + n`, ratchets its seed,
-     saves `session_id`, the request digest and all `n` shares, and wipes the old seed material.
-     For an exact replay, stage the saved slot unchanged without moving its index or ratcheting
-     its seed.
-  5. Read the staged slot back and take the complete set of `n` shares from that staged state.
-  6. Commit the state in one atomic write. That commit either consumes all `n` nonces and saves
-     all `n` shares, or saves none. Only after the commit returns, return the reply. A reply MUST
-     NOT carry part of the share set.
+  1. Parse the request and run all [Authority](#authority) validation checks, including PSBT
+     per-input tuples. Check all four refusal rules in order and write nothing. If any check fails,
+     reply with `GenerationNonces` naming the session in `refused`, and show no prompt.
+  2. Show the confirmation prompt and wait for the user's hold. An exact replay goes through this
+     same confirmation and hold, and its digest-bound approval token releases the saved shares
+     without signing. One approval covers every signed input in the request or none.
+  3. When the user confirms, re-check the [Authority](#authority) validation rules and all four
+     refusal rules against the live slots. A restore or another action can rotate the generation
+     or advance a slot while the prompt shows. If any check fails, reply with `GenerationNonces`
+     naming the session in `refused`, and release no share.
+  4. For an exact replay, skip slot writes because the consumed indexes, digest and shares are
+     already durable on disk. Take the saved shares from the live slot and return `SignatureShare`
+     with its 30-binonce `replenish_nonces` segment.
+  5. For a new signature, compute all `n` shares on consecutive indexes `i + k` of one live stream.
+     Stage the slot at index `i + n` with the ratcheted seed, `session_id`, digest and all `n`
+     shares. Wipe the old seed material. Read the staged slot back and take all `n` shares from
+     that verified state.
+  6. Commit the new signature's state in one atomic write. That commit either consumes all `n`
+     nonces and saves all `n` shares, or saves none. Return `SignatureShare` with all `n` shares
+     and its 30-binonce `replenish_nonces` segment only after the commit returns. A reply MUST NOT
+     carry part of the share set.
 - **Failed commit.** If the commit fails at any step, the signer MUST wipe the computed shares and
   MUST NOT release any share byte. Before the rename, the old state file stays intact and memory
   rolls back, so the signer refuses the request and stays usable. After the rename, disk state is
@@ -527,7 +548,9 @@ when every condition below holds.
   device. Frostsnap devices stay on v1 because upstream is frozen. An attacker with physical
   access to a Frostsnap device can rewrite its flash, and a lying wallet can then cause a nonce
   reuse.
-- A v2 wallet keeps v1 behaviour unchanged for signers that have only announced v1.
+- A v2 wallet keeps v1 behaviour unchanged for signers that have only announced v1. For a v1
+  signer, the wallet MUST record verified shares even when it drops an incompatible optional
+  `replenish_nonces` top-up.
 - **No downgrade.** A v2 wallet MUST store each `DeviceId`'s protocol history persistently and
   check that history before sending `AnnounceAck` or registering a signer. After recording v2
   (`0x4f02`) for a `DeviceId`, the wallet MUST NOT acknowledge or register a later v1
@@ -571,11 +594,13 @@ pub struct GenerationNonces {
 
 `GenerationNonces` always describes the whole live generation, carrying exactly 4 segments, one
 per live stream in slot order. `GenerationNonces` answers `SyncNonceStreams`, fills the offline
-hello, accompanies every refusal and closes a health check. Nonces that follow a signature stay in
-`SignatureShare.replenish_nonces` as one segment on the live stream that the session used.
+hello, accompanies every refusal and closes a health check. Every v2 `SignatureShare` MUST carry
+`replenish_nonces: Some(segment)` with 30 binonces on the used stream after the consumed indexes.
 `RequestSign` keeps its v1 layout and names its generation through its stream id, because each
-generation draws fresh random 16-byte stream ids. Pinned wire byte vectors for these messages and
-the request digest will land with the adopting release.
+generation draws fresh random 16-byte stream ids. OpenFROST's fork pins wire tests for these types
+in `frostsnap_comms/tests/generation_protocol.rs`, `frostsnap_core/tests/generation_wire.rs` and
+`frostsnap_core/tests/generations.rs`. Published byte vectors will land here with the adopting
+release.
 
 #### Signer
 
@@ -593,17 +618,20 @@ A signer MUST NOT claim v2 unless the signer obeys every rule in this list.
   finishes. Rebuild any segment moved by a concurrent signature so every live stream appears. Give
   an empty segment to any stream whose next unused index plus its window reaches or exceeds
   `u32::MAX` (the next start opens a new generation).
-- **Refusals.** Apply the four refusal rules in [Authority](#authority) in order to every
-  `RequestSign` and every PSBT, both before prompting and again when the user confirms. Answer a
-  refusal with `GenerationNonces` naming the session in `refused`, and show no confirmation prompt
-  for a request refused on arrival.
+- **Refusals.** Apply the [Authority](#authority) validation checks and all four refusal rules in
+  order to every `RequestSign` and every PSBT. Run these checks both before prompting and again at
+  confirmation. Answer any refusal with `GenerationNonces` naming the session in `refused`, and
+  show no prompt for a request refused on arrival.
 - **Durable commits.** Commit the updated nonce state to disk before any byte of a signature share
   leaves, and wipe shares on any commit failure (see [Durability](#durability)).
 - **Saved digests.** Save the request digest with the shares, and bind the user's approval token
   to that digest. Answer an exact replay within the live generation from those saved shares only
   after the user confirms with the hold.
-- **Signature top-ups.** Keep `SignatureShare.replenish_nonces` as one segment on the same live
-  stream that the session used, starting after the consumed indexes.
+- **Signature top-ups.** Ignore `DeviceSignReq.nonces.remaining`. Set
+  `SignatureShare.replenish_nonces` to `Some(segment)` on every v2 `SignatureShare`, including
+  exact replays and wide-window spends. The segment MUST name the session's `stream_id`, start at
+  `first_index + sign_item_count` and hold 30 binonces. Rule 2 guarantees those 30 binonces fit
+  below `u32::MAX`.
 - **No bundled signing.** Refuse any offline envelope that bundles `SyncNonceStreams` with
   `RequestSign`.
 
@@ -618,55 +646,85 @@ A wallet that speaks v2 follows these rules for every v2 signer.
 - **Pending sessions.** A session stays pending from the moment its request goes to the signer
   until its reply arrives or the wallet abandons the session.
 - **Settle before sync.** Before syncing a signer, the wallet settles every session pending on
-  that signer by applying the reply or abandoning the session. `GenerationNonces` carries no sync
-  request id, so the wallet tracks its outstanding sync exchange per signer. It matches offline
-  replies by envelope `in_reply_to`, and keeps at most one unlabelled sync open on a streaming
-  link.
-- **Snapshot validation.** Before changing its nonce cache on a `GenerationNonces`, the wallet
-  validates the reply's structure and membership. The reply must carry 4 segments with distinct
-  stream ids, and match the 4 stored stream ids on a same-generation reply. Each segment must hold
-  30 binonces, the requested wide count, or 0 when the segment window reaches or exceeds `u32::MAX`.
-  Hellos and sync replies must set `refused: None`.
+  that signer by applying the reply or abandoning the session. The wallet keeps at most one live
+  sync exchange open per signer across any link. It MUST reject any unsolicited `GenerationNonces`
+  (`refused: None`) arriving with no open sync exchange. `GenerationNonces` carries no sync request
+  id. When a streaming-link sync cancels, fails or times out, a delayed unlabelled reply can still
+  arrive. Before sending another sync on that channel, the wallet MUST drain and discard that
+  reply or reset the channel. For offline exchanges, the wallet matches replies by envelope
+  `in_reply_to`. The wallet MUST persist each offline exchange's original signer, request and
+  request order across restarts. On import, the wallet MUST apply that saved exchange record
+  instead of assigning a new order.
+- **Snapshot validation.** The wallet MUST validate every `GenerationNonces` reply on hellos,
+  syncs and refusals first. Validation runs before issuing a live-hello order, checking reply
+  order, changing the cache or abandoning a refused session. Each reply MUST hold 4 segments with
+  distinct stream ids. A same-generation reply MUST match the 4 stored stream ids. Every segment
+  MUST hold 30 binonces, or 0 when `index + 30 >= u32::MAX`. One exception applies only to a
+  wide-window sync reply that stays in the requested generation. In that reply, the single
+  requested stream MUST appear among the 4 segments. That one stream MAY hold the requested wide
+  count, or 0 when `index + count >= u32::MAX`. That stream MAY also hold an ordinary 30-binonce
+  window. Hellos and sync replies MUST set `refused: None`.
 - **Generation switch.** When a valid `GenerationNonces` snapshot counts (see reply order below)
   for a new generation, the wallet MUST drop every stream for that signer. It stores the reply's
   segments and abandons every unfinished session that reserved nonces from the dropped generation.
 - **Same-generation sync.** On a valid `GenerationNonces` snapshot that counts for the generation
   it holds, the wallet replaces its view of every stream with no pending session. Any stream with
-  a pending session keeps its view until that session settles.
-- **Replenishment and shares.** On a verified `SignatureShare` for an active session in the
-  current generation, the wallet settles that session. If `SignatureShare.replenish_nonces` is
-  present, the wallet checks its stream and starting index (`first_index + sign_item_count`)
-  before replacing that stream's view. The snapshot reply-order cutoff below does not block a
-  verified share or its replenishment, and applying that share moves the cutoff only forward.
+  a pending session keeps its view until that session settles. Before installing the snapshot, the
+  wallet MUST abandon any displaced unsent signing session on a replaced stream. A replacement
+  displaces an unsent session if it changes `first_index`, holds too few binonces or alters any
+  reserved binonce. Before first sending `RequestSign`, the wallet MUST verify that the reserved
+  stream still starts at `first_index` with enough usable nonces.
+- **Replenishment and shares.** On a verified v2 `SignatureShare` for an active session, the
+  wallet MUST validate `replenish_nonces` before recording any share. The wallet MUST reject the
+  entire reply if `replenish_nonces` is `None` or names another stream. It MUST also reject a
+  starting index other than `first_index + sign_item_count`, or a segment failing the 30-binonce
+  window check. Once share verification and replenishment checks pass, the wallet records the
+  shares and replaces that stream's view. On a duplicate `SignatureShare` for an active or
+  finished session, the wallet verifies every share against the recorded shares. It also validates
+  that same original 30-binonce replenishment window and rejects any malformed duplicate. A valid
+  duplicate does not overwrite a stream view that a newer session already advanced. The snapshot
+  reply-order cutoff below never blocks a verified share or its replenishment, and applying that
+  share moves the cutoff only forward. By contrast, for a v1 signer, the wallet records verified
+  shares even when it drops an incompatible optional top-up.
 - **Abandoned indexes.** Handing an index to a new session after a sync stays safe, even when an
   abandoned request named the same index. The signer signs each index at most once and refuses the
   second request.
-- **Wide windows.** When one signer must sign more than 30 inputs in one request, the wallet first
-  syncs with a `wide` window on one stream. If the signer's generation changed before that sync,
-  the signer returns ordinary 30-binonce segments. The wallet then installs the new generation and
-  checks whether one unreserved stream holds enough usable nonces. If not, the wallet syncs again
-  with a `wide` window on the new generation. One request signs at most 90 inputs per signer, and
-  the wallet reports a larger spend before building the transaction.
-- **Session isolation.** The wallet MUST NOT combine shares from two sessions. The wallet abandons
-  a refused session unless that signer already settled that session with a verified share. A new
-  session gets a new session id.
+- **Wide windows.** A wallet caps usable cached nonces on each stream at 121 and at
+  `(u32::MAX - 31).saturating_sub(index)`, so it never reserves a request that rule 2 refuses.
+  When one signer must sign 31 to 90 inputs in one request, the wallet first syncs with a `wide`
+  window on one unreserved stream. A structurally valid reply still installs its snapshot when it
+  counts, even when the wide sync itself fails. A wide sync succeeds only when the reply keeps the
+  requested generation and the requested stream has no pending session. That stream's returned
+  segment must also hold at least the requested count of usable nonces. Otherwise, the wallet runs
+  another sync, including retrying a `wide` window on a newly learned generation after a rotation.
+  One request signs at most 90 inputs per signer, and the wallet reports a larger spend before
+  building the transaction.
+- **Session isolation.** The wallet MUST NOT combine shares from two sessions. Every
+  `GenerationNonces` with `refused: Some(session)` MUST match a session actually sent to that
+  signer. If the wallet never sent `session` to that signer and holds no settled share, it MUST
+  reject the reply. A rejected refusal changes no cache state and abandons no unsent session.
+  After validation, the wallet abandons a refused sent session unless that signer already settled
+  that session with a verified share. A new session gets a new session id.
 - **Share verification.** The wallet verifies every signature share against the binonce that it
   reserved for that signer in that session, and drops any failing share. A second share for one
   session made on another stream therefore never joins a signature.
-- **Reply order.** Offline replies can arrive out of order. A `GenerationNonces` snapshot counts
-  only when the wallet has not yet applied a reply from an equal or later request order for the
-  same signer. Duplicate deliveries at an already applied order do not overwrite cache state. If a
-  late `GenerationNonces` refusal's snapshot no longer counts, the wallet still abandons an
-  outstanding `refused` session sent to that signer. A late refusal never revokes an already
-  settled verified share.
+- **Reply order.** Offline replies can arrive out of order. A `GenerationNonces` refusal takes its
+  reply order from the send record of `refused` to that signer. A `GenerationNonces` snapshot
+  counts only when the wallet has applied no reply from an equal or later order for that signer.
+  Duplicate deliveries at an already applied order do not overwrite cache state. After full
+  snapshot validation, if a late refusal's snapshot no longer counts, the wallet still abandons an
+  outstanding refused session sent to that signer. A late refusal never revokes an already settled
+  verified share.
 - **Exact resends.** An exact resend of a sign request is the same request and gets no place of
   its own in the reply order. The wallet judges every reply to a resend, share or refusal, at the
   first send's order. A reply to a resend therefore never overrules a reply to an intervening
   request. A signer that changes generation between the first send and the resend can teach the
   wallet its new generation one request late.
-- **Offline hellos.** A hello scanned live as a QR code counts as a reply at scan time, because
-  the signer draws that hello from its live generation. A hello read from a file can be old, so
-  that hello counts only when the wallet holds no generation for that signer.
+- **Offline hellos.** After validation, a hello scanned live as a QR code issues a new request
+  order and counts at scan time. The signer draws a live hello from its live generation. A hello
+  read from a file can be old, so that hello counts only when the wallet holds no generation for
+  that signer. An accepted file hello installs at the current applied cutoff without issuing a
+  request order. An already dispatched sync reply therefore still overrides that file hello.
 - **Duplicate-copy warning.** The wallet keeps the ids of the last 16 generations that each signer
   used. When a reply that counts names a replaced generation, the wallet still accepts that
   generation and warns: "Two copies of this signer may be in use. Keep one and erase the other."
@@ -677,12 +735,12 @@ A wallet that speaks v2 follows these rules for every v2 signer.
 - **Offline envelope.** Envelope version 1 carries v2 bodies through its `protocol` field. After a
   signer commits a generation, its hello carries `GenerationNonces` after `SetName` or `NeedName`.
   The signer can show its hello at any time, not only at pairing. Keygen exchange 4 bundles
-  `SyncNonceStreams` in place of `OpenNonceStreams`, and its reply carries `GenerationNonces`. Some
-  signers commit a reply-ready mark after backup confirmation or an explicit skip. On those
-  signers, exchange 4's reply follows that mark and never waits for the confirmation itself. A
-  restart before the first-address check rebuilds that reply with the generation then live. Restore
-  exchange 3 bundles `SyncNonceStreams` after `Consolidate`. Nonce top-ups send `SyncNonceStreams`
-  and receive `GenerationNonces`. A health check reply carries `GenerationNonces` and counts as
+  `SyncNonceStreams` in place of `OpenNonceStreams`, and its reply carries `GenerationNonces`. On
+  OpenFROST's phone signer, backup confirmation or an explicit skip commits a reply-ready mark.
+  Exchange 4's reply follows that committed mark and never waits for the confirmation prompt. A
+  restart before the first-address check rebuilds that reply from the current live generation.
+  Restore exchange 3 bundles `SyncNonceStreams` after `Consolidate`. Nonce top-ups send
+  `SyncNonceStreams` and receive `GenerationNonces`. A health check reply carries `GenerationNonces` and counts as
   the reply to that check's request under the reply-order rule above, never as a live hello. For
   v2, the wallet and replay rules above replace v1's cross-restart replay and stream-recreation
   rules. Offline request targeting uses the two version-refusal texts in
@@ -696,10 +754,10 @@ A wallet that speaks v2 follows these rules for every v2 signer.
   MUST refuse tuples that break consecutive `first + k` sign-item order or exceed
   [Authority](#authority) bounds (at most 90 inputs per signer). One approval covers all `n`
   inputs or none, and the signer commits and returns all `n` shares in one atomic commit, never a
-  partial set. The reply PSBT carries, in proprietary fields, the replenished segment after a
-  signature, or a full `GenerationNonces` with `refused` set and no partial signature. After a
-  restart, a signature takes one extra scan with a hello, or one extra exchange when the user
-  skips the hello.
+  partial set. In proprietary fields, the reply PSBT carries the mandatory 30-binonce
+  replenishment segment after signing. On refusal, the reply carries a full `GenerationNonces`
+  with `refused` set and no partial signature. After a restart, a signature takes one extra scan
+  with a hello, or one extra exchange when the user skips the hello.
 - **Nostr coordination.** The [Nostr Coordination Protocol](protocol/nostr-coordination.md) wire
   format does not change. Each wallet offers binonces from its own signers and keeps the mapping
   to `(generation, stream, index)` locally. A wallet MUST NOT offer, or offer again, binonces from
@@ -786,7 +844,7 @@ A v2 signer refuses `OpenNonceStreams` with `GenerationNonces`, and a v2 wallet 
 | Message                   | Direction    | Purpose                                                                               | Rust type                                               |
 | ------------------------- | ------------ | ------------------------------------------------------------------------------------- | ------------------------------------------------------- |
 | `Signing(RequestSign)`    | app → signer | The app asks the signer to sign a task. The signer shows the user what it is signing. | `core::message::RequestSign`                            |
-| `Signing(SignatureShare)` | signer → app | The signer sends its signature shares after the user confirms, and maybe new nonces.  | `core::message::signing::DeviceSigning::SignatureShare` |
+| `Signing(SignatureShare)` | signer → app | The signer sends its signature shares after the user confirms, with optional new nonces in v1 or a mandatory 30-binonce segment in v2. | `core::message::signing::DeviceSigning::SignatureShare` |
 
 ### Address verification
 
