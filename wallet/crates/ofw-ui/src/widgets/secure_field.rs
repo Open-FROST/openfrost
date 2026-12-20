@@ -49,6 +49,7 @@ const PAD_Y: f32 = 6.0;
 pub struct SecureTextField {
     id: NodeId,
     name: String,
+    live_name: String,
     placeholder: String,
     buf: SecureBuffer,
     allow_paste: bool,
@@ -73,6 +74,7 @@ impl SecureTextField {
         SecureTextField {
             id: NodeId::next(),
             name: FALLBACK_NAME.to_string(),
+            live_name: FALLBACK_NAME.to_string(),
             placeholder: String::new(),
             buf: SecureBuffer::new(capacity),
             allow_paste: false,
@@ -99,7 +101,12 @@ impl SecureTextField {
 
     /// `with_name` sets the sanitized accessible name, using `"Password"` when blank.
     pub fn with_name(mut self, name: impl Into<String>) -> SecureTextField {
-        self.name = crate::access_escape::a11y_label(&name.into(), FALLBACK_NAME);
+        let raw = name.into();
+        self.name = crate::access_escape::a11y_label(&raw, FALLBACK_NAME);
+        self.live_name = crate::sanitize_live_arg(&raw);
+        if self.live_name.trim().is_empty() {
+            self.live_name = FALLBACK_NAME.to_string();
+        }
         self
     }
 

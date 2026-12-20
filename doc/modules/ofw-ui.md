@@ -522,7 +522,8 @@ implement the basic controls alongside `widgets/table.rs`.
   mode draws one uncached glyph outline at a time through `PaintCx::draw_glyph` without `draw_text`.
   Its accessibility node sets `Role::SecureTextField`, omits `value` and `text` and reports only the
   character count in `description`. The node exposes the `read_back` custom action for polite count
-  announcements.
+  announcements. Speech escapes the original field name within 80 scalars. Only the count
+  comes from the secure buffer.
 
 `widgets/table.rs` and its private submodules (`model.rs`, `width.rs`, `selection.rs`,
 `selection_range.rs`, `selection_scan.rs`, `scroll.rs`, `paint.rs`, `paint_marks.rs`, `input.rs`,
