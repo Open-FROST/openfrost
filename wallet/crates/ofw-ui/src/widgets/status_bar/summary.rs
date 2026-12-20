@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use ofw_font::display_safe;
+use crate::access_escape::paint_label;
 
 use super::{BackendStatus, SignerStatusDot, StatusBar, MAX_TEXT_CHARS};
 use crate::access::{A11yKey, A11yValue, NodeId};
@@ -33,7 +33,7 @@ impl StatusBar {
     /// that follows it, such as `connected, block 890,000`. The painter keeps the state's first
     /// word beside the name, so the name gives way first when room runs out.
     pub(super) fn backend_parts(&self) -> (String, String) {
-        self.format_backend(|s| display_safe(s, MAX_TEXT_CHARS))
+        self.format_backend(|s| paint_label(s, MAX_TEXT_CHARS))
     }
 
     fn format_backend(&self, render: impl Fn(&str) -> String) -> (String, String) {

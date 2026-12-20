@@ -224,6 +224,10 @@ the cap, also when the prefix leaves no room for the notice: the prefix is cut t
 shorter than the notice cuts without one. The trusted prefix holds no `[`, which a debug assertion
 checks, because the label could close it into a token the name never held.
 
+Paint and speech test blank labels before truncation. A run of spaces of any length takes
+the empty fallback. Controls and line separators still have a visible replacement. A blank
+table status leaves the data rows available.
+
 Built-in widget names, field hints, status and recovery text, labels, dialog descriptions,
 menu shortcuts and table cells use this rule. Names, backend fields, wallet labels, sighash
 types and warnings each get up to 160 scalars. Live warning details get 80. A column width

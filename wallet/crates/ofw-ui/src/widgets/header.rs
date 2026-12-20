@@ -3,7 +3,7 @@
 
 mod paint;
 
-use ofw_font::display_safe;
+use crate::access_escape::paint_label;
 
 use crate::access::{
     A11yAction, A11yBuilder, A11yKey, A11yNode, A11yResult, A11yValue, NodeId, Role,
@@ -282,7 +282,7 @@ impl Widget for Header {
 }
 
 fn sanitize_wallet(raw: &str) -> String {
-    let safe = display_safe(raw, MAX_NAME_CHARS);
+    let safe = paint_label(raw, MAX_NAME_CHARS);
     if safe.trim().is_empty() {
         FALLBACK_WALLET.to_string()
     } else {

@@ -1,6 +1,7 @@
 //! This module lays out, paints and builds accessibility nodes for [`super::ColumnWidthDialog`].
 
-use ofw_font::{display_safe, wrap};
+use crate::access_escape::paint_label;
+use ofw_font::wrap;
 
 use super::column_width::ColumnWidthDialog;
 use crate::access::{A11yBuilder, A11yKey, A11yNode, A11yValue, NodeId, Role};
@@ -16,7 +17,7 @@ const ICON_SIZE: f32 = 12.0;
 const MAX_NAME_CHARS: usize = 120;
 
 pub(super) fn format_prompt(raw: &str, range: Option<(u32, u32)>) -> String {
-    prompt_for(&display_safe(raw, MAX_NAME_CHARS), range)
+    prompt_for(&paint_label(raw, MAX_NAME_CHARS), range)
 }
 
 fn prompt_for(safe: &str, range: Option<(u32, u32)>) -> String {

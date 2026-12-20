@@ -44,10 +44,7 @@ fn signer_name(slot: u16, nickname: &str) -> String {
     use crate::access_escape::{a11y_name, MAX_NAME_CHARS};
 
     let prefix = format!("Signer {slot}");
-    if ofw_font::display_safe(nickname, MAX_NAME_CHARS)
-        .trim()
-        .is_empty()
-    {
+    if nickname.chars().all(crate::access_escape::label_space) {
         return prefix;
     }
     a11y_name(&format!("{prefix}, "), nickname, MAX_NAME_CHARS)

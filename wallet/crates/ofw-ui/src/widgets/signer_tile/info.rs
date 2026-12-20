@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use ofw_font::display_safe;
+use crate::access_escape::paint_label;
 
 use crate::access_escape::a11y_label;
 use crate::widgets::{join_bounded_name, signer_name, Button};
@@ -116,7 +116,7 @@ pub fn standard_assurance_warning(signers: &[SignerInfo]) -> Option<String> {
 
 /// `tile_group_name` gives the painted title, with `◊` for each character paint can't show.
 pub(super) fn tile_group_name(info: &SignerInfo) -> String {
-    let nick = display_safe(&info.nickname, MAX_TEXT_CHARS);
+    let nick = paint_label(&info.nickname, MAX_TEXT_CHARS);
     if nick.trim().is_empty() {
         format!("Signer {}", info.slot)
     } else {
@@ -139,7 +139,7 @@ pub(super) fn qr_button(info: &SignerInfo) -> Button {
 }
 
 pub(super) fn device_summary(info: &SignerInfo) -> String {
-    device_fields(info, |raw| display_safe(raw, MAX_TEXT_CHARS))
+    device_fields(info, |raw| paint_label(raw, MAX_TEXT_CHARS))
 }
 
 fn device_fields(info: &SignerInfo, render: impl Fn(&str) -> String) -> String {
@@ -171,7 +171,7 @@ pub(super) fn status_summary(info: &SignerInfo) -> String {
 pub(super) fn visible_status_text(info: &SignerInfo) -> String {
     match &info.state {
         SignerTileState::Error { recovery } => {
-            let safe = display_safe(recovery, MAX_TEXT_CHARS);
+            let safe = paint_label(recovery, MAX_TEXT_CHARS);
             format!(
                 "{} · Error. {}",
                 info.transport.label(),

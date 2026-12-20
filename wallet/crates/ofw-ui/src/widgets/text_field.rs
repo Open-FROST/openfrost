@@ -10,7 +10,7 @@ mod words;
 
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 
-use ofw_font::display_safe;
+use crate::access_escape::paint_label;
 
 use self::buffer::TextBuffer;
 use crate::access::{A11yAction, A11yBuilder, A11yResult, A11yValue, NodeId};
@@ -93,7 +93,7 @@ impl TextField {
     /// `placeholder` sets the muted hint shown when the field is empty.
     pub fn placeholder(mut self, text: impl Into<String>) -> TextField {
         let raw = text.into();
-        self.placeholder = display_safe(&raw, MAX_META_CHARS);
+        self.placeholder = paint_label(&raw, MAX_META_CHARS);
         self.hint = crate::access_escape::a11y_name("", &raw, MAX_META_CHARS);
         self
     }

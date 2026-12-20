@@ -130,3 +130,53 @@ fn shortcut_description_escapes_a_literal_token_opener() {
         .iter()
         .any(|n| n.description.as_deref() == Some("Shortcut [U+005B]")));
 }
+
+#[test]
+fn long_blank_labels_and_short_blanks_have_identical_fallbacks() {
+    let spaces = " ".repeat(513);
+    let button = Button::new(&spaces);
+    assert_eq!(button.label(), "Button");
+    assert_eq!(ofw_ui::sanitize_live_arg(&spaces), "");
+    for build in [
+        |s: &str| app(StatusBar::new(BackendStatus::Offline { name: s.into() })),
+        |s: &str| app(SideRail::new(vec![RailItem::new(s)]).with_name(s)),
+        |s: &str| app(ofw_ui::Header::new(s, (2, 3))),
+        |s: &str| app(ColumnWidthDialog::new(s, 140.0)),
+        |s: &str| app(SecureTextField::new(32).with_name(s)),
+        |s: &str| app(TextField::new().with_name(s)),
+        |s: &str| {
+            let mut dlg = Dialog::new(Button::new("Open"), Button::new("OK"))
+                .title(s)
+                .description(s);
+            let _ = dlg.open_from(None);
+            app(dlg)
+        },
+    ] {
+        let mut short = build("");
+        let mut long = build(&spaces);
+        assert_eq!(labels(&short), labels(&long));
+        assert!(short.render().pixels() == long.render().pixels());
+    }
+}
+
+fn labels(app: &App) -> Vec<(String, Option<A11yValue>, Option<String>)> {
+    app.a11y_snapshot()
+        .nodes
+        .into_iter()
+        .map(|n| (n.name, n.value, n.description))
+        .collect()
+}
+
+#[test]
+fn hidden_whitespace_is_never_treated_as_blank() {
+    for (raw, expected) in [
+        ("\n", "[LF]"),
+        ("\t", "[U+0009]"),
+        ("\u{2028}", "[U+2028 LS]"),
+    ] {
+        let button = Button::new(raw);
+        assert_eq!(button.label(), "◊");
+        let snap = app(button).a11y_snapshot();
+        assert!(snap.nodes.iter().any(|n| n.name == expected));
+    }
+}

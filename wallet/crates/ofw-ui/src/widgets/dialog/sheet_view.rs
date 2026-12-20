@@ -1,6 +1,7 @@
 //! This module lays out, paints and builds accessibility nodes for [`super::sheet::DialogSheet`].
 
-use ofw_font::{display_safe, wrap};
+use crate::access_escape::paint_label;
+use ofw_font::wrap;
 use ofw_raster::Color;
 
 use super::scroll::paint_scrollbar;
@@ -82,7 +83,7 @@ impl DialogSheet {
     }
 
     fn layout_desc_text(&mut self, cx: &LayoutCx, inner_w: f32) -> f32 {
-        let d_safe = display_safe(&self.description, MAX_DESC_CHARS);
+        let d_safe = paint_label(&self.description, MAX_DESC_CHARS);
         if d_safe.trim().is_empty() {
             self.desc_lines.clear();
             return 0.0;
@@ -257,7 +258,7 @@ fn line_h(cx: &PaintCx, style: TextStyle) -> f32 {
 }
 
 fn sanitized_title(raw: &str) -> String {
-    let safe = display_safe(raw, MAX_TITLE_CHARS);
+    let safe = paint_label(raw, MAX_TITLE_CHARS);
     if safe.trim().is_empty() {
         DEFAULT_TITLE.to_string()
     } else {

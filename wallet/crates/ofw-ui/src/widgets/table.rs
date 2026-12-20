@@ -19,7 +19,7 @@ mod width;
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 
-use ofw_font::display_safe;
+use crate::access_escape::paint_label;
 
 use self::a11y_actions::A11yTarget;
 use self::a11y_rows::A11yCellCache;
@@ -132,7 +132,7 @@ impl Table {
     /// `set_status` replaces the optional status message shown in place of body rows.
     pub fn set_status(&mut self, status: Option<String>) {
         self.status = status.and_then(|raw| {
-            let paint = display_safe(&raw, MAX_A11Y_NAME_CHARS);
+            let paint = paint_label(&raw, MAX_A11Y_NAME_CHARS);
             let speech = crate::access_escape::a11y_label(&raw, "");
             (!paint.trim().is_empty()).then_some((paint, speech))
         });

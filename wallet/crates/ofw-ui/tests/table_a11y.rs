@@ -281,3 +281,16 @@ fn table_metadata_and_cells_escape_without_splitting_tokens_at_the_byte_limit() 
         .iter()
         .any(|n| n.role == Role::Row && n.name == SPOKEN));
 }
+
+#[test]
+fn long_blank_status_keeps_rows_and_column_fallbacks() {
+    let mut cols = sample_columns();
+    cols[0].title = " ".repeat(161);
+    let model = TestModel::generated(1, Rc::default(), Rc::default());
+    let table = Table::new(cols, Box::new(model)).status(Some(" ".repeat(161)));
+    let app = make_app(table, VIEWPORT, 1.0);
+    let snap = app.a11y_snapshot();
+    assert_eq!(table_node(&snap).description, None);
+    assert!(snap.nodes.iter().any(|n| n.name == "Column 1"));
+    assert!(!row_node_at(&snap, 0).children.is_empty());
+}

@@ -7,8 +7,25 @@ use ofw_font::display_safe;
 
 pub(crate) const MAX_NAME_CHARS: usize = 160;
 
-/// Give a blank label the same fallback as paint. Escape before checking for blanks because a
-/// line break has a token of its own.
+/// Controls and line separators have a visible replacement even when they count
+/// as whitespace. Check the source before an ellipsis can turn blanks into text.
+pub(crate) fn label_space(c: char) -> bool {
+    c.is_whitespace() && !c.is_control() && !matches!(c, '\u{2028}' | '\u{2029}')
+}
+
+fn label_source(raw: &str) -> &str {
+    if raw.chars().all(label_space) {
+        ""
+    } else {
+        raw
+    }
+}
+
+pub(crate) fn paint_label(raw: &str, limit: usize) -> String {
+    display_safe(label_source(raw), limit)
+}
+
+/// Give a blank label the same fallback as paint.
 pub(crate) fn a11y_label(raw: &str, fallback: &str) -> String {
     let text = a11y_name("", raw, MAX_NAME_CHARS);
     if text.trim().is_empty() {
@@ -66,6 +83,7 @@ pub(crate) fn a11y_name(prefix: &str, label: &str, max_chars: usize) -> String {
         !prefix.contains(TOKEN_OPEN),
         "the trusted prefix holds a `[`: {prefix}"
     );
+    let label = label_source(label);
     let lead = prefix.chars().count();
     let pieces = escaped_pieces(label, max_chars.saturating_sub(lead));
     if lead + pieces.iter().map(|p| p.chars().count()).sum::<usize>() <= max_chars {

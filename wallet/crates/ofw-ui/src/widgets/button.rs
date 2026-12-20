@@ -4,7 +4,7 @@
 mod input;
 mod paint;
 
-use ofw_font::display_safe;
+use crate::access_escape::paint_label;
 
 use crate::access::{
     A11yAction, A11yBuilder, A11yEvent, A11yNode, A11yResult, A11yValue, NodeId, Role, States,
@@ -212,7 +212,7 @@ impl Widget for Button {
 }
 
 fn sanitize_label(raw: &str) -> String {
-    let safe = display_safe(raw, MAX_LABEL_CHARS);
+    let safe = paint_label(raw, MAX_LABEL_CHARS);
     if safe.trim().is_empty() {
         FALLBACK_LABEL.to_string()
     } else {

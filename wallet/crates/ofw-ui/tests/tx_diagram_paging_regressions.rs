@@ -243,3 +243,10 @@ fn warning_details_keep_the_distinguishing_suffix_navigable() {
         assert!(node.states.contains(ofw_ui::States::READ_ONLY));
     }
 }
+
+#[test]
+fn long_blank_warning_uses_the_fallback() {
+    let tx = large_inputs_model(vec![" ".repeat(161)]);
+    let app = App::new(Box::new(TxDiagram::new(tx)), Theme::light());
+    assert_eq!(warning_values(&app)[0].1, "Warning");
+}

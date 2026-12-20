@@ -180,3 +180,13 @@ fn expansion_obeys_name_and_live_caps_at_token_boundaries() {
         assert_eq!(text, format!("{prefix}{}{NOTICE}", token.repeat(kept)));
     }
 }
+
+#[test]
+fn long_blank_nicknames_and_metadata_keep_the_empty_fallbacks() {
+    let mut short = app(tile("", SignerTileState::ShowQr));
+    let mut long = app(tile(&" ".repeat(200), SignerTileState::ShowQr));
+    let snap = long.a11y_snapshot();
+    assert!(snap.nodes.iter().any(|n| n.name == "Signer 3"));
+    assert!(!snap.to_json().contains(NOTICE));
+    assert!(short.render().pixels() == long.render().pixels());
+}

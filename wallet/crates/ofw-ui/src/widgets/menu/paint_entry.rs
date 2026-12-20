@@ -1,7 +1,8 @@
 //! This module paints individual [`super::Menu`] rows, check and radio marks, submenus and
 //! keyboard shortcut labels.
 
-use ofw_font::{display_safe, ellipsize, layout_line};
+use crate::access_escape::paint_label;
+use ofw_font::{ellipsize, layout_line};
 use ofw_raster::Color;
 
 use super::actions::is_selectable_at;
@@ -85,7 +86,7 @@ fn paint_entry_title(cx: &mut PaintCx, entry: &MenuEntry, rect: Rect, strong: bo
     let right_limit = paint_shortcut(cx, entry, rect, theme.ink);
     let tx = rect.x + ROW_PAD_X + MARK_W;
     let max_w = (right_limit - tx).max(0.0);
-    let safe = display_safe(title, MAX_TITLE_CHARS);
+    let safe = paint_label(title, MAX_TITLE_CHARS);
     let pt = theme.font_size(style);
     let shown = ellipsize(cx.fonts().for_style(style), &safe, pt, max_w);
     let lh = cx.fonts().for_style(style).line_metrics(pt).height();
@@ -115,7 +116,7 @@ fn paint_shortcut(cx: &mut PaintCx, entry: &MenuEntry, rect: Rect, color: Color)
 
 pub(super) fn measure_entry_width(cx: &LayoutCx, entry: &MenuEntry) -> Option<f32> {
     let title = entry_title(entry)?;
-    let safe = display_safe(title, MAX_TITLE_CHARS);
+    let safe = paint_label(title, MAX_TITLE_CHARS);
     let mut w = non_neg(cx.measure_line(&safe, TextStyle::Strong).w)
         + ROW_PAD_X * 2.0
         + MARK_W

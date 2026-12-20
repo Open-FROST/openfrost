@@ -12,7 +12,7 @@ mod widget;
 
 use std::fmt;
 
-use ofw_font::display_safe;
+use crate::access_escape::paint_label;
 
 use self::buffer::SecureBuffer;
 use crate::access::{A11yEvent, NodeId};
@@ -112,7 +112,7 @@ impl SecureTextField {
 
     /// `placeholder` sets the muted hint shown while the field is empty.
     pub fn placeholder(mut self, text: impl Into<String>) -> SecureTextField {
-        self.placeholder = display_safe(&text.into(), MAX_META_CHARS);
+        self.placeholder = paint_label(&text.into(), MAX_META_CHARS);
         self
     }
 

@@ -171,7 +171,7 @@ pub(super) fn input_box_lines(inp: &TxInput) -> BoxLines {
     let tag = inp
         .label
         .as_deref()
-        .map(|l| display_safe(l, MAX_LABEL_CHARS))
+        .map(|l| crate::access_escape::paint_label(l, MAX_LABEL_CHARS))
         .filter(|s| !s.trim().is_empty())
         .map(|lbl| format!("Wallet label, {lbl}"));
     let amount = amount_text(inp.value_sats, "Amount unknown");
@@ -193,7 +193,7 @@ pub(super) fn output_box_lines(out: &TxOutput) -> BoxLines {
     let lbl = out
         .label
         .as_deref()
-        .map(|l| display_safe(l, MAX_LABEL_CHARS))
+        .map(|l| crate::access_escape::paint_label(l, MAX_LABEL_CHARS))
         .filter(|s| !s.trim().is_empty());
     let tag = match (out.is_inferred_change, lbl) {
         (true, Some(l)) => Some(format!("Believed change · Wallet label, {l}")),
@@ -220,7 +220,7 @@ pub(super) fn tx_meta_line(model: &TxModel) -> String {
 }
 
 pub(super) fn safe_or(raw: &str, fallback: &str) -> String {
-    let safe = display_safe(raw, MAX_LABEL_CHARS);
+    let safe = crate::access_escape::paint_label(raw, MAX_LABEL_CHARS);
     if safe.trim().is_empty() {
         fallback.to_string()
     } else {
@@ -231,9 +231,7 @@ pub(super) fn safe_or(raw: &str, fallback: &str) -> String {
 /// Skip leading spaces before applying either cap. Controls and line separators
 /// paint as visible lozenges, even when Unicode classifies them as whitespace.
 pub(super) fn identifier_text(raw: &str) -> &str {
-    raw.trim_start_matches(|c: char| {
-        c.is_whitespace() && !c.is_control() && !matches!(c, '\u{2028}' | '\u{2029}')
-    })
+    raw.trim_start_matches(crate::access_escape::label_space)
 }
 
 fn safe_script_or(raw: &str, fallback: &str) -> String {
