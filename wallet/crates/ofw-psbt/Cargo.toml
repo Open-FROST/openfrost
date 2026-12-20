@@ -1,0 +1,13 @@
+[package]
+name = "ofw-psbt"
+description = "Builds, reviews and finalizes key-path Taproot PSBTs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+# Share the wallet's PSBT, transaction and BIP-32 types without an OS RNG.
+bitcoin = { version = "0.32.8", default-features = false, features = ["std"] }
+ofw-select = { path = "../ofw-select" }
+ofw-wallet = { path = "../ofw-wallet" }

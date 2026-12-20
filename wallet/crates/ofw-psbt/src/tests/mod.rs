@@ -1,0 +1,76 @@
+mod build;
+
+use bitcoin::absolute::LockTime;
+use bitcoin::{Script, ScriptBuf};
+use ofw_select::{manual, Coin, FeeRate, OutPoint, Recipient, Selection};
+use ofw_wallet::{attach_descriptor_checksum, KeychainKind, WalletDescriptor, WalletNetwork};
+
+use crate::WalletCoin;
+
+const XPUB: &str = "xpub6BgBgsespWvERF3LHQu6CnqdvfEvtMcQjYrcRzx53QJjSxarj2afYWcLteoGVky7D3UKDP9QyrLprQ3VCECoY49yfdDEHGCtMMj92pReUsQ";
+
+fn descriptor(body: &str) -> WalletDescriptor {
+    let text = attach_descriptor_checksum(body).unwrap();
+    WalletDescriptor::parse(&text, WalletNetwork::Main).unwrap()
+}
+
+fn wallet() -> WalletDescriptor {
+    descriptor(&format!("tr([73c5da0a/86'/0'/0']{XPUB}/9/<3;7>/*)"))
+}
+
+fn coins() -> [WalletCoin; 2] {
+    [KeychainKind::External, KeychainKind::Internal].map(|keychain| {
+        let index = if keychain == KeychainKind::External {
+            4
+        } else {
+            8
+        };
+        let mut txid = [0; 32];
+        txid[0] = index as u8;
+        WalletCoin {
+            coin: Coin {
+                outpoint: OutPoint { txid, vout: index },
+                value: 10_000,
+                confirmed: true,
+                frozen: false,
+            },
+            keychain,
+            index,
+        }
+    })
+}
+
+fn payee() -> ScriptBuf {
+    let mut script = vec![0, 20];
+    script.extend([42; 20]);
+    Script::from_bytes(&script).to_owned()
+}
+
+fn selection() -> Selection {
+    let recipient = Recipient {
+        script: ofw_select::Script::Witness(22),
+        value: 13_000,
+    };
+    manual(
+        &coins().map(|c| c.coin),
+        &[recipient],
+        FeeRate::from_sat_per_kvb(2000).unwrap(),
+    )
+    .unwrap()
+}
+
+fn lock() -> LockTime {
+    LockTime::from_consensus(789_000)
+}
+
+fn proposal() -> bitcoin::Psbt {
+    crate::build(
+        &wallet(),
+        &selection(),
+        &coins(),
+        &[payee()],
+        Some(12),
+        lock(),
+    )
+    .unwrap()
+}
