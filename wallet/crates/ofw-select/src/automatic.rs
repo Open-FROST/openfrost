@@ -63,7 +63,11 @@ fn largest_first(pool: &[Coin], target: &Target) -> Result<Selection, Error> {
     for (index, coin) in pool.iter().enumerate() {
         total = add_money(total, coin.value)?;
         let count = index.checked_add(1).ok_or(Error::Overflow)?;
-        let Some(extra_fee) = total.checked_sub(target.needed(count)?) else {
+        let required = match target.needed(count) {
+            Err(Error::TooLarge | Error::AmountOutOfRange) if rejected.is_some() => break,
+            result => result?,
+        };
+        let Some(extra_fee) = total.checked_sub(required) else {
             continue;
         };
         match target.change(count, total) {

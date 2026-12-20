@@ -58,6 +58,43 @@ fn refuse_overweight_manual_picks_and_largest_first_prefixes() {
 }
 
 #[test]
+fn an_overweight_probe_keeps_the_first_funded_prefix_fee_error() {
+    let recipients = [pay(1_000); 2_323];
+    let coins = [coin(0, 2_423_061), coin(1, 100)];
+    for count in [1, 2] {
+        let got = automatic(
+            &coins[..count],
+            &recipients,
+            rate(1_000),
+            Policy::ConfirmedOnly,
+        );
+        assert_eq!(
+            got,
+            Err(Error::ExcessFee {
+                extra_fee: 102,
+                change_cost: 101
+            })
+        );
+    }
+}
+
+#[test]
+fn a_large_pool_can_pay_the_fee_but_cannot_make_change_within_the_limit() {
+    let coins = pool(1_739);
+    let recipients = [pay(17_279_800)];
+    let picked = manual(&coins[..1_738], &recipients, rate(1_000)).unwrap();
+    assert_eq!(picked.weight, 399_962);
+    assert_eq!(picked.extra_fee, 209);
+    assert_eq!(
+        automatic(&coins, &recipients, rate(1_000), Policy::ConfirmedOnly),
+        Err(Error::ExcessFee {
+            extra_fee: 209,
+            change_cost: 101
+        })
+    );
+}
+
+#[test]
 fn change_cannot_make_a_standard_transaction_overweight() {
     let coins = pool(1_738);
     let exact = manual(&coins, &[pay(17_280_009)], rate(1_000)).unwrap();
