@@ -138,6 +138,17 @@ impl Explanation {
     }
 }
 
+/// NIP-67 hints about stored events. Live delivery continues after EOSE.
+#[derive(Default, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Hints {
+    /// The relay reports that it sent every match.
+    pub finish: bool,
+    /// The relay reports additional matches.
+    pub more: bool,
+    /// Authentication may reveal more matches.
+    pub auth: bool,
+}
+
 /// A structurally valid incoming message. Correlate it with the open request before use.
 pub enum Relay {
     /// Subscription id and verified event.
@@ -145,7 +156,7 @@ pub enum Relay {
     /// Published event id, acceptance and explanation.
     Ok(Id, bool, Explanation),
     /// End of stored events. Live delivery continues.
-    Eose(String),
+    Eose(String, Hints),
     /// The relay ended this request.
     Closed(String, Explanation),
     /// Diagnostic text.

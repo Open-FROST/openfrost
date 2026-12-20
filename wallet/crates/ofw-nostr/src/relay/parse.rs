@@ -1,10 +1,16 @@
-use super::{check_id, Explanation, Relay, ESCAPED_ID, MAX_FRAME};
+use super::{check_id, Explanation, Hints, Relay, ESCAPED_ID, MAX_FRAME};
 use crate::{
     event::{lower_hex, Event},
     Error, Result,
 };
 use ofw_json::{parse, ErrorKind, Limits, Value};
 
+const MAX_HINTS: usize = 16;
+// Array, command, subscription id and the hint array.
+const EOSE: Limits = Limits {
+    max_values: 4 + MAX_HINTS,
+    ..CONTROL
+};
 const COMMAND_BYTES: usize = 6 * 6 + 2;
 const CONTROL: Limits = Limits {
     max_bytes: 4096,
@@ -69,7 +75,8 @@ impl Relay {
                 Event::parse(object.trim_matches(JSON_SPACE).as_bytes())?,
             ));
         }
-        let Value::Array(fields) = bounded(frame, CONTROL)? else {
+        let limits = if name == "EOSE" { EOSE } else { CONTROL };
+        let Value::Array(fields) = bounded(frame, limits)? else {
             return Err(Error::Message);
         };
         control(&name, &fields)
@@ -94,7 +101,7 @@ fn control(name: &str, fields: &[Value]) -> Result<Relay> {
     }
     check_id(key)?;
     match (name, tail) {
-        ("EOSE", []) => Ok(Relay::Eose(key.clone())),
+        ("EOSE", rest) => Ok(Relay::Eose(key.clone(), hints(rest)?)),
         ("CLOSED", rest) => Ok(Relay::Closed(key.clone(), explanation(rest, false)?)),
         ("COUNT", [obj]) => count(key, obj),
         _ => Err(Error::Message),
@@ -140,4 +147,25 @@ fn count(id: &str, obj: &Value) -> Result<Relay> {
         }
     }
     Ok(Relay::Count(id.to_owned(), n, approximate))
+}
+
+fn hints(fields: &[Value]) -> Result<Hints> {
+    let mut hints = Hints::default();
+    let values = match fields {
+        [] => return Ok(hints),
+        [Value::Array(values)] => values,
+        _ => return Err(Error::Message),
+    };
+    for value in values {
+        let Value::String(value) = value else {
+            return Err(Error::Message);
+        };
+        match value.as_str() {
+            "finish" => hints.finish = true,
+            "more" => hints.more = true,
+            "auth" => hints.auth = true,
+            _ => {}
+        }
+    }
+    Ok(hints)
 }

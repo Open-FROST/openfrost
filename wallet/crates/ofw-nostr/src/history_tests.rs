@@ -52,7 +52,7 @@ impl<'a> Script<'a> {
 
     fn reply(&mut self, r: usize, frame: &str) {
         let msg = self.sessions[r].receive(frame.as_bytes()).unwrap();
-        if let Relay::Eose(id) = &msg {
+        if let Relay::Eose(id, _) = &msg {
             self.sessions[r].send(Client::Close(id), DEADLINE).unwrap();
         }
         self.read
@@ -177,3 +177,42 @@ fn wrong_subscription_cannot_finish_or_time_out_a_page() {
 }
 
 mod lookup;
+
+#[test]
+fn eose_hints_finish_or_continue_and_unknown_strings_are_ignored() {
+    for (hints, status) in [
+        (r#"["future","finish"]"#, Status::Full),
+        (r#"["more"]"#, Status::Reading),
+        (r#"["future"]"#, Status::Reading),
+        (r#"[]"#, Status::Reading),
+        (r#"["finish","auth"]"#, Status::Failed(Fault::Unchecked)),
+        (r#"["more","finish"]"#, Status::Failed(Fault::Unchecked)),
+    ] {
+        let c = channel();
+        let mut s = Script::new(&c);
+        s.connect(0);
+        s.event(0, &signed(4, 1, ""));
+        s.reply(0, &format!(r#"["EOSE","{}",{hints}]"#, s.id(0)));
+        assert_eq!(s.read.status(0), Some(status));
+    }
+}
+
+#[test]
+fn eose_hints_cannot_make_an_empty_more_page_complete() {
+    let c = channel();
+    let mut s = Script::new(&c);
+    s.connect(0);
+    s.reply(0, &format!(r#"["EOSE","{}",["more"]]"#, s.id(0)));
+    assert_eq!(s.read.status(0), Some(Status::Failed(Fault::Unchecked)));
+}
+
+#[test]
+fn eose_hints_are_a_bounded_array_of_strings() {
+    for invalid in [r#"["EOSE","a",[1]]"#, r#"["EOSE","a",["finish"],[]]"#] {
+        assert!(Relay::parse(invalid.as_bytes()).is_err());
+    }
+    for n in [16, 17] {
+        let frame = format!(r#"["EOSE","a",[{}]]"#, vec![r#""x""#; n].join(","));
+        assert_eq!(Relay::parse(frame.as_bytes()).is_ok(), n == 16);
+    }
+}

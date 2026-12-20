@@ -2,7 +2,7 @@ use super::{Fault, Status, MAX_BYTES, MAX_EVENTS};
 use crate::{
     channel::Channel,
     event::{Event, Id},
-    relay::{Client, Filter, Reason, Relay},
+    relay::{Client, Filter, Hints, Reason, Relay},
     Error, Result,
 };
 use std::collections::BTreeMap;
@@ -33,6 +33,7 @@ pub(super) struct Cursor {
     repeated: bool,
     filled: u32,
     fresh: bool,
+    more: bool,
 }
 
 impl Cursor {
@@ -53,6 +54,7 @@ impl Cursor {
             repeated: false,
             filled: 0,
             fresh: false,
+            more: false,
         }
     }
 
@@ -108,8 +110,8 @@ impl Cursor {
                     Err(fault) => self.status = Status::Failed(fault),
                 }
             }
-            (Query::Page { until, limit }, Relay::Eose(id)) if self.matches(&id) => {
-                self.end(until, limit);
+            (Query::Page { until, limit }, Relay::Eose(id, hints)) if self.matches(&id) => {
+                self.end(until, limit, hints);
             }
             (Query::Count(second), Relay::Count(id, n, approx)) if self.matches(&id) => {
                 self.count(second, n, approx);
@@ -173,7 +175,20 @@ impl Cursor {
         Ok(())
     }
 
-    fn end(&mut self, until: Option<u64>, limit: u32) {
+    fn end(&mut self, until: Option<u64>, limit: u32, hints: Hints) {
+        // Overlapping pages may repeat a prefix. A previous "more" still
+        // matters until the relay supplies at least one new match.
+        self.more = hints.more || (self.more && !self.fresh);
+        if hints.auth || self.more && (hints.finish || self.received == 0) {
+            self.status = Status::Failed(Fault::Unchecked);
+        } else if hints.finish {
+            self.status = Status::Full;
+        } else {
+            self.paginate(until, limit);
+        }
+    }
+
+    fn paginate(&mut self, until: Option<u64>, limit: u32) {
         let Some(second) = self.oldest else {
             self.status = Status::Full;
             return;
@@ -198,6 +213,7 @@ impl Cursor {
     // Stalling at a previously filled limit suggests a relay-side cap.
     fn confirmed(&self, limit: u32) -> bool {
         limit > PAGE
+            && !self.more
             && self.received < limit
             && self.received != self.filled
             && !self.repeated
@@ -206,7 +222,7 @@ impl Cursor {
     }
 
     fn count(&mut self, second: u64, n: u64, approx: bool) {
-        if approx || n != self.ids.len() as u64 {
+        if approx || n != self.ids.len() as u64 || (second == 0 && self.more) {
             self.status = Status::Failed(Fault::Unchecked);
         } else {
             self.advance(second);

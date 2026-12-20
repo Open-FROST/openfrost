@@ -74,7 +74,7 @@ fn accepts_all_control_messages_and_preserves_reasons() {
     let id = [8; 32];
     let ok = format!(r#"["OK","{}",true,""]"#, hex::encode(&id));
     assert!(matches!(Relay::parse(ok.as_bytes()), Ok(Relay::Ok(got,true,_) ) if got == id));
-    assert!(matches!(Relay::parse(br#"["EOSE","s"]"#), Ok(Relay::Eose(s)) if s=="s"));
+    assert!(matches!(Relay::parse(br#"["EOSE","s"]"#), Ok(Relay::Eose(s, _)) if s=="s"));
     assert!(matches!(Relay::parse(br#"["NOTICE","n"]"#), Ok(Relay::Notice(s)) if s=="n"));
     assert!(matches!(Relay::parse(br#"["AUTH","c"]"#), Ok(Relay::Auth(s)) if s=="c"));
     assert!(matches!(

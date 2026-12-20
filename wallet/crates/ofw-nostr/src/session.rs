@@ -76,7 +76,7 @@ impl Session {
             Relay::Notice(_) | Relay::Auth(_) => {}
             Relay::Ok(id, ..) if self.waiting.remove(id).is_some() => {}
             Relay::Event(id, _) if self.eose(id).is_some() => {}
-            Relay::Eose(id) if self.eose(id) == Some(false) => {
+            Relay::Eose(id, _) if self.eose(id) == Some(false) => {
                 self.queries.insert(id.clone(), Query::Live);
             }
             Relay::Closed(id, _) if self.queries.remove(id).is_some() => {}

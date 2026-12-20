@@ -15,7 +15,7 @@ fuzz_target!(|data: &[u8]| {
             assert!(Client::Close(&id).encode().is_ok());
             assert!(Client::Event(&event).encode().unwrap().len() <= MAX_FRAME);
         }
-        Relay::Eose(id) | Relay::Count(id, ..) | Relay::Closed(id, _) => {
+        Relay::Eose(id, _) | Relay::Count(id, ..) | Relay::Closed(id, _) => {
             assert!(Client::Close(&id).encode().is_ok());
         }
         _ => {}
