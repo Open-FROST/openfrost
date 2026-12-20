@@ -95,7 +95,8 @@ an invalid path, a nonterminal, an IOKit registry failure or an underlying I/O e
 ## Tests
 
 Synthetic sysfs trees and typed property maps exercise discovery on both hosts. A native scan
-checks distinct sorted paths. The macOS tests also check CoreFoundation conversion at byte
+checks distinct sorted paths. The test retries an invalidated scan up to twice.
+The macOS tests also check CoreFoundation conversion at byte
 boundaries. Pseudo-terminal pairs from `openpty` exercise raw binary data, short reads, exclusive
 open, reopening after drop, idle and expired deadlines, backpressure and peer closure.
 A Linux test stops output and queues a terminal echo before opening the port.
