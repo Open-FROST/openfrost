@@ -159,17 +159,21 @@ fn reset_forgets_all_partial_decoders_and_completed_keys() {
     assert_eq!(scanner.progress().streams, 2);
 }
 
+// Valid part checksums but a bad message checksum.
+const BAD_FIRST: &[u8] =
+    b"UR:PSBT/1-2/LPADAOCSCXCYVSGYJZDSGDHDCKAEADAOAXAAAHAMATAYASBKBDBNBTMESBHKFN";
+const BAD_LAST: &[u8] =
+    b"UR:PSBT/2-2/LPAOAOCSCXCYVSGYJZDSGDBABSBEBYBGBWBBBZCMCHCSCFCYCWCECANTVYWSUT";
+
 #[test]
 fn reassembly_failure_only_removes_the_corrupt_stream() {
     let mut scanner = Scanner::new();
     let mut b = animation(2, SHORT);
     assert!(feed(&mut scanner, &mut b).is_none());
     let before = scanner.progress();
-    let first = b"UR:PSBT/1-2/LPADAOCSCXCYVSGYJZDSGDHDCKAEADAOAXAAAHAMATAYASBKBDBNBTMESBHKFN";
-    let last = b"UR:PSBT/2-2/LPAOAOCSCXCYVSGYJZDSGDBABSBEBYBGBWBBBZCMCHCSCFCYCWCECANTVYWSUT";
-    assert!(scanner.receive_frame(&[first]).is_none());
+    assert!(scanner.receive_frame(&[BAD_FIRST]).is_none());
     assert_eq!(scanner.progress().streams, 2);
-    assert!(scanner.receive_frame(&[last]).is_none());
+    assert!(scanner.receive_frame(&[BAD_LAST]).is_none());
     assert_eq!(scanner.progress(), before);
     assert_eq!(feed(&mut scanner, &mut b).unwrap().payload, [2; SHORT]);
 }
@@ -214,4 +218,30 @@ fn compare_exact_fractions_even_when_both_display_zero_percent() {
     assert!(feed(&mut scanner, &mut b).is_none());
     assert_eq!(scanner.progress().estimated_percent, 0);
     assert_eq!(scanner.progress().parts_seen, 2);
+}
+
+#[test]
+fn failed_reassembly_preserves_the_last_winner() {
+    for (size, another_active) in [(1, false), (SHORT, true)] {
+        let mut scanner = Scanner::new();
+        let mut other = animation(2, SHORT);
+        let mut winner = animation(1, size);
+        if another_active {
+            assert!(feed(&mut scanner, &mut other).is_none());
+        }
+        assert!(scanner.receive_frame(&[BAD_FIRST]).is_none());
+        for _ in 1..winner.fragment_count() {
+            assert!(feed(&mut scanner, &mut winner).is_none());
+        }
+        assert!(feed(&mut scanner, &mut winner).is_some());
+        let mut expected = scanner.progress();
+        expected.streams -= 1;
+        assert!(scanner.receive_frame(&[BAD_LAST]).is_none());
+        assert_eq!(scanner.state(), State::Complete);
+        assert_eq!(scanner.progress(), expected);
+        assert!(feed(&mut scanner, &mut winner).is_none());
+        if another_active {
+            assert_eq!(feed(&mut scanner, &mut other).unwrap().payload, [2; SHORT]);
+        }
+    }
 }

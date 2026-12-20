@@ -192,7 +192,6 @@ impl Scanner {
             // Failed reassembly clears only the affected decoder.
             Err(_) if !stream.decoder.has_active() => {
                 self.streams.remove(index);
-                self.winner_parts = None;
             }
             Err(_) => {}
         }
