@@ -8,12 +8,16 @@
 //! are outside this boundary canary.
 
 mod keychain;
+mod needles;
 
+use needles::assert_no_secret_leaked;
+
+use crate::wipe::Wiped;
 use hmac::{Hmac, Mac};
 use hpke::kem::{DhP256HkdfSha256, Kem};
 use hpke::Serializable;
-use ofw_codec::hex;
-use sha2::{Digest, Sha256};
+use ofw_secret::Secret;
+use sha2::Sha256;
 
 use super::tests::open_phone;
 use super::{NewFactor, NewSlot, Rekey};
@@ -30,11 +34,12 @@ use crate::password::{derive_password_output, Password};
 use crate::platform::{binding_alias, factor_alias};
 use crate::store::{start, Start, Store};
 
-fn fake_answer(world: &FakeWorld, alias: &str, message: &[u8]) -> Vec<u8> {
-    let key = world.0.borrow().keystore[alias].0;
-    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(&key).expect("HMAC key");
+fn fake_answer(world: &FakeWorld, alias: &str, message: &[u8]) -> Secret {
+    let w = world.0.borrow();
+    let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(&w.keystore[alias].0).expect("HMAC key");
     mac.update(message);
-    mac.finalize().into_bytes().to_vec()
+    let mut answer = Wiped::new("canary answer");
+    Secret::from_bytes(answer.put(mac.finalize().into_bytes()))
 }
 
 fn entry_output(
@@ -54,7 +59,7 @@ fn entry_output(
             let mut output = FactorOutput::zeroed();
             output
                 .as_mut_bytes()
-                .copy_from_slice(&fake_answer(world, &alias, &m));
+                .copy_from_slice(fake_answer(world, &alias, &m).as_bytes());
             output
         }
     }
@@ -65,13 +70,13 @@ fn one_slot_secrets(
     store: &Store,
     record: &SlotRecord,
     pwd: &Password,
-    out: &mut Vec<Vec<u8>>,
+    out: &mut Vec<Secret>,
 ) {
     let header = store.keyring().header();
     let mut outputs = Vec::new();
     for entry in &record.entries {
         let output = entry_output(world, store, record.id, entry, pwd);
-        out.push(output.bytes().to_vec());
+        out.push(Secret::from_bytes(output.bytes()));
         outputs.push(output);
     }
     if header.platform == Platform::Phone {
@@ -81,8 +86,8 @@ fn one_slot_secrets(
     }
     let transcript = slot_transcript(&header.static_bytes(), &record.description());
     let seed = slot_seed(&transcript, &outputs);
-    out.push(seed.bytes().to_vec());
-    out.push(derive_slot_keypair(&seed).sk.to_bytes().to_vec());
+    out.push(Secret::from_bytes(seed.bytes()));
+    out.push(private_bytes(&derive_slot_keypair(&seed).sk));
 }
 
 fn collect_store_secrets(
@@ -90,24 +95,20 @@ fn collect_store_secrets(
     store: &Store,
     pwds: &[(SlotId, &Password)],
     fallback_pwd: &Password,
-    out: &mut Vec<Vec<u8>>,
+    out: &mut Vec<Secret>,
 ) {
-    out.push(store.master_key().bytes().to_vec());
-    out.push(
-        store
-            .current_state_key()
-            .expect("unlocked")
-            .as_bytes()
-            .to_vec(),
-    );
-    out.push(store.slot_set().sender_sk.bytes().to_vec());
+    out.push(Secret::from_bytes(store.master_key().bytes()));
+    out.push(Secret::from_bytes(
+        store.current_state_key().expect("unlocked").as_bytes(),
+    ));
+    out.push(Secret::from_bytes(store.slot_set().sender_sk.bytes()));
     let r: [u8; SLOT_SET_R_LEN] = store.keyring().sealed_slot_set()[..SLOT_SET_R_LEN]
         .try_into()
         .expect("slot-set r");
     let set_key = derive_slot_set_key(&r, store.store_id(), store.master_key());
-    out.push(set_key.bytes().to_vec());
+    out.push(Secret::from_bytes(set_key.bytes()));
     for entry in &store.slot_set().slots {
-        out.push(entry.recipient_pk.bytes().to_vec());
+        out.push(Secret::from_bytes(entry.recipient_pk.bytes()));
     }
     for record in store.keyring().slots() {
         let pwd = pwds
@@ -119,43 +120,22 @@ fn collect_store_secrets(
     }
 }
 
-fn collect_entropy_secrets(rng: &ScriptedEntropy, out: &mut Vec<Vec<u8>>) {
+fn private_bytes(key: &impl Serializable) -> Secret {
+    let mut secret = Secret::zeroed(crate::keys::KEY_LEN);
+    key.write_exact(secret.as_mut_bytes());
+    secret
+}
+
+fn collect_entropy_secrets(rng: &ScriptedEntropy, out: &mut Vec<Secret>) {
     for (draw, bytes) in rng.drawn() {
         match draw {
-            Draw::SenderKey => out.push(bytes.clone()),
+            Draw::SenderKey => out.push(Secret::from_bytes(bytes.as_bytes())),
             Draw::WrapEphemeral => {
-                out.push(bytes.clone());
-                let (eph_sk, _) = DhP256HkdfSha256::derive_keypair(bytes);
-                out.push(eph_sk.to_bytes().to_vec());
+                out.push(Secret::from_bytes(bytes.as_bytes()));
+                let (eph_sk, _) = DhP256HkdfSha256::derive_keypair(bytes.as_bytes());
+                out.push(private_bytes(&eph_sk));
             }
             _ => {}
-        }
-    }
-}
-
-fn expand_needles(secrets: &[Vec<u8>]) -> Vec<Vec<u8>> {
-    let mut needles = Vec::with_capacity(secrets.len() * 6);
-    for secret in secrets {
-        let hash = Sha256::digest(secret).to_vec();
-        for raw in [secret.as_slice(), hash.as_slice()] {
-            let lower = hex::encode(raw);
-            let upper = lower.to_ascii_uppercase();
-            needles.push(raw.to_vec());
-            needles.push(lower.into_bytes());
-            needles.push(upper.into_bytes());
-        }
-    }
-    needles
-}
-
-fn assert_no_secret_leaked(world: &FakeWorld, secrets: &[Vec<u8>]) {
-    let needles = expand_needles(secrets);
-    let outward = world.0.borrow().outward.clone();
-    assert!(!outward.is_empty());
-    for record in &outward {
-        for needle in &needles {
-            let found = record.windows(needle.len()).any(|w| w == needle.as_slice());
-            assert!(!found, "a secret reached the platform layer");
         }
     }
 }
@@ -183,7 +163,7 @@ fn no_secret_or_its_hash_reaches_the_platform_layer() {
     let pwd = Password::from_bytes(b"canary password 1").unwrap();
     let mut store = create_phone_canary(&world, &mut rng, &pwd);
     let slot = store.slot_ids()[0];
-    let mut secrets = vec![pwd.as_bytes().to_vec()];
+    let mut secrets = vec![Secret::from_bytes(pwd.as_bytes())];
     collect_store_secrets(&world, &store, &[(slot, &pwd)], &pwd, &mut secrets);
 
     let inputs = Inputs {
@@ -205,7 +185,7 @@ fn no_secret_or_its_hash_reaches_the_platform_layer() {
     let (reopened, _) = open_phone(&world, slot, Some(&pwd));
     collect_store_secrets(&world, &reopened, &[(slot, &pwd)], &pwd, &mut secrets);
     collect_entropy_secrets(&rng, &mut secrets);
-    assert_no_secret_leaked(&world, &secrets);
+    assert_no_secret_leaked(&world, secrets.iter().map(Secret::as_bytes));
 }
 
 fn open_desktop_canary(world: &FakeWorld, slot: SlotId, pwd: &Password) -> Store {
@@ -238,7 +218,7 @@ fn create_and_add_desktop_canary(
     rng: &mut ScriptedEntropy,
     pwd1: &Password,
     pwd2: &Password,
-    secrets: &mut Vec<Vec<u8>>,
+    secrets: &mut Vec<Secret>,
 ) -> (Store, SlotId, SlotId) {
     let (f1, f2) = (pwd_spec(pwd1), pwd_spec(pwd2));
     let mut store = world
@@ -269,7 +249,10 @@ fn no_secret_or_its_hash_reaches_the_desktop_platform_layer_with_floor() {
     let mut rng = ScriptedEntropy::new();
     let pwd1 = Password::from_bytes(b"desktop canary 1").unwrap();
     let pwd2 = Password::from_bytes(b"desktop canary 2").unwrap();
-    let mut secrets = vec![pwd1.as_bytes().to_vec(), pwd2.as_bytes().to_vec()];
+    let mut secrets = vec![
+        Secret::from_bytes(pwd1.as_bytes()),
+        Secret::from_bytes(pwd2.as_bytes()),
+    ];
     let (mut store, s1, s2) =
         create_and_add_desktop_canary(&world, &mut rng, &pwd1, &pwd2, &mut secrets);
     world
@@ -285,5 +268,5 @@ fn no_secret_or_its_hash_reaches_the_desktop_platform_layer_with_floor() {
         &mut secrets,
     );
     collect_entropy_secrets(&rng, &mut secrets);
-    assert_no_secret_leaked(&world, &secrets);
+    assert_no_secret_leaked(&world, secrets.iter().map(Secret::as_bytes));
 }
