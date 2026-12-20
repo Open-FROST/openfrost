@@ -73,6 +73,15 @@ impl Session {
         matches!(&request.operation, Operation::Close(id) if !self.queries.contains_key(id))
     }
 
+    fn conflicts(&self, operation: &Operation) -> bool {
+        match operation {
+            Operation::Publish(id) => self.pending(id),
+            Operation::Subscribe(id) => matches!(self.queries.get(id), Some(Query::Count(_))),
+            Operation::Count(id) => self.queries.contains_key(id),
+            Operation::Close(id) => self.eose(id).is_none(),
+        }
+    }
+
     /// Register a queued frame. At capacity only replacements and closes can succeed.
     pub fn send_prepared(
         &mut self,
@@ -81,24 +90,24 @@ impl Session {
         limit: usize,
     ) -> Result<Text> {
         use Operation::*;
+        if self.conflicts(&request.operation) {
+            return Err(Error::Unexpected);
+        }
         let room = self.queries.len() + self.waiting.len() < limit;
         match request.operation {
-            Publish(id) if !self.pending(&id) && room => {
+            Publish(id) if room => {
                 self.waiting.insert(id, deadline);
             }
-            Subscribe(id)
-                if self.eose(&id).is_some() || (room && !self.queries.contains_key(&id)) =>
-            {
+            Subscribe(id) if room || self.queries.contains_key(&id) => {
                 self.queries.insert(id, Query::Stored(deadline));
             }
-            Count(id) if !self.queries.contains_key(&id) && room => {
+            Count(id) if room => {
                 self.queries.insert(id, Query::Count(deadline));
             }
-            Close(id) if self.eose(&id).is_some() => {
+            Close(id) => {
                 self.queries.remove(&id);
             }
-            _ if !room => return Err(Error::Limit),
-            _ => return Err(Error::Unexpected),
+            _ => return Err(Error::Limit),
         }
         Ok(request.frame)
     }

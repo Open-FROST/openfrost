@@ -138,6 +138,7 @@ frame that comes with a subscription timeout.
 For a worker queue, use `Prepared::new` to own the frame and its correlation key.
 Pass it to `Session::send_prepared` with a limit on pending work.
 Live subscriptions count toward the limit. Replacements and closes still work at capacity.
+Conflicts give `Unexpected` even at capacity. Only a new valid request can give `Limit` here.
 Skip a queued CLOSE when `redundant_close` returns true. A timeout or CLOSED can retire a subscription while CLOSE waits.
 Use `next_deadline` to bound the wait for a reply.
 The [relay driver](ofw-nostr-net.md) handles these steps.

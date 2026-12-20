@@ -147,3 +147,31 @@ fn prepared_requests_own_the_frame_and_respect_the_session_bound() {
     session.send_prepared(close, DUE, 1).unwrap();
     assert!(session.tick(DUE).is_empty());
 }
+
+#[test]
+fn conflicts_take_precedence_over_capacity() {
+    use crate::session::Prepared;
+    let mut s = Session::default();
+    let c = channel();
+    let f = Filter::new(&c);
+    let e = signed(4, 1, "");
+    s.send(Client::Count("x", f), DUE).unwrap();
+    s.send(Client::Event(&e), DUE).unwrap();
+    s.send(Client::Req("live", f), DUE).unwrap();
+    for invalid in [
+        Client::Req("x", f),
+        Client::Count("x", f),
+        Client::Count("live", f),
+        Client::Close("x"),
+        Client::Close("gone"),
+        Client::Event(&e),
+    ] {
+        let req = Prepared::new(invalid).unwrap();
+        let error = s.send_prepared(req, DUE, 3).unwrap_err();
+        assert_eq!(error, Error::Unexpected);
+    }
+    let req = Prepared::new(Client::Req("live", f)).unwrap();
+    s.send_prepared(req, DUE, 3).unwrap();
+    assert!(!s.redundant_close(&Prepared::new(Client::Close("x")).unwrap()));
+    assert_eq!(s.tick(DUE).len(), 3);
+}
