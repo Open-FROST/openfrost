@@ -11,7 +11,7 @@ use ofw_wallet::{attach_descriptor_checksum, KeychainKind, WalletDescriptor, Wal
 
 use crate::WalletCoin;
 
-const XPUB: &str = "xpub6BgBgsespWvERF3LHQu6CnqdvfEvtMcQjYrcRzx53QJjSxarj2afYWcLteoGVky7D3UKDP9QyrLprQ3VCECoY49yfdDEHGCtMMj92pReUsQ";
+pub(crate) const XPUB: &str = "xpub6BgBgsespWvERF3LHQu6CnqdvfEvtMcQjYrcRzx53QJjSxarj2afYWcLteoGVky7D3UKDP9QyrLprQ3VCECoY49yfdDEHGCtMMj92pReUsQ";
 
 fn descriptor(body: &str) -> WalletDescriptor {
     let text = attach_descriptor_checksum(body).unwrap();

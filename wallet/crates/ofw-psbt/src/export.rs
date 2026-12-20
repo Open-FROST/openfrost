@@ -8,9 +8,17 @@ use crate::{wire, Error, Result};
 pub struct Export(Vec<u8>);
 
 impl Export {
-    /// Serialize a standard v0 PSBT and check its encoding.
+    /// Serialize a wallet-built or reviewed v0 PSBT, including a signed or
+    /// finalized one. Use [`crate::Import`] first for outside packets. Only
+    /// the caller knows which network and coins to expect.
     pub fn new(psbt: &Psbt) -> Result<Self> {
         let size = preflight(psbt)?;
+        crate::output_total(&psbt.unsigned_tx)?;
+        if let Some(first) = psbt.xpub.keys().next() {
+            if psbt.xpub.keys().any(|key| key.network != first.network) {
+                return Err(Error::Network);
+            }
+        }
         // Never export a map that changes meaning when decoded.
         let mut bytes = Vec::with_capacity(size);
         psbt.serialize_to_writer(&mut bytes)
@@ -43,6 +51,11 @@ fn preflight(psbt: &Psbt) -> Result<usize> {
     if psbt.inputs.len() != psbt.unsigned_tx.input.len()
         || psbt.outputs.len() != psbt.unsigned_tx.output.len()
         || psbt.version != 0
+        || psbt
+            .unsigned_tx
+            .input
+            .iter()
+            .any(|i| !i.witness.is_empty() || !i.script_sig.is_empty())
     {
         return Err(Error::Encoding);
     }

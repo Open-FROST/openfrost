@@ -101,3 +101,22 @@ fn tree_and_script_signature_sizes_include_versions_and_proofs() {
     p.outputs[1].tap_tree = Some(builder.try_into_taptree().unwrap());
     assert_eq!(preflight(&p), Ok(p.serialize().len()));
 }
+
+#[test]
+fn export_checks_the_unsigned_transaction_and_network_consistency() {
+    let mut p = proposal();
+    p.unsigned_tx.input[1] = p.unsigned_tx.input[0].clone();
+    assert_eq!(Export::new(&p).err(), Some(Error::Transaction));
+    let mut p = proposal();
+    p.unsigned_tx.output[0].value = bitcoin::Amount::from_sat(ofw_wallet::MAX_MONEY);
+    assert_eq!(Export::new(&p).err(), Some(Error::Transaction));
+    let mut p = proposal();
+    let mut key: bitcoin::bip32::Xpub = crate::tests::XPUB.parse().unwrap();
+    let origin = &p.inputs[0].tap_key_origins.values().next().unwrap().1;
+    let source = (origin.0, "m/86'/0'/0'".parse().unwrap());
+    p.xpub.insert(key, source.clone());
+    assert!(Export::new(&p).is_ok());
+    key.network = bitcoin::NetworkKind::Test;
+    p.xpub.insert(key, source);
+    assert_eq!(Export::new(&p).err(), Some(Error::Network));
+}
