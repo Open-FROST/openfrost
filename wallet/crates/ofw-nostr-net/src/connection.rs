@@ -27,6 +27,19 @@ pub(crate) fn connect_until(
     deadline: Instant,
     stop: Option<Stop>,
 ) -> Result<Connection, Error> {
+    connect_with_backend(endpoint, deadline, stop, cfg!(target_os = "macos"))
+}
+
+fn connect_with_backend(
+    endpoint: &Endpoint,
+    deadline: Instant,
+    stop: Option<Stop>,
+    tls_available: bool,
+) -> Result<Connection, Error> {
+    // A TCP failure must not hide a permanent lack of TLS from the pool.
+    if !tls_available {
+        return Err(Error::Unsupported);
+    }
     let end = deadline.min(Instant::now() + CONNECT_LIMIT);
     let result = open(endpoint, end, stop);
     if Instant::now() >= end || matches!(result, Err(Error::TimedOut)) {

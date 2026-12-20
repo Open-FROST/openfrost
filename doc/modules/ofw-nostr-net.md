@@ -2,6 +2,7 @@
 
 This crate connects [Nostr sessions](ofw-nostr.md) to relays over TLS and WebSockets.
 It uses the wallet's `ofw-tls` and `ofw-ws` clients. The current TLS backend runs on macOS.
+Other platforms return `Error::Unsupported` before starting TCP.
 
 ## Connections
 

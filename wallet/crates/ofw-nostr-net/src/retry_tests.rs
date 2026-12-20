@@ -35,3 +35,20 @@ fn relay_limit_is_checked_before_starting_threads() {
     );
     assert!(matches!(result, Err(Error::TooManyRelays)));
 }
+
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn unavailable_tls_is_terminal_without_jitter() {
+    let ep = RelayUrl::parse("wss://localhost")
+        .unwrap()
+        .resolve("127.0.0.1".parse().unwrap())
+        .unwrap();
+    let mut pool = Pool::start(
+        vec![ep],
+        || Duration::ZERO,
+        |_| panic!("unsupported platforms cannot retry"),
+    )
+    .unwrap();
+    let outcome = pool.worker(0).unwrap().recv_timeout(crate::CONNECT_LIMIT);
+    assert!(matches!(outcome, Err(Error::Unsupported)));
+}
