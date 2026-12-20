@@ -235,10 +235,12 @@ fn shortcut_paint_and_measurement_use_the_safe_character() {
 }
 
 #[test]
-fn space_character_shortcuts_have_an_explicit_name() {
+fn plain_space_hides_its_unreachable_shortcut_name() {
     let snap = shortcut_app(' ').a11y_snapshot();
-    assert!(snap
+    let item = snap
         .nodes
         .iter()
-        .any(|n| n.description.as_deref() == Some("Shortcut Space")));
+        .find(|n| n.role == Role::MenuItem)
+        .unwrap();
+    assert_eq!(item.description, None);
 }

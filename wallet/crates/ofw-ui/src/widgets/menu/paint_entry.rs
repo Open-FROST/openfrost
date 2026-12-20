@@ -143,6 +143,7 @@ pub(super) fn entry_title(entry: &MenuEntry) -> Option<&str> {
 /// never runs in place of the highlighted entry. `Tab` and `Shift+Tab` stay with focus traversal,
 /// which a popup runs by closing, so no menu traps them.
 pub(super) fn shortcut_is_reachable(key: Key, mods: Mods) -> bool {
+    let key = super::actions::menu_key(key);
     let menu_key = matches!(
         key,
         Key::Up

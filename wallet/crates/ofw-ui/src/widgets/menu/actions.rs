@@ -185,7 +185,15 @@ fn matches_shortcut(entry: &MenuEntry, key: Key, mods: Mods) -> bool {
     enabled && bmods == mods && keys_match(bkey, key)
 }
 
+pub(super) fn menu_key(key: Key) -> Key {
+    match key {
+        Key::Char(' ') => Key::Space,
+        other => other,
+    }
+}
+
 fn keys_match(a: Key, b: Key) -> bool {
+    let (a, b) = (menu_key(a), menu_key(b));
     match (a, b) {
         (Key::Char(ca), Key::Char(cb)) => ca.eq_ignore_ascii_case(&cb),
         _ => a == b,

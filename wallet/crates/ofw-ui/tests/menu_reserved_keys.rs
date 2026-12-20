@@ -117,3 +117,43 @@ fn a_standalone_menu_leaves_tab_and_shift_tab_to_focus_traversal() {
     let hints = shortcut_hints(&app);
     assert!(hints.is_empty(), "traversal keys advertised: {hints:?}");
 }
+
+// macOS translates VK_SPACE to Key::Space even when a modifier is down.
+const MAC_SPACE: Key = Key::Space;
+
+fn space_menu(binding: Key, mods: Mods) -> (App, Rc<RefCell<Vec<u32>>>) {
+    let items = vec![
+        item(1, "First", None),
+        bound(2, "Second", Some((binding, mods))),
+    ];
+    let mut ids = NodeIdMap::new();
+    let mid = ids.id_for_key(A11yKey::widget("menu"));
+    let ran = Rc::new(RefCell::new(Vec::new()));
+    let log = ran.clone();
+    let menu = Menu::new("M", MenuSpec { items })
+        .with_id(mid)
+        .on_command(move |_, out, _| log.borrow_mut().push(out.command_id));
+    let mut app = App::with_id_map(Box::new(menu), Theme::light(), ids);
+    app.resize(Size::new(320.0, 240.0), 1.0);
+    let _ = app.set_focus(Some(mid));
+    (app, ran)
+}
+
+#[test]
+fn either_plain_space_activates_the_highlight_without_a_hint() {
+    let (mut app, ran) = space_menu(Key::Char(' '), Mods::NONE);
+    press(&mut app, MAC_SPACE);
+    press(&mut app, Key::Char(' '));
+    assert!(shortcut_hints(&app).is_empty());
+    assert_eq!(*ran.borrow(), [1, 1]);
+}
+
+#[test]
+fn modified_space_matches_across_the_macos_translation() {
+    for (binding, event) in [(Key::Char(' '), MAC_SPACE), (MAC_SPACE, Key::Char(' '))] {
+        let (mut app, ran) = space_menu(binding, SHIFT);
+        press_with(&mut app, event, SHIFT);
+        assert_eq!(shortcut_hints(&app), ["Shortcut Shift+Space"]);
+        assert_eq!(*ran.borrow(), [2]);
+    }
+}

@@ -812,6 +812,7 @@ chrome widgets.
   Give sibling openers distinct IDs. The key stays with the opener across edits and reorders,
   even when two openers have identical titles and command trees.
   A panel and its children refer to the opener by ID to keep the keys small.
+  The menu treats `Key::Char(' ')` and `Key::Space` as the same key in hints and input.
   `Escape` and the unmodified arrow, `Home`, `End`, `Enter` and `Space` keys stay with the menu,
   so an entry bound to one of them neither runs on it nor advertises it. `Tab` and `Shift+Tab` stay
   with focus traversal in a standalone menu and a popup alike, so an entry shortcut never traps
