@@ -83,6 +83,7 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 | `ofw-mac` | It runs `ofw-ui` inside a native macOS AppKit window with CoreGraphics blitting, IME, menus and clipboard. |
 | `ofw-keyslot` | It implements format 1 keyrings, HPKE wraps, slot changes, cleanup and the monthly re-key timer. |
 | `ofw-storage` | It seals the desktop wallet's state under a keyring and unlocks it through the macOS Keychain or a password. |
+| [`ofw-select`](modules/ofw-select.md) | It selects Taproot inputs, calculates fees and change, and reports payment warnings. |
 | `ofw-wallet` | It parses watch-only descriptors, derives addresses and verifies raw transactions and Proof-of-Work header chains. It also reads and writes BIP-21 URIs, BIP-329 labels and public wallet cards. |
 
 - **Codec.** The base64 decoder refuses whitespace, wrong padding and spare bits that aren't zero,
@@ -140,6 +141,10 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
   seals master keys through HPKE auth and auth-PSK wraps. It enforces enrollment round trips,
   seven-step atomic writes, post-unlock cleanup and the 30-day re-key timer. Every secret sits in a
   wiping buffer without unsafe code outside one test hook.
+- **Coin selection.** `ofw-select` supports manual picks, automatic selection and send max.
+  It checks frozen coins, dust limits and transaction weight. Automatic selection tries
+  branch-and-bound before choosing the largest coins first. Send max compares net payments
+  at each input count that fits the weight limit.
 - **Wallet engine.** `ofw-wallet` parses watch-only Taproot and P2WPKH descriptors and derives
   bounded BIP-32 addresses. It verifies raw transactions against CVE-2017-12842 and validates
   Proof-of-Work header chains. It reads and writes BIP-21 URIs, BIP-329 labels and public wallet
