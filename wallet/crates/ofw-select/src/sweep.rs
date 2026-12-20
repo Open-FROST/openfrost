@@ -25,6 +25,7 @@ pub fn send_max(
     let (count, total) = best_prefix(&pool, &target)?;
     target.ensure_funded(count, total)?;
     let (weight, fee) = target.quote(count, false)?;
+    crate::weight::check_minimum(count, weight)?;
     let sent = total.checked_sub(fee).ok_or(Error::Overflow)?;
     let skipped = pool.len().checked_sub(count).ok_or(Error::Overflow)?;
     pool.truncate(count);

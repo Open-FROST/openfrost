@@ -66,8 +66,11 @@ fn largest_first(pool: &[Coin], target: &Target) -> Result<Selection, Error> {
         let Some(extra_fee) = total.checked_sub(target.needed(count)?) else {
             continue;
         };
-        if target.change(count, total)?.is_some() || extra_fee <= change_cost {
-            return target.settle(&pool[..count], total, Method::LargestFirst);
+        match target.change(count, total) {
+            Err(Error::TooSmall) => continue,
+            Err(err) => return Err(err),
+            Ok(None) if extra_fee > change_cost => (),
+            Ok(_) => return target.settle(&pool[..count], total, Method::LargestFirst),
         }
         rejected.get_or_insert(Error::ExcessFee {
             extra_fee,

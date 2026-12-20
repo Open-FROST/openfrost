@@ -101,14 +101,19 @@ impl<'a> Search<'a> {
         let excess = total.checked_sub(required).ok_or(Error::Overflow)?;
         let link = self.links.len().checked_sub(1).ok_or(Error::Overflow)?;
         let score = (excess, count, link);
-        if excess <= self.cost
-            && self.best.is_none_or(|best| score < best)
-            && self.target.change(count, total)?.is_none()
-        {
-            self.best = Some(score);
+        if excess <= self.cost && self.best.is_none_or(|best| score < best) {
+            match self.target.change(count, total) {
+                Ok(None) => self.best = Some(score),
+                Ok(Some(_)) => (),
+                Err(Error::TooSmall) => return Ok(true),
+                Err(err) => return Err(err),
+            }
         }
-        // A positive-effective input always increases excess unless the CompactSize
-        // count grows. Keep branches where the wider count could still improve it.
+        self.can_improve(count, excess)
+    }
+
+    fn can_improve(&self, count: usize, excess: u64) -> Result<bool, Error> {
+        // Only a wider CompactSize count can offset the next input's effective value.
         let n = u64::try_from(count).map_err(|_| Error::Overflow)?;
         let growth = self
             .max_count_weight

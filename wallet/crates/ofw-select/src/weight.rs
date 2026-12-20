@@ -11,6 +11,7 @@ const COUNT_FIELDS: u64 = 2;
 const STRIPPED_INPUT_BYTES: u64 = 41;
 const DEFAULT_SIGNATURE_BYTES: u64 = 64;
 const WITNESS_COUNT_AND_LENGTH: u64 = 2;
+const INPUT_WITNESS_WEIGHT: u64 = WITNESS_COUNT_AND_LENGTH + DEFAULT_SIGNATURE_BYTES;
 const AMOUNT_BYTES: u64 = 8;
 pub(crate) const P2TR_SCRIPT_BYTES: u64 = 34;
 
@@ -19,8 +20,7 @@ pub const TX_OVERHEAD_WEIGHT: u64 = (VERSION_AND_LOCKTIME_BYTES + COUNT_FIELDS *
     * WU_PER_BYTE
     + MARKER_AND_FLAG_WEIGHT;
 /// Each input has an outpoint, empty scriptSig, sequence and one default-sighash signature.
-pub const KEY_PATH_INPUT_WEIGHT: u64 =
-    STRIPPED_INPUT_BYTES * WU_PER_BYTE + WITNESS_COUNT_AND_LENGTH + DEFAULT_SIGNATURE_BYTES;
+pub const KEY_PATH_INPUT_WEIGHT: u64 = STRIPPED_INPUT_BYTES * WU_PER_BYTE + INPUT_WITNESS_WEIGHT;
 /// Each Taproot output has an amount, one-byte length and 34-byte scriptPubKey.
 pub const P2TR_OUTPUT_WEIGHT: u64 =
     (AMOUNT_BYTES + SMALL_COUNT_BYTES + P2TR_SCRIPT_BYTES) * WU_PER_BYTE;
@@ -85,6 +85,19 @@ pub(crate) fn extra_count_weight(count: u64) -> Result<u64, Error> {
         .checked_sub(SMALL_COUNT_BYTES)
         .and_then(|bytes| bytes.checked_mul(WU_PER_BYTE))
         .ok_or(Error::Overflow)
+}
+
+pub(crate) fn check_minimum(inputs: usize, weight: u64) -> Result<(), Error> {
+    let witness = u64::try_from(inputs)
+        .ok()
+        .and_then(|n| n.checked_mul(INPUT_WITNESS_WEIGHT))
+        .and_then(|sum| sum.checked_add(MARKER_AND_FLAG_WEIGHT))
+        .ok_or(Error::Overflow)?;
+    let stripped = weight.checked_sub(witness).ok_or(Error::Overflow)? / WU_PER_BYTE;
+    if stripped < crate::MIN_STANDARD_TX_STRIPPED_BYTES {
+        return Err(Error::TooSmall);
+    }
+    Ok(())
 }
 
 /// This function measures inputs, recipients and optional P2TR change.

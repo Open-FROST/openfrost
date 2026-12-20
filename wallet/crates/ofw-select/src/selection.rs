@@ -21,7 +21,7 @@ pub fn manual(
         .collect();
     if !frozen.is_empty() {
         // A valid shortfall still needs the frozen list. Invalid totals and
-        // oversized transactions must never offer an unfreeze action.
+        // invalid transaction sizes must never offer an unfreeze action.
         let count = picked.len();
         if total >= target.needed(count)? && target.change(count, total)?.is_some() {
             target.quote(count, true)?;
@@ -117,16 +117,17 @@ impl<'a> Target<'a> {
             .ok_or(Error::Overflow)?;
         // Price the optional output first. Settlement must refuse overweight
         // spendable change instead of converting its value into a fee.
-        let change_fee = match self.rate.fee_for_weight(self.weight(count, true)?) {
-            Ok(fee) => fee,
+        let change = match self.rate.fee_for_weight(self.weight(count, true)?) {
+            Ok(fee) => budget
+                .checked_sub(fee)
+                .filter(|&amount| amount >= crate::P2TR_DUST),
             // No valid input total could cover this optional output.
-            Err(Error::AmountOutOfRange) => return Ok(None),
+            Err(Error::AmountOutOfRange) => None,
             Err(err) => return Err(err),
         };
-        // A failed subtraction here means the extra output itself is unaffordable.
-        Ok(budget
-            .checked_sub(change_fee)
-            .filter(|&amount| amount >= crate::P2TR_DUST))
+        // A change output can bring a short payment up to the relay minimum.
+        crate::weight::check_minimum(count, self.weight(count, change.is_some())?)?;
+        Ok(change)
     }
 
     pub(crate) fn settle(

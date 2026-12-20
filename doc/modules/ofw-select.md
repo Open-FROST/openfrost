@@ -21,13 +21,18 @@ This API covers spendable recipients. The selector limits the final transaction 
 `MAX_STANDARD_TX_WEIGHT` (400,000 WU), including any change. Manual picks cannot exceed
 this limit. Automatic search skips overweight subsets. If the payment requires more
 weight, the selector returns `Error::TooLarge`. This error also prevents a spendable
-change output from becoming an extra fee. The `transaction_weight` calculator can measure
-larger transactions.
+change output from becoming an extra fee.
+
+The final transaction needs at least `MIN_STANDARD_TX_STRIPPED_BYTES` (65 bytes)
+without witness data. One input and a single four-byte output script give only 64 bytes.
+Automatic selection can add another input or return spendable change.
+The selector returns `Error::TooSmall` for a funded payment below the minimum.
+The `transaction_weight` calculator can measure transactions outside both size limits.
 
 ## Modes
 
 - `manual` keeps pick order and accepts small and unconfirmed inputs. It checks for
-  duplicates, invalid amounts, invalid recipients and overweight transactions before
+  duplicates, invalid amounts, invalid recipients and invalid transaction sizes before
   reporting frozen picks. `Error::Frozen` lists all frozen outpoints in pick order,
   even for a shortfall. The send view can offer to unfreeze those coins together and retry.
 - `automatic` tries branch-and-bound and falls back to largest first.

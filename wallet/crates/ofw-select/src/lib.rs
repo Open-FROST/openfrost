@@ -28,6 +28,9 @@ pub use weight::{
 /// The selector allows at most this many weight units under default relay policy.
 pub const MAX_STANDARD_TX_WEIGHT: u64 = 400_000;
 
+/// The selector requires at least this many bytes without witness data.
+pub const MIN_STANDARD_TX_STRIPPED_BYTES: u64 = 65;
+
 /// The supply limit equals 21 million BTC in satoshis.
 pub const MAX_MONEY: u64 = 2_100_000_000_000_000;
 
@@ -117,6 +120,8 @@ pub enum Error {
     },
     /// The transaction exceeds [`MAX_STANDARD_TX_WEIGHT`].
     TooLarge,
+    /// The transaction has fewer than [`MIN_STANDARD_TX_STRIPPED_BYTES`] stripped bytes.
+    TooSmall,
     /// A size, count or arithmetic result exceeds its numeric range.
     Overflow,
 }
@@ -143,6 +148,10 @@ impl std::fmt::Display for Error {
                 )
             }
             Self::TooLarge => f.write_str("transaction exceeds the standard weight limit"),
+            Self::TooSmall => write!(
+                f,
+                "transaction needs at least {MIN_STANDARD_TX_STRIPPED_BYTES} stripped bytes"
+            ),
             Self::Overflow => f.write_str("coin selection arithmetic overflow"),
         }
     }
