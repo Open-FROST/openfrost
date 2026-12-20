@@ -31,12 +31,21 @@ impl Drop for Object {
 }
 
 impl Object {
+    fn from_result(code: i32, handle: u32) -> Result<Option<Self>, Error> {
+        // Take ownership before checking status so a nonzero output cannot leak.
+        let object = (handle != NO_OBJECT).then(|| Self(handle));
+        if code != SUCCESS {
+            return Err(Error::Registry(code));
+        }
+        Ok(object)
+    }
+
     fn parent(&self) -> Option<Self> {
         let mut handle = NO_OBJECT;
         // SAFETY: self is a live registry entry, the plane is terminated and handle is writable.
         let code =
             unsafe { IORegistryEntryGetParentEntry(self.0, c"IOService".as_ptr(), &mut handle) };
-        (code == SUCCESS && handle != NO_OBJECT).then(|| Self(handle))
+        Self::from_result(code, handle).ok().flatten()
     }
 
     fn is_usb_device(&self) -> bool {
@@ -48,7 +57,7 @@ impl Object {
     }
 }
 
-fn serial_clients() -> Result<Object, Error> {
+fn serial_clients() -> Result<Option<Object>, Error> {
     // SAFETY: this static class name is NUL-terminated.
     let matching = unsafe { IOServiceMatching(c"IOSerialBSDClient".as_ptr()) };
     if matching.is_null() {
@@ -57,10 +66,7 @@ fn serial_clients() -> Result<Object, Error> {
     let mut iter = NO_OBJECT;
     // SAFETY: the call consumes the +1 dictionary even on failure. iter is writable.
     let code = unsafe { IOServiceGetMatchingServices(MAIN_PORT, matching, &mut iter) };
-    if code != SUCCESS || iter == NO_OBJECT {
-        return Err(Error::Registry(code));
-    }
-    Ok(Object(iter))
+    Object::from_result(code, iter)
 }
 
 fn inspect(mut entry: Object) -> Option<PortInfo> {
@@ -81,7 +87,9 @@ fn inspect(mut entry: Object) -> Option<PortInfo> {
 }
 
 pub(super) fn list() -> Result<Vec<PortInfo>, Error> {
-    let iter = serial_clients()?;
+    let Some(iter) = serial_clients()? else {
+        return Ok(Vec::new());
+    };
     let mut ports = Vec::new();
     for count in 0..=MAX_ENTRIES {
         // SAFETY: iter owns a live iterator. Each nonzero result transfers one reference.
@@ -98,4 +106,51 @@ pub(super) fn list() -> Result<Vec<PortInfo>, Error> {
         }
     }
     Err(Error::ScanLimit)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FAILURE: i32 = libc::KERN_FAILURE;
+
+    extern "C" {
+        fn IORegistryCreateIterator(
+            port: u32,
+            plane: *const c_char,
+            options: u32,
+            iter: *mut u32,
+        ) -> i32;
+        fn IOObjectRetain(object: u32) -> i32;
+        fn IOObjectGetUserRetainCount(object: u32) -> u32;
+    }
+
+    #[test]
+    fn empty_match_is_distinct_from_failure() {
+        assert!(matches!(Object::from_result(SUCCESS, NO_OBJECT), Ok(None)));
+        assert!(matches!(
+            Object::from_result(FAILURE, NO_OBJECT),
+            Err(Error::Registry(FAILURE))
+        ));
+    }
+
+    #[test]
+    fn error_releases_an_owned_output() {
+        // A private iterator keeps the count independent of other registry users.
+        let mut iter = NO_OBJECT;
+        // SAFETY: the plane is terminated, zero selects default options and iter is writable.
+        let code =
+            unsafe { IORegistryCreateIterator(MAIN_PORT, c"IOService".as_ptr(), 0, &mut iter) };
+        let owner = Object::from_result(code, iter).unwrap().unwrap();
+        // SAFETY: owner keeps the iterator live. Retain supplies a second owned reference.
+        let code = unsafe { IOObjectRetain(owner.0) };
+        assert_eq!(code, SUCCESS);
+        assert!(matches!(
+            Object::from_result(FAILURE, owner.0),
+            Err(Error::Registry(FAILURE))
+        ));
+        // SAFETY: owner keeps the original reference live through the query.
+        let count = unsafe { IOObjectGetUserRetainCount(owner.0) };
+        assert_eq!(count, 1);
+    }
 }
