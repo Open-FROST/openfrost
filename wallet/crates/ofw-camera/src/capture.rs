@@ -1,7 +1,7 @@
 //! The session owns one callback reference until the serial queue has drained.
 
 use crate::frames::{publish, Layout, Slot};
-use crate::{authorization, mac::contain_panic, require_access, Error, Frames};
+use crate::{authorization, mac::contain_panic, preflight, Error, Frames};
 use std::ffi::c_void;
 use std::ptr::NonNull;
 use std::sync::{Arc, Mutex};
@@ -9,6 +9,7 @@ use std::sync::{Arc, Mutex};
 type Deliver = unsafe extern "C" fn(*const c_void, *const u8, usize, usize, usize, usize);
 
 extern "C" {
+    fn ofw_camera_has_usage_description() -> bool;
     fn ofw_camera_open(
         id: *const u8,
         len: usize,
@@ -26,9 +27,12 @@ pub struct Capture {
 
 impl Capture {
     /// Starts the camera selected by [`crate::Device::id`]. Never requests permission.
+    /// The host must supply NSCameraUsageDescription even with an existing grant.
     /// Session startup and shutdown can block. Use a worker thread.
     pub fn start(id: &str) -> Result<Self, Error> {
-        require_access(authorization()?)?;
+        // SAFETY: this only inspects the host bundle and returns a boolean.
+        let description = unsafe { ofw_camera_has_usage_description() };
+        preflight(description, authorization)?;
         let frames = Frames::new();
         let context = Arc::as_ptr(&frames.0).cast();
         // SAFETY: open copies id. On failure it drains callbacks before returning.

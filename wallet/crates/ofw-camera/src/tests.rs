@@ -48,3 +48,14 @@ fn device_names_and_identifiers_are_preserved() {
     assert!(Device::from_bytes(b"", b"camera", 0).is_none());
     assert!(Device::from_bytes(b"id", &[0xff], 1).is_none());
 }
+
+#[test]
+fn missing_usage_description_blocks_start_before_checking_access() {
+    let result = preflight(false, || panic!("unexpected authorization query"));
+    assert_eq!(result, Err(Error::MissingUsageDescription));
+    assert_eq!(preflight(true, || Ok(Authorization::Authorized)), Ok(()));
+    assert_eq!(
+        preflight(true, || Ok(Authorization::Denied)),
+        Err(Error::Permission(Authorization::Denied))
+    );
+}

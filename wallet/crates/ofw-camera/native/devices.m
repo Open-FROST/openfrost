@@ -60,12 +60,26 @@ NSInteger ofw_camera_authorization(void) {
     }
 }
 
-// A request without the privacy string can terminate the host process.
-NSInteger ofw_camera_request(void) {
+// macOS can terminate a host with no usage string, even after a previous grant.
+bool ofw_camera_has_usage_description(void) {
     @autoreleasepool {
         @try {
             id reason = [NSBundle.mainBundle objectForInfoDictionaryKey:@"NSCameraUsageDescription"];
-            if (![reason isKindOfClass:NSString.class] || ![reason length]) {
+            if (![reason isKindOfClass:NSString.class]) {
+                return false;
+            }
+            NSCharacterSet *spaces = NSCharacterSet.whitespaceAndNewlineCharacterSet;
+            return [reason stringByTrimmingCharactersInSet:spaces].length != 0;
+        } @catch (...) {
+            return false;
+        }
+    }
+}
+
+NSInteger ofw_camera_request(void) {
+    @autoreleasepool {
+        @try {
+            if (!ofw_camera_has_usage_description()) {
                 return 0;
             }
             if (@available(macOS 10.14, *)) {

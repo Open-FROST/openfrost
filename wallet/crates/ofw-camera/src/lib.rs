@@ -63,7 +63,7 @@ pub struct Device {
 pub enum Error {
     /// Camera access must be granted before creating a capture input.
     Permission(Authorization),
-    /// The host bundle needs a nonempty NSCameraUsageDescription before prompting.
+    /// The host bundle needs a nonempty NSCameraUsageDescription before prompting or opening.
     MissingUsageDescription,
     /// The system could not perform the camera operation.
     Unavailable,
@@ -130,4 +130,15 @@ pub(crate) fn require_access(state: Authorization) -> Result<(), Error> {
     } else {
         Err(Error::Permission(state))
     }
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn preflight(
+    description: bool,
+    status: impl FnOnce() -> Result<Authorization, Error>,
+) -> Result<(), Error> {
+    if !description {
+        return Err(Error::MissingUsageDescription);
+    }
+    require_access(status()?)
 }

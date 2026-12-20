@@ -4,6 +4,12 @@
 use ofw_camera::{authorization, devices, Authorization, Capture, Frames};
 use std::time::{Duration, Instant};
 
+// SAFETY: only this standalone test executable supplies one immutable Info.plist
+// in the dedicated Mach-O section. The library never adds a host privacy string.
+#[used]
+#[unsafe(link_section = "__TEXT,__info_plist")]
+static TEST_INFO: [u8; include_bytes!("hardware.plist").len()] = *include_bytes!("hardware.plist");
+
 const WAIT: Duration = Duration::from_secs(10);
 const POLL: Duration = Duration::from_millis(20);
 

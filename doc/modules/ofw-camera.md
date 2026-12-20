@@ -15,7 +15,8 @@ and [ofw-qr](ofw-qr.md) for QR detection and UR decoding.
 3. Call `request_access()` only after the user asks. For an undecided permission, this starts
    the system prompt and returns `NotDetermined`. Poll `authorization()` for the decision.
    The host app needs a nonempty `NSCameraUsageDescription` in its Info.plist. A missing
-   description returns `Error::MissingUsageDescription` before the request.
+   or blank description returns `Error::MissingUsageDescription` before requesting access
+   or opening a session, even if the host already has a grant.
 4. On a worker thread, call `Capture::start(&device.id)`. With no grant this returns
    `Error::Permission` carrying the current status. The backend checks again before creating
    the input, because creation can trigger a system prompt. Setup failures, such as a missing
@@ -89,4 +90,5 @@ first frame and recovers the payload from later fountain parts.
 
 For a live test on macOS, connect a camera and grant access to the test host first.
 `OFW_CAMERA_TEST=1 cargo test --offline --locked -p ofw-camera --test hardware` opens the
-first camera, waits up to ten seconds for a frame, then stops. It never requests permission.
+first camera, waits up to ten seconds for a frame, then stops. The standalone test executable
+includes its own usage string. It never requests permission.
