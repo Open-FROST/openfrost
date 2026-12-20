@@ -185,3 +185,15 @@ fn blank_cells_ignore_spaces_but_keep_escaped_breaks() {
     }
     assert_eq!(super::a11y_cell(" \n ", 65_536, 512), " [LF] ");
 }
+
+#[test]
+fn signer_prefix_cuts_reserve_the_ellipsis_and_keep_accents_whole() {
+    use crate::widgets::join_bounded_name as join;
+    assert_eq!(join("abcd", "", 3), "ab…");
+    assert_eq!(join("abc", "", 3), "abc");
+    assert_eq!(join("abc", "d", 3), "ab…");
+    assert_eq!(join("ae\u{301}b", "", 3), "a…");
+    assert_eq!(join("ae", "\u{301}b", 3), "a…");
+    assert_eq!(join("ab", "cd", 1), "…");
+    assert_eq!(join("ab", "cd", 0), "");
+}
