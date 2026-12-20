@@ -42,8 +42,16 @@ The send view can read `scanner.state()` and `scanner.progress()`.
 | State | Behavior |
 | --- | --- |
 | `Idle` | Wait for a valid part. A complete standalone reply can finish the scan here. |
-| `Collecting` | Keep the multipart decoder active. Ignore standalone replies, including a one-fragment multipart code. Continue trying other codes in the same frame. |
+| `Collecting` | Give multipart progress priority over standalone replies. Allow a standalone reply after eight frames without progress. |
 | `Complete` | Return the typed payload once. Discard later frames until reset. |
+
+While collecting, each consumed frame counts once, even a blank frame or a frame with
+several codes. An empty poll does not count. A change in the number of solved or total
+fragments restarts the wait, even if the displayed percentage stays the same. Repeated
+parts leave the wait running. On the eighth stalled frame or later, the first standalone
+reply that differs from the previous reply can finish the scan. This includes a one-fragment
+multipart code such as `1-1`. A new solved fragment or multipart completion in that same
+frame takes priority in either order. A standalone reply that takes over counts as one part.
 
 `parts_seen` counts accepted sightings, including repeated multipart parts. The percentage
 uses solved fragments divided by the total and reaches 100 on completion. Invalid parts

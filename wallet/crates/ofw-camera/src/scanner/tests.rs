@@ -1,7 +1,13 @@
 use super::*;
-use ofw_qr::ur::{UrEncoder, UrType};
+use ofw_qr::ur::{UrEncoder, UrType, SWITCH_AFTER_PARTS};
 
 const FRAGMENT: usize = 32;
+
+impl Scanner {
+    fn receive(&mut self, part: &[u8]) -> Option<UrMessage> {
+        self.receive_frame(&[part])
+    }
+}
 
 #[test]
 fn count_accepted_parts_but_estimate_from_solved_fragments() {
@@ -119,4 +125,94 @@ fn transition_from_idle_to_collecting_to_complete_and_back() {
     }
     assert_eq!(scanner.state(), State::Idle);
     assert_eq!(scanner.progress(), Progress::default());
+}
+
+// A one-fragment multipart encoding of the byte string "next".
+const ONE_FRAGMENT: &[u8] = b"UR:PSBT/1-1/LPADADAHCYGLFTSWQZFEFYJTIHKSJYRDOEJZGY";
+
+#[test]
+fn a_stray_part_cannot_block_a_one_fragment_reply() {
+    let mut scanner = Scanner::new();
+    let mut source = UrEncoder::new(UrType::FrostEnvelope, &[7; 50], FRAGMENT).unwrap();
+    assert!(scanner.receive(source.next_part().as_bytes()).is_none());
+    for _ in 1..SWITCH_AFTER_PARTS {
+        assert!(scanner.receive(ONE_FRAGMENT).is_none());
+    }
+    assert_eq!(scanner.receive(ONE_FRAGMENT).unwrap().payload, b"next");
+    assert_eq!(scanner.state(), State::Complete);
+    assert!(!scanner.decoder.has_active());
+}
+
+#[test]
+fn a_repeated_previous_reply_cannot_replace_an_animation() {
+    let mut scanner = Scanner::new();
+    assert_eq!(scanner.receive(ONE_FRAGMENT).unwrap().payload, b"next");
+    scanner.reset();
+    let mut source = UrEncoder::new(UrType::FrostEnvelope, &[7; 50], FRAGMENT).unwrap();
+    assert!(scanner.receive(source.next_part().as_bytes()).is_none());
+    for _ in 0..SWITCH_AFTER_PARTS {
+        assert!(scanner.receive(ONE_FRAGMENT).is_none());
+    }
+    assert_eq!(scanner.progress().estimated_percent, 50);
+    assert_eq!(
+        scanner
+            .receive(source.next_part().as_bytes())
+            .unwrap()
+            .payload,
+        [7; 50]
+    );
+}
+
+#[test]
+fn count_one_stalled_frame_even_with_duplicates_and_two_encodings() {
+    let mut scanner = Scanner::new();
+    let mut source = UrEncoder::new(UrType::FrostEnvelope, &[7; 50], FRAGMENT).unwrap();
+    let stale = source.next_part();
+    assert!(scanner.receive(stale.as_bytes()).is_none());
+    let single = UrEncoder::new(UrType::Psbt, b"next", FRAGMENT)
+        .unwrap()
+        .next_part();
+    let codes = [ONE_FRAGMENT, stale.as_bytes(), single.as_bytes()];
+    for _ in 1..SWITCH_AFTER_PARTS {
+        assert!(scanner.receive_frame(&codes).is_none());
+    }
+    assert_eq!(scanner.receive_frame(&codes).unwrap().payload, b"next");
+}
+
+#[test]
+fn a_new_fragment_on_the_switch_frame_wins_in_either_order() {
+    for decoy_first in [false, true] {
+        let mut scanner = Scanner::new();
+        let mut source = UrEncoder::new(UrType::Psbt, &[7; 90], FRAGMENT).unwrap();
+        assert!(scanner.receive(source.next_part().as_bytes()).is_none());
+        for _ in 1..SWITCH_AFTER_PARTS {
+            assert!(scanner.receive(ONE_FRAGMENT).is_none());
+        }
+        let second = source.next_part();
+        let mut codes = [second.as_bytes(), ONE_FRAGMENT];
+        if decoy_first {
+            codes.reverse();
+        }
+        assert!(scanner.receive_frame(&codes).is_none());
+        for _ in 1..SWITCH_AFTER_PARTS {
+            assert!(scanner.receive(ONE_FRAGMENT).is_none());
+        }
+        let last = source.next_part();
+        let reply = scanner
+            .receive_frame(&[ONE_FRAGMENT, last.as_bytes()])
+            .unwrap();
+        assert_eq!(reply.payload, [7; 90]);
+    }
+}
+
+#[test]
+fn a_single_reply_wins_after_stalled_frames_even_without_prior_sightings() {
+    let mut scanner = Scanner::new();
+    let mut source = UrEncoder::new(UrType::Psbt, &[7; 50], FRAGMENT).unwrap();
+    let first = source.next_part();
+    assert!(scanner.receive(first.as_bytes()).is_none());
+    for _ in 0..SWITCH_AFTER_PARTS {
+        assert!(scanner.receive(first.as_bytes()).is_none());
+    }
+    assert_eq!(scanner.receive(ONE_FRAGMENT).unwrap().payload, b"next");
 }

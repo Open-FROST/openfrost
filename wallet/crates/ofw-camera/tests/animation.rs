@@ -1,7 +1,7 @@
 //! Exercise the public scanner with real QR modules and padded camera rows.
 use ofw_camera::{Frames, Scanner};
 use ofw_qr::qr::{EcLevel, QrCode, QUIET_ZONE};
-use ofw_qr::ur::{UrEncoder, UrType};
+use ofw_qr::ur::{UrEncoder, UrType, SWITCH_AFTER_PARTS};
 use ofw_secret::Secret;
 
 const SCALE: usize = 5;
@@ -100,4 +100,32 @@ fn reset_discards_a_queued_repeat_and_ignores_new_frames_of_the_old_reply() {
         .next_part();
     show(&frames, &new);
     assert_eq!(scanner.scan(&frames).unwrap().payload, b"two");
+}
+
+#[test]
+fn a_stale_part_after_reset_cannot_block_a_new_static_reply() {
+    let frames = Frames::new().unwrap();
+    let mut scanner = Scanner::new();
+    let mut old = UrEncoder::new(UrType::Psbt, &[7; FRAGMENT], FRAGMENT).unwrap();
+    let first = old.next_part();
+    show(&frames, &first);
+    assert!(scanner.scan(&frames).is_none());
+    show(&frames, &old.next_part());
+    assert!(scanner.scan(&frames).is_some());
+    scanner.reset();
+    show(&frames, &first);
+    assert!(scanner.scan(&frames).is_none());
+    assert_eq!(scanner.progress().estimated_percent, 50);
+    let next = UrEncoder::new(UrType::Psbt, b"next", FRAGMENT)
+        .unwrap()
+        .next_part();
+    for _ in 1..SWITCH_AFTER_PARTS {
+        show(&frames, &next);
+        assert!(scanner.scan(&frames).is_none());
+        assert!(scanner.scan(&frames).is_none());
+    }
+    show(&frames, &next);
+    assert_eq!(scanner.scan(&frames).unwrap().payload, b"next");
+    assert_eq!(scanner.progress().parts_seen, 1);
+    assert_eq!(scanner.progress().estimated_percent, 100);
 }

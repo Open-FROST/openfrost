@@ -2,11 +2,13 @@
 
 use crate::{frames::Slot, Frames};
 use ofw_qr::scan::{self, Frame};
-use ofw_qr::ur::{Received, UrDecoder, UrMessage};
+use ofw_qr::ur::{self, Received, UrDecoder, UrMessage};
 use ofw_secret::wipe;
 use std::sync::{Arc, Mutex, Weak};
 
 const COMPLETE: u8 = 100;
+// Give an animation the same grace period as the decoder gives foreign parts.
+const STALLED_FRAMES: usize = ur::SWITCH_AFTER_PARTS;
 
 #[cfg(test)]
 mod tests;
@@ -23,7 +25,7 @@ pub enum State {
     Complete,
 }
 
-/// Progress since the last reset or failed reassembly.
+/// Progress for the current scan. A standalone takeover starts a fresh count.
 #[derive(Debug, Clone, Copy, Default, Eq, PartialEq)]
 pub struct Progress {
     /// Accepted UR part reads, including repeats of an active multipart scan.
@@ -37,6 +39,8 @@ pub struct Progress {
 pub struct Scanner {
     decoder: UrDecoder,
     progress: Progress,
+    fragments: Option<ur::Progress>,
+    stalled_frames: usize,
     state: State,
     previous: Option<[u8; 32]>,
     slot: Weak<Mutex<Slot>>,
@@ -70,10 +74,13 @@ impl Scanner {
     fn clear_progress(&mut self) {
         self.decoder.reset();
         self.progress = Progress::default();
+        self.fragments = None;
+        self.stalled_frames = 0;
         self.state = State::Idle;
     }
 
-    /// Consumes at most one frame. While collecting, skips standalone replies.
+    /// Consumes at most one frame. A standalone reply can replace a multipart
+    /// scan after eight frames without progress. New fragments take priority.
     /// After completion each poll discards a pending frame until reset.
     /// The caller must check the message type and validate the payload.
     pub fn scan(&mut self, frames: &Frames) -> Option<UrMessage> {
@@ -86,40 +93,58 @@ impl Scanner {
             let frame = Frame::new(pixels, width, height, width).ok()?;
             Some(Codes(scan::read(&frame)))
         })??;
-        codes.0.iter().find_map(|part| self.receive(part))
+        self.receive_frame(&codes.0)
     }
 
-    fn receive(&mut self, part: &[u8]) -> Option<UrMessage> {
+    fn receive_frame(&mut self, parts: &[impl AsRef<[u8]>]) -> Option<UrMessage> {
         if self.state == State::Complete {
             return None;
         }
-        match self.decoder.receive(part) {
-            Ok(Received::Partial(progress)) => {
-                self.state = State::Collecting;
-                self.progress.parts_seen = self.progress.parts_seen.saturating_add(1);
-                // The decoder bounds both counts and requires a nonzero total.
-                let solved = progress.fragments_known * usize::from(COMPLETE);
-                self.progress.estimated_percent = (solved / progress.fragments_total) as u8;
-                None
-            }
-            Ok(Received::Complete(message)) => self.finish(message),
-            Err(_) => {
-                // Invalid frames leave the decoder active. Failed reassembly resets it.
-                if !self.decoder.has_active() {
-                    self.clear_progress();
+        let mut fallback = Standalone(None);
+        if self.state == State::Collecting {
+            self.stalled_frames = self.stalled_frames.saturating_add(1);
+        }
+        for part in parts {
+            match self.decoder.receive(part.as_ref()) {
+                Ok(Received::Partial(progress)) => self.record(progress),
+                Ok(Received::Complete(message)) if self.decoder.has_active() => {
+                    fallback.consider(message, self.previous);
                 }
-                None
+                Ok(Received::Complete(message)) => {
+                    if let Some(reply) = self.finish(message) {
+                        return Some(reply);
+                    }
+                }
+                // Rejected parts preserve the decoder. Failed reassembly resets it.
+                Err(_) if !self.decoder.has_active() => self.clear_progress(),
+                Err(_) => {}
             }
         }
+        self.finish_if_stalled(fallback)
+    }
+
+    fn finish_if_stalled(&mut self, mut fallback: Standalone) -> Option<UrMessage> {
+        if self.stalled_frames < STALLED_FRAMES {
+            return None;
+        }
+        let reply = fallback.0.take()?;
+        self.clear_progress();
+        self.finish(reply)
+    }
+
+    fn record(&mut self, progress: ur::Progress) {
+        // Repeated parts count as sightings. A rounded percentage can hide a new fragment.
+        if self.fragments != Some(progress) {
+            self.stalled_frames = 0;
+            self.fragments = Some(progress);
+        }
+        self.state = State::Collecting;
+        self.progress.parts_seen = self.progress.parts_seen.saturating_add(1);
+        let solved = progress.fragments_known * usize::from(COMPLETE);
+        self.progress.estimated_percent = (solved / progress.fragments_total) as u8;
     }
 
     fn finish(&mut self, mut message: UrMessage) -> Option<UrMessage> {
-        // A standalone completion (including a 1-1 part) leaves a multipart
-        // decoder active. Keep reading the other candidates in the same frame.
-        if self.decoder.has_active() {
-            wipe(&mut message.payload);
-            return None;
-        }
         let fingerprint = message.fingerprint();
         if self.previous == Some(fingerprint) {
             wipe(&mut message.payload);
@@ -131,6 +156,27 @@ impl Scanner {
         self.progress.parts_seen = self.progress.parts_seen.saturating_add(1);
         self.progress.estimated_percent = COMPLETE;
         Some(message)
+    }
+}
+
+// A later code in this frame can still advance or complete the animation.
+struct Standalone(Option<UrMessage>);
+
+impl Standalone {
+    fn consider(&mut self, mut message: UrMessage, previous: Option<[u8; 32]>) {
+        if self.0.is_none() && Some(message.fingerprint()) != previous {
+            self.0 = Some(message);
+        } else {
+            wipe(&mut message.payload);
+        }
+    }
+}
+
+impl Drop for Standalone {
+    fn drop(&mut self) {
+        if let Some(message) = &mut self.0 {
+            wipe(&mut message.payload);
+        }
     }
 }
 
