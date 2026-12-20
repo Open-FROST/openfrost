@@ -134,8 +134,9 @@ the reviewed packet intact.
 
 ## Export
 
-`Export::new` checks that serialization preserves the PSBT's maps and fits the
-binary cap. Use `bytes()` for a file, `base64()` for clipboard text or
+`Export::new` measures the maps before serialization and rejects packets
+above the binary cap. It checks the encoded length and decodes the result
+to confirm that serialization preserves the maps. Use `bytes()` for a file, `base64()` for clipboard text or
 `qr(fragment_bytes)` for an `ofw_qr::ur::UrEncoder`. Call `next_part()` for
 each frame. The encoder uses `ur:psbt` and reports fragment and payload errors.
 Export checks encoding. Wallet approval still goes through `Import`.

@@ -10,15 +10,12 @@ pub struct Export(Vec<u8>);
 impl Export {
     /// Serialize a standard v0 PSBT and check its encoding.
     pub fn new(psbt: &Psbt) -> Result<Self> {
-        if psbt.inputs.len() != psbt.unsigned_tx.input.len()
-            || psbt.outputs.len() != psbt.unsigned_tx.output.len()
-            || psbt.version != 0
-        {
-            return Err(Error::Encoding);
-        }
+        let size = preflight(psbt)?;
         // Never export a map that changes meaning when decoded.
-        let bytes = psbt.serialize();
-        if wire::decode(&bytes)? != *psbt {
+        let mut bytes = Vec::with_capacity(size);
+        psbt.serialize_to_writer(&mut bytes)
+            .map_err(|_| Error::Encoding)?;
+        if bytes.len() != size || wire::decode(&bytes)? != *psbt {
             return Err(Error::Encoding);
         }
         Ok(Self(bytes))
@@ -39,3 +36,18 @@ impl Export {
         UrEncoder::new(UrType::Psbt, &self.0, fragment_bytes)
     }
 }
+
+mod size;
+
+fn preflight(psbt: &Psbt) -> Result<usize> {
+    if psbt.inputs.len() != psbt.unsigned_tx.input.len()
+        || psbt.outputs.len() != psbt.unsigned_tx.output.len()
+        || psbt.version != 0
+    {
+        return Err(Error::Encoding);
+    }
+    size::measure(psbt)
+}
+
+#[cfg(test)]
+mod tests;
