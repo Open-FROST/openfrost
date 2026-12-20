@@ -145,9 +145,9 @@ untrusted. The session never authenticates on its own.
 The frame limit allows 128 KiB for the event and 1 KiB for framing.
 Control replies have a separate 4 KiB limit, seven JSON values and two
 container levels. EOSE allows up to 16 additional NIP-67 hint strings.
-The reader ignores unknown hints, honors `finish`, follows `more` and
-treats `auth` or conflicting hints as an unchecked read. Subscription ids
-have 1 to 64 Unicode characters.
+The reader ignores unknown hints, follows `more` and treats `auth` or
+conflicting hints as an unchecked read. A `finish` hint leaves all page
+and boundary checks in place. Subscription ids have 1 to 64 Unicode characters.
 The driver must enforce the frame size before buffering the text.
 
 ## History and replay

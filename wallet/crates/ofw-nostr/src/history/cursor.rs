@@ -187,9 +187,8 @@ impl Cursor {
         self.more = hints.more || (self.more && !self.fresh);
         if hints.auth || self.more && (hints.finish || self.received == 0) {
             self.status = Status::Failed(Fault::Unchecked);
-        } else if hints.finish {
-            self.status = Status::Full;
         } else {
+            // Even a finish hint can accompany a truncated second.
             self.paginate(until, limit);
         }
     }

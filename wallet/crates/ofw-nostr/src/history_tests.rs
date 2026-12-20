@@ -179,9 +179,9 @@ fn wrong_subscription_cannot_finish_or_time_out_a_page() {
 mod lookup;
 
 #[test]
-fn eose_hints_finish_or_continue_and_unknown_strings_are_ignored() {
+fn eose_hints_cannot_substitute_for_a_boundary_check() {
     for (hints, status) in [
-        (r#"["future","finish"]"#, Status::Full),
+        (r#"["future","finish"]"#, Status::Reading),
         (r#"["more"]"#, Status::Reading),
         (r#"["future"]"#, Status::Reading),
         (r#"[]"#, Status::Reading),
@@ -215,4 +215,29 @@ fn eose_hints_are_a_bounded_array_of_strings() {
         let frame = format!(r#"["EOSE","a",[{}]]"#, vec![r#""x""#; n].join(","));
         assert_eq!(Relay::parse(frame.as_bytes()).is_ok(), n == 16);
     }
+}
+
+#[test]
+fn eose_hints_cannot_finish_a_capped_second_even_on_a_larger_probe() {
+    let c = channel();
+    let mut s = Script::new(&c);
+    let ties: Vec<_> = (0..500).map(|i| signed(4, 10, &i.to_string())).collect();
+    s.connect(0);
+    for limit in [500, 500, 1000] {
+        let Some(Client::Req(_, filter)) = s.read.request(0) else {
+            panic!()
+        };
+        assert_eq!(filter.limit, Some(limit));
+        for e in &ties {
+            s.event(0, e);
+        }
+        s.reply(0, &format!(r#"["EOSE","{}",["finish"]]"#, s.id(0)));
+        assert_eq!(s.read.status(0), Some(Status::Reading));
+        s.request(0);
+    }
+    assert!(matches!(s.read.request(0), Some(Client::Count(..))));
+    s.count(0, 501, false);
+    assert_eq!(s.read.status(0), Some(Status::Failed(Fault::Unchecked)));
+    s.read.tick(DEADLINE);
+    assert!(!s.finish().complete());
 }
