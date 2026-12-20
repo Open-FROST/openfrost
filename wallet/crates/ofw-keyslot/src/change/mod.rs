@@ -138,6 +138,8 @@ impl Store {
     ///
     /// Callers must populate `passed_check` only with slots whose hardware keys passed the app's
     /// start-up check, because this crate has no way to verify the start-up check.
+    /// Removing a native factor requires a keychain adapter. Retain the old public names for
+    /// recovery. Deletion takes away that factor from every copy sharing the item.
     pub fn remove(
         &mut self,
         env: &mut Env<'_>,
@@ -166,6 +168,7 @@ impl Store {
     }
 
     /// Replaces `old` with `new` in one atomic re-key commit with enrollment's round trip.
+    /// A native factor in `old` has the same adapter and recovery requirements as [`Store::remove`].
     pub fn replace(
         &mut self,
         env: &mut Env<'_>,

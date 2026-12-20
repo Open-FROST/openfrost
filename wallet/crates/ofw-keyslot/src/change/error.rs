@@ -189,8 +189,8 @@ pub enum ChangeError {
     },
     /// Reading `keyring` failed before the commit, or in the rollback after a failed
     /// `replace_keyring` whose read-back still showed the old keyring. The change couldn't check
-    /// that this session still owns the store, so it deleted nothing, left what it made for the
-    /// next unlock's cleanup and locked the store session.
+    /// that this session still owns the store, so it left all artifacts in place and locked
+    /// the store session.
     KeyringUnreadable(IoError),
     /// The change failed at `replace_keyring` or `sync_root`, or reading `keyring` back after a
     /// failed `replace_keyring` failed. It deleted nothing and locked the store session.
@@ -199,7 +199,8 @@ pub enum ChangeError {
     /// session locked.
     Damaged(StateError),
     /// The new keyring committed and switched in memory, while step 7 cleanup or raising the floor
-    /// failed, so the store session locked and the next unlock's cleanup retries.
+    /// failed and the session locked. The next unlock retries state, phone keys and floor.
+    /// The caller handles any remaining native item using the old slot's public names.
     Cleanup(CleanupIssue),
 }
 

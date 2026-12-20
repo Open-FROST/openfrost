@@ -153,8 +153,8 @@ fn keyring_unchanged(env: &mut Env<'_>, previous_keyring: Option<&[u8]>) -> bool
     }
 }
 
-/// Executes step 7 of a re-key by sweeping everything `store`'s keyring no longer names,
-/// verifying deletion and raising the desktop version floor.
+/// Runs step 7 for state, phone keys and the explicitly removed desktop item, if any.
+/// Verifies deletion and raises the desktop version floor.
 ///
 /// After listing entries and before the first deletion, this function re-reads the desktop floor
 /// and the disk keyring. On a different keyring, a read error or a floor refusal, it deletes
