@@ -107,3 +107,45 @@ fn a_pinned_child_proves_change_without_origins() {
     p.outputs[1].tap_internal_key = p.inputs[0].tap_internal_key;
     assert_eq!(parse(&p, Some(12)).err(), Some(Error::Change));
 }
+
+fn alternate_tree(p: &mut Psbt, vout: usize) {
+    let tree = bitcoin::taproot::TaprootBuilder::new()
+        .add_leaf(0, payee())
+        .unwrap()
+        .try_into_taptree()
+        .unwrap();
+    let map = &mut p.outputs[vout];
+    p.unsigned_tx.output[vout].script_pubkey = ScriptBuf::new_p2tr(
+        &bitcoin::secp256k1::Secp256k1::verification_only(),
+        map.tap_internal_key.unwrap(),
+        Some(tree.root_hash()),
+    );
+    map.tap_tree = Some(tree);
+}
+
+#[test]
+fn alternate_tree_with_the_same_internal_key_is_a_payment() {
+    let mut p = proposal();
+    alternate_tree(&mut p, 1);
+    let review = parse(&p, None).unwrap();
+    assert!(review.review().change.is_none());
+    assert_eq!(
+        review.review().recipients[1].output,
+        p.unsigned_tx.output[1]
+    );
+    assert_eq!(parse(&p, Some(12)).err(), Some(Error::Change));
+    p.unsigned_tx.output[1].script_pubkey = proposal().unsigned_tx.output[1].script_pubkey.clone();
+    assert_eq!(parse(&p, None).err(), Some(Error::Change));
+}
+
+#[test]
+fn alternate_tree_payment_can_accompany_real_pinned_change() {
+    let mut p = proposal();
+    p.outputs[0] = p.outputs[1].clone();
+    alternate_tree(&mut p, 0);
+    let reviewed = parse(&p, Some(12)).unwrap();
+    assert_eq!(reviewed.review().recipients[0].vout, 0);
+    assert_eq!(reviewed.review().change.as_ref().unwrap().payment.vout, 1);
+    p.outputs[0].tap_key_origins = p.inputs[0].tap_key_origins.clone();
+    assert_eq!(parse(&p, None).err(), Some(Error::Change));
+}

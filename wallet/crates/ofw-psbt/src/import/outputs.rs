@@ -1,5 +1,8 @@
-use bitcoin::secp256k1::XOnlyPublicKey;
+use std::collections::BTreeSet;
+
+use bitcoin::secp256k1::{Secp256k1, XOnlyPublicKey};
 use bitcoin::{psbt::Output, Psbt, TxOut};
+use bitcoin::{taproot::TapTree, ScriptBuf, TapLeafHash};
 use ofw_wallet::KeychainKind;
 
 use crate::{keys::Keys, Change, Error, Payment, Result, Review, Warning};
@@ -63,16 +66,51 @@ fn change(keys: &Keys, out: &TxOut, map: &Output, pin: Option<Pin>) -> Result<Op
     let Some((kind, index)) = location(keys, map, pin)? else {
         return Ok(None);
     };
-    let derived = keys
-        .derive(kind, index, out.value.to_sat())
-        .map_err(|_| Error::Change)?;
-    if !derived.matches(out, map.tap_internal_key, &map.tap_key_origins)
-        || map.tap_tree.is_some()
-        || map.redeem_script.is_some()
+    if map.redeem_script.is_some()
         || map.witness_script.is_some()
         || !map.bip32_derivation.is_empty()
     {
         return Err(Error::Change);
     }
+    if let Some(tree) = &map.tap_tree {
+        check_tree_payment(keys, out, map, tree)?;
+        return Ok(None);
+    }
+    let derived = keys
+        .derive(kind, index, out.value.to_sat())
+        .map_err(|_| Error::Change)?;
+    if !derived.matches(out, map.tap_internal_key, &map.tap_key_origins) {
+        return Err(Error::Change);
+    }
     Ok((kind == KeychainKind::Internal).then_some(index))
+}
+
+// A script tree changes the output commitment even with the same internal
+// key. Verify wallet claims but keep the entire payment visible.
+fn check_tree_payment(keys: &Keys, out: &TxOut, map: &Output, tree: &TapTree) -> Result<()> {
+    let key = map.tap_internal_key.ok_or(Error::Change)?;
+    let secp = Secp256k1::verification_only();
+    if out.script_pubkey != ScriptBuf::new_p2tr(&secp, key, Some(tree.root_hash())) {
+        return Err(Error::Change);
+    }
+    let leaves: BTreeSet<_> = tree
+        .script_leaves()
+        .map(|leaf| TapLeafHash::from_script(leaf.script(), leaf.version()))
+        .collect();
+    for (pk, (hashes, source)) in &map.tap_key_origins {
+        if !keys.claims(source) {
+            continue;
+        }
+        let (kind, index) = keys.locate(source)?;
+        let derived = keys
+            .derive(kind, index, out.value.to_sat())
+            .map_err(|_| Error::Change)?;
+        if *pk != derived.key
+            || (*pk != key && hashes.is_empty())
+            || hashes.iter().any(|hash| !leaves.contains(hash))
+        {
+            return Err(Error::Change);
+        }
+    }
+    Ok(())
 }

@@ -86,7 +86,9 @@ and any supplied origin must agree. An expected child requires the matching
 change output and lets the wallet check it even without an origin.
 Without a pinned child the reader checks the child claimed in the packet.
 Every other output stays visible as a payment, including unmarked outputs
-and verified receive addresses.
+and verified receive addresses. An output with a wallet key and an alternate
+Taproot tree stays visible as a payment. The reader checks its commitment
+and wallet derivation claims. It cannot satisfy a pinned change request.
 
 Show all `Review` payments, change, fee and warnings before asking for
 signatures. The fee rate is the fee times 1,000 divided by signed virtual
