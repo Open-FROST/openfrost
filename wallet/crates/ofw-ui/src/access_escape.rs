@@ -149,3 +149,12 @@ fn push_piece(text: &mut String, c: char, shown: char) -> usize {
 #[cfg(test)]
 #[path = "access_escape_tests.rs"]
 mod tests;
+
+/// Each painted scalar covers one whole escaped token or one literal scalar.
+pub(crate) fn escaped_widths<'a>(raw: &'a str, shown: &'a str) -> impl Iterator<Item = usize> + 'a {
+    let mut piece = String::new();
+    raw.chars().zip(shown.chars()).map(move |(c, s)| {
+        piece.clear();
+        push_piece(&mut piece, c, s)
+    })
+}

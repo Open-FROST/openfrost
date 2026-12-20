@@ -724,6 +724,8 @@ chrome widgets.
   A rebuild with the same diagram ID preserves warning identity across reorders.
   A warning cut to 160 scalars for speech also has
   read-only text for navigation up to 65,536 escaped scalars.
+  Each escape token shares the cell of its painted character. Spaces that wrapping removes,
+  hidden suffixes and the truncation notice have empty cells.
   Input boxes keep outpoints visible alongside separate wallet labels. Output boxes middle-ellipsize
   long addresses or raw scripts and mark inferred change as `Believed change`. `compute_fee`
   enforces order-independent precedence where invalid sums override missing inputs, then returns

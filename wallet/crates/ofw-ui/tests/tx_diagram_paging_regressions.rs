@@ -270,3 +270,27 @@ fn rebuild_keeps_warning_ids_across_duplicate_and_truncated_values() {
     tx.warnings.swap(0, 1);
     assert_eq!(rebuild(&mut app, tx), before);
 }
+
+#[test]
+fn navigable_warning_exposes_only_painted_source_cells() {
+    let raw = format!("  [  e\u{301}{}Z", "b".repeat(170));
+    let mut tx = max_supply_model();
+    tx.warnings.push(raw);
+    let diagram = TxDiagram::new(tx).force_linear(true);
+    let mut app = App::new(Box::new(diagram), Theme::light());
+    app.resize(Size::new(320.0, 800.0), 1.0);
+    let snap = app.a11y_snapshot();
+    snap.validate().unwrap();
+    let node = snap.node(warning_values(&app)[0].0).unwrap();
+    let info = node.text.as_ref().unwrap();
+    assert!(info.value.starts_with("  [U+005B]  e\u{301}"));
+    let cells = &info.char_bounds;
+    assert_eq!(cells.len(), info.scalar_len());
+    assert!(cells[..2].iter().all(|r| r.is_empty()));
+    assert!(cells[2..10].iter().all(|r| *r == cells[2]));
+    assert!(cells[2].intersect(node.bounds).is_some());
+    assert!(cells[11].is_empty());
+    assert_eq!(cells[12], cells[13]);
+    assert!(cells[165].y > cells[2].y);
+    assert!(cells[166..].iter().all(|r| r.is_empty()));
+}

@@ -12,6 +12,7 @@ mod pages;
 mod paint;
 mod paint_text;
 mod side_box;
+mod warning;
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
