@@ -8,7 +8,7 @@ use super::a11y::{DiagramTarget, TargetMap};
 use super::a11y_identifiers::{emit_identifier, Identifier};
 use super::layout::DiagramLayout;
 use super::model::{
-    fee_a11y_parts, input_detail_desc, output_detail_desc, safe_or, safe_script_or, TxInput,
+    fee_a11y_parts, identifier_text, input_detail_desc, output_detail_desc, safe_or, TxInput,
     TxModel, TxOutput, MAX_LABEL_CHARS, MAX_SCRIPT_CHARS,
 };
 use super::side_box::SideBox;
@@ -127,7 +127,7 @@ fn emit_input_detail(
     seen: &mut BTreeMap<String, usize>,
     b: &mut A11yBuilder,
 ) {
-    let tag = format!("in-{}", safe_or(&inp.outpoint, "unknown"));
+    let tag = format!("in-{}", safe_or(identifier_text(&inp.outpoint), "unknown"));
     let key = next_key(wid, "ofw-ui:tx-detail-in", tag, seen);
     let name = format!("Input {}", idx + 1);
     let box_rect = item.rect.translate(b.origin());
@@ -157,7 +157,7 @@ fn emit_output_detail(
     let mut node = A11yNode::new(b.id_for_key(key.clone()), Role::Group, name, box_rect);
     node.description = output_detail_desc(out, num);
     // The box paints the script only when the output has no address to paint.
-    let script_painted = safe_script_or(addr, "").is_empty();
+    let script_painted = identifier_text(addr).is_empty();
     let ids = [
         identifier("Address", addr, Some(MAX_SCRIPT_CHARS), false),
         identifier(
@@ -179,7 +179,7 @@ fn identifier<'a>(
 ) -> Identifier<'a> {
     Identifier {
         name,
-        raw,
+        raw: identifier_text(raw),
         paint_limit,
         hex,
     }

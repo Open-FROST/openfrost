@@ -167,7 +167,7 @@ pub(super) fn empty_side_lines(inputs: bool) -> BoxLines {
 }
 
 pub(super) fn input_box_lines(inp: &TxInput) -> BoxLines {
-    let primary = safe_or(&inp.outpoint, "Input");
+    let primary = safe_or(identifier_text(&inp.outpoint), "Input");
     let tag = inp
         .label
         .as_deref()
@@ -187,7 +187,7 @@ pub(super) fn output_box_lines(out: &TxOutput) -> BoxLines {
     let primary = out
         .address
         .as_deref()
-        .map(|a| display_safe(a, MAX_SCRIPT_CHARS))
+        .map(|a| safe_script_or(a, ""))
         .filter(|s| !s.trim().is_empty())
         .unwrap_or_else(|| safe_script_or(&out.script_hex, "Output script"));
     let lbl = out
@@ -228,8 +228,16 @@ pub(super) fn safe_or(raw: &str, fallback: &str) -> String {
     }
 }
 
-pub(super) fn safe_script_or(raw: &str, fallback: &str) -> String {
-    let safe = display_safe(raw, MAX_SCRIPT_CHARS);
+/// Skip leading spaces before applying either cap. Controls and line separators
+/// paint as visible lozenges, even when Unicode classifies them as whitespace.
+pub(super) fn identifier_text(raw: &str) -> &str {
+    raw.trim_start_matches(|c: char| {
+        c.is_whitespace() && !c.is_control() && !matches!(c, '\u{2028}' | '\u{2029}')
+    })
+}
+
+fn safe_script_or(raw: &str, fallback: &str) -> String {
+    let safe = display_safe(identifier_text(raw), MAX_SCRIPT_CHARS);
     if safe.trim().is_empty() {
         fallback.to_string()
     } else {

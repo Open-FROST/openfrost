@@ -29,10 +29,8 @@ pub(super) struct Identifier<'a> {
 }
 
 /// `split` cuts `raw` into parts of at most `MAX_SCRIPT_CHARS` characters, each made safe to show,
-/// and counts the characters past the last part. The flag reports a skipped blank prefix. In
-/// that case none of the published parts appear on the capped line.
-fn split(raw: &str) -> (Vec<String>, usize, bool) {
-    let mut skipped = false;
+/// and counts the characters past the last part.
+fn split(raw: &str) -> (Vec<String>, usize) {
     let mut chars = raw.chars();
     let mut parts = Vec::new();
     while parts.len() < MAX_IDENTIFIER_PARTS {
@@ -40,16 +38,9 @@ fn split(raw: &str) -> (Vec<String>, usize, bool) {
         if part.is_empty() {
             break;
         }
-        // Leading blank parts spend no nodes. Check after sanitizing because even a newline
-        // has a visible replacement. Keep whitespace inside a nonblank identifier.
-        let safe = display_safe(&part, MAX_SCRIPT_CHARS);
-        if parts.is_empty() && safe.trim().is_empty() {
-            skipped = true;
-            continue;
-        }
-        parts.push(safe);
+        parts.push(display_safe(&part, MAX_SCRIPT_CHARS));
     }
-    (parts, chars.count(), skipped)
+    (parts, chars.count())
 }
 
 /// `emit_identifier` publishes `id` beneath the entry keyed `key`, one read-only text node a part.
@@ -62,12 +53,12 @@ pub(super) fn emit_identifier(
     b: &mut A11yBuilder,
 ) {
     let line = item.rows(b.origin()).primary;
-    let (parts, hidden, skipped) = split(id.raw);
+    let (parts, hidden) = split(id.raw);
     let count = parts.len();
     for (i, text) in parts.into_iter().enumerate() {
         let left_out = if i + 1 == count { hidden } else { 0 };
         let name = part_name(id, i + 1, count, left_out);
-        let limit = id.paint_limit.filter(|_| i == 0 && !skipped);
+        let limit = id.paint_limit.filter(|_| i == 0);
         let (bounds, char_bounds) = part_bounds(item, line, limit, &text, count);
         let node_id = b.id_for_key(key.clone().part(id.name).part(i.to_string()));
         let mut node = A11yNode::new(node_id, Role::Text, name, bounds);

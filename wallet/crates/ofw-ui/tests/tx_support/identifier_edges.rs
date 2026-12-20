@@ -1,0 +1,63 @@
+use super::{model, node, App, Size, Theme, TxDiagram, TxModel, PART_CHARS};
+
+fn linear(tx: TxModel, width: f32) -> App {
+    let mut app = App::new(
+        Box::new(TxDiagram::new(tx).force_linear(true)),
+        Theme::light(),
+    );
+    app.resize(Size::new(width, 400.0), 1.0);
+    app.a11y_snapshot().validate().unwrap();
+    app
+}
+
+#[test]
+fn long_blank_identifiers_paint_the_same_fallbacks_as_empty_ones() {
+    let mut empty = model("5120aa");
+    empty.inputs[0].outpoint.clear();
+    empty.outputs[0].address = None;
+    let mut blank = empty.clone();
+    blank.inputs[0].outpoint = " ".repeat(161);
+    blank.outputs[0].address = Some(" ".repeat(PART_CHARS + 1));
+    let mut actual = linear(blank, 520.0);
+    let snap = actual.a11y_snapshot();
+    assert!(!node(&snap, "Script").bounds.is_empty());
+    assert!(!snap
+        .nodes
+        .iter()
+        .any(|n| matches!(n.name.as_str(), "Outpoint" | "Address")));
+    assert!(actual.render().pixels() == linear(empty, 520.0).render().pixels());
+}
+
+#[test]
+fn long_blank_prefixes_leave_the_same_pixels_and_cells_as_the_bare_identifier() {
+    let plain = model("5120aa");
+    let mut padded = plain.clone();
+    let prefix = " ".repeat(PART_CHARS + 1);
+    padded.inputs[0].outpoint.insert_str(0, &prefix);
+    padded.outputs[0]
+        .address
+        .as_mut()
+        .unwrap()
+        .insert_str(0, &prefix);
+    let mut expected = linear(plain, 520.0);
+    let mut actual = linear(padded, 520.0);
+    for name in ["Outpoint", "Address"] {
+        assert_eq!(
+            node(&expected.a11y_snapshot(), name).text,
+            node(&actual.a11y_snapshot(), name).text
+        );
+    }
+    assert!(actual.render().pixels() == expected.render().pixels());
+}
+
+#[test]
+fn leading_hidden_breaks_stay_visible_and_script_prefixes_match_the_line() {
+    let mut tx = model(&format!("{}5120aa", " ".repeat(PART_CHARS)));
+    tx.inputs[0].outpoint = " \n\u{2028}x".into();
+    tx.outputs[0].address = None;
+    let snap = linear(tx, 520.0).a11y_snapshot();
+    assert_eq!(node(&snap, "Outpoint").text.as_ref().unwrap().value, "◊◊x");
+    let script = node(&snap, "Script").text.as_ref().unwrap();
+    assert_eq!(script.value, "5120aa");
+    assert!(script.char_bounds.iter().all(|b| !b.is_empty()));
+}
