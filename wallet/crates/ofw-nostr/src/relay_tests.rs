@@ -131,3 +131,39 @@ fn rejects_oversized_frames_and_bounds_subscription_ids_and_control_text() {
     let notice = format!(r#"["NOTICE","{}"]"#, "a".repeat(8192));
     assert_eq!(Relay::parse(notice.as_bytes()).unwrap_err(), Error::Limit);
 }
+
+#[test]
+fn rejection_prefix_is_required_and_success_may_be_empty() {
+    let id = hex::encode(&[9; 32]);
+    for reason in [
+        "",
+        "blocked",
+        " blocked: denied",
+        "auth required: login",
+        ": no",
+    ] {
+        let ok = format!(r#"["OK","{id}",false,"{reason}"]"#);
+        let closed = format!(r#"["CLOSED","a","{reason}"]"#);
+        assert!(Relay::parse(ok.as_bytes()).is_err(), "{ok}");
+        assert!(Relay::parse(closed.as_bytes()).is_err(), "{closed}");
+    }
+    let ok = format!(r#"["OK","{id}",true,""]"#);
+    assert!(Relay::parse(ok.as_bytes()).is_ok());
+    let custom = format!(r#"["OK","{id}",false,"new-code: busy"]"#);
+    let Relay::Ok(_, false, why) = Relay::parse(custom.as_bytes()).unwrap() else {
+        panic!()
+    };
+    assert_eq!(why.kind(), Reason::Other);
+}
+
+#[test]
+fn malformed_rejection_cannot_retire_a_pending_publish() {
+    let e = signed(4, 1, "");
+    let mut session = crate::session::Session::default();
+    session
+        .send(Client::Event(&e), std::time::Duration::MAX)
+        .unwrap();
+    let ok = format!(r#"["OK","{}",false,"no"]"#, hex::encode(&e.id()));
+    assert!(session.receive(ok.as_bytes()).is_err());
+    assert!(session.pending(&e.id()));
+}

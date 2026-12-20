@@ -84,23 +84,33 @@ fn control(name: &str, fields: &[Value]) -> Result<Relay> {
         ("NOTICE", []) => return Ok(Relay::Notice(key.clone())),
         ("AUTH", []) => return Ok(Relay::Auth(key.clone())),
         ("OK", [Value::Bool(accepted), rest @ ..]) => {
-            return Ok(Relay::Ok(lower_hex(key)?, *accepted, explanation(rest)?));
+            return Ok(Relay::Ok(
+                lower_hex(key)?,
+                *accepted,
+                explanation(rest, *accepted)?,
+            ));
         }
         _ => {}
     }
     check_id(key)?;
     match (name, tail) {
         ("EOSE", []) => Ok(Relay::Eose(key.clone())),
-        ("CLOSED", rest) => Ok(Relay::Closed(key.clone(), explanation(rest)?)),
+        ("CLOSED", rest) => Ok(Relay::Closed(key.clone(), explanation(rest, false)?)),
         ("COUNT", [obj]) => count(key, obj),
         _ => Err(Error::Message),
     }
 }
 
-fn explanation(fields: &[Value]) -> Result<Explanation> {
+fn explanation(fields: &[Value], accepted: bool) -> Result<Explanation> {
     let [Value::String(message), tail @ ..] = fields else {
         return Err(Error::Message);
     };
+    if !accepted || !message.is_empty() {
+        let (prefix, _) = message.split_once(':').ok_or(Error::Message)?;
+        if prefix.is_empty() || !prefix.bytes().all(|b| b.is_ascii_graphic()) {
+            return Err(Error::Message);
+        }
+    }
     let params = match tail {
         [] => None,
         [Value::String(s)] => Some(s.clone()),

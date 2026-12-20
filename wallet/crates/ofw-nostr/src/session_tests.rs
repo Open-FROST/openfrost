@@ -57,7 +57,7 @@ fn closed_retires_only_its_query_and_classifies_exact_prefixes() {
         ("auth-required: login", Reason::AuthRequired),
         ("restricted:", Reason::Restricted),
         ("blocked: denied", Reason::Blocked),
-        (" blocked: denied", Reason::Other),
+        ("other: blocked: denied", Reason::Other),
         ("restricted-user:", Reason::Other),
     ] {
         s.send(Client::Req("a", Filter::new(&channel())), DUE)
