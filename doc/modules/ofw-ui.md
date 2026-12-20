@@ -658,7 +658,8 @@ chrome widgets.
   keys move across enabled items and scroll the active item into view. `Enter`, `Space` or clicks
   invoke `on_select(&SideRail, usize, &mut EventCx)` for enabled items only. Disabled items never
   become current. Accessibility actions use the publisher's placement origin.
-  A popup panel's inset does not shift its callbacks.
+  A popup panel's inset does not shift its callbacks. In a dialog the 480-point limit
+  applies to each popup panel's height. Its anchor can use the full layer height.
   A menu opened from an item uses the rail's coordinates on both a press and a click.
   The rail keeps `FocusRingStyle::OnRail` rings inside its navy bounds.
 - **Whole amounts.** `widgets/whole.rs` holds the rule that the chrome draws an amount whole or
