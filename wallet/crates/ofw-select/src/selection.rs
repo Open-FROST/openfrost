@@ -76,12 +76,30 @@ impl<'a> Target<'a> {
         Ok(())
     }
 
+    pub(crate) fn change_cost(&self) -> Result<u64, Error> {
+        // The output count can widen. Price only the extra bytes and a future input.
+        let change_weight = self
+            .payments
+            .weight(1, true)?
+            .checked_sub(self.payments.weight(1, false)?)
+            .ok_or(Error::Overflow)?;
+        add_money(
+            self.rate.fee_for_weight(change_weight)?,
+            self.rate.fee_for_weight(crate::KEY_PATH_INPUT_WEIGHT)?,
+        )
+    }
+
     pub(crate) fn change(&self, count: usize, total: u64) -> Result<Option<u64>, Error> {
         self.ensure_funded(count, total)?;
         let budget = total
             .checked_sub(self.payments.amount)
             .ok_or(Error::Overflow)?;
-        let change_fee = self.quote(count, true)?.1;
+        let change_fee = match self.quote(count, true) {
+            Ok((_, fee)) => fee,
+            // No valid input total could cover this optional output.
+            Err(Error::AmountOutOfRange) => return Ok(None),
+            Err(err) => return Err(err),
+        };
         // A failed subtraction here means the extra output itself is unaffordable.
         Ok(budget
             .checked_sub(change_fee)

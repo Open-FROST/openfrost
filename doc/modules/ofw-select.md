@@ -10,7 +10,8 @@ The wallet supplies each coin's outpoint, satoshis, freeze flag and confirmation
 Use the transaction ID bytes in wire order. The wallet checks ownership, maturity and
 availability before calling the selector. A repeated outpoint is an error. Individual
 amounts, the input pool total, the sum of recipients and the required funds must each fit
-the 21 million BTC limit. The selector validates the input list before filtering it.
+the 21 million BTC limit. A hypothetical change fee above the cap rules out change only.
+The selector checks the whole input list before applying filters.
 
 For each recipient supply the amount and the actual scriptPubKey's class and byte length,
 without its length prefix. `Script::Witness` means a native witness program.

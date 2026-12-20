@@ -139,3 +139,40 @@ impl Payments {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{automatic, manual, Coin, OutPoint, Policy};
+
+    #[test]
+    fn hypothetical_change_fee_must_not_reject_a_funded_payment() {
+        // Stress the arithmetic directly, independent of the caller's rate limit.
+        let rate = FeeRate(MAX_MONEY);
+        let coins = [Coin {
+            outpoint: OutPoint {
+                txid: [0; 32],
+                vout: 0,
+            },
+            value: MAX_MONEY,
+            confirmed: true,
+            frozen: false,
+        }];
+        let outputs = [Recipient {
+            script: Script::P2TR,
+            value: 2_900_000_000_000,
+        }; 21];
+        assert_eq!(rate.fee_for_weight(4_056), Err(Error::AmountOutOfRange));
+        let results = [
+            manual(&coins, &outputs, rate),
+            automatic(&coins, &outputs, rate, Policy::ConfirmedOnly),
+        ];
+        for result in results {
+            let paid = result.unwrap();
+            assert_eq!(paid.weight, 3_884);
+            assert_eq!(paid.fee, 2_039_100_000_000_000);
+            assert_eq!(paid.change(), None);
+            assert_eq!(paid.extra_fee, 0);
+        }
+    }
+}

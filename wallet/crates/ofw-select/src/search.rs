@@ -46,12 +46,7 @@ struct Search<'a> {
 impl<'a> Search<'a> {
     fn new(target: &'a Target<'a>, size: usize) -> Result<Self, Error> {
         let input_fee = target.rate.fee_for_weight(KEY_PATH_INPUT_WEIGHT)?;
-        let change = target
-            .quote(1, true)?
-            .0
-            .checked_sub(target.quote(1, false)?.0)
-            .ok_or(Error::Overflow)?;
-        let cost = add_money(input_fee, target.rate.fee_for_weight(change)?)?;
+        let cost = target.change_cost()?;
         let count = u64::try_from(size).map_err(|_| Error::Overflow)?;
         Ok(Self {
             target,
