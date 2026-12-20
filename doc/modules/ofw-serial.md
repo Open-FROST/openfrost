@@ -12,9 +12,13 @@ are optional. A missing or invalid USB id skips that device. Missing or malforme
 text leaves the corresponding optional field empty.
 
 `list_signer_ports()` keeps entries where `PortInfo::is_known_signer()` recognizes the pair of
-USB ids. The initial table contains Frostsnap's `0x303a` vendor and `0x1001` product. A product
-name alone never selects a port. A device can claim any of these values. The wallet still needs
-to establish the signer's identity after opening it.
+USB ids. The initial table contains Frostsnap's `0x303a` vendor and `0x1001` product. A device
+can claim these values. The wallet still needs to establish the signer's identity after opening it.
+
+[Signer Protocol v1](../protocol.md#discovery) also describes a product name match for the
+Frostsnap app. A third-party device with its own ids and the exact name `FROST Signer` can
+appear in `list_ports()`. The wallet's [phase 3](../roadmap.md) filter selects only the known
+id pair, so `list_signer_ports()` skips that device.
 
 - On macOS the crate matches IOKit's `IOSerialBSDClient` services and reads `IOCalloutDevice`.
   It accepts a single `/dev/cu.*` component with a nonempty suffix. It walks the service plane

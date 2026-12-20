@@ -34,7 +34,7 @@ mod tests {
             product_name: None,
         };
         assert!(port.is_known_signer());
-        port.product_name = Some("Frostsnap".into());
+        port.product_name = Some("FROST Signer".into());
         port.product_id ^= 1;
         assert!(!port.is_known_signer());
         port.product_id ^= 1;
