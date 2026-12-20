@@ -174,3 +174,5 @@ fn wrong_subscription_cannot_finish_or_time_out_a_page() {
     s.end(0);
     assert_eq!(s.read.status(0), Some(Status::Full));
 }
+
+mod lookup;

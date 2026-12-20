@@ -10,8 +10,10 @@ use crate::{
 use std::{cmp::Reverse, collections::BTreeMap, time::Duration};
 
 mod cursor;
+mod lookup;
 mod replay;
 use cursor::Cursor;
+pub use lookup::{Decision, Lookup};
 pub use replay::Replay;
 
 const CONNECT: Duration = Duration::from_secs(2);
@@ -61,8 +63,8 @@ impl Status {
 /// Verified outer JSON retained for one read, including partial results.
 /// Keep the canonical bytes so a large number of tiny tags cannot inflate
 /// the retained event data beyond the byte budget.
-#[derive(Default)]
 pub struct Batch {
+    channel: Id,
     events: BTreeMap<(u64, Reverse<Id>), Text>,
     bytes: usize,
     complete: bool,
@@ -122,7 +124,12 @@ impl<'a> Read<'a> {
                 .into_iter()
                 .map(|r| (r, Cursor::new(round)))
                 .collect(),
-            batch: Batch::default(),
+            batch: Batch {
+                channel: channel.id(),
+                events: BTreeMap::new(),
+                bytes: 0,
+                complete: false,
+            },
         }
     }
 
