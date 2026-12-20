@@ -177,9 +177,8 @@ processing other messages.
 
 Each relay starts with 500 events, newest first. A short page can reflect
 a relay's own cap. The cursor includes the oldest second again and tracks
-every distinct matching id in it, including undecryptable events. When
-the second stops yielding new ids, the reader probes with a limit of
-at least 1,000 and at least one more than it saw. Reaching an earlier
+every distinct matching id in it, including undecryptable events. If the page stays in that second, the reader doubles the limit up to
+10,001. Each probe asks for at least one more event than already seen. Reaching an earlier
 second closes that boundary. If the probe stalls, the reader asks for a
 COUNT of that second alone. Only a matching count with no approximate flag
 set lets it step back one second. This relies on the relay reporting its
@@ -188,7 +187,8 @@ history and count truthfully.
 The batch holds up to 10,000 distinct accepted envelopes and 32 MiB of
 canonical event JSON across all relays. The reader also bounds each relay
 to 200 pages, 10,000 tracked ids per boundary and the requested event count
-per page. Exceeding a bound, a timeout, a failed relay, an unchecked second,
+per page. A separate 256 MiB scan limit per relay counts canonical JSON
+even for repeated or undecryptable envelopes. Exceeding a bound, a timeout, a failed relay, an unchecked second,
 a newer event or an event outside the filter leaves the read incomplete.
 A full read needs at least one full relay. The only other allowed outcomes
 are a missed connection deadline or CLOSED with an `auth-required:`,

@@ -210,29 +210,3 @@ fn retained_json_stays_within_32_mib_across_relays() {
     assert_eq!(batch.events().count(), max);
     assert!(!batch.complete());
 }
-
-#[test]
-fn a_full_long_page_asks_for_one_more_then_resumes_normal_pages() {
-    let c = channel();
-    let mut s = Script::new(&c);
-    s.connect(0);
-    let ties: Vec<_> = (0..1000).map(|i| signed(4, 5, &i.to_string())).collect();
-    for n in [500, 500, 1000] {
-        for event in &ties[..n] {
-            s.event(0, event);
-        }
-        s.end(0);
-    }
-    assert!(s
-        .read
-        .request(0)
-        .unwrap()
-        .encode()
-        .unwrap()
-        .contains(r#""limit":1001"#));
-    for event in &ties {
-        s.event(0, event);
-    }
-    s.event(0, &signed(4, 4, "older"));
-    assert!(s.end(0).contains(r#""until":4,"limit":500"#));
-}

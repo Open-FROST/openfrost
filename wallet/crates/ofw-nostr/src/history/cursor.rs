@@ -1,4 +1,4 @@
-use super::{Fault, Status, MAX_EVENTS};
+use super::{Fault, Status, MAX_BYTES, MAX_EVENTS};
 use crate::{
     channel::Channel,
     event::{Event, Id},
@@ -8,7 +8,10 @@ use crate::{
 use std::collections::BTreeSet;
 
 const PAGE: u32 = 500;
-const LONG: u32 = 2 * PAGE;
+const MAX_PROBE: u32 = MAX_EVENTS as u32 + 1;
+// Allow the original page, the overlap and all five doubling probes,
+// plus one additional batch of headroom for unrelated traffic.
+const MAX_SCAN_BYTES: usize = 8 * MAX_BYTES;
 const MAX_PAGES: u32 = 200;
 
 #[derive(Clone, Copy)]
@@ -24,6 +27,7 @@ pub(super) struct Cursor {
     pages: u32,
     query: Query,
     received: u32,
+    scan_left: usize,
     oldest: Option<u64>,
     ids: BTreeSet<Id>,
     fresh: bool,
@@ -41,6 +45,7 @@ impl Cursor {
                 limit: PAGE,
             },
             received: 0,
+            scan_left: MAX_SCAN_BYTES,
             oldest: None,
             ids: BTreeSet::new(),
             fresh: false,
@@ -124,6 +129,10 @@ impl Cursor {
         if self.received >= limit {
             return Err(Fault::Limit);
         }
+        self.scan_left = self
+            .scan_left
+            .checked_sub(event.json_len())
+            .ok_or(Fault::Limit)?;
         self.received += 1;
         let time = event.draft().created_at;
         if until.is_some_and(|end| time > end) {
@@ -157,10 +166,10 @@ impl Cursor {
         };
         // Even a short result may reflect a smaller relay-side page cap.
         // Overlap the last second until it stops yielding new ids.
-        if self.oldest != until || (self.fresh && limit == PAGE) {
+        if self.oldest != until {
             self.page(Some(second), PAGE);
-        } else if limit == PAGE || self.fresh {
-            let longer = LONG.max(self.ids.len() as u32 + 1);
+        } else if limit < MAX_PROBE && (limit == PAGE || self.fresh) {
+            let longer = (limit * 2).max(self.ids.len() as u32 + 1).min(MAX_PROBE);
             self.page(Some(second), longer);
         } else {
             self.id = format!("count-{}-{}", self.round, self.pages);
@@ -179,4 +188,16 @@ impl Cursor {
             self.status = Status::Full;
         }
     }
+}
+
+#[test]
+fn scan_ceiling_charges_repeated_and_discarded_envelopes() {
+    use crate::relay_tests::{channel, signed};
+    let mut c = Cursor::new(1);
+    let e = signed(4, 2, "reject");
+    c.start();
+    c.scan_left = e.json_len();
+    assert!(c.observe(&channel(), &e, None, PAGE).is_ok());
+    c.page(Some(2), PAGE);
+    assert_eq!(c.observe(&channel(), &e, Some(2), PAGE), Err(Fault::Limit));
 }

@@ -9,6 +9,7 @@ use crate::{
 };
 use std::time::Duration;
 
+mod busy;
 mod pages;
 mod replay;
 
