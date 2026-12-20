@@ -796,6 +796,7 @@ chrome widgets.
 - **Menu and MenuLayer.** `widgets/menu.rs` implements a keyboard and pointer `Role::Menu` with
   check items, radio items, separators and submenus. It supports shortcut labels and matching.
   Submenu keys use the full title so truncation cannot transfer a saved opener on reorder.
+  A panel and its children refer to the opener by ID to keep the keys small.
   `Escape` and the unmodified arrow, `Home`, `End`, `Enter` and `Space` keys stay with the menu,
   so an entry bound to one of them neither runs on it nor advertises it. `Tab` and `Shift+Tab` stay
   with focus traversal in a standalone menu and a popup alike, so an entry shortcut never traps
