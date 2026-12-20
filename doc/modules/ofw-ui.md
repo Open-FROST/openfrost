@@ -849,6 +849,19 @@ chrome widgets.
 
 ## Tests
 
+- `access_id_menu_tests.rs` checks key sizes for long submenu titles and many commands.
+  `tests/menu_identity.rs` reorders identical command trees and activates a saved opener.
+  `tests/menu_reserved_keys.rs` checks both forms of Space with and without modifiers.
+  `tests/chrome_callbacks.rs` compares popup placement across input paths.
+- `tests/widget_escape.rs` compares paint and speech for labels and modified shortcuts.
+  `access_escape_tests.rs` checks accents in labels, signer titles, table cells and live speech.
+  `tests/text_field_a11y.rs` checks the visible range and caret at a trailing accent.
+- `tests/access_more/serialization.rs` checks optional metadata and string escaping in canonical JSON.
+  `tests/sync_republish.rs` checks recovered sync speech on focus changes and newer updates.
+- `widgets/tx_diagram/side_box.rs` bounds the number of width checks for a long script.
+  `tests/tx_support/identifier_edges.rs` checks blanks, hidden breaks, accents and part boundaries.
+  `tests/tx_diagram_paging_regressions.rs` checks warning IDs after a rebuild and character
+  rectangles on wrapped lines.
 - `theme.rs` verifies every documented relative luminance and all ten WCAG contrast ratios.
 - `tests/focus.rs`, `tests/focus_more.rs`, `tests/focus_changes.rs`, `tests/focus_stop_owner.rs`
   and `tests/keyboard_eligibility.rs` cover keyboard focus. They cover `Tab` and `Shift+Tab`
@@ -1052,10 +1065,9 @@ chrome widgets.
   `tests/tx_diagram_pages.rs` cover callbacks, modal focus and scrolling, a dialog under another
   modal, named and aliased popup return stops, menu stacking, clamping, whole amounts, transaction
   identifiers and transaction paging. Unit tests in `widgets/whole.rs`,
-  `widgets/tx_diagram/pages.rs`, `widgets/tx_diagram/paint_text.rs`, `render_path.rs`, `sats.rs` and
-  `live_queue_tests.rs` check whole-word amount wrapping, page runs, that a pager label wraps as
-  text while an amount keeps its rule, scaled path fills, BIP-141 fee-rate rounding and bounded
-  live-queue priority.
+  `widgets/tx_diagram/pages.rs`, `widgets/tx_diagram/paint_text.rs`, `render_path.rs`,
+  `widgets/sats.rs` and `widgets/live_queue_tests.rs` check amount wrapping, page runs, pager
+  labels, scaled path fills, BIP-141 fee-rate rounding and live speech priority.
 - `tests/chrome_goldens.rs` checks exact 1x and 2x PNG frames in `tests/screens/chrome-*.png`,
   canonical accessibility tree snapshots in `tests/trees/chrome_*.json` and the 200-percent text
   scale and reduced-motion scene matrix. By the macOS bridge's hit rules, a point on a diagram box's
