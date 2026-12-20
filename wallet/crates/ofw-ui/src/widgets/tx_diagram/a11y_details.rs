@@ -230,13 +230,15 @@ fn emit_warning_detail(
     scale: f32,
     b: &mut A11yBuilder,
 ) {
-    let bounds = super::layout::painted_bounds(block.rect.translate(b.origin()), scale);
+    use super::warning;
     use crate::access_escape::TRUNCATED;
+    let rect = block.rect.translate(b.origin());
+    let bounds = warning::visible(rect, b.clip().unwrap_or(rect), scale);
     let text = a11y_label(warn, "Warning");
     let mut node = A11yNode::new(b.id_for_key(key), Role::Text, "Transaction warning", bounds);
     if text.ends_with(TRUNCATED) {
         node.states.insert(crate::States::READ_ONLY);
-        node.text = Some(super::warning::details(warn, block, bounds, scale));
+        node.text = Some(warning::details(warn, block, rect.origin(), bounds, scale));
     }
     node.value = Some(A11yValue::Text(text));
     b.add_leaf(node);

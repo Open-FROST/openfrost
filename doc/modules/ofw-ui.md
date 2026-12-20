@@ -742,8 +742,9 @@ chrome widgets.
   Each escape token shares the cell of its painted character. Spaces that wrapping removes,
   hidden suffixes and the truncation notice have empty cells.
   Paint and warning cells share the card's inner width. The warning and pagers use
-  the same window position and pixel rounding as the painted clip. If the side padding
-  leaves no device pixels, the warning keeps its text with empty bounds and cells.
+  the same window position and pixel rounding as the painted clip. The warning and
+  each character also intersect the active viewport before rounding. A strip that covers
+  no device pixels gets empty bounds. Scrolling keeps the full navigable text.
   Input boxes keep outpoints visible alongside separate wallet labels. Output boxes middle-ellipsize
   long addresses or raw scripts and mark inferred change as `Believed change`. `compute_fee`
   enforces order-independent precedence where invalid sums override missing inputs, then returns
