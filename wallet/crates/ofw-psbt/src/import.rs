@@ -76,7 +76,10 @@ impl Review {
         if estimate {
             self.warnings.push(Warning::EstimatedRate);
         }
-        self.vbytes = tx.vsize() as u64;
+        // Catch forbidden base sizes and excess weight before signing.
+        self.vbytes = ofw_wallet::verify_raw_tx(&bitcoin::consensus::serialize(&tx), None)
+            .map_err(|_| Error::Transaction)?
+            .vsize();
         self.check_fee()
     }
 

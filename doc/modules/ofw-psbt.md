@@ -64,7 +64,8 @@ extended key needs one path step per level of depth. A PSBT has no
 general network tag. Scripts alone cannot identify a network. Only the caller
 can bind a packet to the correct wallet and chain.
 
-The unsigned transaction goes through `ofw_wallet::verify_raw_tx`. Every input
+The unsigned transaction and the expected signed transaction both go
+through `ofw_wallet::verify_raw_tx` before signing. Every input
 needs a witness UTXO or a previous transaction that passes the wallet checks
 and matches the outpoint. When both appear they must agree. The reader checks
 the money supply bounds on both totals and rejects a negative fee.

@@ -173,3 +173,38 @@ fn high_fee_is_visible_and_extreme_rates_fit() {
     assert!(reviewed.review().warnings.contains(&Warning::HighFee));
     assert!(reviewed.review().fee_rate_sat_per_kvb > 0);
 }
+
+#[test]
+fn signed_weight_is_checked_before_requesting_wallet_signatures() {
+    let mut p = proposal();
+    let tx = &mut p.unsigned_tx;
+    tx.output[0].script_pubkey = ScriptBuf::from_bytes(vec![0; 999_000]);
+    let grow = 999_990 - tx.base_size();
+    tx.output[0].script_pubkey = ScriptBuf::from_bytes(vec![0; 999_000 + grow]);
+    assert_eq!(tx.base_size(), 999_990);
+    assert!(p.serialize().len() <= MAX_PSBT_BYTES);
+    reject(&p, Error::Transaction);
+}
+
+#[test]
+fn signed_size_includes_the_foreign_script_sig() {
+    let mut p = proposal();
+    p.inputs.truncate(1);
+    p.unsigned_tx.input.truncate(1);
+    p.outputs.truncate(1);
+    p.unsigned_tx.output.truncate(1);
+    p.unsigned_tx.output[0].value = Amount::from_sat(9_999);
+    p.unsigned_tx.output[0].script_pubkey = ScriptBuf::from_bytes(vec![0x51]);
+    let map = &mut p.inputs[0];
+    map.tap_key_origins.clear();
+    map.tap_internal_key = None;
+    map.witness_utxo.as_mut().unwrap().script_pubkey = ScriptBuf::from_bytes(vec![0x51]);
+    map.final_script_sig = Some(ScriptBuf::from_bytes(vec![2, 0xaa, 0xbb]));
+    assert_eq!(p.unsigned_tx.base_size(), 61);
+    let d = wallet();
+    let mut reader = context(&d, &[]);
+    reader.change_index = None;
+    assert_eq!(reader.parse(&p.serialize()).err(), Some(Error::Transaction));
+    p.inputs[0].final_script_sig = Some(ScriptBuf::from_bytes(vec![1, 0xaa]));
+    assert_eq!(reader.parse(&p.serialize()).unwrap().review().vbytes, 63);
+}
