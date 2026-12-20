@@ -1,12 +1,12 @@
-//! Iterative include-first search. Each step tests one additional input.
-//! Keep predecessor links so recording a better match takes constant time.
+//! The search considers each input before trying the branch that skips the input.
+//! Predecessor links let the search record each improved match in constant time.
 
 use crate::automatic::total_value;
 use crate::selection::Target;
 use crate::weight::extra_count_weight;
 use crate::{add_money, Coin, Error, KEY_PATH_INPUT_WEIGHT};
 
-/// Maximum subset candidates examined before using the best match or falling back.
+/// The search tests at most this many candidates before choosing a match or falling back.
 pub const MAX_BNB_STEPS: usize = 100_000;
 
 #[derive(Clone, Copy, Default)]

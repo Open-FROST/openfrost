@@ -1,4 +1,4 @@
-//! Deterministic coin selection for one-key Taproot descriptors.
+//! This crate selects coins for one-key Taproot descriptors.
 //!
 //! Amounts are satoshis. Sizes are weight units unless a name specifies bytes.
 //! The caller supplies a snapshot of the wallet and builds the actual transaction.
@@ -28,45 +28,45 @@ pub use weight::{
 /// The selector allows at most this many weight units under default relay policy.
 pub const MAX_STANDARD_TX_WEIGHT: u64 = 400_000;
 
-/// The supply limit of 21 million BTC in satoshis.
+/// The supply limit equals 21 million BTC in satoshis.
 pub const MAX_MONEY: u64 = 2_100_000_000_000_000;
 
-/// Identifies a previous transaction output. Ordering breaks equal-value ties.
+/// An outpoint identifies a previous output. Outpoint order breaks equal-value ties.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct OutPoint {
-    /// Transaction ID bytes in wire order.
+    /// The transaction ID uses wire order.
     pub txid: [u8; 32],
-    /// Zero-based output index.
+    /// Output indices start at zero.
     pub vout: u32,
 }
 
-/// A wallet output eligible for a key-path spend, subject to its flags.
+/// Each coin represents a wallet output for a key-path spend.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Coin {
-    /// Identity of the output.
+    /// The outpoint identifies the coin.
     pub outpoint: OutPoint,
-    /// Face value in satoshis.
+    /// The coin holds this many satoshis.
     pub value: u64,
-    /// Spending requires a separate unfreeze action.
+    /// The user must unfreeze a frozen coin before spending.
     pub frozen: bool,
-    /// Whether the wallet has seen a confirmation.
+    /// This flag records whether the wallet has seen a confirmation.
     pub confirmed: bool,
 }
 
-/// Classification and byte length of the actual scriptPubKey, excluding its length prefix.
+/// The script class and byte length describe the scriptPubKey without its length prefix.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Script {
-    /// A native witness program such as P2WPKH or P2TR.
+    /// Native witness programs include P2WPKH and P2TR.
     Witness(u64),
-    /// A non-witness output such as P2PKH or P2SH.
+    /// Other scripts include P2PKH and P2SH.
     Legacy(u64),
 }
 
 impl Script {
-    /// A witness version and a push of a 32-byte Taproot output key.
+    /// A Taproot output script contains a witness version and a push of a 32-byte key.
     pub const P2TR: Self = Self::Witness(weight::P2TR_SCRIPT_BYTES);
 
-    /// Length of the script alone.
+    /// This method counts the script bytes without the length prefix.
     pub const fn byte_len(self) -> u64 {
         match self {
             Self::Witness(len) | Self::Legacy(len) => len,
@@ -74,34 +74,34 @@ impl Script {
     }
 }
 
-/// A payment supplied in the caller's intended output order.
+/// Each recipient specifies one payment in the caller's output order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Recipient {
-    /// Script type and length supplied by the wallet.
+    /// The wallet supplies the script class and length.
     pub script: Script,
-    /// Requested value in satoshis.
+    /// The recipient requests this many satoshis.
     pub value: u64,
 }
 
-/// Reasons the wallet cannot construct a selection.
+/// These errors explain why the selector cannot build a payment.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
     /// A recipient falls below the default relay dust limit.
     Dust {
-        /// Zero-based index in the recipient list.
+        /// The recipient index starts at zero.
         index: usize,
-        /// Minimum value in satoshis for that script.
+        /// The script requires at least this many satoshis.
         minimum: u64,
     },
-    /// At least one payment is required.
+    /// The selector needs at least one payment.
     NoRecipients,
     /// The same outpoint appears more than once in the supplied list.
     Duplicate(OutPoint),
-    /// All frozen picks in the user's order, for a separate unfreeze action.
+    /// The wallet can offer to unfreeze all frozen picks in the user's order.
     Frozen(Vec<OutPoint>),
     /// Selected inputs cannot cover the recipients and the minimum transaction fee.
     Insufficient {
-        /// Missing satoshis at the current input count, with a minimum of one input.
+        /// The shortfall includes fees for the current input count or at least one input.
         shortfall: u64,
     },
     /// The fee rate is zero or exceeds [`MAX_SANE_FEERATE_SAT_PER_KVB`].
@@ -117,7 +117,7 @@ pub enum Error {
     },
     /// The transaction exceeds [`MAX_STANDARD_TX_WEIGHT`].
     TooLarge,
-    /// A size, count or arithmetic result failed to fit.
+    /// A size, count or arithmetic result exceeds its numeric range.
     Overflow,
 }
 

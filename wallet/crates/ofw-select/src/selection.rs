@@ -1,12 +1,12 @@
-//! Checked funding and settlement shared by the selection strategies.
+//! All selection methods share the funding and settlement checks.
 
 use std::collections::BTreeSet;
 
 use crate::weight::Payments;
 use crate::{add_money, money, Coin, Error, FeeRate, Flags, Method, Output, Recipient, Selection};
 
-/// Spends exactly the selected inputs in order, including small or unconfirmed picks.
-/// Frozen inputs require a separate user action. Returns every frozen outpoint together.
+/// Manual selection uses the picks in order, including small or unconfirmed coins.
+/// The caller must unfreeze each frozen pick. The error lists all frozen outpoints.
 pub fn manual(
     picked: &[Coin],
     recipients: &[Recipient],

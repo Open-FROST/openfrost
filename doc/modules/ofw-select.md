@@ -4,7 +4,7 @@
 uses no I/O, clock, randomness or dependencies. The same wallet snapshot, recipients and
 policy give the same result.
 
-## Supplying a payment
+## Inputs
 
 The wallet supplies each coin's outpoint, satoshis, freeze flag and confirmation state.
 Use the transaction ID bytes in wire order. The wallet checks ownership, maturity and
@@ -13,15 +13,18 @@ amounts, the input pool total, the sum of recipients and the required funds must
 the 21 million BTC limit. A hypothetical change fee above the cap rules out change only.
 The selector checks the whole input list before applying filters.
 
-For each recipient supply the amount and the actual scriptPubKey's class and byte length,
-without its length prefix. `Script::Witness` means a native witness program.
+Supply each amount and the actual scriptPubKey's class and byte length.
+Exclude the length prefix. `Script::Witness` means a native witness program.
 `Script::Legacy` includes pay-to-script-hash. Equal lengths can have different dust limits.
 The wallet retains the script bytes, validates them and matches them to the result by index.
 This API covers spendable recipients. The selector limits the final transaction to
 `MAX_STANDARD_TX_WEIGHT` (400,000 WU), including any change. Manual picks cannot exceed
-this limit. Automatic search skips overweight subsets. If no prefix fits, the wallet
-gets `Error::TooLarge`. The selector refuses overweight change instead of paying that
-value as a fee. The separate `transaction_weight` calculator can measure larger transactions.
+this limit. Automatic search skips overweight subsets. If the payment requires more
+weight, the selector returns `Error::TooLarge`. This error also prevents a spendable
+change output from becoming an extra fee. The `transaction_weight` calculator can measure
+larger transactions.
+
+## Modes
 
 - `manual` keeps pick order and accepts small and unconfirmed inputs. It checks for
   duplicates, invalid amounts, invalid recipients and overweight transactions before
@@ -36,8 +39,8 @@ value as a fee. The separate `transaction_weight` calculator can measure larger 
   report zero.
 
 Automatic selection and send max skip frozen inputs. `Policy::ConfirmedOnly` excludes
-unconfirmed coins. `Policy::IncludeUnconfirmed` admits them. Both modes exclude coins
-whose value is at most the fee for a single key-path input at the requested rate.
+unconfirmed coins. `Policy::IncludeUnconfirmed` accepts unconfirmed coins. Both modes
+exclude coins worth at most the fee for a single key-path input at the requested rate.
 
 `Error::Insufficient` gives the missing satoshis for the current input count, including the
 fee without change. An empty set uses one input for that estimate. Adding another input
@@ -47,36 +50,37 @@ can raise the fee. For send max the required payment is the recipient's dust flo
 
 The wallet supplies an integer rate of 1 to 10,000,000 satoshis per 1,000 virtual bytes.
 `MAX_SANE_FEERATE_SAT_PER_KVB` matches the wallet limit for untrusted estimates.
-The selector rejects rates outside this range. Like
-[ofw-wallet](ofw-wallet.md), the selector rounds total weight up to whole virtual bytes,
-then rounds the resulting fee up to whole satoshis. It uses a checked 128-bit product.
+The selector rejects rates outside this range.
+The selector and [ofw-wallet](ofw-wallet.md) round total weight up to whole virtual bytes.
+Both then round the fee up to whole satoshis. The selector checks the 128-bit product.
 Four weight units (WU) make one virtual byte.
 
-| Part | Weight calculation |
+| Part | Weight |
 | --- | --- |
-| Overhead | 42 WU for version, locktime, two one-byte counts and the SegWit marker and flag |
-| Key-path input | 41 stripped bytes × 4 plus a witness count, a length and a 64-byte default-sighash signature, or 230 WU |
-| Output | Four times the sum of 8 amount bytes, the CompactSize script length and the script bytes |
-| P2TR output | 43 bytes × 4, or 172 WU |
+| Overhead | Version, locktime, two one-byte counts and the SegWit marker and flag use 42 WU. |
+| Key-path input | The 41 stripped bytes use 164 WU. The witness count, length and 64-byte default signature bring the total to 230 WU. |
+| Output | Each byte of the 8-byte amount, CompactSize length and script costs 4 WU. |
+| P2TR output | The 43 bytes cost 172 WU. |
 
 CompactSize takes 1, 3, 5 or 9 bytes. The weight includes extra count bytes at 253,
 65,536 and 4,294,967,296 inputs or outputs. Adding change can cross one of those boundaries.
 One input, one P2TR recipient and change take 616 WU or 154 vB. At 1,501 sat/kvB the fee
 rounds up to 232 sat. The input estimate assumes no annex and the default sighash.
 
-## Searching
+## Search
 
 The effective value of a coin is its face value less its standalone input fee. The
 selector visits higher effective values first and breaks ties by ascending outpoint.
-All inputs have the same weight. An iterative depth-first search tries including a coin
-before exclusion. After either choice the search adds the remaining face value to the selected total.
-It drops an underfunded branch if this sum cannot pay for the next input count.
+All inputs have the same weight. An iterative depth-first search tries each coin before
+skipping that coin. For either choice the search adds the remaining face value to the
+selected total. It drops an underfunded branch if this sum cannot cover the next input count.
 
 Each candidate uses the fee for its actual transaction weight. Rounding input fees
 separately can overstate that fee. A changeless candidate must cover the payments and
-fee. Its excess may be at most the cost of adding a change output and spending it later,
-both priced at the target rate. It must also leave less than the dust floor after the
-full fee with change. This second test preserves spendable change even at high fees.
+fee. The selector prices a change output and a future spend at the target rate.
+Their combined cost limits the excess. A changeless match must leave less than the
+dust floor after the full fee with change. This test preserves spendable change even
+at high rates.
 The search prefers smaller excess, then fewer inputs, then the first match in search
 order. A wider input count can raise the fee enough to improve an already funded match.
 The search skips a branch if the required funds exceed the money cap.
@@ -84,28 +88,29 @@ The search skips a branch if the required funds exceed the money cap.
 The search stops at `MAX_BNB_STEPS` (100,000 candidates) or an exact one-input match.
 It keeps the best match. If the search misses, the selector takes coins in the same order,
 largest first. It adds more coins when dropping change would cost more than making and
-spending change. If no prefix meets that limit, `Error::ExcessFee` reports the first
-funded prefix's extra fee and the cost of change. Manual selection keeps the explicit
+spending change. If all funded prefixes exceed that limit, the selector returns
+`Error::ExcessFee`. The error gives the first funded prefix's extra fee and the cost of change. Manual selection keeps the explicit
 picks and reports the full extra fee. The bounded search can miss a better subset.
 Validation and sorting depend on the size of the supplied pool.
 
 ## Dust and the result
 
-Default relay dust uses 3 sat/vB times the output size plus a policy spend estimate of
-67 vB for native witness and 148 vB for legacy scripts. This gives 330 sat for P2TR,
+The default dust calculation adds a spend estimate to the output size.
+It adds 67 vB for native witness scripts and 148 vB for legacy scripts.
+It multiplies the sum by 3 sat/vB. This gives 330 sat for P2TR,
 294 for P2WPKH, 540 for P2SH and 546 for P2PKH. A smaller payment returns
 `Error::Dust` with its zero-based index and minimum. A node with a different dust relay
 fee may apply different limits.
 
 `Selection` includes the selected coins, method, search steps, outputs, weight, fee and
-total sent to recipients. Recipients keep their order. If the remaining value covers
-the full fee with change and leaves at least `P2TR_DUST`, the final output is marked
+total sent to recipients. Recipients keep their order. The selector adds change if the
+full fee with change leaves at least `P2TR_DUST`. It marks the final output with
 `is_change`. Otherwise the excess above the fee without change becomes `extra_fee`.
 The sum of the outputs plus the actual fee equals the sum of the inputs.
 
 - `flags.dropped_change` signals a positive `extra_fee`. An exact match leaves it clear.
 - `flags.high_fee` signals an actual fee strictly above `HIGH_FEE_PERCENT` (10%) of the
-  amount sent to recipients. Change is excluded. This is a warning for the send view.
+  amount sent to recipients. The comparison excludes change.
 
 Run `cargo test --offline --locked -p ofw-select` from `wallet/`. Tests compare small
 searches with exhaustive subset enumeration and exercise the search limit on 40,000 coins.

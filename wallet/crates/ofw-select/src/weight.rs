@@ -1,4 +1,4 @@
-//! BIP 141 weight accounting for BIP 341 key-path spends.
+//! The selector applies BIP 141 weight accounting to BIP 341 key-path spends.
 
 use crate::{add_money, money, Error, Recipient, Script};
 
@@ -14,14 +14,14 @@ const WITNESS_COUNT_AND_LENGTH: u64 = 2;
 const AMOUNT_BYTES: u64 = 8;
 pub(crate) const P2TR_SCRIPT_BYTES: u64 = 34;
 
-/// Version, locktime, two one-byte counts, SegWit marker and flag.
+/// Overhead covers the version, locktime, two one-byte counts, SegWit marker and flag.
 pub const TX_OVERHEAD_WEIGHT: u64 = (VERSION_AND_LOCKTIME_BYTES + COUNT_FIELDS * SMALL_COUNT_BYTES)
     * WU_PER_BYTE
     + MARKER_AND_FLAG_WEIGHT;
-/// An outpoint, empty scriptSig, sequence and one default-sighash signature.
+/// Each input has an outpoint, empty scriptSig, sequence and one default-sighash signature.
 pub const KEY_PATH_INPUT_WEIGHT: u64 =
     STRIPPED_INPUT_BYTES * WU_PER_BYTE + WITNESS_COUNT_AND_LENGTH + DEFAULT_SIGNATURE_BYTES;
-/// Amount, one-byte length and 34-byte scriptPubKey.
+/// Each Taproot output has an amount, one-byte length and 34-byte scriptPubKey.
 pub const P2TR_OUTPUT_WEIGHT: u64 =
     (AMOUNT_BYTES + SMALL_COUNT_BYTES + P2TR_SCRIPT_BYTES) * WU_PER_BYTE;
 
@@ -41,12 +41,12 @@ impl FeeRate {
         Ok(Self(rate))
     }
 
-    /// Returns satoshis per 1,000 virtual bytes.
+    /// This method returns the rate in satoshis per 1,000 virtual bytes.
     pub const fn sat_per_kvb(self) -> u64 {
         self.0
     }
 
-    /// Rounds weight up to whole virtual bytes, then rounds the fee up to whole satoshis.
+    /// The calculation rounds weight up to whole virtual bytes and then rounds the fee up to whole satoshis.
     pub fn fee_for_weight(self, weight: u64) -> Result<u64, Error> {
         let vbytes = weight.div_ceil(WU_PER_BYTE);
         let product = u128::from(vbytes)
@@ -71,7 +71,7 @@ fn compact_size(value: u64) -> u64 {
     }
 }
 
-/// Weight of a serialized output including its amount and CompactSize script length.
+/// The output weight includes the amount, CompactSize length and script bytes.
 pub fn output_weight(script: Script) -> Result<u64, Error> {
     let len = script.byte_len();
     len.checked_add(compact_size(len))
@@ -87,8 +87,8 @@ pub(crate) fn extra_count_weight(count: u64) -> Result<u64, Error> {
         .ok_or(Error::Overflow)
 }
 
-/// Total weight with the stated input count, recipients and optional P2TR change.
-/// Includes extra CompactSize bytes for large input and output counts.
+/// This function measures inputs, recipients and optional P2TR change.
+/// The calculation includes extra CompactSize bytes for large input and output counts.
 pub fn transaction_weight(
     inputs: u64,
     recipients: &[Recipient],

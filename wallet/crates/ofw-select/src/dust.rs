@@ -1,4 +1,4 @@
-//! Default relay dust policy for spendable outputs.
+//! The selector applies the default relay dust policy to spendable outputs.
 
 use crate::weight::WU_PER_BYTE;
 use crate::{money, output_weight, Error, Recipient, Script, P2TR_OUTPUT_WEIGHT};
@@ -9,11 +9,11 @@ const DUST_SAT_PER_VBYTE: u64 = 3;
 const WITNESS_SPEND_VBYTES: u64 = 67;
 const LEGACY_SPEND_VBYTES: u64 = 148;
 
-/// Smallest P2TR change under the default dust policy, in satoshis.
+/// P2TR change must reach this amount in satoshis under the default dust policy.
 pub const P2TR_DUST: u64 =
     (P2TR_OUTPUT_WEIGHT / WU_PER_BYTE + WITNESS_SPEND_VBYTES) * DUST_SAT_PER_VBYTE;
 
-/// Minimum value for a spendable recipient under the default dust relay policy.
+/// This function calculates the minimum output value under the default relay dust policy.
 /// The caller supplies the actual script class. Data-only outputs are outside this API.
 pub fn dust_limit(script: Script) -> Result<u64, Error> {
     let spend = match script {

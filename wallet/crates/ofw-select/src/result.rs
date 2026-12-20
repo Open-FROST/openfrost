@@ -1,15 +1,15 @@
-//! Transaction summary for the send view.
+//! The send view uses the transaction summary to display outputs and fee warnings.
 
 use crate::{Coin, Error, Recipient, Script};
 
-/// Wallet warning threshold as a percentage of the amount sent to recipients.
+/// The wallet compares the fee with this percentage of the total payment.
 pub const HIGH_FEE_PERCENT: u64 = 10;
 const PERCENT_SCALE: u64 = 100;
 
-/// Warnings about the final fee. Neither prevents an explicit payment.
+/// These fee warnings let the caller review a payment before signing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Flags {
-    /// The fee includes at least one extra satoshi because change was dropped.
+    /// The fee includes at least one extra satoshi because the selector dropped change.
     pub dropped_change: bool,
     /// The fee exceeds [`HIGH_FEE_PERCENT`] percent of the payments, excluding change.
     pub high_fee: bool,
@@ -26,14 +26,14 @@ impl Flags {
     }
 }
 
-/// An output in transaction order. The wallet provides the corresponding script bytes.
+/// Each entry describes one output in transaction order. The wallet supplies its script bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Output {
-    /// Script class and length for fee calculation.
+    /// The fee calculation uses the script class and length.
     pub script: Script,
-    /// Output value in satoshis.
+    /// The output pays this many satoshis.
     pub value: u64,
-    /// True only for the optional final output back to the wallet.
+    /// Only the optional final output can return change to the wallet.
     pub is_change: bool,
 }
 
@@ -58,12 +58,12 @@ impl Output {
     }
 }
 
-/// How the selected inputs were found.
+/// The method identifies how the selector chose the inputs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Method {
-    /// The user's explicit picks.
+    /// The user picks the inputs.
     Manual,
-    /// A subset within the cost of making and spending change.
+    /// The search finds a subset within the cost of making and spending change.
     BranchAndBound,
     /// The selector adds the largest remaining coin until the payment meets the change rules.
     LargestFirst,
@@ -71,33 +71,33 @@ pub enum Method {
     SendMax,
 }
 
-/// A funded transaction in input order.
+/// The selection describes a funded payment in transaction order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Selection {
-    /// The strategy that produced this selection.
+    /// The method records the selection strategy.
     pub method: Method,
-    /// Number of branch-and-bound candidates tested.
+    /// This count records how many candidates the search tested.
     pub search_steps: usize,
-    /// Send max reports eligible inputs left behind. Other modes report zero.
+    /// Send max counts the eligible inputs that remain unspent. Other modes report zero.
     pub skipped_inputs: usize,
     /// Each input appears exactly once.
     pub coins: Vec<Coin>,
-    /// Satoshis above the target fee because no change was returned.
+    /// Dropping change adds this many satoshis to the target fee.
     pub extra_fee: u64,
-    /// Total sent to recipients, excluding fees and change.
+    /// The payment total excludes fees and change.
     pub sent: u64,
-    /// Total satoshis paid to miners.
+    /// Miners receive this many satoshis.
     pub fee: u64,
-    /// Final transaction weight including change when present.
+    /// The final weight includes any change output.
     pub weight: u64,
-    /// Recipients in the original order, followed by change if present.
+    /// The outputs keep recipient order and put change last.
     pub outputs: Vec<Output>,
-    /// Fee warnings for the send view.
+    /// The send view uses these flags to warn about fees.
     pub flags: Flags,
 }
 
 impl Selection {
-    /// The P2TR change amount, if an output was added.
+    /// This method returns the P2TR change amount when the transaction includes change.
     pub fn change(&self) -> Option<u64> {
         self.outputs
             .last()

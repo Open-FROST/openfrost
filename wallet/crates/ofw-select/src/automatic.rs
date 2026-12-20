@@ -1,4 +1,4 @@
-//! Deterministic automatic selection and largest-first fallback.
+//! Automatic selection tries branch-and-bound before taking the largest coins first.
 
 use crate::selection::{validate, Target};
 use crate::{
@@ -6,17 +6,17 @@ use crate::{
 };
 use std::cmp::Reverse;
 
-/// Which confirmation states may participate in automatic selection.
+/// The policy controls which confirmation states the selector accepts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Policy {
-    /// Ignore coins with no confirmations.
+    /// The selector skips coins without confirmations.
     ConfirmedOnly,
-    /// Also consider unconfirmed outputs.
+    /// The selector also considers unconfirmed outputs.
     IncludeUnconfirmed,
 }
 
 /// The selector tries a changeless match before looking for spendable change.
-/// Excludes frozen coins and inputs worth at most their own fee.
+/// The selector excludes frozen coins and inputs worth at most their own fee.
 pub fn automatic(
     coins: &[Coin],
     recipients: &[Recipient],
