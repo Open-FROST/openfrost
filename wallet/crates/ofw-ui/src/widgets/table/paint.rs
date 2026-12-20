@@ -1,13 +1,14 @@
 //! This module paints the sticky header row, sort indicator and virtualized body rows of [`Table`].
 
 use crate::access_escape::paint_label;
-use ofw_font::{ellipsize, layout_line};
+use ofw_font::layout_line;
 
 use super::paint_marks::{
     draw_aligned_text, paint_check_mark, paint_focus_mark, paint_sort_arrow, CELL_PAD_X, HALF,
 };
 use super::{Align, Column, Table};
 use crate::access::SortDirection;
+use crate::fonts::ellipsize;
 use crate::geometry::{Point, Rect};
 use crate::render::PaintCx;
 use crate::theme::{FocusRingStyle, TextStyle};

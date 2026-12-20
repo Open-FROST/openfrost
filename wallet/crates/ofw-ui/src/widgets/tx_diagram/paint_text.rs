@@ -1,11 +1,12 @@
 //! This module paints individual [`super::TxDiagram`] boxes and single-line or middle-ellipsized
 //! transaction text.
 
-use ofw_font::{ellipsize, wrap, Font};
+use ofw_font::{wrap, Font};
 use ofw_raster::Color;
 
 use super::model::BoxLines;
 use super::side_box::SideBox;
+use crate::fonts::ellipsize;
 use crate::geometry::{non_neg, Point, Rect};
 use crate::render::PaintCx;
 use crate::theme::{TextStyle, CORNER_RADIUS};

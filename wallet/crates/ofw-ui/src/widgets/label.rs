@@ -1,11 +1,11 @@
 //! This module implements [`Label`], a single-line static text widget.
 
 use crate::access_escape::paint_label;
-use ofw_font::ellipsize;
 use ofw_raster::Color;
 
 use crate::access::{A11yAction, A11yBuilder, A11yNode, A11yResult, A11yValue, NodeId, Role};
 use crate::event::{Event, Handled};
+use crate::fonts::ellipsize;
 use crate::geometry::{non_neg, Point, Rect, Size};
 use crate::render::PaintCx;
 use crate::theme::TextStyle;

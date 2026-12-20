@@ -280,3 +280,20 @@ fn a_modified_accent_paints_and_measures_like_a_lozenge() {
     let mut expected = shortcut_with_mods('◊', mods);
     assert!(actual.render().pixels() == expected.render().pixels());
 }
+
+#[test]
+fn width_fit_keeps_a_label_accent_with_its_base_across_kerning() {
+    let fonts = ofw_ui::Fonts::bundled();
+    let pt = Theme::light().font_size(ofw_ui::TextStyle::Body);
+    let width = |s| ofw_font::layout_line(fonts.regular(), s, pt).width;
+    let render = |s: &str, w| {
+        let mut label = app(Label::new(s));
+        label.resize(Size::new(w, 50.0), 1.0);
+        label.render().pixels().to_vec()
+    };
+    let bare = width("y…");
+    let accented = width("y\u{301}…");
+    assert!(bare < accented);
+    assert!(render("y\u{301}W", bare) == render("…", bare));
+    assert!(render("y\u{301}W", accented) == render("y\u{301}…", accented));
+}

@@ -2,11 +2,12 @@
 //! keyboard shortcut labels.
 
 use crate::access_escape::paint_label;
-use ofw_font::{ellipsize, layout_line};
+use ofw_font::layout_line;
 use ofw_raster::Color;
 
 use super::actions::is_selectable_at;
 use crate::event::{Key, MenuEntry, Mods};
+use crate::fonts::ellipsize;
 use crate::geometry::{non_neg, Point, Rect};
 use crate::render::PaintCx;
 use crate::theme::{TextStyle, CORNER_RADIUS};

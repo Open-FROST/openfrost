@@ -1,9 +1,10 @@
 //! This module lays out and paints [`StatusBar`] backend health and signer presence items.
 
-use ofw_font::{ellipsize, layout_line, wrap, Font};
+use ofw_font::{layout_line, wrap, Font};
 use ofw_raster::Color;
 
 use super::{BackendStatus, SignerPresence, SignerStatusDot, StatusBar};
+use crate::fonts::ellipsize;
 use crate::geometry::{non_neg, Point, Rect, Size};
 use crate::render::PaintCx;
 use crate::theme::TextStyle;
@@ -246,25 +247,10 @@ impl<'f> LineFit<'f> {
         }
     }
 
-    /// `wrap` breaks `text` at spaces into lines that fit, and a word wider than a line at the
-    /// first character that does not fit, keeping at least one character per line.
+    /// A line can hold just one overwide letter and its accent. Splitting
+    /// that line again would put the accent on a line of its own.
     fn wrap(&self, text: &str) -> Vec<String> {
-        let mut out = Vec::new();
-        for line in wrap(self.font, text, self.pt, self.room) {
-            if self.fits(&line) {
-                out.push(line);
-                continue;
-            }
-            let mut cur = String::new();
-            for ch in line.chars() {
-                if !cur.is_empty() && !self.fits(&format!("{cur}{ch}")) {
-                    out.push(std::mem::take(&mut cur));
-                }
-                cur.push(ch);
-            }
-            out.extend(Some(cur).filter(|c| !c.is_empty()));
-        }
-        out
+        wrap(self.font, text, self.pt, self.room)
     }
 }
 

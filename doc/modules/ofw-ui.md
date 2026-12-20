@@ -226,6 +226,8 @@ shorter than the notice cuts without one. The trusted prefix holds no `[`, which
 checks, because the label could close it into a token the name never held.
 
 Paint and speech keep a combining accent with its base at each label cap.
+When a line needs an ellipsis, `fonts::ellipsize` also keeps the pair together.
+It checks the width again because an accent can change the kerning before the ellipsis.
 The same rule covers live announcements and the full signer title, including its prefix.
 Paint and speech test blank labels before truncation. A run of spaces of any length takes
 the empty fallback. Controls and line separators still have a visible replacement. A blank
@@ -695,7 +697,8 @@ chrome widgets.
   other slots move or disappear.
   Presence groups use distinct shapes and words and names capped at 160 scalars. Backend
   names fold spaces before the length cap. The bar paints the lines it measured. Long backend
-  summaries wrap across lines for every backend state. When the bar is too short for every line, the
+  summaries wrap across lines for every backend state. A letter wider than the line
+  keeps its accent. When the bar is too short for every line, the
   name is ellipsized so the whole state, such as `connected, block 890,000`, stays on the first line
   when it fits there, and its first word does otherwise. A state that fits the line only by itself
   leaves the name out of view, and the accessible value keeps it. One fit test decides every line,

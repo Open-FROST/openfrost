@@ -171,7 +171,7 @@ pub(crate) fn escaped_widths<'a>(raw: &'a str, shown: &'a str) -> impl Iterator<
 }
 
 /// A sanitized character that changes when shown alone needs its preceding base.
-fn needs_base(c: char) -> bool {
+pub(crate) fn needs_base(c: char) -> bool {
     let mut bytes = [0; 4];
     let single: &str = c.encode_utf8(&mut bytes);
     !c.is_ascii() && display_safe(single, 1) != single
