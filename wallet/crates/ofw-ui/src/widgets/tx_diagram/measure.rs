@@ -99,6 +99,7 @@ pub(super) fn measure_sides(
 pub(super) struct TextBlock {
     pub(super) rect: Rect,
     pub(super) lines: Vec<String>,
+    /// Only warning details expose individual characters. The pager is one button.
     pub(super) cells: Vec<Rect>,
 }
 
@@ -131,16 +132,15 @@ pub(super) fn measure_tx_card(model: &TxModel, cx: &LayoutCx, box_w: f32, ps: &P
     let warns = &model.warnings[ps.warnings.range()];
     let gap = warning_gap(warns, ps.warnings.paged);
     let mut y = fee.bottom() + small + gap;
-    let mut block = |text: &str| warning_block(cx, text, inner_w, small, &mut y);
     let warnings = warns
         .iter()
-        .map(|w| block(&safe_or(w, "Warning")))
+        .map(|w| warning_block(cx, w, inner_w, small, &mut y))
         .collect();
     // The warning pager stays inside the same text clip as the warnings.
     let mut note = ps
         .warning_note()
         .filter(|_| inner_w >= MIN_TARGET_SIZE)
-        .map(|note| block(&note))
+        .map(|note| text_block(cx, &note, inner_w, small, &mut y))
         .filter(|note| !note.rect.is_empty());
     y += center_pager_row(&mut note);
     TxCard {
@@ -152,15 +152,27 @@ pub(super) fn measure_tx_card(model: &TxModel, cx: &LayoutCx, box_w: f32, ps: &P
     }
 }
 
-fn warning_block(cx: &LayoutCx, text: &str, width: f32, small: f32, y: &mut f32) -> TextBlock {
+fn warning_block(cx: &LayoutCx, raw: &str, width: f32, small: f32, y: &mut f32) -> TextBlock {
+    let text = safe_or(raw, "Warning");
+    let mut block = text_block(cx, &text, width, small, y);
+    if !block.rect.is_empty() {
+        block.cells = super::warning::line_cells(cx, &text, &block.lines, small, width);
+    }
+    block
+}
+
+fn text_block(cx: &LayoutCx, text: &str, width: f32, small: f32, y: &mut f32) -> TextBlock {
     if width == 0.0 {
         return TextBlock::default();
     }
     let lines = wrap_text(cx, text, width);
     let rect = Rect::new(BOX_PAD_X, *y, width, lines.len() as f32 * small);
     *y = rect.bottom();
-    let cells = super::warning::line_cells(cx, text, &lines, small, width);
-    TextBlock { rect, lines, cells }
+    TextBlock {
+        rect,
+        lines,
+        cells: Vec::new(),
+    }
 }
 
 /// `fee_rect` measures the fee and fee rate lines under the card's heading.
@@ -233,5 +245,33 @@ fn warning_gap(warnings: &[String], paged: bool) -> f32 {
         0.0
     } else {
         WARNING_GAP
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Fonts, Theme};
+
+    #[test]
+    fn warning_pager_wraps_without_allocating_character_cells() {
+        let (theme, fonts) = (Theme::light(), Fonts::bundled());
+        let cx = LayoutCx::new(&theme, &fonts, 1.0);
+        let model = TxModel {
+            version: 2,
+            lock_time: 0,
+            rbf_signaled: false,
+            weight_wu: None,
+            inputs: vec![],
+            outputs: vec![],
+            warnings: vec!["W".repeat(170); 5],
+        };
+        let page = PageSpec::new(&model, 0);
+        let card = measure_tx_card(&model, &cx, 140.0, &page);
+        assert!(card.warnings.iter().all(|w| !w.cells.is_empty()));
+        let note = card.note.unwrap();
+        assert!(note.lines.len() > 1);
+        assert!(!note.rect.is_empty());
+        assert_eq!(note.cells.capacity(), 0);
     }
 }
