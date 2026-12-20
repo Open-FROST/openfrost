@@ -241,3 +241,30 @@ fn painted_caps_keep_the_entire_mark_sequence_with_the_base() {
         assert_eq!(super::paint_label(&raw, full + 1), format!("x{group}…"));
     }
 }
+
+#[test]
+fn spacing_vowels_stay_attached_at_character_and_byte_limits() {
+    let text = format!("xक\u{093e}{}", "x".repeat(160));
+    assert_eq!(super::a11y_cell(&text, 100, 3), "x…");
+    assert_eq!(super::a11y_cell(&text, "xक…".len(), 160), "x…");
+    assert_eq!(super::paint_label(&text, 3), "x…");
+    assert_eq!(
+        a11y_name("", &text, TRUNCATED.len() + 2),
+        format!("x{TRUNCATED}")
+    );
+    assert_eq!(
+        super::a11y_cell(&text, "xक\u{093e}…".len(), 160),
+        "xक\u{093e}…"
+    );
+}
+
+#[test]
+fn mark_classes_and_grapheme_extensions_continue_the_label() {
+    // Nonspacing, enclosing and spacing marks, a spacing vowel letter and a skin tone.
+    for mark in ['\u{05b0}', '\u{20dd}', '\u{102b}', '\u{0e33}', '\u{1f3ff}'] {
+        assert!(super::continues_label(mark), "U+{:04X}", mark as u32);
+    }
+    for base in ['a', 'か', 'क', ' ', '…'] {
+        assert!(!super::continues_label(base));
+    }
+}

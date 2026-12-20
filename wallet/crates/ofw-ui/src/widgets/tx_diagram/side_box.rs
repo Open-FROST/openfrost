@@ -189,7 +189,7 @@ mod tests {
     fn a_middle_cut_respects_marks_with_positive_fallback_advances() {
         let fonts = Fonts::bundled();
         let font = fonts.for_style(TextStyle::Small);
-        for mark in ['\u{0483}', '\u{1ab0}', '\u{3099}'] {
+        for mark in ['\u{0483}', '\u{1ab0}', '\u{3099}', '\u{093e}'] {
             let raw = format!("ab{mark}cdefg{mark}h");
             let (shown, kept) = joined_ends(font, &raw, 2);
             assert_eq!(shown, format!("ab{mark}…h"), "mark U+{:04X}", mark as u32);

@@ -228,8 +228,10 @@ checks, because the label could close it into a token the name never held.
 
 Paint and speech keep a combining accent with its base at each label cap.
 Painted labels, accessible names, table cells and identifier parts keep a whole run of
-marks with the base, including marks outside the display filter's ranges such as the
-Japanese voicing mark U+3099. If the run cannot fit, the cut moves before its base.
+marks with the base. This includes the Japanese voicing mark U+3099 and the Devanagari
+vowel sign U+093E. If the run cannot fit, the cut moves before its base.
+`access_escape/marks.rs` covers Unicode 17 marks and the `Extend` and `SpacingMark`
+grapheme break classes. These checks apply to the sanitized text.
 When a line needs an ellipsis, `fonts::ellipsize` also keeps the pair together.
 It checks the width again because an accent can change the kerning before the ellipsis.
 Transaction identifiers use the same rule on both sides of a middle ellipsis,

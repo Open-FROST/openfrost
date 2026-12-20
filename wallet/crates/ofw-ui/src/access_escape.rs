@@ -3,6 +3,8 @@
 //! Speech gets a token per character instead, such as `[U+202E RLO]`, so a listener can tell them
 //! apart. `doc/design/wallet-accessibility.md` sets the tokens and the truncation notice.
 
+mod marks;
+
 use ofw_font::display_safe;
 
 pub(crate) const MAX_NAME_CHARS: usize = 160;
@@ -174,11 +176,10 @@ pub(crate) fn escaped_widths<'a>(raw: &'a str, shown: &'a str) -> impl Iterator<
     })
 }
 
-/// The display filter covers only selected combining ranges. Rust also escapes
-/// a standalone grapheme extender such as the Japanese voicing mark. Be
-/// conservative with other nonprinting scalars but allow a cut before a space.
+/// A spacing mark may have its own advance even though it belongs to the
+/// preceding base. Keep the display filter's own restrictions as well.
 pub(crate) fn continues_label(c: char) -> bool {
-    !c.is_ascii() && !c.is_whitespace() && (c.escape_debug().len() > 1 || needs_base(c))
+    !c.is_ascii() && !c.is_whitespace() && (marks::contains(c) || needs_base(c))
 }
 
 /// A sanitized character that changes when shown alone needs its preceding base.

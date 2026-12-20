@@ -161,7 +161,12 @@ fn visible_range_includes_the_final_painted_accent() {
 
 #[test]
 fn identifier_parts_back_up_over_all_marks_outside_the_display_filter() {
-    for (group, kept) in [("か\u{3099}", 1), ("ב\u{05b0}", 1), ("e\u{301}\u{05b0}", 2)] {
+    for (group, kept) in [
+        ("か\u{3099}", 1),
+        ("ב\u{05b0}", 1),
+        ("क\u{093e}", 1),
+        ("e\u{301}\u{05b0}", 2),
+    ] {
         let mut tx = model("5120aa");
         let prefix = "a".repeat(PART_CHARS - kept);
         tx.inputs[0].address_or_script = format!("{prefix}{group}x");
