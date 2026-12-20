@@ -54,7 +54,8 @@ when a later field fails. Use `from_bytes` to import either field and
 `Wire::encode` returns binary `Encoded` data. `Wire::content`, `Draft::content`
 and `Event::json` use `Text`. Both wrappers own a `Secret`, redact debug
 output and omit ordinary equality outside unit tests. Outgoing EVENT frames render directly
-into a fixed wiping buffer. The parser streams event content into wiping storage. [`ofw-json`](ofw-json.md) wipes the
+into a fixed wiping buffer. The parser streams event content into wiping
+storage. [`ofw-json`](ofw-json.md) wipes the
 scratch bytes for each decoded escape. Hashing and serialization borrow fields.
 The Base64 decoder checks the entire text before writing message bytes
 directly into a `Secret`. Even padded endings need no temporary arrays.
@@ -182,8 +183,10 @@ processing other messages.
 
 Each relay starts with 500 events, newest first. A short page can reflect
 a relay's own cap. The cursor includes the oldest second again and tracks
-every distinct matching id in it, including undecryptable events. If the page stays in that second, the reader doubles the limit up to
-10,001. Each probe asks for at least one more event than already seen. Reaching an earlier second closes that boundary. A short larger probe
+every distinct matching id in it, including undecryptable events. If the
+page stays in that second, the reader doubles the limit up to 10,001.
+Each probe asks for at least one more event than already seen.
+Reaching an earlier second closes that boundary. A short larger probe
 also closes it if the probe repeats every known id exactly once, adds
 none and does not stop at a previously full limit. The reader then asks
 for older history. An ambiguous probe needs a matching COUNT for that
@@ -194,8 +197,9 @@ The batch holds up to 10,000 distinct accepted envelopes and 32 MiB of
 canonical event JSON across all relays. The reader also bounds each relay
 to 200 pages, 10,000 tracked ids per boundary and the requested event count
 per page. A separate 256 MiB scan limit per relay counts canonical JSON
-even for repeated or undecryptable envelopes. Exceeding a bound, a timeout, a failed relay, an unchecked second,
-an increase in page timestamps or an event outside the filter leaves the read incomplete.
+even for repeated or undecryptable envelopes. Exceeding a bound, a
+timeout, a failed relay, an unchecked second, an increase in page
+timestamps or an event outside the filter leaves the read incomplete.
 A full read needs at least one full relay. The only other allowed outcomes
 are a missed connection deadline or an initial CLOSED with an
 `auth-required:`, `restricted:` or `blocked:` prefix before any events.
@@ -303,4 +307,6 @@ unwind and decode failures, and the Bitcoin and Nostr task layouts that lack ups
 Scripted relay tests cover frame limits, correlation, timeouts, cursor
 boundaries, read budgets, replay, creation searches and send outcomes.
 The [fuzz workspace](../../wallet-tools/fuzz/README.md#targets) has
-`nostr_link`, `nostr_outer`, `nostr_message` and `nostr_relay`.
+`nostr_link`, `nostr_outer`, `nostr_message` and `nostr_relay`. The relay
+target also signs test events to reach verified replies and varies ids
+and filters across outgoing requests.
