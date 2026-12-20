@@ -109,7 +109,8 @@ pub(super) fn entry_key_tag(entry: &MenuEntry) -> String {
         MenuEntry::Item { id, .. }
         | MenuEntry::CheckItem { id, .. }
         | MenuEntry::RadioItem { id, .. } => format!("cmd-{id}"),
-        MenuEntry::Submenu { title, .. } => format!("sub-{}", a11y_label(title, "Submenu")),
+        // Distinct titles can have the same truncated speech. Keep the full model key.
+        MenuEntry::Submenu { title, .. } => format!("sub-{title}"),
         MenuEntry::Separator => "sep".to_string(),
     }
 }

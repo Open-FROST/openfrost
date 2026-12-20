@@ -246,3 +246,43 @@ fn menu_depth_limit_disables_eighth_submenu() {
         .states
         .contains(States::DISABLED));
 }
+
+fn named_submenu(id: u32, suffix: &str) -> MenuEntry {
+    MenuEntry::Submenu {
+        title: format!("{}{suffix}", "[".repeat(20)),
+        spec: MenuSpec {
+            items: vec![menu_item(id, suffix, true)],
+        },
+    }
+}
+
+#[test]
+fn reordered_submenu_with_the_same_escaped_name_opens_its_own_command() {
+    let mut items = vec![named_submenu(1, "A"), named_submenu(2, "B")];
+    let menu = Menu::new(
+        "Menu",
+        MenuSpec {
+            items: items.clone(),
+        },
+    );
+    let mut app = App::new(Box::new(menu), Theme::light());
+    app.resize(Size::new(600.0, 200.0), 1.0);
+    let before = app.a11y_snapshot();
+    let mut openers = before.nodes.iter().filter(|n| n.actions.expand);
+    let first = openers.next().unwrap();
+    assert_eq!(first.name, openers.next().unwrap().name);
+    items.reverse();
+    let _ = app.update_root(|root, _| {
+        let menu = (root as &mut dyn Any).downcast_mut::<Menu>().unwrap();
+        menu.set_spec(MenuSpec { items });
+    });
+    let (result, _) = app.perform_a11y(first.id, A11yAction::Expand, None);
+    assert_eq!(result, A11yResult::Handled);
+    let after = app.a11y_snapshot();
+    let command = after
+        .nodes
+        .iter()
+        .find(|n| n.name == "A" || n.name == "B")
+        .unwrap();
+    assert_eq!(command.name, "A");
+}
