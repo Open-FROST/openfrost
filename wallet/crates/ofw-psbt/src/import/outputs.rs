@@ -45,17 +45,19 @@ fn location(keys: &Keys, map: &Output, pin: Option<Pin>) -> Result<Option<(Keych
             .filter(|(key, _)| map.tap_internal_key == Some(*key))
             .map(|(_, index)| (KeychainKind::Internal, index)));
     }
-    let fp = keys.fingerprint();
     map.tap_key_origins
         .values()
-        .find(|(_, source)| source.0 == fp)
+        .find(|(_, source)| keys.claims(source))
         .map(|(_, source)| keys.locate(source))
         .transpose()
 }
 
 fn change(keys: &Keys, out: &TxOut, map: &Output, pin: Option<Pin>) -> Result<Option<u32>> {
-    let fp = keys.fingerprint();
-    if map.bip32_derivation.values().any(|source| source.0 == fp) {
+    if map
+        .bip32_derivation
+        .values()
+        .any(|source| keys.claims(source))
+    {
         return Err(Error::Change);
     }
     let Some((kind, index)) = location(keys, map, pin)? else {

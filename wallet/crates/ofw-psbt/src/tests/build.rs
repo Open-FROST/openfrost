@@ -113,10 +113,9 @@ fn wallet_and_selector_snapshot_disagreement_is_rejected() {
 }
 
 #[test]
-fn unsupported_descriptor_and_missing_branch_or_origin_fail() {
+fn unsupported_descriptor_and_missing_branch_fail() {
     for body in [
         format!("wpkh([12345678]{XPUB}/<0;1>/*)"),
-        format!("tr({XPUB}/<0;1>/*)"),
         format!("tr([12345678]{XPUB}/*)"),
     ] {
         assert!(build(

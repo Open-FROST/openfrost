@@ -1,6 +1,8 @@
 //! Read key origins from the descriptor's canonical single-branch representation.
 //! The wallet independently derives every script we use.
 
+use std::collections::BTreeMap;
+
 use bitcoin::bip32::{ChildNumber, Fingerprint, KeySource, Xpub};
 use bitcoin::secp256k1::{PublicKey, Secp256k1, VerifyOnly, XOnlyPublicKey};
 use bitcoin::{Amount, ScriptBuf, TxOut};
@@ -16,7 +18,7 @@ pub(crate) struct Keys {
 }
 
 struct Branch {
-    origin: KeySource,
+    origin: Option<KeySource>,
     key: Base,
 }
 
@@ -25,9 +27,11 @@ enum Base {
     Fixed(XOnlyPublicKey),
 }
 
+type Origins = BTreeMap<XOnlyPublicKey, (Vec<bitcoin::TapLeafHash>, KeySource)>;
+
 pub(crate) struct Derived {
     pub(crate) key: XOnlyPublicKey,
-    pub(crate) origin: KeySource,
+    pub(crate) origins: Origins,
     pub(crate) output: TxOut,
 }
 
@@ -75,7 +79,10 @@ impl Keys {
         };
         Ok(Derived {
             key,
-            origin,
+            origins: origin
+                .map(|source| (key, (vec![], source)))
+                .into_iter()
+                .collect(),
             output,
         })
     }
@@ -103,7 +110,7 @@ impl Branch {
             .or_else(|_| key.parse::<PublicKey>().map(|pk| pk.x_only_public_key().0))
             .map_err(|_| Error::Descriptor)?;
         Ok(Self {
-            origin: source.ok_or(Error::Descriptor)?,
+            origin: source,
             key: Base::Fixed(fixed),
         })
     }
@@ -119,13 +126,10 @@ impl Branch {
         let branch = xpub
             .derive_pub(secp, &suffix)
             .map_err(|_| Error::Descriptor)?;
-        let (fp, path) = match source {
-            Some(source) => source,
-            None if xpub.depth == 0 => (xpub.fingerprint(), Default::default()),
-            None => return Err(Error::Descriptor),
-        };
+        let source =
+            source.or_else(|| (xpub.depth == 0).then(|| (xpub.fingerprint(), Default::default())));
         Ok(Self {
-            origin: (fp, path.extend(suffix)),
+            origin: source.map(|(fp, path)| (fp, path.extend(suffix))),
             key: Base::Ranged(branch),
         })
     }
@@ -134,7 +138,7 @@ impl Branch {
         &self,
         secp: &Secp256k1<VerifyOnly>,
         index: u32,
-    ) -> Result<(XOnlyPublicKey, KeySource)> {
+    ) -> Result<(XOnlyPublicKey, Option<KeySource>)> {
         match self.key {
             Base::Fixed(key) => Ok((key, self.origin.clone())),
             Base::Ranged(branch) => {
@@ -142,7 +146,9 @@ impl Branch {
                 let leaf = branch.ckd_pub(secp, child).map_err(|_| Error::Descriptor)?;
                 Ok((
                     leaf.to_x_only_pub(),
-                    (self.origin.0, self.origin.1.child(child)),
+                    self.origin
+                        .as_ref()
+                        .map(|(fp, path)| (*fp, path.child(child))),
                 ))
             }
         }
@@ -165,8 +171,11 @@ fn children<'a>(parts: impl Iterator<Item = &'a str>) -> Result<Vec<ChildNumber>
         .collect()
 }
 impl Keys {
-    pub(crate) fn fingerprint(&self) -> Fingerprint {
-        self.external.origin.0
+    pub(crate) fn claims(&self, source: &KeySource) -> bool {
+        self.external
+            .origin
+            .as_ref()
+            .is_some_and(|(fp, _)| *fp == source.0)
     }
 
     pub(crate) fn locate(&self, source: &KeySource) -> Result<(KeychainKind, u32)> {
@@ -180,10 +189,11 @@ impl Keys {
 
 impl Branch {
     fn index(&self, source: &KeySource) -> Option<u32> {
-        if source.0 != self.origin.0 {
+        let (fp, path) = self.origin.as_ref()?;
+        if source.0 != *fp {
             return None;
         }
-        let suffix = source.1.as_ref().strip_prefix(self.origin.1.as_ref())?;
+        let suffix = source.1.as_ref().strip_prefix(path.as_ref())?;
         match (&self.key, suffix) {
             (Base::Fixed(_), []) => Some(0),
             (Base::Ranged(_), [ChildNumber::Normal { index }]) => Some(*index),
@@ -197,17 +207,10 @@ impl Derived {
         &self,
         output: &TxOut,
         key: Option<XOnlyPublicKey>,
-        origins: &std::collections::BTreeMap<
-            XOnlyPublicKey,
-            (Vec<bitcoin::TapLeafHash>, KeySource),
-        >,
+        origins: &Origins,
     ) -> bool {
         self.output == *output
             && key == Some(self.key)
-            && (origins.is_empty()
-                || origins.len() == 1
-                    && origins.get(&self.key).is_some_and(|(leaves, origin)| {
-                        leaves.is_empty() && origin == &self.origin
-                    }))
+            && (origins.is_empty() || *origins == self.origins)
     }
 }

@@ -23,8 +23,8 @@ outputs, and differences in the selected payment total, fee or signed weight.
 The transaction uses version 2 and sequence `0xfffffffd` for every input.
 That sequence signals replacement and leaves absolute lock time enabled.
 
-Each input carries `witness_utxo`, `tap_internal_key` and one
-`tap_key_origins` entry with no leaf hashes. The builder omits
+Each input carries `witness_utxo` and `tap_internal_key`. When the origin
+is known it adds one `tap_key_origins` entry with no leaf hashes. The builder omits
 `non_witness_utxo`. It appends change only when the selection includes it
 and the caller provides a child on the internal branch. Only change receives
 output key metadata.
@@ -33,8 +33,9 @@ The wallet exposes its key origin and public derivation suffix in the canonical
 single-branch descriptor. The builder preserves hardened origin steps, appends
 the actual public suffix and child, and compares the resulting Taproot program
 with [`DerivationState::script_at`](ofw-wallet.md). The wallet's derivation cap
-applies. A master extended key can supply its own fingerprint. Other extended
-keys and fixed keys need an explicit origin. Fixed keys support external
+applies. A master extended key can supply its own fingerprint. For other
+extended keys and fixed keys without an origin the builder omits the
+derivation entry on both inputs and change. Fixed keys support external
 index zero only.
 
 ## Import and review

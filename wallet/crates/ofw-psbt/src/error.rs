@@ -3,7 +3,7 @@ use std::fmt;
 /// Failures never include wallet keys, scripts or untrusted input text.
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum Error {
-    /// The descriptor lacks a usable Taproot key, origin, branch or child.
+    /// The descriptor lacks a usable Taproot key, branch or child.
     Descriptor,
     /// The selected coins, amounts, scripts or change disagree.
     Selection,

@@ -83,7 +83,7 @@ fn populate(
         *map = Input {
             witness_utxo: Some(derived.output),
             tap_internal_key: Some(derived.key),
-            tap_key_origins: [(derived.key, (vec![], derived.origin))].into(),
+            tap_key_origins: derived.origins,
             ..Input::default()
         };
     }
@@ -144,7 +144,7 @@ fn append_change(
     outputs.push(derived.output);
     Ok(Output {
         tap_internal_key: Some(derived.key),
-        tap_key_origins: [(derived.key, (vec![], derived.origin))].into(),
+        tap_key_origins: derived.origins,
         ..Output::default()
     })
 }

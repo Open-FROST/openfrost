@@ -191,3 +191,69 @@ fn single_input(wallet: &WalletDescriptor) -> crate::Reviewed {
     };
     reader.parse(Export::new(&packet).unwrap().bytes()).unwrap()
 }
+
+#[test]
+fn fixed_and_account_keys_without_origins_can_send() {
+    let xpub: bitcoin::bip32::Xpub = XPUB.parse().unwrap();
+    for body in [
+        format!("tr({})", xpub.to_x_only_pub()),
+        format!("tr({})", xpub.public_key),
+        format!("tr({xpub}/0/*)"),
+    ] {
+        let reviewed = single_input(&descriptor(&body));
+        let input = &reviewed.psbt().inputs[0];
+        assert!(input.tap_internal_key.is_some());
+        assert!(input.tap_key_origins.is_empty());
+        assert_eq!(reviewed.review().owned_inputs, [0]);
+    }
+}
+
+#[test]
+fn originless_account_change_needs_a_pin_to_leave_the_payments() {
+    let d = descriptor(&format!("tr({XPUB}/<0;1>/*)"));
+    let p = crate::build(&d, &selection(), &coins(), &[payee()], Some(12), lock()).unwrap();
+    let mut reader = Import {
+        wallet: &d,
+        coins: &coins(),
+        lock_time: lock(),
+        change_index: Some(12),
+    };
+    assert!(p.outputs[1].tap_key_origins.is_empty());
+    let bytes = Export::new(&p).unwrap();
+    let reviewed = reader.parse(bytes.bytes()).unwrap();
+    assert_eq!(reviewed.review().change.as_ref().unwrap().index, 12);
+    assert_eq!(reviewed.review().owned_inputs, [0, 1]);
+    reader.change_index = None;
+    assert_eq!(
+        reader
+            .parse(bytes.bytes())
+            .unwrap()
+            .review()
+            .recipients
+            .len(),
+        2
+    );
+}
+
+#[test]
+fn sending_from_a_fixed_key_needs_no_invented_fingerprint() {
+    use bitcoin::key::TapTweak;
+    use bitcoin::secp256k1::{Message, Secp256k1};
+    use bitcoin::sighash::{Prevouts, SighashCache};
+    let secp = Secp256k1::new();
+    let master = bitcoin::bip32::Xpriv::new_master(bitcoin::NetworkKind::Main, &[3; 32]).unwrap();
+    let pair = master.to_keypair(&secp);
+    let d = descriptor(&format!("tr({})", pair.x_only_public_key().0));
+    let r = single_input(&d);
+    let digest = SighashCache::new(&r.psbt().unsigned_tx)
+        .taproot_key_spend_signature_hash(
+            0,
+            &Prevouts::All(r.prevouts()),
+            bitcoin::TapSighashType::Default,
+        )
+        .unwrap();
+    let tweaked = pair.tap_tweak(&secp, None).to_keypair();
+    let sig = secp.sign_schnorr_no_aux_rand(&Message::from(digest), &tweaked);
+    let done = r.finalize(&[sig.serialize()]).unwrap();
+    verify(done.transaction().transaction(), &r);
+}

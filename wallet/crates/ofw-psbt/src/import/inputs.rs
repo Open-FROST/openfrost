@@ -48,11 +48,13 @@ impl Review {
 }
 
 fn claims_wallet(map: &Input, keys: &Keys) -> bool {
-    let fp = keys.fingerprint();
     map.tap_key_origins
         .values()
-        .any(|(_, source)| source.0 == fp)
-        || map.bip32_derivation.values().any(|source| source.0 == fp)
+        .any(|(_, source)| keys.claims(source))
+        || map
+            .bip32_derivation
+            .values()
+            .any(|source| keys.claims(source))
 }
 
 fn resolve(map: &Input, point: OutPoint) -> Option<TxOut> {
