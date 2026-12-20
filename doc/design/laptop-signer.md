@@ -11,9 +11,13 @@ Signer OS, a dedicated Linux image with `ofw-ui`, TPM sealing and PSBT-style sig
 The rest of this note keeps the egui design and its technical details as history. The project
 built and merged phase 8a. Phase 8b's offline envelope continues for setup and recovery, and phase
 8c's QR codec moves into a shared crate. Signing moves to PSBTs, as
-[the phone design](phone-signer.md#signing-exchange) describes. The project dropped phases 8d, 8e
-and 8f, and the later egui screens, camera backends and app changes below remain abandoned
-proposals. The test harness on the protocol branch at `ebb5996` measured the sizes in this note.
+[the phone design](phone-signer.md#signing-exchange) describes. This historical note describes Signer Protocol v1. For the continuing offline envelope,
+[Signer Protocol v2](../protocol.md#signer-protocol-v2)
+([decision 51](../decisions.md#51-the-signer-names-its-nonce-streams-in-generations)) supersedes
+this note's nonce flows and post-restart replay rule. It also supersedes this note's no-new-messages
+promise, `frostsnap#697` plan and 30-input limit. The project dropped phases 8d, 8e and 8f, and the
+later egui screens, camera backends and app changes below remain abandoned proposals. The test
+harness on the protocol branch at `ebb5996` measured the sizes in this note.
 
 ## Intent
 
@@ -537,27 +541,33 @@ profiles and synced folders.
 - **On disk first.** As in `signer-core`, the signer writes nonce state to disk before a share
   leaves, over QR codes, files and the cable alike. No reply exists before the nonce state is on
   disk.
-- **A lost reply is safe.** `frostsnap_core` keeps a session's shares in its nonce slot. A second
-  scan of the same request returns the same shares and uses no new nonce, as long as no later
-  session used that stream. This rule holds after a crash, after a restart, and when nobody scanned
-  the reply.
-- **An abandoned request is the offline hazard.** Offline, a user can let the signer sign and then
-  never bring the reply to the app. The app's view of that nonce stream then falls behind the
-  signer's view. With the fix that [frostsnap#697](https://github.com/frostsnap/frostsnap/pull/697)
-  tracks, the signer never issues nonces below the app's index. It also refuses an index that it
-  already used. These protections start when the pinned fork includes the fix.
-- **Reconciliation.** The app must not plan the next session on a stream whose last offline
-  request went unanswered. An `OpenNonceStreams` for that stream, bundled into the next exchange,
-  must first reconcile the stream. Abandoned requests are routine offline, so the app-side
-  follow-up to [frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694) matters more
-  here than over USB. That follow-up retires streams that the app can't refill.
+- **A lost reply is safe (v1 only).** Under v1, `frostsnap_core` keeps a session's shares in its
+  nonce slot. A second scan of the same request returns the same shares and uses no new nonce, as
+  long as no later session used that stream. Under v1, that rule held after a crash, after a
+  restart and when nobody scanned the reply. Under
+  [Signer Protocol v2](../protocol.md#signer-protocol-v2), an exact replay returns saved shares
+  only within the live generation after user confirmation. The signer refuses every replay after a
+  restart.
+- **An abandoned request is the offline hazard (v1 history).** Offline, a user can let the signer
+  sign and then never bring the reply to the app. The app's view of that nonce stream then falls
+  behind the signer's view. The v1 plan relied on
+  [frostsnap#697](https://github.com/frostsnap/frostsnap/pull/697), which closed unmerged.
+  [Signer Protocol v2](../protocol.md#signer-protocol-v2) supersedes that plan by having the
+  signer own its nonce generations.
+- **Reconciliation (v1 only).** Under v1, the app must not plan the next session on a stream
+  whose last offline request went unanswered. The app then bundles `OpenNonceStreams` to reconcile
+  the stream. Under [Signer Protocol v2](../protocol.md#signer-protocol-v2), `SyncNonceStreams`
+  and `GenerationNonces` replace `OpenNonceStreams` and v1 stream reconciliation.
 - **Rollback and copies.** Users back up, image and clone laptops more readily than small
   dedicated signers. The design keeps the state directory out of backups. It also tells the user
   plainly, "Never restore this laptop from a backup or image to recover the signer. Restore the
   share from its backup words." Never run a signer in a virtual machine that a user or host
-  snapshots or clones. A laptop has no security chip, so a snapshotted or cloned virtual machine
-  can repeat its OS randomness and draw the same nonces. Fresh nonce streams require a fix in the
-  pinned fork (frostsnap#694). Phone integration must resolve the same rollback problem.
+  snapshots or clones. This laptop signer has no separate hardware entropy source for generation
+  opening. A snapshotted or cloned virtual machine can repeat its OS randomness and draw the same
+  nonces. [Signer Protocol v2](../protocol.md#signer-protocol-v2)
+  ([decision 51](../decisions.md#51-the-signer-names-its-nonce-streams-in-generations)) resolves
+  the rollback reuse problem once signers and wallets adopt v2, replacing the upstream wait in
+  [frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694).
 - **Randomization.** The app keeps its duty to randomize every signing session
   ([protocol section 7](../protocol.md#7-randomization)).
 
