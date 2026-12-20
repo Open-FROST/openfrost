@@ -150,7 +150,8 @@ have distinct outpoints. The wallet reuses each recipient script at its original
 
 The selector spends change first. It keeps change when the new output can pay its
 fee and still reach 330 sat. Otherwise it recalculates the fee without change. It
-adds confirmed coins only to cover a shortfall or reduce the actual fee.
+adds confirmed coins only to cover a shortfall, meet the 65-byte minimum after
+dropping change or reduce the actual fee.
 
 The selector checks for an exact single coin and then searches subsets within
 `MAX_BNB_STEPS`. It prefers lower fees, then fewer inputs. It stops extending a

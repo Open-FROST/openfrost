@@ -43,12 +43,18 @@ impl TopUp<'_> {
         let required = self.required(0)?;
         let mut original = None;
         if funds.total >= required {
-            let plan = self.plan(0, funds.total, required)?;
-            let paid = add_money(self.payment.payments.amount, plan.tx.fee)?;
-            if self.search_floor(1)?.is_none_or(|floor| floor >= paid) {
-                return Ok(plan);
+            match self.plan(0, funds.total, required) {
+                Ok(plan) => {
+                    let paid = add_money(self.payment.payments.amount, plan.tx.fee)?;
+                    if self.search_floor(1)?.is_none_or(|floor| floor >= paid) {
+                        return Ok(plan);
+                    }
+                    original = Some(plan);
+                }
+                // A second input can restore the minimum size after change drops out.
+                Err(Error::TooSmall) => (),
+                Err(err) => return Err(err.into()),
             }
-            original = Some(plan);
         }
         if let Some(picks) = self.picks(funds)? {
             let total = add_money(funds.total, total_value(&picks)?)?;
@@ -97,6 +103,7 @@ impl TopUp<'_> {
         let budget = total
             .checked_sub(self.payment.payments.amount)
             .ok_or(Error::Overflow)?;
+        let count = self.count(added)?;
         let full = self.full_weight(added)?;
         let change = self.policy.change(budget, full)?;
         let (weight, extra_fee) = if change.is_some() {
@@ -109,8 +116,9 @@ impl TopUp<'_> {
                     change_cost: self.change_cost,
                 });
             }
-            (self.payment.quote(self.count(added)?, false)?.0, extra_fee)
+            (self.payment.quote(count, false)?.0, extra_fee)
         };
+        crate::weight::check_minimum(count, weight)?;
         let fee = budget
             .checked_sub(change.unwrap_or_default())
             .ok_or(Error::Overflow)?;
@@ -131,6 +139,7 @@ impl TopUp<'_> {
                     funds.fit_last(required)?;
                 }
                 match self.plan(added, funds.total, required) {
+                    Err(Error::TooSmall) if !funds.remaining().is_empty() => (),
                     Err(err @ Error::ExcessFee { .. }) => {
                         rejected.get_or_insert(err.into());
                     }
