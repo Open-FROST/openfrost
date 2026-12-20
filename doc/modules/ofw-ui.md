@@ -795,7 +795,9 @@ chrome widgets.
   errors through `described_by`, wraps narrow layouts and passes the entered caller into callbacks.
 - **Menu and MenuLayer.** `widgets/menu.rs` implements a keyboard and pointer `Role::Menu` with
   check items, radio items, separators and submenus. It supports shortcut labels and matching.
-  Submenu keys use the full title so truncation cannot transfer a saved opener on reorder.
+  Submenu keys use the sorted command IDs within each group, down to the menu depth limit.
+  Renaming or reordering an opener keeps its identity. Changing its command set replaces it.
+  Identical command trees use occurrence order because the menu has no other identifier.
   A panel and its children refer to the opener by ID to keep the keys small.
   `Escape` and the unmodified arrow, `Home`, `End`, `Enter` and `Space` keys stay with the menu,
   so an entry bound to one of them neither runs on it nor advertises it. `Tab` and `Shift+Tab` stay

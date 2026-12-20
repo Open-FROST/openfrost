@@ -247,9 +247,9 @@ fn menu_depth_limit_disables_eighth_submenu() {
         .contains(States::DISABLED));
 }
 
-fn named_submenu(id: u32, suffix: &str) -> MenuEntry {
+fn named_submenu(id: u32, suffix: &str, title: &str) -> MenuEntry {
     MenuEntry::Submenu {
-        title: format!("{}{suffix}", "[".repeat(20)),
+        title: title.into(),
         spec: MenuSpec {
             items: vec![menu_item(id, suffix, true)],
         },
@@ -258,7 +258,17 @@ fn named_submenu(id: u32, suffix: &str) -> MenuEntry {
 
 #[test]
 fn reordered_submenu_with_the_same_escaped_name_opens_its_own_command() {
-    let mut items = vec![named_submenu(1, "A"), named_submenu(2, "B")];
+    let prefix = "[".repeat(20);
+    check_reorder(&format!("{prefix}A"), &format!("{prefix}B"));
+}
+
+#[test]
+fn identical_submenu_titles_still_open_the_original_command_after_reorder() {
+    check_reorder("More", "More");
+}
+
+fn check_reorder(a: &str, b: &str) {
+    let mut items = vec![named_submenu(1, "A", a), named_submenu(2, "B", b)];
     let menu = Menu::new(
         "Menu",
         MenuSpec {

@@ -37,6 +37,7 @@ fn submenu_children_have_compact_keys() {
     let mut app = App::new(Box::new(long_menu()), Theme::light());
     let before = app.a11y_snapshot();
     let opener = before.nodes.iter().find(|n| n.actions.expand).unwrap();
+    assert!(key_bytes(&app.id_map().reverse[&opener.id]) < 65_536);
     let (result, _) = app.perform_a11y(opener.id, A11yAction::Expand, None);
     assert_eq!(result, A11yResult::Handled);
     let after = app.a11y_snapshot();
