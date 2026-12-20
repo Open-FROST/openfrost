@@ -80,6 +80,18 @@ impl<'a> Target<'a> {
         add_money(self.payments.amount, self.quote(count, false)?.1)
     }
 
+    // An overweight prefix explains failure only if the coins could pay its full fee.
+    pub(crate) fn covers_cost(&self, count: usize, total: u64) -> Result<bool, Error> {
+        let Some(budget) = total.checked_sub(self.payments.amount) else {
+            return Ok(false);
+        };
+        match self.rate.fee_for_weight(self.weight(count, false)?) {
+            Ok(fee) => Ok(budget >= fee),
+            Err(Error::AmountOutOfRange) => Ok(false),
+            Err(err) => Err(err),
+        }
+    }
+
     pub(crate) fn search_floor(&self, count: usize) -> Result<Option<u64>, Error> {
         // Fees cannot fall as the count increases. Drop only this branch.
         match self.needed(count) {

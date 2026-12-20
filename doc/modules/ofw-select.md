@@ -52,6 +52,12 @@ Manual selection uses the selected input count. Automatic selection reports the 
 shortfall among eligible prefixes that fit the limits. An empty set uses one input for
 the estimate. For send max the required payment is the recipient's dust floor.
 
+Automatic selection checks the weight and money limits for one input first.
+If a later fee pushes the required total above the money limit, the selector stops
+adding inputs. If the coins can fund the payment only above the weight limit,
+the selector returns `Error::TooLarge`. If even those coins fall short, the
+selector reports the best shortfall within the limits.
+
 ## Fees and weight
 
 The wallet supplies an integer rate of 1 to 10,000,000 satoshis per 1,000 virtual bytes.

@@ -65,7 +65,9 @@ fn largest_first(pool: &[Coin], target: &Target) -> Result<Selection, Error> {
         total = add_money(total, coin.value)?;
         let count = index.checked_add(1).ok_or(Error::Overflow)?;
         let required = match target.needed(count) {
-            Err(Error::TooLarge | Error::AmountOutOfRange) if rejected.is_some() => break,
+            Err(Error::AmountOutOfRange) => break,
+            Err(Error::TooLarge) if rejected.is_some() => break,
+            Err(Error::TooLarge) if !target.covers_cost(count, total)? => continue,
             result => result?,
         };
         let Some(extra_fee) = total.checked_sub(required) else {
@@ -73,16 +75,27 @@ fn largest_first(pool: &[Coin], target: &Target) -> Result<Selection, Error> {
             shortfall = shortfall.min(required.checked_sub(total).ok_or(Error::Overflow)?);
             continue;
         };
-        match target.change(count, total) {
+        match try_prefix(&pool[..count], target, total, extra_fee, change_cost) {
             Err(Error::TooSmall) if count < pool.len() => continue,
-            Err(err) => return Err(err),
-            Ok(None) if extra_fee > change_cost => (),
-            Ok(_) => return target.settle(&pool[..count], total, Method::LargestFirst),
-        }
-        rejected.get_or_insert(Error::ExcessFee {
+            Err(err @ Error::ExcessFee { .. }) => rejected.get_or_insert(err),
+            result => return result,
+        };
+    }
+    Err(rejected.unwrap_or(Error::Insufficient { shortfall }))
+}
+
+fn try_prefix(
+    coins: &[Coin],
+    target: &Target,
+    total: u64,
+    extra_fee: u64,
+    change_cost: u64,
+) -> Result<Selection, Error> {
+    if target.change(coins.len(), total)?.is_none() && extra_fee > change_cost {
+        return Err(Error::ExcessFee {
             extra_fee,
             change_cost,
         });
     }
-    Err(rejected.unwrap_or(Error::Insufficient { shortfall }))
+    target.settle(coins, total, Method::LargestFirst)
 }
