@@ -13,9 +13,9 @@ use crate::{
 mod tags;
 
 const PROFILE: u16 = 0;
-const CREATION: u16 = 40;
-const CHAT: u16 = 42;
-const RECEIVE: u16 = 7800;
+pub(crate) const CREATION: u16 = 40;
+pub(crate) const CHAT: u16 = 42;
+pub(crate) const RECEIVE: u16 = 7800;
 const SIGNING: u16 = 9001;
 const KEYGEN: u16 = 9002;
 const RECOVERY: u16 = 9003;

@@ -1,6 +1,8 @@
-//! Nostr coordination wire formats for the wallet.
+//! Nostr coordination wire formats and relay state for the wallet.
 //!
 //! [`channel::Channel::receive`] checks the envelope and signed inner event.
+//! [`session`] tracks a single connection. [`history`] and [`send`] coordinate
+//! reads and publications across relays. The caller owns transport and time.
 //! NIP-01 uses libsecp256k1's BIP-340 implementation under the wallet's
 //! crypto exception. The wallet hasn't vendored `schnorr_fun`.
 //! All entropy comes from a fallible caller, such as `ofw_os::random_bytes`.
@@ -69,6 +71,7 @@ pub mod message;
 pub mod nip44;
 pub mod profile;
 pub mod relay;
+pub mod send;
 pub mod session;
 pub mod wire;
 
@@ -79,20 +82,20 @@ mod event_tests;
 #[cfg(test)]
 mod fixtures;
 #[cfg(test)]
+mod history_tests;
+#[cfg(test)]
 mod inner_tests;
 #[cfg(test)]
 mod message_tests;
 #[cfg(test)]
-mod vectors;
-#[cfg(test)]
-mod wire_tests;
-
-#[cfg(test)]
-mod wipe_tests;
-
-#[cfg(test)]
-mod history_tests;
-#[cfg(test)]
 mod relay_tests;
 #[cfg(test)]
+mod send_tests;
+#[cfg(test)]
 mod session_tests;
+#[cfg(test)]
+mod vectors;
+#[cfg(test)]
+mod wipe_tests;
+#[cfg(test)]
+mod wire_tests;

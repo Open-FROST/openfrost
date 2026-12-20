@@ -3,9 +3,9 @@ use super::*;
 #[test]
 fn live_opens_after_local_replay_and_before_history() {
     let c = channel();
-    let mut replay = Replay::after_local();
+    let mut replay = Replay::after_local(&c);
     assert!(!replay.start(START));
-    let live = replay.live("live", &c).encode().unwrap();
+    let live = replay.live("live").encode().unwrap();
     assert!(live.contains(r#""limit":0"#));
     replay.live_opened().unwrap();
     assert!(replay.start(START));
@@ -22,7 +22,7 @@ fn live_opens_after_local_replay_and_before_history() {
 #[test]
 fn incomplete_replay_retries_after_one_two_and_four_then_unblocks() {
     let c = channel();
-    let mut replay = Replay::after_local();
+    let mut replay = Replay::after_local(&c);
     replay.live_opened().unwrap();
     let batch = Read::new(&c, [], 1, START).finish().unwrap();
     let mut now = START;
@@ -39,4 +39,17 @@ fn incomplete_replay_retries_after_one_two_and_four_then_unblocks() {
     assert!(replay.complete());
     assert!(!batch.complete());
     assert!(!replay.start(Duration::MAX));
+}
+
+#[test]
+fn a_batch_with_the_same_key_but_a_different_scope_cannot_advance_replay() {
+    use crate::channel::{ChannelSecret, Scope};
+    let c = channel();
+    let other = ChannelSecret::from_bytes(&[1; 16]).channel(Scope::Signing(None));
+    assert_eq!(other.id(), c.id());
+    let mut replay = Replay::after_local(&c);
+    replay.live_opened().unwrap();
+    assert!(replay.start(START));
+    let batch = Read::new(&other, [], 1, START).finish().unwrap();
+    assert_eq!(replay.processed(&batch, DEADLINE), Err(Error::Unexpected));
 }

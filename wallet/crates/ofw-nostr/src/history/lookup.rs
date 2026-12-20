@@ -62,6 +62,13 @@ impl<'a> Lookup<'a> {
         })
     }
 
+    pub(crate) fn permits(&self, channel: &Channel, inner: &crate::event::Event) -> bool {
+        self.decision == Decision::Publish
+            && self.channel.id() == channel.id()
+            && self.channel.scope() == channel.scope()
+            && self.channel.read_inner(inner, self.wallet).is_ok()
+    }
+
     /// Inspect the current decision. Publication is a terminal state.
     pub fn decision(&self) -> Decision {
         self.decision
@@ -96,7 +103,7 @@ impl<'a> Lookup<'a> {
     /// Inspect the batch in replay order, even if the read was incomplete.
     /// The next wait begins when this lookup finishes.
     pub fn finish(&mut self, batch: &Batch, now: Duration) -> Result<()> {
-        if self.decision != Decision::Reading || batch.channel != self.channel.id() {
+        if self.decision != Decision::Reading || !batch.matches(self.channel) {
             return Err(Error::Unexpected);
         }
         for event in batch.events() {

@@ -2,7 +2,7 @@
 //! The driver owns a [session](crate::session::Session) per connection.
 //! Give each concurrent or subsequent read a fresh round number.
 use crate::{
-    channel::Channel,
+    channel::{Channel, Scope},
     event::{Event, Id},
     relay::{Client, Relay},
     Error, Result, Text,
@@ -65,12 +65,17 @@ impl Status {
 /// the retained event data beyond the byte budget.
 pub struct Batch {
     channel: Id,
+    scope: Scope,
     events: BTreeMap<(u64, Reverse<Id>), Text>,
     bytes: usize,
     complete: bool,
 }
 
 impl Batch {
+    fn matches(&self, channel: &Channel) -> bool {
+        self.channel == channel.id() && self.scope == channel.scope()
+    }
+
     /// At least one full answer, with only full or unreachable peers.
     pub fn complete(&self) -> bool {
         self.complete
@@ -126,6 +131,7 @@ impl<'a> Read<'a> {
                 .collect(),
             batch: Batch {
                 channel: channel.id(),
+                scope: channel.scope(),
                 events: BTreeMap::new(),
                 bytes: 0,
                 complete: false,

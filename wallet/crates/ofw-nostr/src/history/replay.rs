@@ -17,24 +17,26 @@ enum Phase {
 
 /// Gate lobby sends and held Finish lookups on processing the local data
 /// and up to four relay batches. Each read gets its own fresh budget.
-pub struct Replay {
+pub struct Replay<'a> {
+    channel: &'a Channel,
     phase: Phase,
     retries: usize,
 }
 
-impl Replay {
+impl<'a> Replay<'a> {
     /// Begin after processing the database oldest first. Creators missing
     /// their creation must perform the creation search before processing.
-    pub fn after_local() -> Self {
+    pub fn after_local(channel: &'a Channel) -> Self {
         Self {
+            channel,
             phase: Phase::Live,
             retries: 0,
         }
     }
 
     /// Open on each connection before querying history to avoid a gap.
-    pub fn live<'a>(&self, id: &'a str, channel: &'a Channel) -> Client<'a> {
-        let mut filter = Filter::new(channel);
+    pub fn live<'b>(&'b self, id: &'b str) -> Client<'b> {
+        let mut filter = Filter::new(self.channel);
         filter.limit = Some(0);
         Client::Req(id, filter)
     }
@@ -50,7 +52,7 @@ impl Replay {
 
     /// Take the next read once its wait has elapsed.
     pub fn start(&mut self, now: Duration) -> bool {
-        if matches!(self.phase, Phase::Ready(at) if now>=at) {
+        if matches!(self.phase, Phase::Ready(at) if now >= at) {
             self.phase = Phase::Reading;
             return true;
         }
@@ -59,7 +61,7 @@ impl Replay {
 
     /// Signal that all retained events from this attempt have been processed.
     pub fn processed(&mut self, batch: &Batch, now: Duration) -> Result<()> {
-        if !matches!(self.phase, Phase::Reading) {
+        if !matches!(self.phase, Phase::Reading) || !batch.matches(self.channel) {
             return Err(Error::Unexpected);
         }
         self.phase = match RETRIES.get(self.retries) {
@@ -70,6 +72,12 @@ impl Replay {
             _ => Phase::Done,
         };
         Ok(())
+    }
+
+    pub(crate) fn permits(&self, channel: &Channel) -> bool {
+        self.complete()
+            && self.channel.id() == channel.id()
+            && self.channel.scope() == channel.scope()
     }
 
     /// The replay gate opens even after four incomplete reads.
