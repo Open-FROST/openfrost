@@ -58,26 +58,50 @@ fn check(result: libc::c_int) -> Result<(), Error> {
     Ok(())
 }
 
-fn raw_mode(fd: RawFd) -> Result<(), Error> {
+fn attributes(fd: RawFd) -> Result<libc::termios, Error> {
     let mut settings = MaybeUninit::<libc::termios>::zeroed();
     // SAFETY: the port owns fd and the output has the size and alignment of termios.
     check(unsafe { libc::tcgetattr(fd, settings.as_mut_ptr()) })?;
     // SAFETY: all termios fields are integers or arrays of integers. Zero is valid
     // even for trailing fields that tcgetattr can leave untouched on musl.
-    let mut settings = unsafe { settings.assume_init() };
-    // SAFETY: settings is an exclusively borrowed, initialized termios.
-    unsafe { libc::cfmakeraw(&mut settings) };
-    // A previous opener can leave FLUSHO set and silently discard our first write.
+    Ok(unsafe { settings.assume_init() })
+}
+
+fn requested(mut settings: libc::termios) -> Result<libc::termios, Error> {
+    // cfmakeraw can leave input conversions or output flushing from a prior opener.
+    settings.c_iflag = 0;
+    settings.c_oflag = 0;
     settings.c_lflag = 0;
-    // Do not inherit flow control, parity, an extra stop bit or hangup-on-close.
     settings.c_cflag = libc::CS8 | libc::CLOCAL | libc::CREAD;
-    settings.c_iflag &= !(libc::IXON | libc::IXOFF | libc::IXANY);
     settings.c_cc[libc::VMIN] = 1;
     settings.c_cc[libc::VTIME] = 0;
     // SAFETY: settings is writable and LINE_SPEED is a supported termios speed.
     check(unsafe { libc::cfsetspeed(&mut settings, LINE_SPEED) })?;
+    Ok(settings)
+}
+
+fn verify(wanted: &libc::termios, actual: &libc::termios) -> Result<(), Error> {
+    // SAFETY: actual is initialized and remains borrowed through both calls.
+    let speeds = unsafe { (libc::cfgetispeed(actual), libc::cfgetospeed(actual)) };
+    if actual.c_iflag != wanted.c_iflag
+        || actual.c_oflag != wanted.c_oflag
+        || actual.c_lflag != wanted.c_lflag
+        || actual.c_cflag != wanted.c_cflag
+        || actual.c_cc[libc::VMIN] != wanted.c_cc[libc::VMIN]
+        || actual.c_cc[libc::VTIME] != wanted.c_cc[libc::VTIME]
+        || speeds != (LINE_SPEED, LINE_SPEED)
+    {
+        return Err(Error::SettingsRejected);
+    }
+    Ok(())
+}
+
+fn raw_mode(fd: RawFd) -> Result<(), Error> {
+    let settings = requested(attributes(fd)?)?;
     // SAFETY: fd is live and settings stays initialized through the synchronous call.
-    check(unsafe { libc::tcsetattr(fd, libc::TCSANOW, &settings) })
+    check(unsafe { libc::tcsetattr(fd, libc::TCSANOW, &settings) })?;
+    // A driver can report success after applying only part of the request.
+    verify(&settings, &attributes(fd)?)
 }
 
 fn modem_lines(fd: RawFd) -> Result<(), Error> {
@@ -96,4 +120,35 @@ fn modem_lines(fd: RawFd) -> Result<(), Error> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn partial_settings_are_rejected() {
+        // SAFETY: termios consists entirely of integer fields and integer arrays.
+        let raw = requested(unsafe { std::mem::zeroed() }).unwrap();
+        verify(&raw, &raw).unwrap();
+        let mut actual = raw;
+        actual.c_lflag |= libc::ICANON;
+        assert!(matches!(
+            verify(&raw, &actual),
+            Err(Error::SettingsRejected)
+        ));
+        actual = raw;
+        actual.c_cflag |= libc::CSTOPB;
+        assert!(verify(&raw, &actual).is_err());
+        actual = raw;
+        actual.c_cc[libc::VMIN] = 0;
+        assert!(verify(&raw, &actual).is_err());
+        actual = raw;
+        actual.c_cc[libc::VTIME] = 1;
+        assert!(verify(&raw, &actual).is_err());
+        actual = raw;
+        // SAFETY: actual is initialized and B9600 is a standard speed.
+        assert_eq!(unsafe { libc::cfsetspeed(&mut actual, libc::B9600) }, 0);
+        assert!(verify(&raw, &actual).is_err());
+    }
 }

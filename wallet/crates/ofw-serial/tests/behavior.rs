@@ -17,7 +17,6 @@ fn attributes(pair: &Pair) -> libc::termios {
     unsafe { settings.assume_init() }
 }
 
-#[cfg(target_os = "macos")]
 fn apply(pair: &Pair, settings: &libc::termios) {
     // SAFETY: the slave is open and the terminal settings remain live for this call.
     let rc = unsafe { libc::tcsetattr(pair.slave.as_raw_fd(), libc::TCSANOW, settings) };
@@ -45,21 +44,24 @@ fn first_write_reaches_the_peer_even_after_output_flushing() {
 #[test]
 fn raw_flags_disable_parity_echo_and_both_kinds_of_flow_control() {
     let pair = Pair::new();
+    let mut old = attributes(&pair);
+    old.c_iflag |= libc::IMAXBEL | libc::IGNPAR | libc::INPCK;
+    #[cfg(target_os = "linux")]
+    {
+        old.c_iflag |= libc::IUCLC;
+    }
+    old.c_oflag |= libc::ONLCR;
+    apply(&pair, &old);
     let _port = open(&pair.path).unwrap();
     let settings = attributes(&pair);
-    assert_eq!(
-        settings.c_iflag & (libc::IXON | libc::IXOFF | libc::ICRNL),
-        0
-    );
-    assert_eq!(settings.c_oflag & libc::OPOST, 0);
-    assert_eq!(
-        settings.c_lflag & (libc::ICANON | libc::ECHO | libc::ISIG),
-        0
-    );
-    assert_eq!(
-        settings.c_cflag & (libc::CRTSCTS | libc::CSTOPB | libc::PARENB),
-        0
-    );
+    assert_eq!(settings.c_iflag, 0);
+    assert_eq!(settings.c_oflag, 0);
+    assert_eq!(settings.c_lflag, 0);
+    assert_eq!(settings.c_cc[libc::VMIN], 1);
+    assert_eq!(settings.c_cc[libc::VTIME], 0);
+    let forbidden = libc::CRTSCTS | libc::CSTOPB | libc::PARENB | libc::HUPCL;
+    assert_eq!(settings.c_cflag & forbidden, 0);
+    assert_ne!(settings.c_cflag & libc::CREAD, 0);
     assert_eq!(settings.c_cflag & libc::CSIZE, libc::CS8);
     assert_ne!(settings.c_cflag & libc::CLOCAL, 0);
     // SAFETY: the settings are initialized and only borrowed during these calls.

@@ -11,6 +11,8 @@ pub enum Error {
     Busy,
     /// The file is not a terminal.
     NotTerminal,
+    /// The terminal did not apply all required line settings.
+    SettingsRejected,
     /// The port path is invalid or too long.
     InvalidPath,
     /// The system reported an I/O error.
@@ -28,6 +30,7 @@ impl fmt::Display for Error {
             Self::Disconnected => f.write_str("serial device disconnected"),
             Self::Busy => f.write_str("serial device is busy"),
             Self::NotTerminal => f.write_str("expected a terminal device"),
+            Self::SettingsRejected => f.write_str("terminal rejected serial settings"),
             Self::InvalidPath => f.write_str("invalid serial device path"),
             Self::Io(error) => error.fmt(f),
             Self::Registry(code) => write!(f, "serial registry error {code}"),

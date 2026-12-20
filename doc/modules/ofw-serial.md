@@ -40,8 +40,11 @@ Exclusive access does not revoke handles another process already holds. The port
 `TIOCEXCL` and closes its descriptor on drop, including on a setup error after locking.
 
 The line uses raw 19,200 baud, eight data bits, no parity and one stop bit. The port disables
-software and hardware flow control and hangup on close. It requests DTR and RTS together once
-for CDC-ACM. Terminals that lack this modem control operation can still carry bytes.
+software and hardware flow control and hangup on close. It clears input, output and local
+flags so a previous opener cannot leave byte conversions or output flushing enabled. It reads
+back the flags, both speeds, `VMIN` and `VTIME`. A mismatch returns `Error::SettingsRejected`.
+The port requests DTR and RTS together once for CDC-ACM. Terminals that lack this modem
+control operation can still carry bytes.
 
 `Port::read(&mut buffer, deadline)` and `Port::write(bytes, deadline)` take an absolute
 `std::time::Instant` and return the number of bytes transferred in one chunk. Empty slices
