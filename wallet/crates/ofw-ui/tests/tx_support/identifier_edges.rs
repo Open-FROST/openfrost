@@ -61,3 +61,17 @@ fn leading_hidden_breaks_stay_visible_and_script_prefixes_match_the_line() {
     assert_eq!(script.value, "5120aa");
     assert!(script.char_bounds.iter().all(|b| !b.is_empty()));
 }
+
+#[test]
+fn middle_ellipsis_keeps_combining_marks_with_their_base() {
+    for (value, base, width) in [("bbeeee\u{0301}b", 5, 76.0), ("bb\u{0301}eeeeeb", 1, 80.0)] {
+        let mut tx = model("5120aa");
+        tx.outputs[0].address = Some(value.into());
+        let snap = linear(tx, width).a11y_snapshot();
+        let text = node(&snap, "Address").text.as_ref().unwrap();
+        let cells = &text.char_bounds;
+        assert_eq!(cells[base].h, cells[base + 1].h, "{value}");
+        assert!(cells.last().unwrap().w > 0.0, "{value} {cells:?}");
+        assert!(cells[1].w > 0.0);
+    }
+}

@@ -744,8 +744,8 @@ chrome widgets.
   line, and one it does not paint takes an empty rect at the line's start, so a pointer hit over
   painted text finds what is painted there. `SideBox` keeps the fitted line for paint and the
   source index of each glyph. The painted part's `TextInfo.char_bounds` holds one rectangle per
-  scalar in window points. Characters hidden by an ellipsis have empty rectangles. The suffix
-  keeps its original offsets. Identifiers and continuation parts without a painted line have no
+  scalar in window points. Characters hidden by an ellipsis have empty rectangles. Both cuts keep zero-advance marks
+  with their bases. The suffix keeps its original offsets. Identifiers and continuation parts without a painted line have no
   character rectangles. An identifier of up to 65,536 characters is one node. A
   longer one splits into parts of 65,536 characters, such as `Script, part 1 of 2`, so a hex script
   splits between bytes. An identifier takes at most four parts, 131,072 bytes of script, more than

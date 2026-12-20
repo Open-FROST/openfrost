@@ -97,14 +97,29 @@ fn fit_ends(font: &Font<'_>, text: &mut String, len: usize, pt: f32, width: f32)
     *text = ellipsize(font, text, pt, width);
     let mut ends = (text.chars().count().saturating_sub(1), 0);
     for keep in MIN_END_CHARS..len.div_ceil(2) {
-        let head: String = chars[..keep].iter().collect();
-        let tail: String = chars[len - keep..].iter().collect();
-        let candidate = format!("{head}…{tail}");
+        let (candidate, kept) = joined_ends(font, &chars, keep);
         if layout_line(font, &candidate, pt).width > width {
             break;
         }
         *text = candidate;
-        ends = (keep, keep);
+        ends = kept;
     }
     ends
+}
+
+/// A mark belongs to its base, never to the inserted ellipsis. Move both cuts
+/// past zero-advance marks and keep the resulting source lengths separately.
+fn joined_ends(font: &Font<'_>, chars: &[char], keep: usize) -> (String, (usize, usize)) {
+    let after_marks = |i: usize| {
+        let marks = chars[i..]
+            .iter()
+            .take_while(|&&c| font.advance(font.glyph(c)) == 0.0);
+        i + marks.count()
+    };
+    let head = after_marks(keep);
+    let tail = after_marks(chars.len() - keep);
+    let mut text: String = chars[..head].iter().collect();
+    text.push('…');
+    text.extend(&chars[tail..]);
+    (text, (head, chars.len() - tail))
 }
