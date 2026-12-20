@@ -226,9 +226,10 @@ publication constructor consumes the decision. A generated identity can
 send a lobby profile with the matching `Replay::after_local`. Skip it
 if local history already holds the same profile from that author.
 Keygen and recovery lobby messages still require completed relay replay.
-Take every `next_request` and send it through the
-corresponding session. Forward OK, timeout and connection failure to
-the publication. Drain `take_effect` at construction and after each change.
+Take every `next_request` and send it through the corresponding session.
+Report a lost connection with `failed` even if the request is still queued.
+Forward OK and timeout only for dispatched requests.
+Drain `take_effect` at construction and after each change.
 
 - Show chat and shared addresses as pending immediately. Record the
   inner id on first acceptance.

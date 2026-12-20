@@ -142,7 +142,7 @@ impl<'a> Publication<'a> {
         self.settle(relay, *id, status)
     }
 
-    /// Report a failed send or lost connection.
+    /// Report a failed send or lost connection, even before taking the request.
     pub fn failed(&mut self, relay: usize) -> Result<()> {
         self.settle(relay, self.outer.id(), Delivery::Failed)
     }
@@ -154,7 +154,8 @@ impl<'a> Publication<'a> {
 
     fn settle(&mut self, relay: usize, id: Id, outcome: Delivery) -> Result<()> {
         let state = self.relays.get_mut(&relay).ok_or(Error::Unexpected)?;
-        if *state != Delivery::Waiting || id != self.outer.id() {
+        let failed_before_send = *state == Delivery::Queued && outcome == Delivery::Failed;
+        if id != self.outer.id() || (*state != Delivery::Waiting && !failed_before_send) {
             return Err(Error::Unexpected);
         }
         *state = outcome;

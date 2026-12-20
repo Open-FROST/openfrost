@@ -227,3 +227,41 @@ fn payload(kind: u16, name: &str) -> Event {
         &ofw_codec::base64::encode(&crate::vectors::raw(name)),
     )
 }
+
+#[test]
+fn queued_failure_settles_once_and_purges_after_the_last_failure() {
+    let c = signing();
+    let e = seal(&c, &payload(9001, "SigningMessage::Request"));
+    let mut p = Publication::new(&c, &e, [0, 1], Gate::Open).unwrap();
+    let reply = Relay::parse(ack(&e, true).as_bytes()).unwrap();
+    assert_eq!(p.receive(0, &reply), Err(Error::Unexpected));
+    assert_eq!(p.timeout(0, e.id()), Err(Error::Unexpected));
+    assert_eq!(p.failed(2), Err(Error::Unexpected));
+    assert_eq!(p.delivery(0), Some(Delivery::Queued));
+    p.failed(0).unwrap();
+    assert_eq!(p.delivery(0), Some(Delivery::Failed));
+    assert_eq!(p.failed(0), Err(Error::Unexpected));
+    assert!(!p.done());
+    assert_eq!(p.take_effect(), None);
+    p.failed(1).unwrap();
+    assert!(p.done());
+    assert!(p.next_request().is_none());
+    assert_eq!(p.take_effect(), Some(Effect::Purge(e.id())));
+    assert_eq!(p.take_effect(), None);
+}
+
+#[test]
+fn queued_failure_skips_the_request_and_preserves_an_acceptance() {
+    let c = signing();
+    let e = seal(&c, &payload(9001, "SigningMessage::Request"));
+    let mut p = Publication::new(&c, &e, [0, 1, 2], Gate::Open).unwrap();
+    p.failed(0).unwrap();
+    assert_eq!(p.next_request().unwrap().0, 1);
+    let reply = Relay::parse(ack(&e, true).as_bytes()).unwrap();
+    p.receive(1, &reply).unwrap();
+    p.failed(2).unwrap();
+    assert!(p.done());
+    assert!(p.next_request().is_none());
+    assert_eq!(p.take_effect(), Some(Effect::Apply));
+    assert_eq!(p.take_effect(), None);
+}
