@@ -21,8 +21,8 @@ pub use search::MAX_BNB_STEPS;
 pub use selection::manual;
 pub use sweep::send_max;
 pub use weight::{
-    output_weight, transaction_weight, FeeRate, KEY_PATH_INPUT_WEIGHT, P2TR_OUTPUT_WEIGHT,
-    TX_OVERHEAD_WEIGHT,
+    output_weight, transaction_weight, FeeRate, KEY_PATH_INPUT_WEIGHT,
+    MAX_SANE_FEERATE_SAT_PER_KVB, P2TR_OUTPUT_WEIGHT, TX_OVERHEAD_WEIGHT,
 };
 
 /// The selector allows at most this many weight units under default relay policy.
@@ -104,7 +104,7 @@ pub enum Error {
         /// Missing satoshis at the current input count, with a minimum of one input.
         shortfall: u64,
     },
-    /// Zero or more than [`MAX_MONEY`] satoshis per 1,000 virtual bytes.
+    /// The fee rate is zero or exceeds [`MAX_SANE_FEERATE_SAT_PER_KVB`].
     InvalidFeeRate,
     /// A monetary value or total exceeds [`MAX_MONEY`].
     AmountOutOfRange,

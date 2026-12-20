@@ -1,6 +1,6 @@
 //! BIP 141 weight accounting for BIP 341 key-path spends.
 
-use crate::{add_money, money, Error, Recipient, Script, MAX_MONEY};
+use crate::{add_money, money, Error, Recipient, Script};
 
 pub(crate) const WU_PER_BYTE: u64 = 4;
 const VBYTES_PER_KVB: u128 = 1_000;
@@ -25,14 +25,17 @@ pub const KEY_PATH_INPUT_WEIGHT: u64 =
 pub const P2TR_OUTPUT_WEIGHT: u64 =
     (AMOUNT_BYTES + SMALL_COUNT_BYTES + P2TR_SCRIPT_BYTES) * WU_PER_BYTE;
 
-/// A positive integer rate in satoshis per 1,000 virtual bytes.
+/// The selector caps rates at the wallet's limit for untrusted fee estimates.
+pub const MAX_SANE_FEERATE_SAT_PER_KVB: u64 = 10_000_000;
+
+/// `FeeRate` stores a positive integer in satoshis per 1,000 virtual bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FeeRate(u64);
 
 impl FeeRate {
-    /// Uses the same rate range as the wallet's fee estimates.
+    /// This constructor rejects zero and rates above [`MAX_SANE_FEERATE_SAT_PER_KVB`].
     pub fn from_sat_per_kvb(rate: u64) -> Result<Self, Error> {
-        if !(1..=MAX_MONEY).contains(&rate) {
+        if !(1..=MAX_SANE_FEERATE_SAT_PER_KVB).contains(&rate) {
             return Err(Error::InvalidFeeRate);
         }
         Ok(Self(rate))
@@ -143,7 +146,7 @@ impl Payments {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{automatic, manual, Coin, OutPoint, Policy};
+    use crate::{automatic, manual, Coin, OutPoint, Policy, MAX_MONEY};
 
     #[test]
     fn hypothetical_change_fee_must_not_reject_a_funded_payment() {

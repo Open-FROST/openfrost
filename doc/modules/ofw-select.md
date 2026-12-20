@@ -45,7 +45,9 @@ can raise the fee. For send max the required payment is the recipient's dust flo
 
 ## Fees and weight
 
-The rate is a positive integer in satoshis per 1,000 virtual bytes. Like
+The wallet supplies an integer rate of 1 to 10,000,000 satoshis per 1,000 virtual bytes.
+`MAX_SANE_FEERATE_SAT_PER_KVB` matches the wallet limit for untrusted estimates.
+The selector rejects rates outside this range. Like
 [ofw-wallet](ofw-wallet.md), the selector rounds total weight up to whole virtual bytes,
 then rounds the resulting fee up to whole satoshis. It uses a checked 128-bit product.
 Four weight units (WU) make one virtual byte.

@@ -75,9 +75,13 @@ fn reject_bad_rates_overflow_and_out_of_range_fees() {
     for rate in [0, MAX_MONEY + 1, u64::MAX] {
         assert_eq!(FeeRate::from_sat_per_kvb(rate), Err(Error::InvalidFeeRate));
     }
-    let rate = FeeRate::from_sat_per_kvb(MAX_MONEY).unwrap();
-    assert_eq!(rate.fee_for_weight(4_000), Ok(MAX_MONEY));
-    assert_eq!(rate.fee_for_weight(4_001), Err(Error::AmountOutOfRange));
+    let rate = FeeRate::from_sat_per_kvb(ofw_select::MAX_SANE_FEERATE_SAT_PER_KVB).unwrap();
+    // At 10,000 sat/vB, 210 billion vbytes cost exactly MAX_MONEY.
+    assert_eq!(rate.fee_for_weight(840_000_000_000), Ok(MAX_MONEY));
+    assert_eq!(
+        rate.fee_for_weight(840_000_000_001),
+        Err(Error::AmountOutOfRange)
+    );
     assert!(rate.fee_for_weight(u64::MAX).is_err());
     assert_eq!(
         transaction_weight(u64::MAX, &[taproot()], true),
@@ -87,4 +91,20 @@ fn reject_bad_rates_overflow_and_out_of_range_fees() {
         output_weight(Script::Witness(u64::MAX)),
         Err(Error::Overflow)
     );
+}
+
+#[test]
+fn fee_rate_stops_at_the_wallet_estimate_limit() {
+    let limit = ofw_select::MAX_SANE_FEERATE_SAT_PER_KVB;
+    assert_eq!(limit, 10_000_000);
+    assert_eq!(
+        FeeRate::from_sat_per_kvb(limit).unwrap().sat_per_kvb(),
+        limit
+    );
+    for too_high in [limit + 1, 1_000_000_000, MAX_MONEY] {
+        assert_eq!(
+            FeeRate::from_sat_per_kvb(too_high),
+            Err(Error::InvalidFeeRate)
+        );
+    }
 }
