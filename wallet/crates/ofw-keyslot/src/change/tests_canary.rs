@@ -28,6 +28,7 @@ use crate::derive::{
 use crate::entropy::Draw;
 use crate::fakes::{FakeWorld, ScriptedEntropy};
 use crate::format::{FactorEntry, FactorKind, FactorParams, Platform, SlotRecord, SLOT_SET_R_LEN};
+use crate::keychain::fake::Items;
 use crate::keys::{FactorOutput, SlotId};
 use crate::open::{Inputs, MissingFloor};
 use crate::password::{derive_password_output, Password};
@@ -47,11 +48,17 @@ fn entry_output(
     store: &Store,
     slot_id: SlotId,
     entry: &FactorEntry,
-    pwd: &Password,
+    pwd: Option<&Password>,
+    items: Option<&Items>,
 ) -> FactorOutput {
     match (entry.kind, &entry.params) {
         (FactorKind::Password, FactorParams::Password(params)) => {
-            derive_password_output(pwd, entry.salt, *params).expect("password output")
+            derive_password_output(pwd.unwrap(), entry.salt, *params).expect("password output")
+        }
+        (FactorKind::Keychain, FactorParams::None) => {
+            let names = crate::keychain_names(store.store_id(), slot_id, entry.salt);
+            let secret = &items.unwrap().values[names.account()];
+            FactorOutput::from_secret(Secret::from_bytes(secret.as_bytes()))
         }
         (kind, _) => {
             let m = factor_message(store.store_id(), slot_id, kind, entry.salt);
@@ -69,13 +76,14 @@ fn one_slot_secrets(
     world: &FakeWorld,
     store: &Store,
     record: &SlotRecord,
-    pwd: &Password,
+    pwd: Option<&Password>,
+    items: Option<&Items>,
     out: &mut Vec<Secret>,
 ) {
     let header = store.keyring().header();
     let mut outputs = Vec::new();
     for entry in &record.entries {
-        let output = entry_output(world, store, record.id, entry, pwd);
+        let output = entry_output(world, store, record.id, entry, pwd, items);
         out.push(Secret::from_bytes(output.bytes()));
         outputs.push(output);
     }
@@ -94,7 +102,7 @@ fn collect_store_secrets(
     world: &FakeWorld,
     store: &Store,
     pwds: &[(SlotId, &Password)],
-    fallback_pwd: &Password,
+    items: Option<&Items>,
     out: &mut Vec<Secret>,
 ) {
     out.push(Secret::from_bytes(store.master_key().bytes()));
@@ -114,9 +122,8 @@ fn collect_store_secrets(
         let pwd = pwds
             .iter()
             .find(|(id, _)| *id == record.id)
-            .map(|(_, p)| *p)
-            .unwrap_or(fallback_pwd);
-        one_slot_secrets(world, store, record, pwd, out);
+            .map(|(_, p)| *p);
+        one_slot_secrets(world, store, record, pwd, items, out);
     }
 }
 
@@ -129,7 +136,9 @@ fn private_bytes(key: &impl Serializable) -> Secret {
 fn collect_entropy_secrets(rng: &ScriptedEntropy, out: &mut Vec<Secret>) {
     for (draw, bytes) in rng.drawn() {
         match draw {
-            Draw::SenderKey => out.push(Secret::from_bytes(bytes.as_bytes())),
+            Draw::SenderKey | Draw::KeychainSecret => {
+                out.push(Secret::from_bytes(bytes.as_bytes()))
+            }
             Draw::WrapEphemeral => {
                 out.push(Secret::from_bytes(bytes.as_bytes()));
                 let (eph_sk, _) = DhP256HkdfSha256::derive_keypair(bytes.as_bytes());
@@ -164,7 +173,7 @@ fn no_secret_or_its_hash_reaches_the_platform_layer() {
     let mut store = create_phone_canary(&world, &mut rng, &pwd);
     let slot = store.slot_ids()[0];
     let mut secrets = vec![Secret::from_bytes(pwd.as_bytes())];
-    collect_store_secrets(&world, &store, &[(slot, &pwd)], &pwd, &mut secrets);
+    collect_store_secrets(&world, &store, &[(slot, &pwd)], None, &mut secrets);
 
     let inputs = Inputs {
         password: Some(&pwd),
@@ -178,12 +187,12 @@ fn no_secret_or_its_hash_reaches_the_platform_layer() {
     world
         .with_env(false, |env| store.add(env, &mut rng, fresh, &fp))
         .expect("add");
-    collect_store_secrets(&world, &store, &[(slot, &pwd)], &pwd, &mut secrets);
+    collect_store_secrets(&world, &store, &[(slot, &pwd)], None, &mut secrets);
     world
         .with_env(false, |env| store.rekey(env, &mut rng, Rekey::Monthly))
         .expect("re-key");
     let (reopened, _) = open_phone(&world, slot, Some(&pwd));
-    collect_store_secrets(&world, &reopened, &[(slot, &pwd)], &pwd, &mut secrets);
+    collect_store_secrets(&world, &reopened, &[(slot, &pwd)], None, &mut secrets);
     collect_entropy_secrets(&rng, &mut secrets);
     assert_no_secret_leaked(&world, secrets.iter().map(Secret::as_bytes));
 }
@@ -227,7 +236,7 @@ fn create_and_add_desktop_canary(
         })
         .expect("create desktop");
     let s1 = store.slot_ids()[0];
-    collect_store_secrets(world, &store, &[(s1, pwd1)], pwd1, secrets);
+    collect_store_secrets(world, &store, &[(s1, pwd1)], None, secrets);
     let inputs = Inputs {
         password: Some(pwd1),
     };
@@ -239,7 +248,7 @@ fn create_and_add_desktop_canary(
             store.add(e, rng, fresh, &NewSlot { factors: &f2 })
         })
         .expect("add");
-    collect_store_secrets(world, &store, &[(s1, pwd1), (s2, pwd2)], pwd1, secrets);
+    collect_store_secrets(world, &store, &[(s1, pwd1), (s2, pwd2)], None, secrets);
     (store, s1, s2)
 }
 
@@ -264,7 +273,7 @@ fn no_secret_or_its_hash_reaches_the_desktop_platform_layer_with_floor() {
         &world,
         &reopened,
         &[(s1, &pwd1), (s2, &pwd2)],
-        &pwd1,
+        None,
         &mut secrets,
     );
     collect_entropy_secrets(&rng, &mut secrets);

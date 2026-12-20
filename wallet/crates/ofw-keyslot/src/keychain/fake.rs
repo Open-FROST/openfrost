@@ -8,6 +8,7 @@ use ofw_secret::{watch, Secret};
 
 #[derive(Default)]
 pub(crate) struct Items {
+    pub(crate) outward: Vec<Vec<u8>>,
     pub(crate) values: BTreeMap<String, Secret>,
     pub(crate) deposited: Vec<(KeychainNames, FactorEntry)>,
     pub(crate) reads: Vec<KeychainNames>,
@@ -20,6 +21,11 @@ pub(crate) struct Items {
 }
 
 impl Items {
+    fn record_names(&mut self, names: &KeychainNames) {
+        self.outward.push(names.account().as_bytes().into());
+        self.outward.push(names.application_tag().as_bytes().into());
+    }
+
     pub(crate) fn run<T>(&mut self, world: &FakeWorld, f: impl FnOnce(&mut Env<'_>) -> T) -> T {
         let (mut root, _, mut states, mut floor) = world.handles();
         f(&mut Env {
@@ -38,6 +44,10 @@ impl Keychain for Items {
         entry: &FactorEntry,
         secret: &Secret,
     ) -> Result<(), KeyError> {
+        self.record_names(names);
+        let mut encoded = Vec::new();
+        entry.write_to(&mut encoded);
+        self.outward.push(encoded);
         self.deposited.push((names.clone(), entry.clone()));
         if self.fail_write || self.values.contains_key(names.account()) {
             return Err(KeyError::Unavailable);
@@ -50,6 +60,7 @@ impl Keychain for Items {
     }
 
     fn read(&mut self, names: &KeychainNames, out: &mut [u8]) -> Result<usize, KeyError> {
+        self.record_names(names);
         self.reads.push(names.clone());
         if self.fail_read {
             return Err(KeyError::Unavailable);
@@ -66,6 +77,7 @@ impl Keychain for Items {
     }
 
     fn delete(&mut self, names: &KeychainNames) -> Result<(), KeyError> {
+        self.record_names(names);
         self.deleted.push(names.clone());
         if self.fail_delete {
             return Err(KeyError::Unavailable);
@@ -77,6 +89,7 @@ impl Keychain for Items {
     }
 
     fn contains(&mut self, names: &KeychainNames) -> Result<bool, KeyError> {
+        self.record_names(names);
         Ok(self.values.contains_key(names.account()))
     }
 }
