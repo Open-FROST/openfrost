@@ -3,7 +3,6 @@
 
 use crate::access_escape::paint_label;
 use ofw_font::layout_line;
-use ofw_raster::Color;
 
 use super::actions::is_selectable_at;
 use crate::event::{Key, MenuEntry, Mods};
@@ -84,35 +83,43 @@ fn paint_entry_title(cx: &mut PaintCx, entry: &MenuEntry, rect: Rect, strong: bo
     } else {
         TextStyle::Body
     };
-    let right_limit = paint_shortcut(cx, entry, rect, theme.ink);
+    let icon = if matches!(entry, MenuEntry::Submenu { .. }) {
+        SUB_ICON_W
+    } else {
+        0.0
+    };
+    let right_limit = rect.right() - ROW_PAD_X - icon;
     let tx = rect.x + ROW_PAD_X + MARK_W;
     let max_w = (right_limit - tx).max(0.0);
     let safe = paint_label(title, MAX_TITLE_CHARS);
     let pt = theme.font_size(style);
-    let shown = ellipsize(cx.fonts().for_style(style), &safe, pt, max_w);
-    let lh = cx.fonts().for_style(style).line_metrics(pt).height();
-    cx.draw_text(
-        &shown,
-        Point::new(tx, rect.y + (rect.h - lh).max(0.0) * 0.5),
-        style,
-        theme.ink,
-    );
+    let font = cx.fonts().for_style(style);
+    let shown = ellipsize(font, &safe, pt, max_w);
+    let lh = font.line_metrics(pt).height();
+    let title_end = tx + non_neg(layout_line(font, &shown, pt).width);
+    let at = Point::new(tx, rect.y + (rect.h - lh).max(0.0) * 0.5);
+    cx.draw_text(&shown, at, style, theme.ink);
+    if shown == safe {
+        paint_shortcut(cx, entry, rect, title_end);
+    }
 }
 
-fn paint_shortcut(cx: &mut PaintCx, entry: &MenuEntry, rect: Rect, color: Color) -> f32 {
-    let base_right = rect.right() - ROW_PAD_X - SUB_ICON_W;
+fn paint_shortcut(cx: &mut PaintCx, entry: &MenuEntry, rect: Rect, title_end: f32) {
     let Some(hint) = painted_shortcut(entry) else {
-        return base_right;
+        return;
     };
     let style = TextStyle::Small;
     let pt = cx.theme().font_size(style);
     let font = cx.fonts().for_style(style);
     let w = non_neg(layout_line(font, &hint, pt).width);
+    let sx = rect.right() - ROW_PAD_X - w;
+    // A partial chord could suggest a different binding.
+    if sx < title_end + SHORTCUT_GAP {
+        return;
+    }
     let lh = font.line_metrics(pt).height();
-    let sx = (rect.right() - ROW_PAD_X - w).max(rect.x + ROW_PAD_X + MARK_W);
     let sy = rect.y + (rect.h - lh).max(0.0) * 0.5;
-    cx.draw_text(&hint, Point::new(sx, sy), style, color);
-    (sx - SHORTCUT_GAP).min(base_right)
+    cx.draw_text(&hint, Point::new(sx, sy), style, cx.theme().ink);
 }
 
 pub(super) fn measure_entry_width(cx: &LayoutCx, entry: &MenuEntry) -> Option<f32> {

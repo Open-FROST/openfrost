@@ -176,3 +176,38 @@ fn modified_keys_never_put_a_mark_on_the_spoken_separator() {
         assert_eq!(*ran.borrow(), [2]);
     }
 }
+
+#[test]
+fn a_long_shortcut_yields_to_the_title_but_still_works() {
+    let mods = Mods {
+        ctrl: true,
+        alt: true,
+        shift: true,
+        cmd: true,
+    };
+    let (mut app, ran) = shortcut_menu(Key::Backspace, mods);
+    // The menu reserves plain Space, so it paints the same titles without a hint.
+    let (mut reference, _) = shortcut_menu(Key::Space, Mods::NONE);
+    for width in [120.0, 160.0] {
+        let size = Size::new(width, 120.0);
+        app.resize(size, 1.0);
+        reference.resize(size, 1.0);
+        assert!(app.render().pixels() == reference.render().pixels());
+        assert_eq!(
+            shortcut_hints(&app),
+            ["Shortcut Ctrl+Alt+Shift+Cmd+Backspace"]
+        );
+    }
+    press_with(&mut app, Key::Backspace, mods);
+    assert_eq!(*ran.borrow(), [2]);
+}
+
+#[test]
+fn a_fitting_shortcut_still_paints_beside_the_title() {
+    let (mut app, _) = shortcut_menu(Key::Char('x'), Mods::NONE);
+    let (mut reference, _) = shortcut_menu(Key::Space, Mods::NONE);
+    let size = Size::new(160.0, 120.0);
+    app.resize(size, 1.0);
+    reference.resize(size, 1.0);
+    assert!(app.render().pixels() != reference.render().pixels());
+}

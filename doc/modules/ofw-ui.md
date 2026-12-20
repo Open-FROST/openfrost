@@ -825,6 +825,8 @@ chrome widgets.
   Give sibling openers distinct IDs. The key stays with the opener across edits and reorders,
   even when two openers have identical titles and command trees.
   A panel and its children refer to the opener by ID to keep the keys small.
+  The row fits the title first. It shows a shortcut only when the entire hint fits beside
+  the title. The binding and its accessible description stay available in a narrow panel.
   Paint and speech escape the key before adding modifiers. A combining mark cannot attach to the separator.
   A key the sanitizer leaves intact but the shortcut font cannot show alone gets a code
   point label such as `U+3099` in both paths. Key matching still uses the original character.
