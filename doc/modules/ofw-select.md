@@ -230,8 +230,10 @@ to requested rates. The actual rate can exceed that limit.
   The comparison uses the original recipients for a replacement and the wallet return for a child.
 
 `BumpError::NoCoins` reports a replacement shortfall. `BumpError::OutputTooSmall`
-reports a child shortfall, including the minimum output. Replacements report
-the smallest gap across standard input counts. Another input can raise the fee.
+reports a child shortfall, including the minimum output. Both report the
+smallest gap across standard input counts. The wider count at input 253 can
+increase the gap. Later coins can offset that cost. An oversized top-up only
+explains the failure if it covers the fee at its actual size.
 `BumpError::TooManyEvictions` gives the count including the original payment.
 `BumpError::Selection` preserves the selector's errors, including frozen picks,
 repeated outpoints, amount limits and overweight transactions.

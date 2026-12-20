@@ -131,3 +131,26 @@ fn a_hypothetical_change_cost_above_supply_does_not_block_exact_funding() {
     assert_eq!(got.fee, 2_079_000_000_000_001);
     assert_eq!((got.weight, got.extra_fee), (396, 0));
 }
+
+#[test]
+fn a_wider_input_count_cannot_inflate_the_replacement_shortfall() {
+    let inputs: Vec<_> = (0..252).map(|i| coin(i, 1_000)).collect();
+    let old = Original {
+        inputs: &inputs,
+        recipients: &[pay(237_456)],
+        tx: TxFee {
+            fee: 14_544,
+            weight: 58_174,
+        },
+    };
+    let bump = |extras: &[Coin]| rbf(old, &[], extras, rate(10_000_000), rate(100));
+    // The 253rd input adds 590,000 sat to the fee.
+    assert_eq!(bump(&[coin(252, 585_000)]), bump(&[]));
+    let both = [coin(252, 589_000), coin(253, 589_000)];
+    assert_eq!(
+        bump(&both),
+        Err(BumpError::NoCoins {
+            shortfall: 145_417_456
+        })
+    );
+}

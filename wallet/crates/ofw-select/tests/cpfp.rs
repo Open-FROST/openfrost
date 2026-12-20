@@ -167,7 +167,7 @@ fn additional_coins_must_also_pay_for_their_own_weight() {
 
 #[test]
 fn child_stops_at_the_standard_weight_limit() {
-    let extras: Vec<_> = (1..=2_000).map(|i| coin(i, 580_001)).collect();
+    let extras: Vec<_> = (1..=2_000).map(|i| coin(i, 581_000)).collect();
     let big = Parent {
         tx: TxFee {
             fee: 0,
@@ -234,4 +234,49 @@ fn a_package_can_use_exactly_the_mempool_limit() {
     for size in [100_890, u64::MAX] {
         assert_eq!(bump(size), Err(BumpError::PackageTooLarge));
     }
+}
+
+#[test]
+fn an_unfunded_oversized_package_preserves_the_standard_gap_and_frozen_parent() {
+    let large = Parent {
+        tx: TxFee {
+            fee: 100,
+            weight: 616,
+        },
+        vbytes: 100_850,
+    };
+    let mut required = output(500);
+    let extras = [coin(1, 117)];
+    let got = cpfp(large, required, &extras, rate(2_000), relay());
+    assert_eq!(got, Err(BumpError::OutputTooSmall { shortfall: 201_652 }));
+    required.frozen = true;
+    let got = cpfp(large, required, &extras, rate(2_000), relay());
+    assert_eq!(
+        got,
+        Err(BumpError::Selection(Error::Frozen(vec![required.outpoint])))
+    );
+}
+
+#[test]
+fn an_unfunded_overweight_child_keeps_the_last_standard_gap() {
+    let extras: Vec<_> = (1..=2_000).map(|i| coin(i, 580_001)).collect();
+    let parent = Parent {
+        tx: TxFee {
+            fee: 0,
+            weight: 4_000,
+        },
+        vbytes: 1_000,
+    };
+    let got = cpfp(parent, output(500), &extras, rate(10_000_000), relay());
+    let shortfall = 330 + 100_991 * 10_000 - 500 - 1_737 * 580_001;
+    assert_eq!(got, Err(BumpError::OutputTooSmall { shortfall }));
+}
+
+#[test]
+fn a_wider_input_count_cannot_inflate_the_child_shortfall() {
+    // At 252 inputs the child needs 147,156 sat. The next coin adds 581
+    // sat but increases the fee by 590 sat because the input count grows.
+    let extras: Vec<_> = (1..=252).map(|i| coin(i, 581)).collect();
+    let got = cpfp(parent(), output(900), &extras, rate(10_000), relay());
+    assert_eq!(got, Err(BumpError::OutputTooSmall { shortfall: 425 }));
 }

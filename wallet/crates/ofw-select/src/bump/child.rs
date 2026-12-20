@@ -5,7 +5,8 @@ use super::{Bump, BumpError, Parent, TxFee, MAX_PACKAGE_VBYTES};
 use crate::selection::Target;
 use crate::weight::WU_PER_BYTE;
 use crate::{
-    add_money, Coin, Error, FeeRate, Output, Recipient, Script, KEY_PATH_INPUT_WEIGHT, P2TR_DUST,
+    add_money, Coin, Error, FeeRate, Output, Recipient, Script, KEY_PATH_INPUT_WEIGHT, MAX_MONEY,
+    MAX_STANDARD_TX_WEIGHT, P2TR_DUST,
 };
 
 /// Bitcoin Core 30.0 sets this default minimum relay rate in satoshis per 1,000 vB.
@@ -28,24 +29,60 @@ pub fn cpfp(
 ) -> Result<Bump, BumpError> {
     validate_parent(parent, output)?;
     let input_fee = minimum_relay.fee_for_weight(KEY_PATH_INPUT_WEIGHT)?;
-    let mut funds = Funding::new(&[output], available, input_fee, parent.tx.fee)?;
+    let funds = Funding::new(&[output], available, input_fee, parent.tx.fee)?;
     let child = Target::new(&MINIMUM_RETURN, minimum_relay)?;
+    fund(parent, funds, &child, target)
+}
+
+fn fund(
+    parent: Parent,
+    mut funds: Funding,
+    child: &Target<'_>,
+    target: FeeRate,
+) -> Result<Bump, BumpError> {
+    let mut shortfall = MAX_MONEY;
+    let mut limit = None;
     loop {
-        let (weight, minimum) = child.quote(funds.inputs.len(), false)?;
-        let size = parent.package_vbytes(weight)?;
-        if size > MAX_PACKAGE_VBYTES {
-            return Err(BumpError::PackageTooLarge);
+        let n = u64::try_from(funds.inputs.len()).map_err(|_| Error::Overflow)?;
+        let (tx, size) = quote(n, child, parent, target)?;
+        limit = limit.or_else(|| size_error(tx.weight, size));
+        let required = add_money(P2TR_DUST, tx.fee)?;
+        if let Some(error) = &limit {
+            // The parent alone may leave no room for even a minimal child.
+            if n == 1 || funds.total >= required {
+                return Err(error.clone());
+            }
+        } else if funds.total >= required {
+            return payment(funds, tx, parent);
+        } else {
+            shortfall = shortfall.min(required.checked_sub(funds.total).ok_or(Error::Overflow)?);
         }
-        let fee = package_fee(parent, size, target)?.max(minimum);
-        let required = add_money(P2TR_DUST, fee)?;
-        if funds.total >= required {
-            return payment(funds, TxFee { weight, fee }, parent);
-        }
-        let shortfall = required.checked_sub(funds.total).ok_or(Error::Overflow)?;
-        if !can_extend(&funds, &child, parent, target)? || !funds.extend()? {
+        if !can_extend(&funds, child, parent, target)? || !funds.extend()? {
             funds.check_frozen()?;
             return Err(BumpError::OutputTooSmall { shortfall });
         }
+    }
+}
+
+fn quote(
+    n: u64,
+    child: &Target<'_>,
+    parent: Parent,
+    target: FeeRate,
+) -> Result<(TxFee, u64), BumpError> {
+    let weight = child.payments.weight(n, false)?;
+    let size = parent.package_vbytes(weight)?;
+    let fee = package_fee(parent, size, target)?.max(child.rate.fee_for_weight(weight)?);
+    Ok((TxFee { weight, fee }, size))
+}
+
+fn size_error(weight: u64, size: u64) -> Option<BumpError> {
+    if weight > MAX_STANDARD_TX_WEIGHT {
+        Some(Error::TooLarge.into())
+    } else if size > MAX_PACKAGE_VBYTES {
+        Some(BumpError::PackageTooLarge)
+    } else {
+        None
     }
 }
 
@@ -64,15 +101,17 @@ fn can_extend(
     // A prepaid package only needs the relay minimum, even with the new input.
     let count = funds.inputs.len().checked_add(1).ok_or(Error::Overflow)?;
     let n = u64::try_from(count).map_err(|_| Error::Overflow)?;
-    let weight = child.payments.weight(n, false)?;
-    let size = parent.package_vbytes(weight)?;
-    Ok(package_fee(parent, size, target)? <= child.rate.fee_for_weight(weight)?)
+    let (tx, _) = quote(n, child, parent, target)?;
+    Ok(tx.fee == child.rate.fee_for_weight(tx.weight)?)
 }
 
 fn validate_parent(parent: Parent, output: Coin) -> Result<(), BumpError> {
     parent.tx.validate()?;
     if parent.vbytes < parent.tx.vbytes() {
         return Err(BumpError::InvalidParentSize);
+    }
+    if parent.vbytes > MAX_PACKAGE_VBYTES {
+        return Err(BumpError::PackageTooLarge);
     }
     if output.confirmed {
         return Err(BumpError::ConfirmedParent);

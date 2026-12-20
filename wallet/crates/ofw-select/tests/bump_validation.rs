@@ -51,11 +51,11 @@ fn package_and_child_size_errors_precede_frozen_parent_errors() {
         frozen: true,
         ..pending::coin(0, 500)
     };
-    let extras: Vec<_> = (1..=2_000).map(|i| coin(i, 580_001)).collect();
-    for (vbytes, error) in [
-        (100_000, BumpError::PackageTooLarge),
-        (1_000, BumpError::Selection(Error::TooLarge)),
+    for (vbytes, value, error) in [
+        (100_000, 1_200_000, BumpError::PackageTooLarge),
+        (1_000, 581_000, BumpError::Selection(Error::TooLarge)),
     ] {
+        let extras: Vec<_> = (1..=2_000).map(|i| coin(i, value)).collect();
         let parent = Parent {
             tx: TxFee {
                 fee: 0,
