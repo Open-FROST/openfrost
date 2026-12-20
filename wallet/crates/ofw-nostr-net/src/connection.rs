@@ -114,10 +114,18 @@ impl Connection {
     ) -> Result<T, Error> {
         let mut socket = self.socket.take().ok_or(Error::Closed)?;
         socket.get_ref().until(deadline);
-        remaining(deadline)?;
-        let value = op(&mut socket)?;
-        remaining(deadline)?;
+        let value = within(deadline, || op(&mut socket))?;
         self.socket = Some(socket);
         Ok(value)
     }
 }
+
+fn within<T>(deadline: Instant, op: impl FnOnce() -> Result<T, WsError>) -> Result<T, Error> {
+    remaining(deadline)?;
+    // Wire checks every blocking call. Keep a completed result even when
+    // echoing a peer close used up the rest of the budget.
+    op().map_err(Error::from)
+}
+
+#[cfg(test)]
+mod tests;

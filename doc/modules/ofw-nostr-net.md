@@ -25,6 +25,7 @@ The driver also checks buffered TLS reads. An implicit drop disables TLS writes.
 Call `Connection::close` for a normal WebSocket close and a best-effort TLS alert.
 They share a 200 ms limit and the caller's earlier deadline.
 Any failed operation ends the connection.
+A peer close gives `Error::Closed` even if the echo times out.
 `read` accepts only text and returns the wiping `ofw_nostr::Text` wrapper.
 The frame and message limits both use `ofw_nostr::relay::MAX_FRAME` (129 KiB).
 The WebSocket client bounds each message to 1,024 frames, including leading controls.
