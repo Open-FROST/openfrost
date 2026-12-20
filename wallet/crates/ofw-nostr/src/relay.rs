@@ -87,12 +87,7 @@ impl Client<'_> {
     /// Serialize one text frame. Events already obey the event size bound.
     pub fn encode(self) -> Result<Text> {
         let (verb, id, filter) = match self {
-            Self::Event(event) => {
-                let json = event.json();
-                let mut out = String::with_capacity(json.len() + ENVELOPE);
-                write!(out, r#"["EVENT",{}]"#, json.as_str()).map_err(|_| Error::Message)?;
-                return Ok(out.into());
-            }
+            Self::Event(event) => return event.framed_json(r#"["EVENT","#, "]"),
             Self::Req(id, f) => ("REQ", id, f),
             Self::Close(id) => {
                 check_id(id)?;
