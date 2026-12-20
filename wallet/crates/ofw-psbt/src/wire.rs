@@ -79,6 +79,7 @@ fn check_lengths(bytes: &[u8]) -> Result<()> {
     finished(rest)
 }
 
+const PROPRIETARY: u64 = 0xfc;
 const NON_WITNESS_UTXO: u64 = 0;
 const WITNESS_UTXO: u64 = 1;
 const FINAL_WITNESS: u64 = 8;
@@ -102,6 +103,10 @@ impl Budget {
                 return Err(Error::Encoding);
             }
             let tag = compact(&mut key)?;
+            if tag == PROPRIETARY {
+                take(&mut key)?;
+                compact(&mut key)?;
+            }
             let value = take(rest)?;
             match (kind, tag) {
                 (Map::Global, UNSIGNED_TX) if counts.is_none() => {

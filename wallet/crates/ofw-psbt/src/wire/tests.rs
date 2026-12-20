@@ -123,3 +123,51 @@ fn tap_tree_limits_span_every_output() {
         .insert(field(6), vec![0, 0xc0, 1, 0x51]);
     refused(&p);
 }
+
+#[test]
+fn reject_truncated_proprietary_prefixes_and_subtypes_before_decode() {
+    for key in [
+        vec![0xfe, 0, 9, 0x3d, 0],
+        vec![1],
+        vec![0],
+        vec![0, 0xfd],
+        vec![0, 0xfd, 1, 0],
+    ] {
+        let mut p = proposal();
+        p.inputs[0].unknown.insert(
+            Key {
+                type_value: 0xfc,
+                key,
+            },
+            vec![],
+        );
+        refused(&p);
+    }
+}
+
+#[test]
+fn proprietary_subtypes_use_minimal_compact_size_in_all_maps() {
+    use bitcoin::psbt::raw::ProprietaryKey;
+    for (subtype, key, valid) in [
+        (0xfc, vec![], true),
+        (0xfd, vec![], false),
+        (0xfd, vec![0xfc, 0], false),
+        (0xfd, vec![0xfd, 0, 42], true),
+        (0xfe, vec![0, 0, 1, 0], true),
+    ] {
+        let mut p = proposal();
+        let k = ProprietaryKey {
+            prefix: b"example".to_vec(),
+            subtype,
+            key,
+        };
+        p.proprietary.insert(k.clone(), vec![1]);
+        p.inputs[0].proprietary.insert(k.clone(), vec![2]);
+        p.outputs[0].proprietary.insert(k, vec![3]);
+        if valid {
+            assert_eq!(decode(crate::Export::new(&p).unwrap().bytes()).unwrap(), p);
+        } else {
+            assert_eq!(crate::Export::new(&p).err(), Some(Error::Encoding));
+        }
+    }
+}
