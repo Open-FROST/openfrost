@@ -7,10 +7,11 @@ use std::fs::File;
 use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
 use std::path::Path;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 // Keep a continuously draining peer from holding one write for an entire message.
 const MAX_WRITE: usize = 256;
+const FINAL_RETRY: Duration = Duration::from_micros(100);
 
 /// An exclusive raw serial port. Dropping it releases exclusivity and closes the descriptor.
 #[derive(Debug)]
@@ -71,7 +72,7 @@ impl Port {
             revents: 0,
         };
         loop {
-            wait(&mut poll, deadline)?;
+            wait_until(deadline, |millis| poll_ready(&mut poll, millis))?;
             // Readiness may be stale. Keep O_NONBLOCK set for every actual transfer.
             match attempt(&mut self.file) {
                 Ok(0) => return Err(Error::Disconnected),
@@ -115,24 +116,36 @@ fn ready(poll: &libc::pollfd) -> Result<bool, Error> {
     Ok(poll.revents & poll.events != 0)
 }
 
-fn wait(poll: &mut libc::pollfd, deadline: Instant) -> Result<(), Error> {
+fn poll_ready(poll: &mut libc::pollfd, millis: libc::c_int) -> Result<bool, Error> {
+    // SAFETY: poll points to one writable pollfd whose descriptor remains open.
+    let rc = unsafe { libc::poll(poll, 1, millis) };
+    if rc < 0 {
+        let error = io::Error::last_os_error();
+        if retry(&error) {
+            return Ok(false);
+        }
+        return Err(Error::port(error));
+    }
+    if rc == 0 {
+        return Ok(false);
+    }
+    ready(poll)
+}
+
+fn wait_until(
+    deadline: Instant,
+    mut poll: impl FnMut(libc::c_int) -> Result<bool, Error>,
+) -> Result<(), Error> {
     loop {
         let millis = timeout(deadline)?;
-        // SAFETY: poll points to one writable pollfd whose descriptor remains open.
-        let rc = unsafe { libc::poll(poll, 1, millis) };
-        if rc < 0 {
-            let error = io::Error::last_os_error();
-            if retry(&error) {
-                continue;
-            }
-            return Err(Error::port(error));
-        }
-        if rc == 0 {
-            continue;
-        }
-        if ready(poll)? {
+        if poll(millis)? {
             timeout(deadline)?;
             return Ok(());
+        }
+        if millis == 0 {
+            // poll cannot sleep for a fraction of a millisecond. Avoid a tight retry loop.
+            let left = deadline.saturating_duration_since(Instant::now());
+            std::thread::sleep(left.min(FINAL_RETRY));
         }
     }
 }
@@ -141,7 +154,6 @@ fn wait(poll: &mut libc::pollfd, deadline: Instant) -> Result<(), Error> {
 mod tests {
     use super::*;
     use std::os::fd::OwnedFd;
-    use std::time::Duration;
 
     #[test]
     fn read_drains_the_last_bytes_before_disconnect() {
@@ -181,5 +193,19 @@ mod tests {
             poll.revents = libc::POLLOUT | flag;
             assert!(matches!(ready(&poll), Err(Error::Disconnected)));
         }
+    }
+
+    #[test]
+    fn idle_submillisecond_wait_limits_poll_attempts() {
+        let deadline = Instant::now() + Duration::from_micros(900);
+        let mut attempts = 0;
+        let result = wait_until(deadline, |millis| {
+            assert_eq!(millis, 0);
+            attempts += 1;
+            Ok(false)
+        });
+        assert!(matches!(result, Err(Error::Timeout)));
+        assert!(Instant::now() >= deadline);
+        assert!(attempts <= 10, "{attempts} polls");
     }
 }

@@ -53,12 +53,15 @@ Advance by the returned count and pass the same deadline for the rest of the mes
 reports acceptance by the driver. The caller handles acknowledgments.
 
 `poll` waits for readiness. Interrupts and stale readiness retry against the original deadline.
-The descriptor stays nonblocking and the port checks the time again before transferring bytes.
+In the last millisecond, the port sleeps for up to 100 microseconds after each empty poll.
+This limits CPU use and can delay noticing a byte until the next attempt. The descriptor stays
+nonblocking and the port checks the time again before transferring bytes. Scheduling or driver
+work can delay return even for a short transfer.
+
 When a hangup or error arrives with readable bytes, reads return those bytes first. A write
-fails immediately on hangup. An expired nonempty operation returns `Error::Timeout`. A missing device,
-hangup or EOF gives `Error::Disconnected`. Other errors distinguish a busy device, an invalid path, a nonterminal,
-an IOKit registry failure or an underlying I/O error. Scheduling or driver work can delay return
-even for a short nonblocking transfer.
+fails immediately on hangup. An expired nonempty operation returns `Error::Timeout`. A missing
+device, hangup or EOF gives `Error::Disconnected`. Other errors distinguish a busy device,
+an invalid path, a nonterminal, an IOKit registry failure or an underlying I/O error.
 
 ## Tests
 
