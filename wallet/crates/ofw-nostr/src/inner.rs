@@ -12,7 +12,7 @@ use crate::{
 
 mod tags;
 
-const PROFILE: u16 = 0;
+pub(crate) const PROFILE: u16 = 0;
 pub(crate) const CREATION: u16 = 40;
 pub(crate) const CHAT: u16 = 42;
 pub(crate) const RECEIVE: u16 = 7800;

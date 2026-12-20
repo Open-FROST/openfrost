@@ -178,7 +178,7 @@ processing other messages.
    repeated reads in the application.
 4. Call `Replay::processed` after each batch. An incomplete read schedules
    another after 1, 2 and 4 seconds in turn. The fourth batch opens the
-   replay gate even if the read is incomplete. Lobby sends and held Finish
+   replay gate even if the read is incomplete. Lobby messages and held Finish
    lookups wait for this gate.
 
 Each relay starts with 500 events, newest first. A short page can reflect
@@ -222,8 +222,11 @@ Pass a locally sealed event to `Publication::new`. It checks the inner
 payload and rejects receive-only outcomes. A creation requires
 the matching lookup's publish decision. A live creation still wins before
 this call, even during a read. Finish that outstanding read once. A successful
-publication constructor consumes the decision. Other lobby sends require
-completed replay. Take every `next_request` and send it through the
+publication constructor consumes the decision. A generated identity can
+send a lobby profile with the matching `Replay::after_local`. Skip it
+if local history already holds the same profile from that author.
+Keygen and recovery lobby messages still require completed relay replay.
+Take every `next_request` and send it through the
 corresponding session. Forward OK, timeout and connection failure to
 the publication. Drain `take_effect` at construction and after each change.
 

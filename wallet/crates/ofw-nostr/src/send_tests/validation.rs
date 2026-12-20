@@ -50,3 +50,46 @@ fn publication_rejects_receive_only_invalid_start() {
     let e = seal(&c, &start);
     assert!(Publication::new(&c, &e, [0], Gate::Lobby(&replay)).is_err());
 }
+
+fn generated_profile(c: &Channel) -> Event {
+    use crate::inner::{Author, Body, Inner};
+    let member = Identity::from_bytes(&[2; 32]).unwrap();
+    let profile = Inner {
+        body: Body::Profile(Default::default()),
+        references: vec![],
+    };
+    let inner = c
+        .sign_inner(&profile, Author::Generated(&member), 1, &mut |buf| {
+            buf.fill(7);
+            Ok(())
+        })
+        .unwrap();
+    seal(c, &inner)
+}
+
+#[test]
+fn lobby_profiles_need_matching_local_replay_while_messages_wait_for_relays() {
+    let host = Identity::from_bytes(&[1; 32]).unwrap().public_key();
+    let secret = ChannelSecret::from_bytes(&[3; 16]);
+    let keygen = secret.channel(Scope::Keygen(host));
+    let recovery = secret.channel(Scope::Recovery(host));
+    let member = payload(9002, "KeygenLobbyMessage::Presence");
+    let peer = payload(9003, "RecoveryLobbyMessage::Presence");
+    for (c, other, presence) in [(&keygen, &recovery, member), (&recovery, &keygen, peer)] {
+        let replay = Replay::after_local(c);
+        let profile = generated_profile(c);
+        let foreign = ChannelSecret::from_bytes(&[7; 16]).channel(c.scope());
+        for wrong in [other, &foreign] {
+            let wrong_replay = Replay::after_local(wrong);
+            assert!(Publication::new(c, &profile, [0], Gate::Lobby(&wrong_replay)).is_err());
+        }
+        assert!(Publication::new(c, &profile, [0], Gate::Open).is_err());
+        let message = seal(c, &presence);
+        let bad = seal(c, &signed(0, 1, "invalid"));
+        for e in [&message, &bad] {
+            assert!(Publication::new(c, e, [0], Gate::Lobby(&replay)).is_err());
+        }
+        assert!(!replay.complete());
+        assert!(Publication::new(c, &profile, [0], Gate::Lobby(&replay)).is_ok());
+    }
+}

@@ -4,7 +4,7 @@ use crate::{
     channel::{Channel, Scope},
     event::{Event, Id},
     history::{Lookup, Replay},
-    inner::{Body, CHAT, CREATION, RECEIVE},
+    inner::{Body, CHAT, CREATION, PROFILE, RECEIVE},
     relay::{Client, Relay},
     Error, Result,
 };
@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 pub enum Gate<'a, 'channel> {
     /// Ordinary signing channel or private subchannel traffic.
     Open,
-    /// A lobby waits for replay.
+    /// Profiles need local replay. Lobby messages wait for relay replay too.
     Lobby(&'a Replay<'channel>),
     /// A creator first searches for a matching creation.
     Creation(&'a mut Lookup<'channel>),
@@ -25,8 +25,8 @@ impl Gate<'_, '_> {
         let allowed = match (inner.draft().kind, channel.scope(), self) {
             (CREATION, _, Self::Creation(search)) => search.authorize(channel, inner),
             (CREATION, _, _) => false,
-            (_, Scope::Keygen(_) | Scope::Recovery(_), Self::Lobby(replay)) => {
-                replay.permits(channel)
+            (kind, Scope::Keygen(_) | Scope::Recovery(_), Self::Lobby(replay)) => {
+                replay.matches(channel) && (kind == PROFILE || replay.complete())
             }
             (_, Scope::Signing(_) | Scope::Protocol, Self::Open) => true,
             _ => false,

@@ -15,8 +15,8 @@ enum Phase {
     Done,
 }
 
-/// Gate lobby sends and held Finish lookups on processing the local data
-/// and up to four relay batches. Each read gets its own fresh budget.
+/// Gate lobby messages and held Finish lookups on processing the local data
+/// and up to four relay batches. A profile only needs the local replay.
 pub struct Replay<'a> {
     channel: &'a Channel,
     phase: Phase,
@@ -75,10 +75,8 @@ impl<'a> Replay<'a> {
         Ok(())
     }
 
-    pub(crate) fn permits(&self, channel: &Channel) -> bool {
-        self.complete()
-            && self.channel.id() == channel.id()
-            && self.channel.scope() == channel.scope()
+    pub(crate) fn matches(&self, channel: &Channel) -> bool {
+        self.channel.id() == channel.id() && self.channel.scope() == channel.scope()
     }
 
     /// The replay gate opens even after four incomplete reads.
