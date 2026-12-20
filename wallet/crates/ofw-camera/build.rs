@@ -28,7 +28,17 @@ fn main() {
     println!("cargo:rustc-link-search=native={}", out.display());
     println!("cargo:rustc-link-lib=static=ofw_camera");
     println!("cargo:rustc-link-lib=objc");
-    for framework in ["Foundation", "AVFoundation", "CoreVideo", "CoreMedia"] {
+    link_frameworks();
+}
+
+fn link_frameworks() {
+    for framework in [
+        "CoreFoundation",
+        "Foundation",
+        "AVFoundation",
+        "CoreVideo",
+        "CoreMedia",
+    ] {
         println!("cargo:rustc-link-lib=framework={framework}");
     }
 }

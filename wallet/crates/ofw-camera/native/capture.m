@@ -15,24 +15,31 @@ typedef void (*Deliver)(const void *, const uint8_t *, size_t, size_t, size_t, s
 @implementation OFWFrameTarget
 @end
 
-static void copyLuma(OFWFrameTarget *target, CVPixelBufferRef image) {
+static void copyLuma(OFWFrameTarget *target, CVImageBufferRef image) {
     const size_t luma = 0;
     const size_t planes = 2;
     const CVPixelBufferLockFlags flags = kCVPixelBufferLock_ReadOnly;
-    if (CVPixelBufferGetPixelFormatType(image) != kCVPixelFormatType_420YpCbCr8BiPlanarFullRange ||
+    if (!image || CFGetTypeID(image) != CVPixelBufferGetTypeID() ||
+        !CVPixelBufferIsPlanar(image) ||
+        CVPixelBufferGetPixelFormatType(image) != kCVPixelFormatType_420YpCbCr8BiPlanarFullRange ||
         CVPixelBufferGetPlaneCount(image) != planes) {
         return;
     }
     size_t width = CVPixelBufferGetWidthOfPlane(image, luma);
     size_t height = CVPixelBufferGetHeightOfPlane(image, luma);
-    if (width != CVPixelBufferGetWidth(image) || height != CVPixelBufferGetHeight(image) ||
+    size_t stride = CVPixelBufferGetBytesPerRowOfPlane(image, luma);
+    size_t bytes;
+    // Separate planes can have no aggregate data size. Only plane zero is borrowed.
+    if (!width || !height || stride < width || __builtin_mul_overflow(stride, height, &bytes) ||
+        width != CVPixelBufferGetWidth(image) || height != CVPixelBufferGetHeight(image) ||
         CVPixelBufferLockBaseAddress(image, flags) != kCVReturnSuccess) {
         return;
     }
     @try {
-        target->deliver(target->context, CVPixelBufferGetBaseAddressOfPlane(image, luma),
-                        width, height, CVPixelBufferGetBytesPerRowOfPlane(image, luma),
-                        CVPixelBufferGetDataSize(image));
+        const uint8_t *base = CVPixelBufferGetBaseAddressOfPlane(image, luma);
+        if (base) {
+            target->deliver(target->context, base, width, height, stride, bytes);
+        }
     } @finally {
         CVPixelBufferUnlockBaseAddress(image, flags);
     }

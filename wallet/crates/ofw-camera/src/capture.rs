@@ -65,10 +65,10 @@ unsafe extern "C" fn deliver(
     width: usize,
     height: usize,
     stride: usize,
-    size: usize,
+    plane_bytes: usize,
 ) {
     contain_panic(|| {
-        let Some(layout) = Layout::new(width, height, stride, size) else {
+        let Some(layout) = Layout::new(width, height, stride, plane_bytes) else {
             return false;
         };
         if base.is_null() {
@@ -78,7 +78,7 @@ unsafe extern "C" fn deliver(
         let slot = unsafe { &*context.cast::<Mutex<Slot>>() };
         publish(slot, layout, |offset, dest| {
             // SAFETY: the bridge holds a read lock on plane zero of a full-range
-            // bi-planar buffer. Layout checks the last row and stride. Only visible
+            // bi-planar buffer. Layout checks the last row against the plane span. Only visible
             // bytes are initialized, so never form a slice over the padding.
             let row = unsafe { std::slice::from_raw_parts(base.add(offset), dest.len()) };
             dest.copy_from_slice(row);

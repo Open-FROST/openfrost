@@ -45,7 +45,9 @@ unpolled frames from crossing exchanges.
 
 The session selects a supported preset in order of preference, 1280 × 720, 1920 × 1080 or
 640 × 480. It asks for full-range bi-planar 4:2:0 (`420f`) and discards late frames. The
-delegate checks the format, plane count and luma dimensions. It holds a read lock on the
+delegate checks the CoreVideo type, planar layout, format, plane count and luma dimensions.
+Only plane zero's checked height times stride bounds the address range, even when the planes
+are separate allocations. It holds a read lock on the
 pixel buffer during delivery and releases it on every exit.
 
 | Input | Limit |
