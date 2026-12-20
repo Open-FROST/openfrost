@@ -18,7 +18,7 @@ The selector knows only their lengths and classes. The caller must bind each
 script to the intended recipient and network before selecting coins.
 
 The builder matches coins by outpoint in wire order. It rejects duplicate
-snapshot entries, missing or frozen picks, mismatched values, inconsistent
+snapshot entries, missing or frozen picks, mismatched values or confirmation status, inconsistent
 outputs, and differences in the selected payment total, fee or signed weight.
 The transaction uses version 2 and sequence `0xfffffffd` for every input.
 That sequence signals replacement and leaves absolute lock time enabled.

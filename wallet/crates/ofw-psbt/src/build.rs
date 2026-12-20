@@ -75,7 +75,7 @@ fn populate(
     let mut total = 0;
     for (map, coin) in psbt.inputs.iter_mut().zip(&selected.coins) {
         let entry = known.get(&outpoint(*coin)).ok_or(Error::Selection)?;
-        if entry.coin.value != coin.value || entry.coin.frozen || coin.frozen {
+        if entry.coin != *coin || coin.frozen {
             return Err(Error::Selection);
         }
         total = add(total, coin.value)?;

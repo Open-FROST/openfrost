@@ -129,3 +129,16 @@ fn unsupported_descriptor_and_missing_branch_fail() {
         .is_err());
     }
 }
+
+#[test]
+fn confirmation_changes_require_a_fresh_selection() {
+    let mut s = selection();
+    let mut snapshot = coins();
+    snapshot[0].coin.confirmed = false;
+    let make =
+        |s: &Selection, c: &[WalletCoin]| build(&wallet(), s, c, &[payee()], Some(12), lock());
+    assert_eq!(make(&s, &snapshot), Err(Error::Selection));
+    s.coins[0].confirmed = false;
+    assert!(make(&s, &snapshot).is_ok());
+    assert_eq!(make(&s, &coins()), Err(Error::Selection));
+}
