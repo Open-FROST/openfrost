@@ -120,20 +120,40 @@ fn raw_mode(fd: RawFd) -> Result<(), Error> {
     let old = attributes(fd)?;
     let settings = requested(old)?;
     #[cfg(target_os = "linux")]
-    linux::silence(fd, old)?;
-    // Changing IXON can restart output. Discard the previous session's bytes first.
+    {
+        linux::while_stopped(
+            |op| flow(fd, op),
+            || {
+                linux::silence(old, |quiet| apply(fd, quiet))?;
+                install(fd, &settings)
+            },
+        )
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        install(fd, &settings)?;
+        flow(fd, libc::TCOON)
+    }
+}
+
+fn flow(fd: RawFd, operation: libc::c_int) -> Result<(), Error> {
+    // SAFETY: fd is live. TCOOFF and TCOON change local output flow without sending bytes.
+    check(|| unsafe { libc::tcflow(fd, operation) })
+}
+
+fn apply(fd: RawFd, settings: &libc::termios) -> Result<libc::termios, Error> {
+    // SAFETY: fd is live and settings stays initialized through the synchronous call.
+    check(|| unsafe { libc::tcsetattr(fd, libc::TCSANOW, settings) })?;
+    attributes(fd)
+}
+
+fn install(fd: RawFd, settings: &libc::termios) -> Result<(), Error> {
     // SAFETY: the port owns fd and TCOFLUSH discards queued output.
     check(|| unsafe { libc::tcflush(fd, libc::TCOFLUSH) })?;
-    // SAFETY: fd is live and settings stays initialized through the synchronous call.
-    check(|| unsafe { libc::tcsetattr(fd, libc::TCSANOW, &settings) })?;
     // A driver can report success after applying only part of the request.
-    verify(&settings, &attributes(fd)?)?;
-    // The old discipline could still echo or translate incoming bytes during setup.
+    verify(settings, &apply(fd, settings)?)?;
     // SAFETY: the port owns fd and TCIOFLUSH selects both terminal queues.
-    check(|| unsafe { libc::tcflush(fd, libc::TCIOFLUSH) })?;
-    // Disabling flow control does not undo an earlier output stop.
-    // SAFETY: the port owns fd and TCOON resumes output without sending a control byte.
-    check(|| unsafe { libc::tcflow(fd, libc::TCOON) })
+    check(|| unsafe { libc::tcflush(fd, libc::TCIOFLUSH) })
 }
 
 fn modem_lines(fd: RawFd) -> Result<(), Error> {

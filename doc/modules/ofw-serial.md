@@ -72,10 +72,14 @@ flags so a previous opener cannot leave byte conversions or output flushing enab
 back the flags, both effective speeds, `VMIN` and `VTIME`. An input speed of zero follows
 the output speed. A mismatch returns `Error::SettingsRejected`.
 
-Opening discards queued output before changing flow control. Once the settings are verified,
-the port clears both terminal queues and resumes output in case an earlier opener or an XOFF
-stopped it. Bytes received before that last flush can be lost. The port requests DTR and RTS
-together once for CDC-ACM. Terminals that lack this modem control operation can still carry bytes.
+On Linux the port suspends local output before it disables echo, signal characters and software
+flow control. It checks those flags before flushing queued output. An incoming XON cannot
+cancel the local stop. If setup fails, the port still attempts to release its stop.
+
+Both systems flush queued output before applying the raw settings. After verification,
+the port clears both terminal queues and resumes output even after an earlier XOFF.
+Bytes received before that last flush can be lost. The port requests DTR and RTS together
+once for CDC-ACM. Terminals without modem control can still carry bytes.
 
 `Port::read(&mut buffer, deadline)` and `Port::write(bytes, deadline)` take an absolute
 `std::time::Instant` and return the number of bytes transferred in one chunk. Empty slices
