@@ -8,6 +8,7 @@ use crate::{
 use std::collections::BTreeMap;
 
 const PAGE: u32 = 500;
+const SINGLETON_PROBE: u32 = 1 + 1;
 const MAX_PROBE: u32 = MAX_EVENTS as u32 + 1;
 // Allow the original page, the overlap and all five doubling probes,
 // plus one additional batch of headroom for unrelated traffic.
@@ -31,7 +32,8 @@ pub(super) struct Cursor {
     oldest: Option<u64>,
     ids: BTreeMap<Id, u32>,
     repeated: bool,
-    filled: u32,
+    largest_page: u32,
+    expect_empty: bool,
     fresh: bool,
     more: bool,
 }
@@ -52,7 +54,8 @@ impl Cursor {
             oldest: None,
             ids: BTreeMap::new(),
             repeated: false,
-            filled: 0,
+            largest_page: 0,
+            expect_empty: false,
             fresh: false,
             more: false,
         }
@@ -153,6 +156,10 @@ impl Cursor {
             return Err(Fault::Newer);
         }
         channel.check_envelope(event).map_err(|_| Fault::Filter)?;
+        if self.expect_empty {
+            // The preceding short probe also covered all older seconds.
+            return Err(Fault::Unchecked);
+        }
         self.boundary(time, event.id())
     }
 
@@ -161,7 +168,6 @@ impl Cursor {
         // boundary. Count every signed match here, even if decryption fails.
         if self.oldest.is_none_or(|old| time < old) {
             self.oldest = Some(time);
-            self.filled = 0;
             self.ids.clear();
         }
         if self.ids.len() >= MAX_EVENTS && !self.ids.contains_key(&id) {
@@ -193,32 +199,47 @@ impl Cursor {
             self.status = Status::Full;
             return;
         };
-        if self.received == limit {
-            self.filled = limit;
+        if !self.repeated {
+            self.largest_page = self.largest_page.max(self.received);
         }
         if self.oldest != until {
             self.page(Some(second), PAGE);
-        } else if self.confirmed(limit) {
-            self.advance(second);
-        } else if limit < MAX_PROBE && (limit == PAGE || self.fresh) {
+        } else if self.short_repeat(limit) {
+            self.check_short(second, limit);
+        } else if limit < MAX_PROBE && (limit == PAGE || limit > PAGE && self.fresh) {
             let longer = (limit * 2).max(self.ids.len() as u32 + 1).min(MAX_PROBE);
             self.page(Some(second), longer);
         } else {
-            self.id = format!("count-{}-{}", self.round, self.pages);
-            self.query = Query::Count(second);
+            self.request_count(second);
         }
     }
 
-    // A short *larger* probe must reproduce every distinct id exactly once.
-    // Stalling at a previously filled limit suggests a relay-side cap.
-    fn confirmed(&self, limit: u32) -> bool {
-        limit > PAGE
+    fn short_repeat(&self, limit: u32) -> bool {
+        limit != PAGE
             && !self.more
             && self.received < limit
-            && self.received != self.filled
             && !self.repeated
             && !self.fresh
             && self.received as usize == self.ids.len()
+    }
+
+    fn check_short(&mut self, second: u64, limit: u32) {
+        // A cap can fall between any two probe sizes. Only trust a short
+        // larger page below both the base limit and demonstrated capacity.
+        if limit == SINGLETON_PROBE || self.received < PAGE.min(self.largest_page) {
+            self.expect_empty = true;
+            self.advance(second);
+        } else if self.received == 1 {
+            // A one-event history can never demonstrate a larger capacity.
+            self.page(Some(second), SINGLETON_PROBE);
+        } else {
+            self.request_count(second);
+        }
+    }
+
+    fn request_count(&mut self, second: u64) {
+        self.id = format!("count-{}-{}", self.round, self.pages);
+        self.query = Query::Count(second);
     }
 
     fn count(&mut self, second: u64, n: u64, approx: bool) {

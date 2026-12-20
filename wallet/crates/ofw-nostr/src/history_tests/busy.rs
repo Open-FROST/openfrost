@@ -81,6 +81,14 @@ fn nip01_only_relay_can_finish_one_or_many_events_without_count() {
             s.event(0, &signed(4, 1, ""));
             s.end(0);
         }
+        if n == 1 {
+            let Some(Client::Req(_, f)) = s.read.request(0) else {
+                panic!()
+            };
+            assert_eq!((f.until, f.limit), (Some(1), Some(2)));
+            s.event(0, &signed(4, 1, ""));
+            s.end(0);
+        }
         let Some(Client::Req(_, f)) = s.read.request(0) else {
             panic!("unexpected COUNT")
         };
@@ -101,6 +109,65 @@ fn nip01_probe_stuck_at_a_full_page_still_needs_count() {
         for e in &events {
             s.event(0, e);
         }
+        s.end(0);
+    }
+    assert!(matches!(s.read.request(0), Some(Client::Count(..))));
+}
+
+#[test]
+fn hidden_cap_above_last_filled_limit_needs_exact_count() {
+    let c = channel();
+    let mut s = Script::new(&c);
+    let all: Vec<_> = (0..900).map(|i| signed(4, 10, &i.to_string())).collect();
+    s.connect(0);
+    for limit in [500, 500, 1000, 2000] {
+        let Some(Client::Req(_, f)) = s.read.request(0) else {
+            panic!()
+        };
+        assert_eq!(f.limit, Some(limit));
+        for e in all.iter().take(limit.min(700) as usize) {
+            s.event(0, e);
+        }
+        s.end(0);
+    }
+    assert!(matches!(s.read.request(0), Some(Client::Count(..))));
+    s.count(0, 900, false);
+    assert_eq!(s.read.status(0), Some(Status::Failed(Fault::Unchecked)));
+    s.read.tick(DEADLINE);
+    assert!(!s.finish().complete());
+}
+
+#[test]
+fn hidden_cap_followed_by_older_event_invalidates_a_short_probe() {
+    let c = channel();
+    let mut s = Script::new(&c);
+    s.connect(0);
+    s.event(0, &signed(4, 11, "newer"));
+    let first = signed(4, 10, "first");
+    for _ in 0..3 {
+        s.event(0, &first);
+        s.end(0);
+    }
+    let Some(Client::Req(_, f)) = s.read.request(0) else {
+        panic!()
+    };
+    assert_eq!(f.until, Some(9));
+    s.event(0, &signed(4, 9, "older"));
+    assert_eq!(s.read.status(0), Some(Status::Failed(Fault::Unchecked)));
+    s.read.tick(DEADLINE);
+    assert!(!s.finish().complete());
+}
+
+#[test]
+fn hidden_cap_below_first_request_needs_count_without_a_larger_reply() {
+    let c = channel();
+    let mut s = Script::new(&c);
+    s.connect(0);
+    let a = signed(4, 9, "a");
+    let b = signed(4, 9, "b");
+    for _ in 0..3 {
+        s.event(0, &a);
+        s.event(0, &b);
         s.end(0);
     }
     assert!(matches!(s.read.request(0), Some(Client::Count(..))));
