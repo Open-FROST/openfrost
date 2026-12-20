@@ -9,7 +9,10 @@ and [ofw-qr](ofw-qr.md) for QR detection and UR decoding.
 
 1. Call `devices()` for the current video devices. Show the localized name and position.
    Select by opaque ID because two cameras can share a name. Discovery uses macOS 10.15 or
-   later. The list examines at most 64 entries. It skips malformed entries and empty IDs or
+   later. Discovery includes Desk View when both the SDK and runtime support macOS 13
+   or later. It uses the dedicated Continuity Camera type when both support macOS 14
+   or later. Otherwise it uses the original external camera type.
+   The list examines at most 64 entries. It skips malformed entries and empty IDs or
    names. Each string may contain up to 1,024 UTF-8 bytes. Startup enforces the same ID limit.
    A disconnected device may disappear between discovery and startup.
 2. Read `authorization()`. It returns `NotDetermined`, `Restricted`, `Denied` or `Authorized`.

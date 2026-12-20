@@ -5,21 +5,29 @@
 
 typedef bool (*Visit)(void *, const char *, size_t, const char *, size_t, NSInteger);
 
+// Older SDKs only declare the original external camera type.
+static void addExternalTypes(NSMutableArray *types) API_AVAILABLE(macos(10.15)) {
+#if defined(__MAC_14_0) && __MAC_OS_X_VERSION_MAX_ALLOWED >= __MAC_14_0
+    if (@available(macOS 14.0, *)) {
+        [types addObject:AVCaptureDeviceTypeExternal];
+        [types addObject:AVCaptureDeviceTypeContinuityCamera];
+        return;
+    }
+#endif
+#if !defined(__MAC_14_0) || __MAC_OS_X_VERSION_MIN_REQUIRED < __MAC_14_0
+    [types addObject:AVCaptureDeviceTypeExternalUnknown];
+#endif
+}
+
 static NSArray<AVCaptureDevice *> *videoDevices(void) {
     if (@available(macOS 10.15, *)) {
         NSMutableArray *types = [NSMutableArray arrayWithObject:AVCaptureDeviceTypeBuiltInWideAngleCamera];
-        if (@available(macOS 14.0, *)) {
-            [types addObject:AVCaptureDeviceTypeExternal];
-            [types addObject:AVCaptureDeviceTypeContinuityCamera];
-        }
-#if __MAC_OS_X_VERSION_MIN_REQUIRED < 140000
-        else {
-            [types addObject:AVCaptureDeviceTypeExternalUnknown];
-        }
-#endif
+        addExternalTypes(types);
+#if defined(__MAC_13_0) && __MAC_OS_X_VERSION_MAX_ALLOWED >= __MAC_13_0
         if (@available(macOS 13.0, *)) {
             [types addObject:AVCaptureDeviceTypeDeskViewCamera];
         }
+#endif
         return [AVCaptureDeviceDiscoverySession discoverySessionWithDeviceTypes:types
                                                                     mediaType:AVMediaTypeVideo
                                                                      position:AVCaptureDevicePositionUnspecified].devices;
