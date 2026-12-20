@@ -197,3 +197,33 @@ fn signer_prefix_cuts_reserve_the_ellipsis_and_keep_accents_whole() {
     assert_eq!(join("ab", "cd", 1), "…");
     assert_eq!(join("ab", "cd", 0), "");
 }
+
+#[test]
+fn a_spoken_cut_keeps_marks_outside_the_display_filter_with_their_base() {
+    for letter in ["\u{304b}\u{3099}", "\u{05d1}\u{05b0}", "e\u{301}\u{05b0}"] {
+        let text = format!("x{letter}{}", "y".repeat(160));
+        let full = 1 + letter.chars().count();
+        for cut in 2..full {
+            let name = a11y_name("", &text, TRUNCATED.len() + cut);
+            assert_eq!(name, format!("x{TRUNCATED}"), "{letter:?} at {cut}");
+            assert_eq!(super::a11y_cell(&text, 160, cut + 1), "x…");
+        }
+        let name = a11y_name("", &text, TRUNCATED.len() + full);
+        assert_eq!(name, format!("x{letter}{TRUNCATED}"));
+        assert_eq!(
+            super::a11y_cell(&text, 160, full + 1),
+            format!("x{letter}…")
+        );
+    }
+}
+
+#[test]
+fn a_byte_cap_cannot_leave_an_unaccented_kana_in_a_table_cell() {
+    let label = "x\u{304b}\u{3099}xxxxxxxx";
+    let after_base = "x\u{304b}…".len();
+    assert_eq!(super::a11y_cell(label, after_base, 160), "x…");
+    assert_eq!(
+        super::a11y_cell(label, "x\u{304b}\u{3099}…".len(), 160),
+        "x\u{304b}\u{3099}…"
+    );
+}

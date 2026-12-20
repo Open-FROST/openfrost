@@ -227,6 +227,9 @@ shorter than the notice cuts without one. The trusted prefix holds no `[`, which
 checks, because the label could close it into a token the name never held.
 
 Paint and speech keep a combining accent with its base at each label cap.
+Accessible names and table cells also avoid a cut before a mark outside the display
+filter's ranges, such as the Japanese voicing mark U+3099. If the pair cannot fit before
+the truncation notice, speech omits both characters.
 When a line needs an ellipsis, `fonts::ellipsize` also keeps the pair together.
 It checks the width again because an accent can change the kerning before the ellipsis.
 The same rule covers live announcements and the full signer title, including its prefix.

@@ -130,7 +130,11 @@ fn bounded(prefix: &str, raw: &str, bytes: usize, chars: usize, notice: &str) ->
         }
         count += push_piece(&mut text, c, s);
         let fits = count <= room && text.len() <= bytes - notice.len();
-        if fits && pieces.peek().is_none_or(|&(_, next)| !needs_base(next)) {
+        if fits
+            && pieces
+                .peek()
+                .is_none_or(|&(_, next)| !continues_label(next))
+        {
             cut = text.len();
         } else if count > chars || text.len() > bytes {
             text.truncate(cut);
@@ -168,6 +172,13 @@ pub(crate) fn escaped_widths<'a>(raw: &'a str, shown: &'a str) -> impl Iterator<
         piece.clear();
         push_piece(&mut piece, c, s)
     })
+}
+
+/// The display filter covers only selected combining ranges. Rust also escapes
+/// a standalone grapheme extender such as the Japanese voicing mark. Be
+/// conservative with other nonprinting scalars but allow a cut before a space.
+pub(crate) fn continues_label(c: char) -> bool {
+    !c.is_ascii() && !c.is_whitespace() && (c.escape_debug().len() > 1 || needs_base(c))
 }
 
 /// A sanitized character that changes when shown alone needs its preceding base.
