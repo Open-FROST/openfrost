@@ -1,7 +1,7 @@
 //! A bump reports the new transaction separately from the package rate.
 
 use super::funding::Funding;
-use super::{BumpError, Parent, TxFee};
+use super::{BumpError, TxFee};
 use crate::weight::VBYTES_PER_KVB;
 use crate::{add_money, Coin, Error, Flags, Output};
 
@@ -34,14 +34,7 @@ pub(super) fn sat_per_kvb(fee: u64, vbytes: u64) -> Result<u64, Error> {
 }
 
 impl EffectiveRate {
-    fn new(tx: TxFee, parent: Option<Parent>) -> Result<Self, BumpError> {
-        let (fee, vbytes) = match parent {
-            Some(parent) => (
-                add_money(tx.fee, parent.tx.fee)?,
-                parent.package_vbytes(tx.weight)?,
-            ),
-            None => (tx.fee, tx.vbytes()),
-        };
+    pub(super) fn new(fee: u64, vbytes: u64) -> Result<Self, Error> {
         Ok(Self {
             fee,
             vbytes,
@@ -79,18 +72,14 @@ impl Funding {
         outputs: Vec<Output>,
         tx: TxFee,
         extra_fee: u64,
-        parent: Option<Parent>,
+        kind: BumpKind,
+        rate: EffectiveRate,
     ) -> Result<Bump, BumpError> {
         self.check_frozen()?;
         let amount = outputs
             .iter()
             .filter(|out| !out.is_change)
             .try_fold(0, |total, out| add_money(total, out.value))?;
-        let kind = if parent.is_some() {
-            BumpKind::Child
-        } else {
-            BumpKind::Replacement
-        };
         Ok(Bump {
             kind,
             added_inputs: self.added_inputs()?,
@@ -99,7 +88,7 @@ impl Funding {
             fee: tx.fee,
             weight: tx.weight,
             extra_fee,
-            rate: EffectiveRate::new(tx, parent)?,
+            rate,
             flags: Flags::new(tx.fee, extra_fee, amount)?,
         })
     }

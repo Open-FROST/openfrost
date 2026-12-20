@@ -7,7 +7,9 @@ mod replacement;
 mod result;
 
 pub use child::{cpfp, DEFAULT_MIN_RELAY_SAT_PER_KVB};
-pub use replacement::{rbf, Original, DEFAULT_INCREMENTAL_RELAY_SAT_PER_KVB, MAX_EVICTIONS};
+pub use replacement::{
+    rbf, Descendant, Original, DEFAULT_INCREMENTAL_RELAY_SAT_PER_KVB, MAX_EVICTIONS,
+};
 pub use result::{Bump, BumpKind, EffectiveRate};
 
 use crate::weight::WU_PER_BYTE;
@@ -66,6 +68,8 @@ pub enum BumpError {
     InvalidWeight,
     /// The mempool size cannot be smaller than the parent's weight in virtual bytes.
     InvalidParentSize,
+    /// A descendant's virtual size conflicts with its weight or standard size limit.
+    InvalidDescendantSize,
     /// The parent and child together exceed the ancestor size limit.
     PackageTooLarge,
     /// The inputs, fee, weight and implied change cannot describe this payment.
@@ -101,6 +105,7 @@ impl fmt::Display for BumpError {
             Self::Selection(error) => error.fmt(f),
             Self::InvalidWeight => f.write_str("The transaction weight is invalid."),
             Self::InvalidParentSize => f.write_str("The parent virtual size is too small."),
+            Self::InvalidDescendantSize => f.write_str("The descendant virtual size is invalid."),
             Self::PackageTooLarge => {
                 f.write_str("The parent and child exceed the package size limit.")
             }

@@ -140,10 +140,20 @@ still reports frozen required inputs in their original order.
 ### Replacement
 
 `bump::rbf` accepts an `Original`, the evicted descendants, additional coins, a target
-rate and an incremental relay rate. Supply each descendant once. Include all original
+rate and an incremental relay rate. Supply each `Descendant` once with its fee,
+signed weight and virtual size from the node's mempool entry. Include all original
 inputs and the fee and weight of the full signed transaction. List the original recipients
 in order and omit the wallet's change. The selector infers any P2TR change from the
 balance and checks the original weight and the 65-byte minimum stripped size.
+
+Set `Original::recipient_sigops` from the actual recipient scripts. Sum the legacy
+signature operations before witness scaling. Count CHECKSIG and CHECKSIGVERIFY as
+one each and CHECKMULTISIG and CHECKMULTISIGVERIFY as 20 each. Ignore pushed
+data. Native witness outputs and Taproot key-path inputs contribute zero.
+The selector multiplies this count by four for the sigop cost, limited to 16,000.
+It uses the larger of the signed weight and 20 times the sigop cost, then rounds
+up to whole virtual bytes. This follows [Core 30.0's virtual size calculation](https://github.com/bitcoin/bitcoin/blob/v30.0/src/policy/policy.cpp#L345-L348).
+The reported weight remains the signed weight.
 
 A frozen original input blocks replacement. Required inputs and additional coins must
 have distinct outpoints. The wallet reuses each recipient script at its original index.
@@ -173,7 +183,7 @@ The selector takes the highest of three fee requirements for the actual replacem
 - The rate must strictly exceed each eviction's exact fee per virtual byte and
   its rate rounded down to whole sat/kvB. The selector rounds each size up to
   whole virtual bytes and charges at least the next whole sat/kvB, rounding the
-  fee up. It also beats the original payment's fee per weight unit.
+  fee up. It also beats the original payment's fee per adjusted weight unit.
 
 The [Bitcoin Core 30.0 policy defaults](https://bitcoincore.org/en/releases/30.0/#policy)
 set the incremental rate to 100 sat/kvB. Use `DEFAULT_INCREMENTAL_RELAY_SAT_PER_KVB`

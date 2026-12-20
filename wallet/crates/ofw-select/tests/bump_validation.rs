@@ -18,6 +18,7 @@ fn frozen_inputs_cannot_hide_an_invalid_original() {
     let inputs = [frozen(0, 10_000)];
     for (amount, weight) in [(8_000, 444), (10_000, 616), (9_845, 616)] {
         let old = Original {
+            recipient_sigops: 0,
             inputs: &inputs,
             recipients: &[pay(amount)],
             tx: TxFee { fee: 154, weight },
@@ -36,6 +37,7 @@ fn frozen_inputs_cannot_hide_an_overweight_replacement_or_change() {
         (1_737, 17_270_067, 99_933, 399_732),
     ] {
         let old = Original {
+            recipient_sigops: 0,
             inputs: &inputs[..count],
             recipients: &[pay(amount)],
             tx: TxFee { fee, weight },
@@ -72,6 +74,7 @@ fn package_and_child_size_errors_precede_frozen_parent_errors() {
 fn a_valid_shortfall_still_lists_frozen_outpoints_in_original_order() {
     let inputs = [frozen(3, 5_000), frozen(1, 5_169)];
     let old = Original {
+        recipient_sigops: 0,
         inputs: &inputs,
         recipients: &[pay(10_000)],
         tx: TxFee {

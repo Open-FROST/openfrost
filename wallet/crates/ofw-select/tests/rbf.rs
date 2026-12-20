@@ -4,7 +4,8 @@ mod pending;
 
 use common::{coin, pay, rate};
 use ofw_select::bump::{
-    rbf, BumpError, Original, TxFee, DEFAULT_INCREMENTAL_RELAY_SAT_PER_KVB, MAX_EVICTIONS,
+    rbf, BumpError, Descendant, Original, TxFee, DEFAULT_INCREMENTAL_RELAY_SAT_PER_KVB,
+    MAX_EVICTIONS,
 };
 use ofw_select::{Coin, Error, FeeRate, Recipient, Script, MAX_MONEY};
 
@@ -14,9 +15,17 @@ fn tx(fee: u64, weight: u64) -> TxFee {
 
 fn original<'a>(inputs: &'a [Coin], recipients: &'a [Recipient], tx: TxFee) -> Original<'a> {
     Original {
+        recipient_sigops: 0,
         inputs,
         recipients,
         tx,
+    }
+}
+
+fn evicted(fee: u64, weight: u64) -> Descendant {
+    Descendant {
+        tx: tx(fee, weight),
+        vbytes: weight.div_ceil(4),
     }
 }
 
@@ -38,16 +47,17 @@ fn replacement_keeps_all_recipients_in_order_and_spends_change_first() {
         },
     ];
     // 42 + 230 + 124 + 136 + 172 = 704 WU. 176 vB at 1,501 sat/kvB costs 265 sat.
-    let old = original(&inputs, &recipients, tx(176, 704));
+    let old = Original {
+        recipient_sigops: 1,
+        ..original(&inputs, &recipients, tx(176, 704))
+    };
     let paid = rbf(old, &[], &[coin(0, 50_000)], rate(1_501), increment()).unwrap();
     assert_eq!(paid.inputs, inputs);
     assert_eq!((paid.weight, paid.fee), (704, 265));
     assert_eq!(paid.outputs.len(), 3);
     for (output, recipient) in paid.outputs.iter().zip(recipients) {
-        assert_eq!(
-            (output.script, output.value),
-            (recipient.script, recipient.value)
-        );
+        assert_eq!(output.script, recipient.script);
+        assert_eq!(output.value, recipient.value);
         assert!(!output.is_change);
     }
     assert_eq!(paid.outputs[2].value, 4_735);
@@ -61,7 +71,7 @@ fn meets_the_absolute_fee_exactly_and_uses_the_callers_increment() {
     let inputs = [coin(0, 10_000)];
     let recipients = [pay(8_000)];
     let old = original(&inputs, &recipients, tx(154, 616));
-    let descendants = [tx(44, 444), tx(50, 444)];
+    let descendants = [evicted(44, 444), evicted(50, 444)];
     for (incremental, fee) in [(increment(), 264), (rate(1_500), 479)] {
         // Eviction fees total 248. The 154-vB replacement adds 16 or 231 sat.
         let got = rbf(old, &descendants, &[], rate(1_000), incremental).unwrap();
@@ -76,7 +86,10 @@ fn replacement_strictly_beats_each_descendant_using_rounded_virtual_sizes() {
     let recipients = [pay(8_000)];
     let old = original(&inputs, &recipients, tx(154, 616));
     // 401 WU rounds to 101 vB. Matching 505/101 sat/vB would cost exactly 770 sat.
-    for descendants in [[tx(505, 401), tx(20, 444)], [tx(20, 444), tx(505, 401)]] {
+    for descendants in [
+        [evicted(505, 401), evicted(20, 444)],
+        [evicted(20, 444), evicted(505, 401)],
+    ] {
         let got = rbf(old, &descendants, &[], rate(1_000), increment()).unwrap();
         assert_eq!((got.fee, got.weight), (771, 616));
     }
@@ -149,7 +162,7 @@ fn eviction_limit_includes_the_original() {
     let inputs = [coin(0, 10_000)];
     let recipients = [pay(8_000)];
     let old = original(&inputs, &recipients, tx(154, 616));
-    let descendants = [tx(1, 444); 100];
+    let descendants = [evicted(1, 444); 100];
     let got = rbf(old, &descendants[..99], &[], rate(1_000), increment()).unwrap();
     assert_eq!(got.fee, 269);
     assert_eq!(
@@ -164,7 +177,7 @@ fn invalid_weights_and_inconsistent_originals_are_rejected() {
     let recipients = [pay(8_000)];
     let old = original(&coins, &recipients, tx(154, 616));
     for weight in [0, 400_001, u64::MAX] {
-        assert!(rbf(old, &[tx(1, weight)], &[], rate(1_000), increment()).is_err());
+        assert!(rbf(old, &[evicted(1, weight)], &[], rate(1_000), increment()).is_err());
     }
     for invalid in [tx(154, 444), tx(2_001, 616), tx(1_999, 616), tx(154, 0)] {
         let bad = original(&coins, &recipients, invalid);
@@ -193,12 +206,12 @@ fn replacement_checks_money_sums_and_disjoint_outpoints_even_with_enough_change(
     let coins = [coin(0, 10_000)];
     let recipients = [pay(8_000)];
     let old = original(&coins, &recipients, tx(154, 616));
-    let bump = |descendants: &[TxFee], available: &[Coin]| {
+    let bump = |descendants: &[Descendant], available: &[Coin]| {
         rbf(old, descendants, available, rate(1_000), increment())
     };
     let bad = Err(BumpError::Selection(Error::AmountOutOfRange));
     for fee in [MAX_MONEY - 154, MAX_MONEY, u64::MAX] {
-        assert_eq!(bump(&[tx(fee, 444)], &[]), bad);
+        assert_eq!(bump(&[evicted(fee, 444)], &[]), bad);
     }
     assert_eq!(bump(&[], &[coin(2, MAX_MONEY)]), bad);
     assert_eq!(
@@ -255,19 +268,6 @@ fn replacement_rejects_script_size_overflow() {
 }
 
 #[test]
-fn a_hypothetical_overweight_change_output_cannot_block_an_exact_replacement() {
-    let inputs: Vec<_> = (0..1_737).map(|i| coin(i, 10_000)).collect();
-    let recipients = [pay(17_270_067)];
-    let old = original(&inputs, &recipients, tx(99_933, 399_732));
-    // The replacement pays exactly 10,000 sat more. Only the change form is too heavy.
-    let got = rbf(old, &[], &[coin(1_737, 10_000)], rate(1_000), increment()).unwrap();
-    assert_eq!((got.weight, got.fee), (399_962, 109_933));
-    assert_eq!(got.outputs.len(), 1);
-    let too_large = rbf(old, &[], &[coin(1_737, 20_000)], rate(1_000), increment());
-    assert_eq!(too_large, Err(BumpError::Selection(Error::TooLarge)));
-}
-
-#[test]
 fn replacement_strictly_increases_whole_satoshis_per_kvb() {
     let inputs: Vec<_> = (0..17).map(|i| coin(i, 6_490)).collect();
     let recipients = [pay(100_020)];
@@ -286,15 +286,4 @@ fn rounding_virtual_bytes_cannot_hide_a_lower_rate_per_weight_unit() {
     // 539 / 269 beats 338 / 169, but 539 / 1,076 falls below 338 / 674.
     let got = rbf(old, &[], &[coin(2, 2_000)], rate(2_001), increment()).unwrap();
     assert_eq!((got.weight, got.fee), (1_076, 540));
-}
-
-#[test]
-fn overweight_change_does_not_hide_a_smaller_top_up() {
-    let inputs: Vec<_> = (0..1_737).map(|i| coin(i, 10_000)).collect();
-    let recipients = [pay(17_270_067)];
-    let old = original(&inputs, &recipients, tx(99_933, 399_732));
-    let coins = [coin(1_737, 20_000), coin(1_738, 10_000)];
-    let got = rbf(old, &[], &coins, rate(1_000), increment()).unwrap();
-    assert_eq!((got.weight, got.fee), (399_962, 109_933));
-    assert_eq!(got.inputs.last(), Some(&coins[1]));
 }

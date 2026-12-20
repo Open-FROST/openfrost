@@ -15,6 +15,7 @@ fn replace(len: u64, frozen: bool, available: &[Coin]) -> Result<Bump, BumpError
     };
     // The original pays 124 sat and has exactly 330 sat in change.
     let old = Original {
+        recipient_sigops: 0,
         inputs: &[input],
         recipients: &[payment],
         tx: TxFee {
@@ -51,6 +52,7 @@ fn a_confirmed_top_up_can_rescue_a_short_replacement() {
 fn an_original_below_the_stripped_minimum_is_already_invalid() {
     for frozen in [false, true] {
         let old = Original {
+            recipient_sigops: 0,
             inputs: &[Coin {
                 frozen,
                 ..coin(0, 1_081)

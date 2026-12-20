@@ -1,7 +1,7 @@
 //! A child pays the outstanding package fee and returns a single output to the wallet.
 
 use super::funding::Funding;
-use super::{Bump, BumpError, Parent, TxFee, MAX_PACKAGE_VBYTES};
+use super::{Bump, BumpError, BumpKind, EffectiveRate, Parent, TxFee, MAX_PACKAGE_VBYTES};
 use crate::selection::Target;
 use crate::weight::WU_PER_BYTE;
 use crate::{
@@ -131,5 +131,13 @@ fn payment(funds: Funding, tx: TxFee, parent: Parent) -> Result<Bump, BumpError>
         script: Script::P2TR,
         value: funds.total.checked_sub(tx.fee).ok_or(Error::Overflow)?,
     };
-    funds.finish(Output::list(&[recipient], None), tx, 0, Some(parent))
+    let fee = add_money(tx.fee, parent.tx.fee)?;
+    let rate = EffectiveRate::new(fee, parent.package_vbytes(tx.weight)?)?;
+    funds.finish(
+        Output::list(&[recipient], None),
+        tx,
+        0,
+        BumpKind::Child,
+        rate,
+    )
 }

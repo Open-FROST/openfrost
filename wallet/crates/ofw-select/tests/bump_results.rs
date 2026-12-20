@@ -3,7 +3,7 @@ mod common;
 mod pending;
 
 use common::{coin, pay, rate};
-use ofw_select::bump::{cpfp, rbf, Bump, BumpError, BumpKind, Original, Parent, TxFee};
+use ofw_select::bump::{cpfp, rbf, Bump, BumpError, BumpKind, Descendant, Original, Parent, TxFee};
 use ofw_select::{transaction_weight, Recipient, MAX_MONEY};
 
 fn check_balance(bump: &Bump) {
@@ -26,6 +26,7 @@ fn check_balance(bump: &Bump) {
 #[test]
 fn report_the_actual_replacement_rate_including_a_dropped_remainder() {
     let original = Original {
+        recipient_sigops: 0,
         inputs: &[coin(0, 1_500)],
         recipients: &[pay(1_000)],
         tx: TxFee {
@@ -48,6 +49,7 @@ fn warn_on_the_actual_fee_and_exclude_replacement_change() {
     let inputs = [coin(0, 1_111)];
     let recipients = [pay(1_000)];
     let original = Original {
+        recipient_sigops: 0,
         inputs: &inputs,
         recipients: &recipients,
         tx: TxFee {
@@ -125,6 +127,7 @@ fn actual_rates_can_exceed_the_estimate_limit_without_wrapping() {
 #[test]
 fn callers_can_distinguish_eviction_and_funding_failures() {
     let payment = Original {
+        recipient_sigops: 0,
         inputs: &[coin(0, 1_111)],
         recipients: &[pay(1_000)],
         tx: TxFee {
@@ -138,9 +141,13 @@ fn callers_can_distinguish_eviction_and_funding_failures() {
         vbytes: 111,
     };
     let child = cpfp(parent, small, &[], rate(2_000), rate(100)).unwrap_err();
-    let bump = |desc: &[TxFee]| rbf(payment, desc, &[], rate(2_000), rate(100)).unwrap_err();
+    let bump = |desc: &[Descendant]| rbf(payment, desc, &[], rate(2_000), rate(100)).unwrap_err();
     let missing = bump(&[]);
-    let evictions = bump(&[payment.tx; 100]);
+    let evicted = Descendant {
+        tx: payment.tx,
+        vbytes: 111,
+    };
+    let evictions = bump(&[evicted; 100]);
     assert_eq!(child, BumpError::OutputTooSmall { shortfall: 163 });
     assert_eq!(missing, BumpError::NoCoins { shortfall: 111 });
     assert_eq!(evictions, BumpError::TooManyEvictions { count: 101 });
@@ -153,6 +160,7 @@ fn callers_can_distinguish_eviction_and_funding_failures() {
 fn large_replacement_preserves_the_strict_rate_and_reports_its_exact_fee() {
     let inputs: Vec<_> = (0..1_000).map(|i| coin(i, 2_000_000_000_000)).collect();
     let original = Original {
+        recipient_sigops: 0,
         inputs: &inputs,
         recipients: &[pay(1_000)],
         tx: TxFee {
@@ -161,9 +169,12 @@ fn large_replacement_preserves_the_strict_rate_and_reports_its_exact_fee() {
         },
     };
     // Comparing 57,599 vB with this 50,000-vB descendant exceeds a u64 product.
-    let descendant = TxFee {
-        fee: 1_000_000_000_000_000,
-        weight: 200_000,
+    let descendant = Descendant {
+        tx: TxFee {
+            fee: 1_000_000_000_000_000,
+            weight: 200_000,
+        },
+        vbytes: 50_000,
     };
     let got = rbf(original, &[descendant], &[], rate(1_000), rate(100)).unwrap();
     check_balance(&got);

@@ -3,11 +3,12 @@ mod common;
 mod pending;
 
 use common::{coin, pay, rate};
-use ofw_select::bump::{cpfp, rbf, BumpError, Original, Parent, TxFee};
+use ofw_select::bump::{cpfp, rbf, BumpError, Descendant, Original, Parent, TxFee};
 use ofw_select::{Coin, Recipient};
 
 fn original<'a>(inputs: &'a [Coin], recipients: &'a [Recipient]) -> Original<'a> {
     Original {
+        recipient_sigops: 0,
         inputs,
         recipients,
         tx: TxFee {
@@ -48,9 +49,12 @@ fn a_high_eviction_rate_cannot_turn_a_shortfall_into_an_oversized_payment() {
     let inputs = [coin(0, 1_111)];
     let recipients = [pay(1_000)];
     let old = original(&inputs, &recipients);
-    let descendants = [TxFee {
-        fee: 555,
-        weight: 444,
+    let descendants = [Descendant {
+        tx: TxFee {
+            fee: 555,
+            weight: 444,
+        },
+        vbytes: 111,
     }];
     let extras: Vec<_> = (1..=1_738).map(|i| coin(i, 100)).collect();
     let got = rbf(old, &descendants, &extras, rate(1_000), rate(100));
@@ -61,6 +65,7 @@ fn a_high_eviction_rate_cannot_turn_a_shortfall_into_an_oversized_payment() {
 fn replacement_requires_positive_value_at_the_target_even_with_large_evictions() {
     let inputs = [coin(0, 12_000)];
     let old = Original {
+        recipient_sigops: 0,
         inputs: &inputs,
         recipients: &[pay(10_000)],
         tx: TxFee {
@@ -68,9 +73,12 @@ fn replacement_requires_positive_value_at_the_target_even_with_large_evictions()
             weight: 616,
         },
     };
-    let descendants = [TxFee {
-        fee: 2_000,
-        weight: 846,
+    let descendants = [Descendant {
+        tx: TxFee {
+            fee: 2_000,
+            weight: 846,
+        },
+        vbytes: 212,
     }];
     let got = rbf(old, &descendants, &[coin(1, 506)], rate(10_000), rate(100));
     assert_eq!(got, Err(BumpError::NoCoins { shortfall: 166 }));
@@ -131,9 +139,12 @@ fn exact_subset_keeps_mandatory_coins_and_uses_the_actual_fee_floor() {
     let inputs = [coin(0, 1_111)];
     let recipients = [pay(1_000)];
     let old = original(&inputs, &recipients);
-    let descendants = [TxFee {
-        fee: 1_000,
-        weight: 4_000,
+    let descendants = [Descendant {
+        tx: TxFee {
+            fee: 1_000,
+            weight: 4_000,
+        },
+        vbytes: 1_000,
     }];
     let coins = [coin(1, 800), coin(2, 600), coin(3, 423)];
     // 226 vB costs 23 sat above the 1,111 sat eviction total.
@@ -183,6 +194,7 @@ fn refuse_an_unavoidable_excess_above_the_cost_of_change() {
 #[test]
 fn avoid_burning_original_change_when_one_extra_input_saves_fees() {
     let old = Original {
+        recipient_sigops: 0,
         inputs: &[coin(0, 1_484)],
         recipients: &[pay(1_000)],
         tx: TxFee {
@@ -245,9 +257,12 @@ fn small_top_ups_match_the_cheapest_valid_subset() {
     let values = [810, 400, 301, 299, 197, 180];
     let coins: Vec<_> = (1..).zip(values).map(|(i, v)| coin(i, v)).collect();
     for fee in (0..2_400).step_by(7) {
-        let descendants = [TxFee {
-            fee,
-            weight: 12_000,
+        let descendants = [Descendant {
+            tx: TxFee {
+                fee,
+                weight: 12_000,
+            },
+            vbytes: 3_000,
         }];
         let got = rbf(old, &descendants, &coins, rate(3_000), rate(100));
         let actual = got.ok().map(|bump| (bump.fee, bump.added_inputs));

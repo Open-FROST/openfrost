@@ -1,7 +1,7 @@
 mod common;
 
 use common::{coin, pay, rate};
-use ofw_select::bump::{rbf, Bump, BumpError, Original, TxFee};
+use ofw_select::bump::{rbf, Bump, BumpError, Descendant, Original, TxFee};
 use ofw_select::{Coin, Error, Recipient, Script, MAX_MONEY};
 use std::collections::BTreeSet;
 
@@ -11,6 +11,7 @@ fn near_limit(count: u32, frozen: bool, extras: &[Coin], target: u64) -> Result<
     let weight = 222 + u64::from(count) * 230;
     let fee = weight.div_ceil(4);
     let old = Original {
+        recipient_sigops: 0,
         inputs: &inputs,
         recipients: &[pay(u64::from(count) * 10_000 - fee)],
         tx: TxFee { fee, weight },
@@ -92,6 +93,7 @@ fn a_later_requirement_over_the_cap_preserves_the_gap_and_frozen_list() {
             ..coin(0, MAX_MONEY - 500)
         };
         let old = Original {
+            recipient_sigops: 0,
             inputs: &[input],
             recipients: &[pay(MAX_MONEY - 650)],
             tx: TxFee {
@@ -112,6 +114,7 @@ fn a_later_requirement_over_the_cap_preserves_the_gap_and_frozen_list() {
 #[test]
 fn a_hypothetical_change_cost_above_supply_does_not_block_exact_funding() {
     let old = Original {
+        recipient_sigops: 0,
         inputs: &[coin(0, 2_079_000_000_001_001)],
         recipients: &[Recipient {
             script: Script::Witness(22),
@@ -123,9 +126,12 @@ fn a_hypothetical_change_cost_above_supply_does_not_block_exact_funding() {
         },
     };
     // At this rate 99 vB fits the supply, but making and spending change costs 101 vB.
-    let descendant = TxFee {
-        fee: 1_365_000_000_000_000,
-        weight: 260,
+    let descendant = Descendant {
+        tx: TxFee {
+            fee: 1_365_000_000_000_000,
+            weight: 260,
+        },
+        vbytes: 65,
     };
     let got = rbf(old, &[descendant], &[], rate(1_000), rate(100)).unwrap();
     assert_eq!(got.fee, 2_079_000_000_000_001);
@@ -136,6 +142,7 @@ fn a_hypothetical_change_cost_above_supply_does_not_block_exact_funding() {
 fn a_wider_input_count_cannot_inflate_the_replacement_shortfall() {
     let inputs: Vec<_> = (0..252).map(|i| coin(i, 1_000)).collect();
     let old = Original {
+        recipient_sigops: 0,
         inputs: &inputs,
         recipients: &[pay(237_456)],
         tx: TxFee {
@@ -153,4 +160,22 @@ fn a_wider_input_count_cannot_inflate_the_replacement_shortfall() {
             shortfall: 145_417_456
         })
     );
+}
+
+#[test]
+fn overweight_change_does_not_hide_a_smaller_top_up() {
+    let coins = [coin(1_737, 20_000), coin(1_738, 10_000)];
+    let got = near_limit(1_737, false, &coins, 1_000).unwrap();
+    assert_eq!((got.weight, got.fee), (399_962, 109_933));
+    assert_eq!(got.inputs.last(), Some(&coins[1]));
+}
+
+#[test]
+fn a_hypothetical_overweight_change_output_cannot_block_an_exact_replacement() {
+    // The replacement pays exactly 10,000 sat more. Only the change form is too heavy.
+    let got = near_limit(1_737, false, &[coin(1_737, 10_000)], 1_000).unwrap();
+    assert_eq!((got.weight, got.fee), (399_962, 109_933));
+    assert_eq!(got.outputs.len(), 1);
+    let too_large = near_limit(1_737, false, &[coin(1_737, 20_000)], 1_000);
+    assert_eq!(too_large, Err(BumpError::Selection(Error::TooLarge)));
 }
