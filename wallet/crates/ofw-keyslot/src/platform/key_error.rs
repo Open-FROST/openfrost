@@ -7,11 +7,11 @@ pub enum KeyError {
     Cancelled,
     /// The hardware key was permanently invalidated.
     Voided,
-    /// No key exists under the requested alias.
+    /// No key exists under the requested name.
     NotFound,
-    /// The phone is currently locked.
+    /// The device is currently locked.
     DeviceLocked,
-    /// The hardware keystore is unavailable or failed.
+    /// The key store is unavailable or failed.
     Unavailable,
     /// The key's answer was 32 zero bytes, so the adapter zeroed or never wrote the buffer.
     ///
@@ -25,11 +25,11 @@ pub enum KeyError {
 impl fmt::Display for KeyError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
-            KeyError::Cancelled => "the hardware key prompt was cancelled",
+            KeyError::Cancelled => "the authentication prompt was cancelled",
             KeyError::Voided => "the hardware key was permanently invalidated",
-            KeyError::NotFound => "the hardware key alias was not found",
+            KeyError::NotFound => "the requested key was not found",
             KeyError::DeviceLocked => "the device is locked",
-            KeyError::Unavailable => "the hardware keystore is unavailable",
+            KeyError::Unavailable => "the key store is unavailable",
             KeyError::InvalidSecretLength => "the keychain secret has the wrong length",
             KeyError::BlankAnswer => "the hardware key gave a blank answer",
         })

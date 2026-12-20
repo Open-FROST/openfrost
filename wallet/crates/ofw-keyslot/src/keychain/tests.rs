@@ -147,3 +147,17 @@ fn keychain_partial_draw_wipes_during_unwind() {
     assert_eq!(drops.len(), 1);
     wiped(drops[0].after(), KEY_LEN);
 }
+
+#[test]
+fn native_factor_errors_use_platform_neutral_messages() {
+    for (error, message) in [
+        (KeyError::NotFound, "the requested key was not found"),
+        (KeyError::Unavailable, "the key store is unavailable"),
+        (
+            KeyError::Cancelled,
+            "the authentication prompt was cancelled",
+        ),
+    ] {
+        assert_eq!(crate::OpenError::FactorKey(error).to_string(), message);
+    }
+}
