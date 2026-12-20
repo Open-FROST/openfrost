@@ -30,7 +30,9 @@ mod properties;
 mod discovery_tests;
 
 mod error;
+mod signer;
 pub use error::Error;
+pub use signer::list_signer_ports;
 
 #[cfg(target_os = "macos")]
 mod mac;
