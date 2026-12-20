@@ -1,9 +1,9 @@
 //! Each relay owns its connection, session, queues and retry timer.
-use crate::{retry, Endpoint, Error, Worker, CONNECT_LIMIT};
+use crate::{retry, Endpoint, Error, Worker};
 use std::{
     io,
     sync::{Arc, Mutex},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 /// Maximum number of threads and queue pairs per pool.
@@ -30,11 +30,10 @@ impl Pool {
         };
         let clock = Arc::new(clock);
         let random = Arc::new(Mutex::new(random));
-        let deadline = Instant::now() + CONNECT_LIMIT;
         for endpoint in endpoints {
             let clock = clock.clone();
             let random = random.clone();
-            pool.workers.push(Worker::spawn(move |control| {
+            pool.workers.push(Worker::spawn(move |control, deadline| {
                 // Serialize only the draw. No network operation holds this lock.
                 let mut draw = |buf: &mut [u8]| {
                     let mut fill = random.lock().map_err(|_| io::ErrorKind::Other)?;

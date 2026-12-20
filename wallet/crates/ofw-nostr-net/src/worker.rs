@@ -85,18 +85,22 @@ pub struct Worker {
     task: Option<JoinHandle<Result<(), Error>>>,
 }
 
+fn connection_task<T>(run: impl FnOnce(Instant) -> T) -> impl FnOnce() -> T {
+    // Queueing the thread must not use up the first connection window.
+    move || run(Instant::now() + crate::CONNECT_LIMIT)
+}
+
 impl Worker {
     /// Connect once. Supply a fast monotonic clock on the session time scale.
     pub fn start(
         endpoint: Endpoint,
         clock: impl Fn() -> Duration + Send + 'static,
     ) -> Result<Self, Error> {
-        let deadline = Instant::now() + crate::CONNECT_LIMIT;
-        Self::spawn(move |control| pump::run(&endpoint, deadline, &clock, &control))
+        Self::spawn(move |control, deadline| pump::run(&endpoint, deadline, &clock, &control))
     }
 
     pub(crate) fn spawn(
-        run: impl FnOnce(Control) -> Result<(), Error> + Send + 'static,
+        run: impl FnOnce(Control, Instant) -> Result<(), Error> + Send + 'static,
     ) -> Result<Self, Error> {
         let (tx, updates) = mpsc::sync_channel(QUEUE_SIZE);
         let stop = Arc::new(AtomicBool::new(false));
@@ -104,7 +108,8 @@ impl Worker {
             tx,
             stop: stop.clone(),
         };
-        let task = thread::Builder::new().spawn(move || run(control))?;
+        let start = connection_task(move |deadline| run(control, deadline));
+        let task = thread::Builder::new().spawn(start)?;
         Ok(Self {
             updates,
             stop,
@@ -151,5 +156,20 @@ impl Drop for Worker {
     fn drop(&mut self) {
         self.request_stop();
         let _ = self.join();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_connect_window_starts_when_the_task_runs() {
+        let task = connection_task(|deadline| deadline);
+        thread::sleep(Duration::from_millis(5));
+        let start = Instant::now();
+        let deadline = task();
+        assert!(deadline >= start + crate::CONNECT_LIMIT);
+        assert!(deadline <= Instant::now() + crate::CONNECT_LIMIT);
     }
 }

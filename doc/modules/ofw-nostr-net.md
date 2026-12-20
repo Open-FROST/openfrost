@@ -76,6 +76,7 @@ Each delay falls in the upper half of its window. A connection lasting 30 second
 A failed random draw, unsupported platform or full output queue stops that worker.
 On reconnect, use the new link. Resubmit work explicitly. The pool never replays a publication.
 
+Each worker starts its first connection window when its thread runs.
 The pool emits `Update::Unreachable` once after two seconds without a connection, including time between attempts.
 Keep calling `history::Read::tick` on the read's own clock. It decides when a connecting peer becomes unreachable.
 Call `Read::failed` for a lost connection during a pending query. Later retries cannot complete that query.
