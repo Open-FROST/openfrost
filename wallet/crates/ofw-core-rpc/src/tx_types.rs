@@ -118,8 +118,9 @@ pub struct SinceBlock {
     /// With `include_removed`, Bitcoin Core lists wallet entries from detached blocks.
     /// An entry can have positive confirmations if the active chain includes the transaction again.
     pub removed: Vec<WalletTxEntry>,
-    /// Bitcoin Core returns the block hash at `target_confirmations` depth or the genesis hash
-    /// if the chain has fewer blocks.
+    /// Bitcoin Core returns the hash of the block `target_confirmations - 1` blocks back from the tip.
+    /// A target of one selects the tip. A target of two selects its parent.
+    /// If the target exceeds the chain length, Bitcoin Core returns the genesis hash.
     pub last_block: BlockHash,
 }
 

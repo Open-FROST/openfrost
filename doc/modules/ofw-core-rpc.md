@@ -71,8 +71,9 @@ stay compatible with Bitcoin Core 24.0 through 27.0, including the older `next` 
   `list_transactions`.
   - Bitcoin Core lists transactions after the cursor block or the common ancestor of a detached
     block and the tip. At the tip, the reply can still include unconfirmed transactions.
-    `target_confirmations` sets the depth of `lastblock` for the next call. A target of two
-    selects the parent of the tip. A target beyond the chain length selects the genesis block.
+    Bitcoin Core sets `lastblock` to the hash of the block `target_confirmations - 1` blocks
+    back from the tip. A target of one selects the tip. A target of two selects its parent.
+    A target beyond the chain length selects the genesis block.
   - The client requires `removed` when `include_removed` is true. Otherwise it rejects non-empty
     `removed` arrays. A transaction from a detached block can have positive confirmations in
     `removed` if the active chain includes the transaction again.

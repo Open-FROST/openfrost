@@ -49,7 +49,8 @@ impl<C: Connector> CoreRpcClient<C> {
     /// transactions when `block_hash` is `None`.
     ///
     /// Bitcoin Core uses the common ancestor if the requested block left the active chain.
-    /// `target_confirmations` sets the depth of the next cursor. It does not filter transactions.
+    /// `target_confirmations` selects [the next cursor](SinceBlock::last_block).
+    /// It does not filter transactions.
     ///
     /// Pass `include_change: true` to include internal change outputs in both result arrays.
     /// Bitcoin Core reports paired `send` and `receive` entries for self-send consolidations.
