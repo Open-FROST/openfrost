@@ -48,6 +48,9 @@ against a second wallet open on terminals that accept `TIOCEXCL` without enforci
 Exclusive access does not revoke handles another process already holds. The port releases
 `TIOCEXCL` and closes its descriptor on drop, including on a setup error after locking.
 
+On Linux the port checks the active line discipline before changing the terminal. It returns
+`Error::SettingsRejected` if the discipline differs from `N_TTY`.
+
 The line uses raw 19,200 baud, eight data bits, no parity and one stop bit. The port disables
 software and hardware flow control and hangup on close. It clears input, output and local
 flags so a previous opener cannot leave byte conversions or output flushing enabled. It reads

@@ -26,6 +26,8 @@ pub(super) fn open(path: &Path) -> Result<Port, Error> {
     exclusive(&file)?;
     // The guard also releases exclusivity on every setup failure.
     let port = Port { file };
+    #[cfg(target_os = "linux")]
+    check_discipline(fd)?;
     raw_mode(fd)?;
     modem_lines(fd)?;
     Ok(port)
@@ -59,6 +61,24 @@ fn exclusive(file: &File) -> Result<(), Error> {
 fn check(result: libc::c_int) -> Result<(), Error> {
     if result < 0 {
         return Err(Error::port(io::Error::last_os_error()));
+    }
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn check_discipline(fd: RawFd) -> Result<(), Error> {
+    let mut line: libc::c_int = -1;
+    // SAFETY: fd is live and TIOCGETD writes one int into line.
+    check(unsafe { libc::ioctl(fd, libc::TIOCGETD as _, &mut line as *mut libc::c_int) })?;
+    require_n_tty(line)
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn require_n_tty(line: libc::c_int) -> Result<(), Error> {
+    // Raw flags cannot turn a packet discipline such as SLIP into a byte stream.
+    const N_TTY: libc::c_int = 0;
+    if line != N_TTY {
+        return Err(Error::SettingsRejected);
     }
     Ok(())
 }
@@ -233,5 +253,15 @@ mod tests {
         let flags = libc::CS8 | libc::CREAD | LINE_SPEED;
         assert_eq!(control_flags(flags | (LINE_SPEED << libc::IBSHIFT)), flags);
         assert_ne!(control_flags(flags | (libc::B9600 << libc::IBSHIFT)), flags);
+    }
+
+    #[test]
+    fn incompatible_linux_line_discipline_is_rejected() {
+        const N_SLIP: libc::c_int = 1;
+        assert!(matches!(
+            require_n_tty(N_SLIP),
+            Err(Error::SettingsRejected)
+        ));
+        require_n_tty(0).unwrap();
     }
 }
