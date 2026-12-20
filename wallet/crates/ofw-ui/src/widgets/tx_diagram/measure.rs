@@ -130,21 +130,16 @@ pub(super) fn measure_tx_card(model: &TxModel, cx: &LayoutCx, box_w: f32, ps: &P
     let warns = &model.warnings[ps.warnings.range()];
     let gap = warning_gap(warns, ps.warnings.paged);
     let mut y = fee.bottom() + small + gap;
-    let mut block = |text: &str| {
-        if inner_w == 0.0 {
-            return TextBlock::default();
-        }
-        let lines = wrap_text(cx, text, inner_w);
-        let rect = Rect::new(BOX_PAD_X, y, inner_w, lines.len() as f32 * small);
-        y = rect.bottom();
-        let cells = super::warning::line_cells(cx, text, &lines, small, inner_w);
-        TextBlock { rect, lines, cells }
-    };
+    let mut block = |text: &str| warning_block(cx, text, inner_w, small, &mut y);
     let warnings = warns
         .iter()
         .map(|w| block(&safe_or(w, "Warning")))
         .collect();
-    let mut note = ps.warning_note().map(|note| block(&note));
+    // Padding an empty label would create a button with no painted target.
+    let mut note = ps
+        .warning_note()
+        .map(|note| block(&note))
+        .filter(|note| !note.rect.is_empty());
     y += center_pager_row(&mut note);
     TxCard {
         h: (y + BOX_PAD_Y + CARD_BOTTOM_SLACK).ceil(),
@@ -152,6 +147,17 @@ pub(super) fn measure_tx_card(model: &TxModel, cx: &LayoutCx, box_w: f32, ps: &P
         warnings,
         note,
     }
+}
+
+fn warning_block(cx: &LayoutCx, text: &str, width: f32, small: f32, y: &mut f32) -> TextBlock {
+    if width == 0.0 {
+        return TextBlock::default();
+    }
+    let lines = wrap_text(cx, text, width);
+    let rect = Rect::new(BOX_PAD_X, *y, width, lines.len() as f32 * small);
+    *y = rect.bottom();
+    let cells = super::warning::line_cells(cx, text, &lines, small, width);
+    TextBlock { rect, lines, cells }
 }
 
 /// `fee_rect` measures the fee and fee rate lines under the card's heading.

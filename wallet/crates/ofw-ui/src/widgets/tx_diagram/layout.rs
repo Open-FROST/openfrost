@@ -146,6 +146,11 @@ fn layout_linear(
     )
 }
 
+fn pager(paged: bool, boxes: &[SideBox]) -> Option<Rect> {
+    let rect = boxes.last()?.rect;
+    (paged && !rect.is_empty()).then_some(rect)
+}
+
 fn finish_layout(
     size: Size,
     content_h: f32,
@@ -155,8 +160,6 @@ fn finish_layout(
     (inputs, outputs, mut card): (Vec<SideBox>, Vec<SideBox>, TxCard),
 ) -> DiagramLayout {
     card.translate(groups[1].origin());
-    let pager =
-        |paged: bool, boxes: &[SideBox]| boxes.last().filter(|_| paged).map(|item| item.rect);
     DiagramLayout {
         size,
         content_h,

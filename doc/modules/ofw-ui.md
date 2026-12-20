@@ -755,7 +755,9 @@ chrome widgets.
   paints line by line, so a pager an edge cuts still shows the lines in view. A layout with no room
   keeps the page and scroll for when the room returns. `Linear details` holds the fee, then the
   warnings, inputs and outputs of the current page, each at its painted rect, and an `Additional
-  entries` button at each pager, whose `A11yAction::Press` turns the same page. Each button is keyed
+  entries` button at each pager, whose `A11yAction::Press` turns the same page. An empty
+  side box or warning label has no pager target or button. Keyboard paging still works.
+  Each button is keyed
   by its pager's purpose, inputs, outputs or warnings, so it keeps its node while other pagers come
   and go. A page holds at most 70 detail entries, under `MAX_A11Y_DETAIL_NODES` (128). Each input
   and output entry is a `Group`, `Input N` or `Output N`, whose description holds only what its
