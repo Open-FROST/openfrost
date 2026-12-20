@@ -111,12 +111,9 @@ impl Pump<'_> {
                 return Err(error);
             }
         }
-        let end = deadline(
-            self.clock,
-            self.session.next_deadline(),
-            Instant::now() + CLOSE_LIMIT,
-        );
-        let _ = self.connection.close(end);
+        // The session is being discarded. Its timers cannot prevent a
+        // normal WebSocket close and the TLS alert on a usable socket.
+        let _ = self.connection.close(Instant::now() + CLOSE_LIMIT);
         Ok(())
     }
 

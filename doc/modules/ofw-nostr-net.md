@@ -67,7 +67,9 @@ The driver tracks TLS record lengths to distinguish incomplete records from quie
 A complete message or control frame leaves the connection usable at the deadline.
 The worker retires expired requests before it delivers replies.
 Call `request_stop` to signal shutdown. `stop` and drop also join the thread.
-The worker tries a normal close on a usable socket. It abandons an interrupted frame.
+The worker tries a normal close on a usable socket. It gives the WebSocket close and
+TLS alert a shared 200 ms budget independent of pending requests. It abandons an
+interrupted frame.
 Workers check for a stop before starting TCP. A TCP connect or system trust check already in progress can delay the join.
 
 ## Several relays

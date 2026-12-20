@@ -1,4 +1,9 @@
 use super::*;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    mpsc::sync_channel,
+    Arc,
+};
 
 const LATE: Duration = Duration::from_millis(500);
 
@@ -55,6 +60,37 @@ fn a_ping_in_progress_finishes_and_gets_a_pong_after_the_count_is_due() {
     });
     assert!(matches!(next(&mut worker),Update::Expired(Timeout::Count(id)) if id=="soon"));
     assert!(matches!(next(&mut worker), Update::Reply(Relay::Notice(_))));
+    worker.stop().unwrap();
+    task.join().unwrap();
+}
+
+#[test]
+fn stopping_with_a_count_one_tick_from_expiry_sends_both_closes() {
+    let near = Arc::new(AtomicBool::new(false));
+    let mark = near.clone();
+    let (ep, task) = serve(move |tls| {
+        upgrade(tls);
+        assert!(request(tls, 1).starts_with(br#"["COUNT","soon","#));
+        mark.store(true, Ordering::Release);
+        assert_eq!(request(tls, 8), 1000u16.to_be_bytes());
+        assert_eq!(tls.read_some(&mut [0]).unwrap(), 0);
+    });
+    let (seen, ready) = sync_channel(1);
+    // Keep the count pending during stop. Its last nanosecond cannot
+    // cover even the first deadline check on the normal close path.
+    let mut worker = Worker::start(ep, move || {
+        if !near.load(Ordering::Acquire) {
+            return Duration::ZERO;
+        }
+        let _ = seen.try_send(());
+        WAIT - Duration::from_nanos(1)
+    })
+    .unwrap();
+    let link = connected(&mut worker);
+    let c = ChannelSecret::from_bytes(&[1; 16]).channel(Scope::Protocol);
+    link.send(Client::Count("soon", Filter::new(&c)), WAIT)
+        .unwrap();
+    ready.recv_timeout(WAIT).unwrap();
     worker.stop().unwrap();
     task.join().unwrap();
 }
