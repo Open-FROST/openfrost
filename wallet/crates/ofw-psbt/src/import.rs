@@ -1,4 +1,4 @@
-pub(crate) mod inputs;
+mod inputs;
 mod outputs;
 
 use bitcoin::absolute::LockTime;
@@ -65,7 +65,7 @@ impl Review {
         for (vin, ((txin, map), prev)) in
             tx.input.iter_mut().zip(&p.inputs).zip(prevouts).enumerate()
         {
-            if inputs::complete(map, prev) {
+            if crate::spending::complete(map, prev) {
                 txin.script_sig = map.final_script_sig.clone().unwrap_or_default();
                 txin.witness = map.final_script_witness.clone().unwrap_or_default();
             } else {

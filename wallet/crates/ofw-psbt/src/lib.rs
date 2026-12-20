@@ -42,6 +42,7 @@ mod finalize;
 mod import;
 mod keys;
 mod review;
+mod spending;
 mod wire;
 
 pub use build::build;

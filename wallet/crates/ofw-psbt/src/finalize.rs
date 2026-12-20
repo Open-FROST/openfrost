@@ -6,7 +6,7 @@ use bitcoin::{taproot, Psbt};
 use bitcoin::{TapSighashType, TxOut, Witness};
 use ofw_wallet::{verify_raw_tx, VerifiedTx};
 
-use crate::import::inputs::complete;
+use crate::spending::complete;
 use crate::{Error, Result, Reviewed, SIGNATURE_BYTES};
 
 /// A finalized PSBT and the transaction extracted from it.

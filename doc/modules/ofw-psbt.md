@@ -105,8 +105,15 @@ signers. Existing signatures must match the supplied signatures.
 `finalize` performs the same checks, writes each one-item `final_script_witness`
 and removes the wallet input's temporary signing fields. It preserves UTXOs,
 extensions and foreign maps. Foreign inputs need final spending data.
-The crate checks its presence and leaves foreign script execution and chain
-validation to the caller and node. A foreign-only packet supports review only.
+Review and extraction use the same structural checks. Legacy inputs need
+a push-only scriptSig and empty witness. Native witness spends need an empty
+scriptSig. A wrapped witness program must be the only push, minimally encoded,
+and match the P2SH hash. The checks cover public key hash pairs, witness
+script hashes and Taproot signature shapes or control block commitments.
+Missing, unsupported or malformed spending data triggers `EstimatedRate`
+and blocks extraction. The caller and node still need to verify foreign
+signatures, execute scripts and check chain state. A foreign-only packet
+supports review only.
 
 Extraction retains the Bitcoin library's fee guard and runs the wallet's raw
 transaction checks again. `Finalized::transaction().raw_bytes()` gives the

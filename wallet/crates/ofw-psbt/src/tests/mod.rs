@@ -78,3 +78,4 @@ pub(crate) fn proposal() -> bitcoin::Psbt {
     )
     .unwrap()
 }
+mod foreign;

@@ -92,24 +92,3 @@ fn verify(keys: &Keys, entry: &WalletCoin, map: &Input, prev: &TxOut, vin: usize
     }
     Ok(())
 }
-
-// Foreign script validity is the other signer's responsibility. Require
-// final data for the spending program before using its actual size.
-pub(crate) fn complete(input: &Input, prev: &TxOut) -> bool {
-    let script = input.final_script_sig.as_ref().filter(|s| !s.is_empty());
-    let witness = input
-        .final_script_witness
-        .as_ref()
-        .is_some_and(|w| !w.is_empty());
-    if prev.script_pubkey.is_witness_program() {
-        return witness && script.is_none();
-    }
-    if prev.script_pubkey.is_p2sh()
-        && script
-            .and_then(|s| s.redeem_script())
-            .is_some_and(|s| s.is_witness_program())
-    {
-        return witness;
-    }
-    script.is_some()
-}
