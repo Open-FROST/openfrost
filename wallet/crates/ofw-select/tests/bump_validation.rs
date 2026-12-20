@@ -3,7 +3,7 @@ mod common;
 mod pending;
 
 use common::{coin, pay, rate};
-use ofw_select::bump::{cpfp, rbf, BumpError, Original, Parent, TxFee};
+use ofw_select::bump::{cpfp, rbf, BumpError, Original, Parent, TxFee, TxVersion};
 use ofw_select::{Coin, Error};
 
 fn frozen(index: u32, value: u64) -> Coin {
@@ -59,6 +59,7 @@ fn package_and_child_size_errors_precede_frozen_parent_errors() {
     ] {
         let extras: Vec<_> = (1..=2_000).map(|i| coin(i, value)).collect();
         let parent = Parent {
+            version: TxVersion::V2,
             tx: TxFee {
                 fee: 0,
                 weight: vbytes * 4,
@@ -89,6 +90,7 @@ fn a_valid_shortfall_still_lists_frozen_outpoints_in_original_order() {
 
 fn rich_parent(fee: u64) -> Parent {
     Parent {
+        version: TxVersion::V2,
         tx: TxFee { fee, weight: 444 },
         vbytes: 111,
     }

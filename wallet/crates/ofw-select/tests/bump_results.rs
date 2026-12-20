@@ -3,7 +3,9 @@ mod common;
 mod pending;
 
 use common::{coin, pay, rate};
-use ofw_select::bump::{cpfp, rbf, Bump, BumpError, BumpKind, Descendant, Original, Parent, TxFee};
+use ofw_select::bump::{
+    cpfp, rbf, Bump, BumpError, BumpKind, Descendant, Original, Parent, TxFee, TxVersion,
+};
 use ofw_select::{transaction_weight, Recipient, MAX_MONEY};
 
 fn check_balance(bump: &Bump) {
@@ -71,6 +73,7 @@ fn warn_on_the_actual_fee_and_exclude_replacement_change() {
 fn report_the_combined_rate_separately_from_the_child_fee() {
     let output = pending::coin(0, 400);
     let parent = Parent {
+        version: TxVersion::V2,
         tx: TxFee {
             fee: 100,
             weight: 613,
@@ -79,7 +82,12 @@ fn report_the_combined_rate_separately_from_the_child_fee() {
     };
     let got = cpfp(parent, output, &[coin(1, 1_000)], rate(2_001), rate(100)).unwrap();
     check_balance(&got);
-    assert_eq!(got.kind, BumpKind::Child);
+    assert_eq!(
+        got.kind,
+        BumpKind::Child {
+            version: TxVersion::V2
+        }
+    );
     assert_eq!(got.added_inputs, 1);
     assert_eq!((got.fee, got.weight), (547, 674));
     assert_eq!((got.rate.fee, got.rate.vbytes), (647, 323));
@@ -91,6 +99,7 @@ fn report_the_combined_rate_separately_from_the_child_fee() {
 #[test]
 fn child_warning_uses_the_new_fee_and_the_wallet_return() {
     let parent = Parent {
+        version: TxVersion::V2,
         tx: TxFee {
             fee: 1_000,
             weight: 616,
@@ -111,6 +120,7 @@ fn child_warning_uses_the_new_fee_and_the_wallet_return() {
 fn actual_rates_can_exceed_the_estimate_limit_without_wrapping() {
     let output = pending::coin(0, 1_000);
     let parent = Parent {
+        version: TxVersion::V2,
         tx: TxFee {
             fee: MAX_MONEY - 1_000,
             weight: 444,
@@ -135,17 +145,17 @@ fn callers_can_distinguish_eviction_and_funding_failures() {
             weight: 444,
         },
     };
-    let small = pending::coin(0, 500);
     let parent = Parent {
+        version: TxVersion::V2,
         tx: payment.tx,
         vbytes: 111,
     };
-    let child = cpfp(parent, small, &[], rate(2_000), rate(100)).unwrap_err();
+    let child = cpfp(parent, pending::coin(0, 500), &[], rate(2_000), rate(100)).unwrap_err();
     let bump = |desc: &[Descendant]| rbf(payment, desc, &[], rate(2_000), rate(100)).unwrap_err();
     let missing = bump(&[]);
     let evicted = Descendant {
-        tx: payment.tx,
-        vbytes: 111,
+        tx: parent.tx,
+        vbytes: parent.vbytes,
     };
     let evictions = bump(&[evicted; 100]);
     assert_eq!(child, BumpError::OutputTooSmall { shortfall: 163 });

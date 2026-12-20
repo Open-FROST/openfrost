@@ -3,7 +3,7 @@ mod common;
 mod pending;
 
 use common::{coin, pay, rate};
-use ofw_select::bump::{cpfp, BumpError, Parent, TxFee, DEFAULT_MIN_RELAY_SAT_PER_KVB};
+use ofw_select::bump::{cpfp, BumpError, Parent, TxFee, TxVersion, DEFAULT_MIN_RELAY_SAT_PER_KVB};
 use ofw_select::{Coin, Error, FeeRate, Script, MAX_MONEY};
 
 fn output(value: u64) -> Coin {
@@ -12,6 +12,7 @@ fn output(value: u64) -> Coin {
 
 fn parent() -> Parent {
     Parent {
+        version: TxVersion::V2,
         tx: TxFee {
             fee: 154,
             weight: 616,
@@ -51,6 +52,7 @@ fn one_sat_below_child_fee_and_dust_is_too_small() {
 fn parent_overpayment_never_waives_the_child_relay_minimum() {
     assert_eq!(DEFAULT_MIN_RELAY_SAT_PER_KVB, 100);
     let rich = Parent {
+        version: TxVersion::V2,
         tx: TxFee {
             fee: 1_000,
             weight: 616,
@@ -75,6 +77,7 @@ fn parent_overpayment_never_waives_the_child_relay_minimum() {
 #[test]
 fn top_up_with_confirmed_coins_and_round_each_package_member_separately() {
     let parent = Parent {
+        version: TxVersion::V2,
         tx: TxFee {
             fee: 100,
             weight: 613,
@@ -110,6 +113,7 @@ fn only_an_unconfirmed_parent_can_use_the_package_calculation() {
     );
     for weight in [0, 400_001, u64::MAX] {
         let invalid = Parent {
+            version: TxVersion::V2,
             tx: TxFee { fee: 1_000, weight },
             ..parent()
         };
@@ -125,6 +129,7 @@ fn child_rejects_duplicate_inputs_and_amounts_over_the_money_cap() {
     let invalid = Err(BumpError::Selection(Error::AmountOutOfRange));
     for fee in [MAX_MONEY, MAX_MONEY + 1, u64::MAX] {
         let over = Parent {
+            version: TxVersion::V2,
             tx: TxFee { fee, weight: 616 },
             ..parent()
         };
@@ -169,6 +174,7 @@ fn additional_coins_must_also_pay_for_their_own_weight() {
 fn child_stops_at_the_standard_weight_limit() {
     let extras: Vec<_> = (1..=2_000).map(|i| coin(i, 581_000)).collect();
     let big = Parent {
+        version: TxVersion::V2,
         tx: TxFee {
             fee: 0,
             weight: 4_000,
@@ -182,6 +188,7 @@ fn child_stops_at_the_standard_weight_limit() {
 #[test]
 fn parent_sigops_can_increase_the_package_size_and_fee() {
     let parent = Parent {
+        version: TxVersion::V2,
         tx: TxFee {
             fee: 200,
             weight: 600,
@@ -198,6 +205,7 @@ fn parent_sigops_can_increase_the_package_size_and_fee() {
 fn parent_vsize_must_cover_its_rounded_weight() {
     for vbytes in [0, 153] {
         let parent = Parent {
+            version: TxVersion::V2,
             tx: TxFee {
                 fee: 100,
                 weight: 613,
@@ -212,6 +220,7 @@ fn parent_vsize_must_cover_its_rounded_weight() {
 #[test]
 fn package_size_includes_the_last_added_input() {
     let parent = Parent {
+        version: TxVersion::V2,
         tx: TxFee {
             fee: 100_000,
             weight: 400_000,
@@ -239,6 +248,7 @@ fn a_package_can_use_exactly_the_mempool_limit() {
 #[test]
 fn an_unfunded_oversized_package_preserves_the_standard_gap_and_frozen_parent() {
     let large = Parent {
+        version: TxVersion::V2,
         tx: TxFee {
             fee: 100,
             weight: 616,
@@ -261,6 +271,7 @@ fn an_unfunded_oversized_package_preserves_the_standard_gap_and_frozen_parent() 
 fn an_unfunded_overweight_child_keeps_the_last_standard_gap() {
     let extras: Vec<_> = (1..=2_000).map(|i| coin(i, 580_001)).collect();
     let parent = Parent {
+        version: TxVersion::V2,
         tx: TxFee {
             fee: 0,
             weight: 4_000,

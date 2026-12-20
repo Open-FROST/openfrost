@@ -42,9 +42,22 @@ impl TxFee {
 /// Bitcoin Core 30.0 limits the child and its unconfirmed ancestors to 101 kvB.
 pub const MAX_PACKAGE_VBYTES: u64 = 101_000;
 
+/// The parent version determines which child versions can enter the mempool.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TxVersion {
+    /// Version 1 allows a version 2 child.
+    V1 = 1,
+    /// Version 2 allows a version 2 child.
+    V2 = 2,
+    /// Version 3 requires a version 3 child under TRUC policy.
+    V3 = 3,
+}
+
 /// The node may charge more virtual bytes for a parent with many signature operations.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Parent {
+    /// Use the version in the signed parent transaction.
+    pub version: TxVersion,
     /// The unconfirmed transaction's fee and signed weight.
     pub tx: TxFee,
     /// Use the virtual size reported by the node's mempool entry.
@@ -66,8 +79,10 @@ pub enum BumpError {
     Selection(Error),
     /// A supplied transaction has zero weight or exceeds the standard weight limit.
     InvalidWeight,
-    /// The mempool size cannot be smaller than the parent's weight in virtual bytes.
+    /// The parent's mempool size conflicts with its weight or version limit.
     InvalidParentSize,
+    /// A version 3 child would exceed the TRUC child size limit.
+    TrucChildTooLarge,
     /// A descendant's virtual size conflicts with its weight or standard size limit.
     InvalidDescendantSize,
     /// The parent and child together exceed the ancestor size limit.
@@ -104,7 +119,8 @@ impl fmt::Display for BumpError {
         match self {
             Self::Selection(error) => error.fmt(f),
             Self::InvalidWeight => f.write_str("The transaction weight is invalid."),
-            Self::InvalidParentSize => f.write_str("The parent virtual size is too small."),
+            Self::InvalidParentSize => f.write_str("The parent virtual size is invalid."),
+            Self::TrucChildTooLarge => f.write_str("The child exceeds the TRUC size limit."),
             Self::InvalidDescendantSize => f.write_str("The descendant virtual size is invalid."),
             Self::PackageTooLarge => {
                 f.write_str("The parent and child exceed the package size limit.")

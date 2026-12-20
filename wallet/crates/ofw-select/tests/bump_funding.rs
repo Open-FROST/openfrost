@@ -3,7 +3,7 @@ mod common;
 mod pending;
 
 use common::{coin, pay, rate};
-use ofw_select::bump::{cpfp, rbf, BumpError, Descendant, Original, Parent, TxFee};
+use ofw_select::bump::{cpfp, rbf, BumpError, Descendant, Original, Parent, TxFee, TxVersion};
 use ofw_select::{Coin, Recipient};
 
 fn original<'a>(inputs: &'a [Coin], recipients: &'a [Recipient]) -> Original<'a> {
@@ -20,6 +20,7 @@ fn original<'a>(inputs: &'a [Coin], recipients: &'a [Recipient]) -> Original<'a>
 
 fn parent(fee: u64) -> Parent {
     Parent {
+        version: TxVersion::V2,
         tx: TxFee { fee, weight: 616 },
         vbytes: 154,
     }

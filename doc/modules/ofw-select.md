@@ -197,9 +197,17 @@ checks the mempool fee-rate diagram. The snapshot cannot predict node acceptance
 
 `bump::cpfp` takes a `Parent`, one unconfirmed wallet coin from that parent,
 additional coins, a package target rate and a child minimum relay rate.
-Supply the parent's fee, signed weight and mempool entry's virtual size. Signature
-operations can raise this size. A size below the rounded weight in virtual bytes
-returns `BumpError::InvalidParentSize`.
+Supply the parent's version, fee, signed weight and mempool entry's virtual size.
+Signature operations can raise this size. A size below the rounded weight in
+virtual bytes returns `BumpError::InvalidParentSize`.
+
+Build the child with the version in `BumpKind::Child`. A version 1 or 2 parent
+gets a version 2 child. A version 3 parent requires a version 3 child.
+[Core 30.0's TRUC policy](https://github.com/bitcoin/bitcoin/blob/v30.0/src/policy/truc_policy.h#L19-L44)
+limits that parent to 10,000 vB and its child to 1,000 vB. A larger version 3
+parent returns `BumpError::InvalidParentSize`. A funded child above its limit
+returns `BumpError::TrucChildTooLarge`.
+
 The child spends the parent coin first. A frozen or confirmed parent coin blocks this
 operation. The caller provides a fresh P2TR address for the single wallet output.
 The parent fee, its wallet output and all additional coins together must fit

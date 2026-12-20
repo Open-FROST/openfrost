@@ -1,7 +1,7 @@
 //! A bump reports the new transaction separately from the package rate.
 
 use super::funding::Funding;
-use super::{BumpError, TxFee};
+use super::{BumpError, TxFee, TxVersion};
 use crate::weight::VBYTES_PER_KVB;
 use crate::{add_money, Coin, Error, Flags, Output};
 
@@ -11,7 +11,10 @@ pub enum BumpKind {
     /// The new transaction replaces the original payment.
     Replacement,
     /// The new transaction spends a wallet output from the parent.
-    Child,
+    Child {
+        /// The builder must use this version for the child.
+        version: TxVersion,
+    },
 }
 
 /// The exact fee and virtual size describe the achieved rate without rounding.

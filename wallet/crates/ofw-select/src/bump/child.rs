@@ -1,7 +1,9 @@
 //! A child pays the outstanding package fee and returns a single output to the wallet.
 
 use super::funding::Funding;
-use super::{Bump, BumpError, BumpKind, EffectiveRate, Parent, TxFee, MAX_PACKAGE_VBYTES};
+use super::{
+    Bump, BumpError, BumpKind, EffectiveRate, Parent, TxFee, TxVersion, MAX_PACKAGE_VBYTES,
+};
 use crate::selection::Target;
 use crate::weight::WU_PER_BYTE;
 use crate::{
@@ -12,6 +14,10 @@ use crate::{
 /// Bitcoin Core 30.0 sets this default minimum relay rate in satoshis per 1,000 vB.
 pub const DEFAULT_MIN_RELAY_SAT_PER_KVB: u64 = 100;
 
+// Bitcoin Core 30.0 limits version 3 transactions and their children separately.
+const TRUC_MAX_VBYTES: u64 = 10_000;
+const TRUC_CHILD_MAX_VBYTES: u64 = 1_000;
+
 const MINIMUM_RETURN: [Recipient; 1] = [Recipient {
     script: Script::P2TR,
     value: P2TR_DUST,
@@ -19,6 +25,7 @@ const MINIMUM_RETURN: [Recipient; 1] = [Recipient {
 
 /// This function spends one unconfirmed wallet output to a new wallet P2TR address.
 /// The child pays at least the minimum relay fee even when the parent covers the target.
+/// Use the transaction version returned in [BumpKind::Child].
 /// Supply confirmed coins for a possible shortfall or an empty slice to use only the parent.
 pub fn cpfp(
     parent: Parent,
@@ -45,7 +52,7 @@ fn fund(
     loop {
         let n = u64::try_from(funds.inputs.len()).map_err(|_| Error::Overflow)?;
         let (tx, size) = quote(n, child, parent, target)?;
-        limit = limit.or_else(|| size_error(tx.weight, size));
+        limit = limit.or_else(|| size_error(parent, tx, size));
         let required = add_money(P2TR_DUST, tx.fee)?;
         if let Some(error) = &limit {
             // The parent alone may leave no room for even a minimal child.
@@ -76,8 +83,10 @@ fn quote(
     Ok((TxFee { weight, fee }, size))
 }
 
-fn size_error(weight: u64, size: u64) -> Option<BumpError> {
-    if weight > MAX_STANDARD_TX_WEIGHT {
+fn size_error(parent: Parent, tx: TxFee, size: u64) -> Option<BumpError> {
+    if parent.version == TxVersion::V3 && tx.vbytes() > TRUC_CHILD_MAX_VBYTES {
+        Some(BumpError::TrucChildTooLarge)
+    } else if tx.weight > MAX_STANDARD_TX_WEIGHT {
         Some(Error::TooLarge.into())
     } else if size > MAX_PACKAGE_VBYTES {
         Some(BumpError::PackageTooLarge)
@@ -107,7 +116,9 @@ fn can_extend(
 
 fn validate_parent(parent: Parent, output: Coin) -> Result<(), BumpError> {
     parent.tx.validate()?;
-    if parent.vbytes < parent.tx.vbytes() {
+    if parent.vbytes < parent.tx.vbytes()
+        || (parent.version == TxVersion::V3 && parent.vbytes > TRUC_MAX_VBYTES)
+    {
         return Err(BumpError::InvalidParentSize);
     }
     if parent.vbytes > MAX_PACKAGE_VBYTES {
@@ -133,11 +144,15 @@ fn payment(funds: Funding, tx: TxFee, parent: Parent) -> Result<Bump, BumpError>
     };
     let fee = add_money(tx.fee, parent.tx.fee)?;
     let rate = EffectiveRate::new(fee, parent.package_vbytes(tx.weight)?)?;
+    let version = match parent.version {
+        TxVersion::V1 | TxVersion::V2 => TxVersion::V2,
+        TxVersion::V3 => TxVersion::V3,
+    };
     funds.finish(
         Output::list(&[recipient], None),
         tx,
         0,
-        BumpKind::Child,
+        BumpKind::Child { version },
         rate,
     )
 }
