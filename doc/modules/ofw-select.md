@@ -95,7 +95,10 @@ dust floor after the full fee with change. This test preserves spendable change 
 at high rates.
 The search prefers smaller excess, then fewer inputs, then the first match in search
 order. A wider input count can raise the fee enough to improve an already funded match.
-The search skips a branch if the required funds exceed the money cap.
+Only the first increase at input 253 fits the weight limit. The search checks that
+enough coins remain and that 253 inputs fit the weight and money limits. It prices
+the cheapest way to reach that count. If even those coins leave too much excess,
+the search skips the extension.
 
 The search stops at `MAX_BNB_STEPS` (100,000 candidates) or an exact one-input match.
 It keeps the best match. If the search misses, the selector takes coins in the same order,

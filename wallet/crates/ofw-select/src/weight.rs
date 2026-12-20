@@ -7,6 +7,7 @@ const VBYTES_PER_KVB: u128 = 1_000;
 const VERSION_AND_LOCKTIME_BYTES: u64 = 8;
 const MARKER_AND_FLAG_WEIGHT: u64 = 2;
 const SMALL_COUNT_BYTES: u64 = 1;
+pub(crate) const FIRST_WIDE_COUNT: u16 = 0xfd;
 const COUNT_FIELDS: u64 = 2;
 const STRIPPED_INPUT_BYTES: u64 = 41;
 const DEFAULT_SIGNATURE_BYTES: u64 = 64;
@@ -59,12 +60,11 @@ impl FeeRate {
 
 // CompactSize prefixes the value with a tag for the three wider encodings.
 fn compact_size(value: u64) -> u64 {
-    const LAST_INLINE: u64 = 0xfc;
     const TAG_AND_U16: u64 = 3;
     const TAG_AND_U32: u64 = 5;
     const TAG_AND_U64: u64 = 9;
     match value {
-        0..=LAST_INLINE => SMALL_COUNT_BYTES,
+        n if n < u64::from(FIRST_WIDE_COUNT) => SMALL_COUNT_BYTES,
         n if u16::try_from(n).is_ok() => TAG_AND_U16,
         n if u32::try_from(n).is_ok() => TAG_AND_U32,
         _ => TAG_AND_U64,

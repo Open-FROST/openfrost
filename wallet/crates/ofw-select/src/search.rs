@@ -3,8 +3,8 @@
 
 use crate::automatic::total_value;
 use crate::selection::Target;
-use crate::weight::extra_count_weight;
-use crate::{add_money, Coin, Error, KEY_PATH_INPUT_WEIGHT};
+use crate::weight::FIRST_WIDE_COUNT;
+use crate::{add_money, Coin, Error, KEY_PATH_INPUT_WEIGHT, MAX_STANDARD_TX_WEIGHT};
 
 /// The search tests at most this many candidates before choosing a match or falling back.
 pub const MAX_BNB_STEPS: usize = 100_000;
@@ -34,25 +34,75 @@ impl Branch {
     }
 }
 
+// The weight limit rules out all CompactSize transitions after the first.
+const _: () = assert!(MAX_STANDARD_TX_WEIGHT / KEY_PATH_INPUT_WEIGHT <= u16::MAX as u64);
+
+struct WiderCount {
+    required: u64,
+    max_skips: usize,
+    cheapest: Vec<u64>,
+}
+
+impl WiderCount {
+    fn new(pool: &[Coin], target: &Target) -> Result<Option<Self>, Error> {
+        let count = usize::from(FIRST_WIDE_COUNT);
+        let Some(max_skips) = pool.len().checked_sub(count) else {
+            return Ok(None);
+        };
+        let Some(required) = target.search_floor(count)? else {
+            return Ok(None);
+        };
+        // The pool runs largest first. Its last k coins are the cheapest way
+        // to add k inputs to any branch with at least k coins left.
+        let mut cheapest = vec![0];
+        let mut total = 0;
+        for coin in pool.iter().rev().take(count) {
+            total = add_money(total, coin.value)?;
+            cheapest.push(total);
+        }
+        Ok(Some(Self {
+            required,
+            max_skips,
+            cheapest,
+        }))
+    }
+
+    fn reachable(&self, branch: Branch, total: u64, ceiling: u64) -> Result<bool, Error> {
+        let skipped = branch
+            .next
+            .checked_sub(branch.count)
+            .ok_or(Error::Overflow)?;
+        let count = usize::from(FIRST_WIDE_COUNT);
+        if skipped > self.max_skips || branch.count >= count {
+            return Ok(false);
+        }
+        let extra = count.checked_sub(branch.count).ok_or(Error::Overflow)?;
+        let minimum = add_money(total, self.cheapest[extra])?;
+        // An underfunded minimum still leaves room for a larger combination.
+        Ok(minimum
+            .checked_sub(self.required)
+            .is_none_or(|excess| excess <= ceiling))
+    }
+}
+
 struct Search<'a> {
     target: &'a Target<'a>,
     input_fee: u64,
     cost: u64,
-    max_count_weight: u64,
+    wider: Option<WiderCount>,
     links: Vec<(usize, Option<usize>)>,
     best: Option<(u64, usize, usize)>,
 }
 
 impl<'a> Search<'a> {
-    fn new(target: &'a Target<'a>, size: usize) -> Result<Self, Error> {
+    fn new(target: &'a Target<'a>, pool: &[Coin]) -> Result<Self, Error> {
         let input_fee = target.rate.fee_for_weight(KEY_PATH_INPUT_WEIGHT)?;
         let cost = target.change_cost()?;
-        let count = u64::try_from(size).map_err(|_| Error::Overflow)?;
         Ok(Self {
             target,
             input_fee,
             cost,
-            max_count_weight: extra_count_weight(count)?,
+            wider: WiderCount::new(pool, target)?,
             links: Vec::new(),
             best: None,
         })
@@ -109,19 +159,12 @@ impl<'a> Search<'a> {
                 Err(err) => return Err(err),
             }
         }
-        self.can_improve(count, excess)
-    }
-
-    fn can_improve(&self, count: usize, excess: u64) -> Result<bool, Error> {
         // Only a wider CompactSize count can offset the next input's effective value.
-        let n = u64::try_from(count).map_err(|_| Error::Overflow)?;
-        let growth = self
-            .max_count_weight
-            .checked_sub(extra_count_weight(n)?)
-            .ok_or(Error::Overflow)?;
-        let possible = self.target.rate.fee_for_weight(growth)?;
         let ceiling = self.best.map_or(self.cost, |best| best.0);
-        Ok(growth != 0 && excess <= add_money(ceiling, possible)?)
+        match &self.wider {
+            Some(wider) => wider.reachable(branch, total, ceiling),
+            None => Ok(false),
+        }
     }
 
     fn picks(&self, pool: &[Coin]) -> Option<Vec<Coin>> {
@@ -139,7 +182,7 @@ impl<'a> Search<'a> {
 }
 
 pub(crate) fn find(pool: &[Coin], target: &Target) -> Result<(Option<Vec<Coin>>, usize), Error> {
-    let mut search = Search::new(target, pool.len())?;
+    let mut search = Search::new(target, pool)?;
     let remaining = total_value(pool)?;
     let mut stack = Vec::new();
     if !pool.is_empty() && remaining >= target.needed(1)? {
@@ -148,12 +191,14 @@ pub(crate) fn find(pool: &[Coin], target: &Target) -> Result<(Option<Vec<Coin>>,
             ..Branch::default()
         });
     }
-    for _ in 0..MAX_BNB_STEPS {
+    let mut steps = 0;
+    for step in 1..=MAX_BNB_STEPS {
         let Some(branch) = stack.pop() else { break };
+        steps = step;
         search.step(pool, branch, &mut stack)?;
         if matches!(search.best, Some((0, 1, _))) {
             break;
         }
     }
-    Ok((search.picks(pool), search.links.len()))
+    Ok((search.picks(pool), steps))
 }
