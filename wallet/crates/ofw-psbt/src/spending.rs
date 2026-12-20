@@ -18,6 +18,9 @@ pub(crate) fn complete(input: &Input, prev: &TxOut) -> bool {
         .final_script_witness
         .as_ref()
         .filter(|w| !w.is_empty());
+    if *program == ScriptBuf::new_p2a() {
+        return script.is_none() && witness.is_none();
+    }
     if program.is_witness_program() {
         return script.is_none() && witness.is_some_and(|w| native(program, w));
     }

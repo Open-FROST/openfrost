@@ -146,3 +146,20 @@ fn foreign_taproot_script_spends_verify_the_control_block_commitment() {
     p.inputs[0].final_script_witness = Some(Witness::from_slice(&[payee().to_bytes(), proof]));
     incomplete(&p);
 }
+
+#[test]
+fn pay_to_anchor_completes_only_without_spending_data() {
+    let mut p = mixed(ScriptBuf::new_p2a(), None, None);
+    complete(&p);
+    p.inputs[0].final_script_witness = Some(Witness::new());
+    complete(&p);
+    p.inputs[0].final_script_witness = Some(Witness::from_slice(&[[1]]));
+    incomplete(&p);
+    p.inputs[0].final_script_witness = None;
+    p.inputs[0].final_script_sig = Some(truth());
+    incomplete(&p);
+    p.inputs[0].final_script_sig = None;
+    p.inputs[0].witness_utxo.as_mut().unwrap().script_pubkey =
+        ScriptBuf::from_bytes(vec![0x51, 2, 0x4e, 0x74]);
+    incomplete(&p);
+}

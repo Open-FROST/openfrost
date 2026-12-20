@@ -106,7 +106,8 @@ signers. Existing signatures must match the supplied signatures.
 and removes the wallet input's temporary signing fields. It preserves UTXOs,
 extensions and foreign maps. Foreign inputs need final spending data.
 Review and extraction use the same structural checks. Legacy inputs need
-a push-only scriptSig and empty witness. Native witness spends need an empty
+a push-only scriptSig and empty witness. [Pay-to-anchor](https://bips.dev/433/)
+inputs need both fields empty. Native witness spends need an empty
 scriptSig. A wrapped witness program must be the only push, minimally encoded,
 and match the P2SH hash. The checks cover public key hash pairs, witness
 script hashes and Taproot signature shapes or control block commitments.
