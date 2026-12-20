@@ -47,8 +47,9 @@ id pair, so `list_signer_ports()` skips that device.
 `open(path)` takes an absolute terminal path and returns a `Port`. The system opens it
 nonblocking with `O_NOCTTY`, `O_CLOEXEC` and `O_NOFOLLOW`. An advisory lock also protects
 against a second wallet open on terminals that accept `TIOCEXCL` without enforcing it.
-If a signal interrupts setup, the port retries the interrupted call. Exclusive access does
-not revoke handles another process already holds.
+The port retries each setup or release operation up to eight times when the operation reports an interruption.
+A ninth consecutive interruption ends setup with `Error::Io` or counts as a failed release.
+Exclusive access leaves existing handles open.
 
 On drop, including after a setup error, the port requests release of exclusivity with
 `TIOCNXCL`. It retries interruptions and closes its descriptor even if release fails.
