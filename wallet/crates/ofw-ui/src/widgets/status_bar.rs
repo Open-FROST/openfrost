@@ -4,12 +4,12 @@
 mod paint;
 mod summary;
 
-use self::summary::{signer_a11y_name, signer_slot_key, unique_slots};
+use self::summary::{progress_change, signer_a11y_name, signer_slot_key, unique_slots};
 use crate::access::{
-    A11yAction, A11yBuilder, A11yKey, A11yNode, A11yResult, A11yValue, LiveRegion, LiveRelevant,
-    NodeId, Politeness, Role,
+    A11yAction, A11yBuilder, A11yEvent, A11yKey, A11yNode, A11yResult, A11yValue, LiveRegion,
+    LiveRelevant, NodeId, Politeness, Role,
 };
-use crate::event::{Event, Handled};
+use crate::event::{AppEffect, Event, Handled};
 use crate::geometry::{non_neg, Point, Rect, Size};
 use crate::render::PaintCx;
 use crate::widget::{EventCx, LayoutCx, Widget};
@@ -87,6 +87,8 @@ pub struct SignerStatusDot {
 pub struct StatusBar {
     pub(super) id: NodeId,
     pub(super) backend: BackendStatus,
+    last_spoken: Option<(u64, u64)>,
+    last_event: Option<(u64, u64)>,
     pub(super) signers: Vec<SignerStatusDot>,
     pub(super) nostr_waiting: usize,
     pub(super) size: Size,
@@ -101,6 +103,8 @@ impl StatusBar {
     pub fn new(backend: BackendStatus) -> StatusBar {
         StatusBar {
             id: NodeId::next(),
+            last_spoken: backend.progress(),
+            last_event: backend.progress(),
             backend,
             signers: Vec::new(),
             nostr_waiting: 0,
@@ -233,6 +237,20 @@ impl Widget for StatusBar {
 
     fn perform_a11y(&mut self, _: NodeId, _: A11yAction, _: Option<A11yValue>) -> A11yResult {
         A11yResult::Unsupported
+    }
+
+    fn take_effects(&mut self) -> Vec<AppEffect> {
+        progress_change(&mut self.last_spoken, &self.backend)
+            .map(AppEffect::Announce)
+            .into_iter()
+            .collect()
+    }
+
+    fn take_a11y_events(&mut self) -> Vec<A11yEvent> {
+        progress_change(&mut self.last_event, &self.backend)
+            .map(A11yEvent::Announcement)
+            .into_iter()
+            .collect()
     }
 
     fn children(&self) -> Vec<&dyn Widget> {

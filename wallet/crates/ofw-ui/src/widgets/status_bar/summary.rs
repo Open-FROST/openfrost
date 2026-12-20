@@ -9,6 +9,40 @@ use crate::access::{A11yKey, A11yValue, NodeId};
 use crate::widgets::sats::format_grouped_u64;
 use crate::widgets::signer_name;
 
+fn block_progress(current: u64, target: u64) -> String {
+    let current = format_grouped_u64(current);
+    let target = format_grouped_u64(target);
+    format!("Block {current} of {target}")
+}
+
+impl BackendStatus {
+    pub(super) fn progress(&self) -> Option<(u64, u64)> {
+        match self {
+            Self::Syncing {
+                current_height,
+                target_height,
+                ..
+            } => Some((*current_height, *target_height)),
+            _ => None,
+        }
+    }
+}
+
+/// The platform effect and the snapshot event drain independently. Compare the latest heights
+/// with the last pair each drain saw, so a burst of updates leaves just one announcement.
+pub(super) fn progress_change(
+    last: &mut Option<(u64, u64)>,
+    backend: &BackendStatus,
+) -> Option<crate::Announcement> {
+    let now = backend.progress();
+    if *last == now {
+        return None;
+    }
+    *last = now;
+    let (current, target) = now?;
+    Some(crate::Announcement::polite(block_progress(current, target)))
+}
+
 impl StatusBar {
     /// `backend_parts` splits the backend summary into the sanitized backend name and the state
     /// that follows it, such as `connected, block 890,000`. The painter keeps the state's first
@@ -24,11 +58,8 @@ impl StatusBar {
                 current_height,
                 target_height,
             } => {
-                let (c, t) = (
-                    format_grouped_u64(*current_height),
-                    format_grouped_u64(*target_height),
-                );
-                (safe_or(name, "Backend"), format!("syncing {c} of {t}"))
+                let progress = block_progress(*current_height, *target_height);
+                (safe_or(name, "Backend"), format!("syncing. {progress}"))
             }
             BackendStatus::Offline { name } => (safe_or(name, "Backend"), "offline".into()),
             BackendStatus::Failed { name, recovery } => {

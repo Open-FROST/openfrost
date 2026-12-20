@@ -666,9 +666,12 @@ chrome widgets.
   triangle and border.
 - **StatusBar.** `widgets/status_bar.rs` implements a polite `Role::StatusBar` live region on light
   surface tokens. It publishes representable counts as `A11yValue::Int` and falls back to
-  `A11yValue::Text` above `i64::MAX`. A slot names one signer, so only the first entry of each
-  slot shows, and its presence group keys on the slot alone and keeps its node across removal and
-  reorder. Presence groups use distinct shapes and words and names capped at 160 scalars. Backend
+  `A11yValue::Text` above `i64::MAX`. The sync value and polite announcement both include the
+  unit, as in `Block 812,400 of 870,000`. Only changed heights speak. Several updates before a
+  drain announce the latest pair once. Leaving sync drops pending progress.
+  A slot names one signer. Only its first entry shows. Its presence group keeps its node when
+  other slots move or disappear.
+   Presence groups use distinct shapes and words and names capped at 160 scalars. Backend
   names fold runs of whitespace, and the bar paints exactly the lines it measured. Long backend
   summaries wrap across lines for every backend state. When the bar is too short for every line, the
   name is ellipsized so the whole state, such as `connected, block 890,000`, stays on the first line

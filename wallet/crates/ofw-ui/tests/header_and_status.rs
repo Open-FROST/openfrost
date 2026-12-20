@@ -164,3 +164,66 @@ fn header_and_status_bar_reflow_cleanly_at_200_percent_text_scale() {
         matches!(&n.value, Some(A11yValue::Text(t)) if t.contains("Check RPC port 38332."))
     }));
 }
+
+fn syncing(current_height: u64) -> BackendStatus {
+    BackendStatus::Syncing {
+        name: "Core".into(),
+        current_height,
+        target_height: 870_000,
+    }
+}
+
+fn update_backend(app: &mut App, updates: Vec<BackendStatus>) -> Vec<ofw_ui::AppEffect> {
+    app.update_root(|root, _| {
+        let bar = (root as &mut dyn std::any::Any)
+            .downcast_mut::<StatusBar>()
+            .unwrap();
+        for update in updates {
+            bar.set_backend(update);
+        }
+    })
+}
+
+#[test]
+fn sync_progress_names_the_unit_in_the_backend_value() {
+    let mut app = App::new(Box::new(StatusBar::new(syncing(812_400))), Theme::light());
+    app.resize(Size::new(640.0, 48.0), 1.0);
+    let snap = app.a11y_snapshot();
+    let backend = snap
+        .nodes
+        .iter()
+        .find(|n| n.name == "Backend status")
+        .unwrap();
+    assert_eq!(
+        backend.value,
+        Some(A11yValue::int(
+            812_400,
+            "Core syncing. Block 812,400 of 870,000"
+        ))
+    );
+}
+
+#[test]
+fn sync_progress_speaks_the_latest_block_once_and_drops_stale_progress() {
+    use ofw_ui::{A11yEvent, Announcement, AppEffect};
+
+    let mut app = App::new(Box::new(StatusBar::new(syncing(812_398))), Theme::light());
+    app.resize(Size::new(640.0, 48.0), 1.0);
+    let _ = app.take_a11y_events();
+    let effects = update_backend(&mut app, vec![syncing(812_399), syncing(812_400)]);
+    let expected = Announcement::polite("Block 812,400 of 870,000");
+    let speech = |fx: &AppEffect| matches!(fx, AppEffect::Announce(_));
+    assert_eq!(effects.iter().filter(|e| speech(e)).count(), 1);
+    assert!(effects.contains(&AppEffect::Announce(expected.clone())));
+    assert!(app
+        .take_a11y_events()
+        .contains(&A11yEvent::Announcement(expected)));
+    assert!(!update_backend(&mut app, vec![syncing(812_400)])
+        .iter()
+        .any(speech));
+    let offline = BackendStatus::Offline {
+        name: "Core".into(),
+    };
+    let effects = update_backend(&mut app, vec![syncing(812_401), offline]);
+    assert!(!effects.iter().any(speech));
+}
