@@ -213,10 +213,14 @@ fn backend_folds_spaces_before_the_cap_and_preserves_hidden_breaks() {
 }
 
 fn shortcut_app(c: char) -> App {
+    shortcut_with_mods(c, Mods::NONE)
+}
+
+fn shortcut_with_mods(c: char, mods: Mods) -> App {
     let item = MenuEntry::Item {
         id: 4,
         title: "Select next wallet entry".into(),
-        key: Some((Key::Char(c), Mods::NONE)),
+        key: Some((Key::Char(c), mods)),
         enabled: true,
     };
     app(Menu::new("Actions", MenuSpec { items: vec![item] }))
@@ -243,4 +247,36 @@ fn plain_space_hides_its_unreachable_shortcut_name() {
         .find(|n| n.role == Role::MenuItem)
         .unwrap();
     assert_eq!(item.description, None);
+}
+
+#[test]
+fn a_modified_accent_does_not_attach_to_the_separator_in_speech() {
+    let mods = Mods {
+        ctrl: true,
+        shift: true,
+        ..Mods::NONE
+    };
+    for (c, expected) in [('\u{301}', "[U+0301]"), ('[', "[U+005B]")] {
+        let snap = shortcut_with_mods(c, mods).a11y_snapshot();
+        let item = snap
+            .nodes
+            .iter()
+            .find(|n| n.role == Role::MenuItem)
+            .unwrap();
+        assert_eq!(
+            item.description,
+            Some(format!("Shortcut Ctrl+Shift+{expected}"))
+        );
+    }
+}
+
+#[test]
+fn a_modified_accent_paints_and_measures_like_a_lozenge() {
+    let mods = Mods {
+        cmd: true,
+        ..Mods::NONE
+    };
+    let mut actual = shortcut_with_mods('\u{301}', mods);
+    let mut expected = shortcut_with_mods('◊', mods);
+    assert!(actual.render().pixels() == expected.render().pixels());
 }

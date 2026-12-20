@@ -34,8 +34,8 @@ pub(super) fn build_submenu_node(
 
 pub(super) fn build_leaf_node(raw_id: NodeId, entry: &MenuEntry, bounds: Rect) -> A11yNode {
     let mut node = leaf_node_base(raw_id, entry, bounds);
-    if let Some(hint) = entry_shortcut(entry) {
-        node.description = Some(format!("Shortcut {}", a11y_label(&hint, "")));
+    if let Some(hint) = entry_shortcut(entry, |label| a11y_label(label, "")) {
+        node.description = Some(format!("Shortcut {hint}"));
     }
     node
 }
