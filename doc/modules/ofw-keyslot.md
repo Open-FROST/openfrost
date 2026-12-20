@@ -123,7 +123,10 @@ keyrings reject this kind, and phone enrollment refuses it before any draw or pl
   Before committing, enrollment opens the parsed candidate using a fresh `Keychain::read`.
   A failed read or wrap aborts enrollment. Only a successful deposit qualifies for guarded
   rollback. If staging unwinds, the crate attempts guarded rollback, locks the interrupted
-  session and resumes the panic. Once rename starts, a panic leaves every item in place.
+  session and resumes the panic. If rollback itself panics, the crate checks ownership again.
+  If that check passes, the crate makes one more attempt to delete a pending native item and verify its absence.
+  It never repeats file or alias cleanup. A failed or panicking retry leaves recovery to the adapter.
+  The crate disables rollback before rename. Only a failed rename with an unchanged keyring on read-back permits rollback again.
 - **Unlock.** The crate lends the adapter a fresh 32-byte `Secret` buffer. The adapter checks
   the binary length before allocating or copying. It fills the buffer only for an exact match.
   It returns the actual length or an error. The crate checks the length before passing the
@@ -668,7 +671,8 @@ Later phases extend this foundation without changing format 1.
   rename preserves the item. Two roots share an adapter and floor in the pending enrollment
   test. Other tests check deletion by exact name, refusal without an adapter, failed rollback,
   recovery names for both new and retired items, and guarded rollback during unwinding.
-  A panic during rename leaves both items intact.
+  Tests interrupt rollback during root sync and native deletion. They check the new guard and preservation of the first panic.
+  A panic during rename or post-rename sync leaves both items intact.
 - Platform tests cover root syncs after `start` and rollback, failed renames and absent-alias
   deletion. They also cover `DirRoot` exclusive locking and non-file `keyring.tmp` removal
   (directories with files and Unix sockets).

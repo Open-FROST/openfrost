@@ -59,6 +59,7 @@ impl Root for FakeRoot {
         let mut w = self.0.borrow_mut();
         w.next_call("root.sync_root")
             .map_err(|_| IoError::new("sync_root", io::ErrorKind::Other))?;
+        assert!(!w.panic_sync_root, "sync_root unwound");
         if w.fail_sync_root {
             return Err(IoError::new("sync_root", io::ErrorKind::Other));
         }

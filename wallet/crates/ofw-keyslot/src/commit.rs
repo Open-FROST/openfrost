@@ -9,7 +9,15 @@ use crate::keys::StoreId;
 use crate::platform::Env;
 use crate::store::Store;
 
-/// Artifacts created during an in-progress change, deleted on any pre-rename failure.
+#[derive(Default)]
+enum Recovery {
+    #[default]
+    All,
+    NativeOnly,
+    Disarmed,
+}
+
+/// Artifacts created during an in-progress change, subject to guarded rollback.
 #[derive(Default)]
 pub(crate) struct Created {
     pub(crate) new_keychain: Option<crate::keychain::ItemId>,
@@ -17,7 +25,7 @@ pub(crate) struct Created {
     pub(crate) new_binding_alias: Option<String>,
     pub(crate) new_state_dir: Option<String>,
     pub(crate) wrote_temp: bool,
-    rollback_disarmed: bool,
+    recovery: Recovery,
 }
 
 impl Created {
@@ -35,16 +43,29 @@ impl Created {
         match result {
             Ok(result) => result.map_err(|err| err.with_pending_item(created.new_keychain)),
             Err(payload) => {
-                if !created.rollback_disarmed {
-                    let _ = catch_unwind(AssertUnwindSafe(|| {
-                        created.rollback(env, owner.as_deref(), None)
-                    }));
-                }
+                created.recover(env, owner.as_deref());
                 if let Some(store) = owner {
                     store.lock();
                 }
                 resume_unwind(payload)
             }
+        }
+    }
+
+    fn recover(&mut self, env: &mut Env<'_>, owner: Option<&Store>) {
+        if matches!(self.recovery, Recovery::All) {
+            let rollback = catch_unwind(AssertUnwindSafe(|| self.rollback(env, owner, None)));
+            // A returned error includes guard refusals. Only a panic permits another attempt.
+            if rollback.is_ok() {
+                return;
+            }
+        }
+        if matches!(self.recovery, Recovery::NativeOnly) && self.new_keychain.is_some() {
+            // Cleanup may have run arbitrary platform code since the last ownership check.
+            let _ = catch_unwind(AssertUnwindSafe(|| {
+                verify_owner(env, owner)?;
+                self.delete_native(env, None)
+            }));
         }
     }
 
@@ -60,11 +81,20 @@ impl Created {
         owner: Option<&Store>,
         cause: Option<ChangeCause>,
     ) -> Result<(), ChangeError> {
-        // Never repeat a partially completed rollback if a platform call panics.
-        self.rollback_disarmed = true;
+        // A panic must never replay file or alias cleanup. The confirmed deposit
+        // remains pending until the adapter verifies its deletion.
+        self.recovery = Recovery::NativeOnly;
         verify_owner(env, owner)?;
         self.delete_files_and_aliases(env);
-        if let Some((store, slot, salt)) = self.new_keychain.take() {
+        self.delete_native(env, cause)
+    }
+
+    fn delete_native(
+        &mut self,
+        env: &mut Env<'_>,
+        cause: Option<ChangeCause>,
+    ) -> Result<(), ChangeError> {
+        if let Some((store, slot, salt)) = self.new_keychain {
             crate::keychain_names(store, slot, salt)
                 .delete_verified(env.keystore)
                 .map_err(|issue| ChangeError::KeychainRollback {
@@ -74,6 +104,7 @@ impl Created {
                     issue,
                     cause,
                 })?;
+            self.new_keychain = None;
         }
         Ok(())
     }
@@ -162,7 +193,7 @@ pub(crate) fn commit_bytes(
         return Err(ChangeError::NotCommitted(ChangeCause::Io(err)));
     }
     // Even a panic inside rename can leave the new keyring live.
-    created.rollback_disarmed = true;
+    created.recovery = Recovery::Disarmed;
     if let Err(err) = env.root.replace_keyring() {
         if keyring_unchanged(env, previous.as_deref()) {
             created.rollback(env, owner, Some(ChangeCause::Io(err)))?;

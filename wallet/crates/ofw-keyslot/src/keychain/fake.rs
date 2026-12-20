@@ -20,6 +20,7 @@ pub(crate) struct Items {
     pub(crate) fail_delete: bool,
     pub(crate) panic_deposit: bool,
     pub(crate) panic_read: bool,
+    pub(crate) panic_delete_once: bool,
 }
 
 impl Items {
@@ -83,6 +84,10 @@ impl Keychain for Items {
     fn delete(&mut self, names: &KeychainNames) -> Result<(), KeyError> {
         self.record_names(names);
         self.deleted.push(names.clone());
+        assert!(
+            !std::mem::take(&mut self.panic_delete_once),
+            "delete unwound"
+        );
         if self.fail_delete {
             return Err(KeyError::Unavailable);
         }
