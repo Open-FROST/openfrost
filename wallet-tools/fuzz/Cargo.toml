@@ -205,3 +205,10 @@ path = "fuzz_targets/nostr_message.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "nostr_relay"
+path = "fuzz_targets/nostr_relay.rs"
+test = false
+doc = false
+bench = false

@@ -65,6 +65,7 @@ pub mod inner;
 pub mod message;
 pub mod nip44;
 pub mod profile;
+pub mod relay;
 pub mod wire;
 
 #[cfg(test)]
@@ -84,3 +85,6 @@ mod wire_tests;
 
 #[cfg(test)]
 mod wipe_tests;
+
+#[cfg(test)]
+mod relay_tests;
