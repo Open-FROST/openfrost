@@ -4,6 +4,8 @@
 #import "camera_limits.h"
 #include <stdbool.h>
 
+static const OSType CaptureFormat = kCVPixelFormatType_420YpCbCr8BiPlanarFullRange;
+
 typedef void (*Deliver)(const void *, const uint8_t *, size_t, size_t, size_t, size_t);
 
 @interface OFWFrameTarget : NSObject {
@@ -22,7 +24,7 @@ static void copyLuma(OFWFrameTarget *target, CVImageBufferRef image) {
     const CVPixelBufferLockFlags flags = kCVPixelBufferLock_ReadOnly;
     if (!image || CFGetTypeID(image) != CVPixelBufferGetTypeID() ||
         !CVPixelBufferIsPlanar(image) ||
-        CVPixelBufferGetPixelFormatType(image) != kCVPixelFormatType_420YpCbCr8BiPlanarFullRange ||
+        CVPixelBufferGetPixelFormatType(image) != CaptureFormat ||
         CVPixelBufferGetPlaneCount(image) != planes) {
         return;
     }
@@ -88,17 +90,26 @@ static Class delegateClass(void) {
     return registered;
 }
 
-static bool chooseSize(AVCaptureSession *session) {
+static bool connectOutput(AVCaptureSession *session, AVCaptureVideoDataOutput *output) {
     NSMutableArray *sizes = [NSMutableArray arrayWithObject:AVCaptureSessionPreset1280x720];
     if (@available(macOS 10.15, *)) {
         [sizes addObject:AVCaptureSessionPreset1920x1080];
     }
     [sizes addObject:AVCaptureSessionPreset640x480];
     for (NSString *preset in sizes) {
-        if ([session canSetSessionPreset:preset]) {
-            session.sessionPreset = preset;
+        if (![session canSetSessionPreset:preset]) {
+            continue;
+        }
+        session.sessionPreset = preset;
+        if (![session canAddOutput:output]) {
+            continue;
+        }
+        // The connected device format determines the available pixel formats.
+        [session addOutput:output];
+        if ([output.availableVideoCVPixelFormatTypes containsObject:@(CaptureFormat)]) {
             return true;
         }
+        [session removeOutput:output];
     }
     return false;
 }
@@ -137,15 +148,10 @@ static bool chooseSize(AVCaptureSession *session) {
     }
     [_session addInput:input];
     _output = [AVCaptureVideoDataOutput new];
-    if (!_output || !chooseSize(_session) || ![_session canAddOutput:_output]) {
+    if (!_output || !connectOutput(_session, _output)) {
         return NO;
     }
-    [_session addOutput:_output];
-    NSNumber *format = @(kCVPixelFormatType_420YpCbCr8BiPlanarFullRange);
-    if (![_output.availableVideoCVPixelFormatTypes containsObject:format]) {
-        return NO;
-    }
-    _output.videoSettings = @{(__bridge NSString *)kCVPixelBufferPixelFormatTypeKey: format};
+    _output.videoSettings = @{(__bridge NSString *)kCVPixelBufferPixelFormatTypeKey: @(CaptureFormat)};
     _output.alwaysDiscardsLateVideoFrames = YES;
     return YES;
 }

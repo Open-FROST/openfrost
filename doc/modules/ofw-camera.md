@@ -67,12 +67,13 @@ the UR type, payload and exchange. Duplicate suppression alone cannot validate a
 
 ## Frame lifetime and limits
 
-The session selects a supported preset in order of preference, 1280 × 720, 1920 × 1080 or
-640 × 480. It asks for full-range bi-planar 4:2:0 (`420f`) and discards late frames. The
-delegate checks the CoreVideo type, planar layout, format, plane count and luma dimensions.
-Only plane zero's checked height times stride bounds the address range, even when the planes
-are separate allocations. It holds a read lock on the
-pixel buffer during delivery and releases it on every exit.
+The session tries 1280 × 720, 1920 × 1080 and 640 × 480 in that order. For each supported
+preset it checks whether the connected output offers full-range bi-planar 4:2:0 (`420f`).
+It uses the first match and discards late frames. The delegate checks the CoreVideo type,
+planar layout, format, plane count and luma dimensions. Only plane zero's checked height
+times stride bounds the address range, even when the planes are separate allocations.
+The delegate holds a read lock on the pixel buffer during delivery and releases it on
+every exit.
 
 | Input | Limit |
 | --- | --- |

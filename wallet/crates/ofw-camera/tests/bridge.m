@@ -85,8 +85,62 @@ static bool testListing(void) {
     return ok && count == 62;
 }
 
+// Simulate both ends of a connection. The format list depends on the preset.
+@interface TestConnection : NSObject
+@property(copy) NSString *sessionPreset;
+@property(copy) NSString *fullRangePreset;
+@property BOOL connected;
+@property NSUInteger queries;
+@end
+
+@implementation TestConnection
+- (BOOL)canSetSessionPreset:(NSString *)preset {
+    return [preset isEqual:AVCaptureSessionPreset1280x720] ||
+           [preset isEqual:AVCaptureSessionPreset640x480];
+}
+- (BOOL)canAddOutput:(id)output {
+    return output == self && !self.connected;
+}
+- (void)addOutput:(id)output {
+    self.connected = output == self;
+}
+- (void)removeOutput:(id)output {
+    if (output == self) {
+        self.connected = NO;
+    }
+}
+- (NSArray *)availableVideoCVPixelFormatTypes {
+    ++_queries;
+    if (self.connected && [self.sessionPreset isEqual:self.fullRangePreset]) {
+        return @[@(kCVPixelFormatType_420YpCbCr8BiPlanarFullRange)];
+    }
+    return @[@(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)];
+}
+@end
+
+static bool testPresets(void) {
+    enum { BothSizes = 2 };
+    TestConnection *fallback = [TestConnection new];
+    fallback.fullRangePreset = AVCaptureSessionPreset640x480;
+    bool ok = connectOutput((id)fallback, (id)fallback);
+    printf("Tried %zu connected presets, expected %d\n", (size_t)fallback.queries, BothSizes);
+    if (!ok || !fallback.connected || fallback.queries != BothSizes ||
+        ![fallback.sessionPreset isEqual:fallback.fullRangePreset]) {
+        return false;
+    }
+    TestConnection *preferred = [TestConnection new];
+    preferred.fullRangePreset = AVCaptureSessionPreset1280x720;
+    if (!connectOutput((id)preferred, (id)preferred) || preferred.queries != 1 ||
+        ![preferred.sessionPreset isEqual:preferred.fullRangePreset]) {
+        return false;
+    }
+    TestConnection *unsupported = [TestConnection new];
+    return !connectOutput((id)unsupported, (id)unsupported) &&
+           !unsupported.connected && unsupported.queries == BothSizes;
+}
+
 int main(void) {
     @autoreleasepool {
-        return testPlanes() && testListing() ? EXIT_SUCCESS : EXIT_FAILURE;
+        return testPlanes() && testListing() && testPresets() ? EXIT_SUCCESS : EXIT_FAILURE;
     }
 }
