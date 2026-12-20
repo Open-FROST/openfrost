@@ -66,7 +66,7 @@ fn text(value: &str) -> Option<&str> {
 ///
 /// Devices can disappear during enumeration. An incomplete entry is skipped.
 /// Missing or malformed optional descriptions appear as `None`. Directory read errors
-/// fail the scan so callers cannot mistake a partial list for a complete snapshot.
+/// and registry lookup failures end the scan. An absent parent ends only its own walk.
 pub fn list_ports() -> Result<Vec<PortInfo>, Error> {
     #[cfg(target_os = "linux")]
     let mut ports = linux::list(std::path::Path::new("/sys"))?;
