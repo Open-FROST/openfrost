@@ -48,7 +48,12 @@ Treat outstanding work as unsettled on disconnect.
 
 The worker polls every 25 ms when quiet and after each standalone ping or pong.
 A partial TLS record or WebSocket message has at most two seconds to finish.
-An earlier session deadline shortens that read. A partial read timeout ends the connection.
+The earliest session deadline bounds each read and write, including automatic CLOSE messages.
+The driver samples the transport clock first. A slow caller clock can only shorten the budget.
+A timeout during a partial TLS record or WebSocket frame ends the connection.
+The driver tracks TLS record lengths to distinguish incomplete records from quiet waits.
+A complete message or control frame leaves the connection usable at the deadline.
+The worker retires expired requests before it delivers replies.
 Call `request_stop` to signal shutdown. `stop` and drop also join the thread.
 The worker tries a normal close on a usable socket. It abandons an interrupted frame.
 A TCP connect or system trust check already in progress can delay the join.

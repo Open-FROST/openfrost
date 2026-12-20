@@ -19,6 +19,21 @@ pub const MAX_PENDING: usize = 64;
 const IDLE_POLL: Duration = Duration::from_millis(25);
 const FRAME_LIMIT: Duration = Duration::from_secs(2);
 
+// Sample the transport clock first. A slow callback or a scheduling delay
+// can shorten the budget but must never move the deadline into the future.
+fn deadline(
+    clock: &dyn Fn() -> Duration,
+    session: &Session,
+    command: Option<Duration>,
+    cap: Instant,
+) -> Instant {
+    let due = session.next_deadline().into_iter().chain(command).min();
+    let Some(due) = due else { return cap };
+    let anchor = Instant::now();
+    let left = due.saturating_sub(clock()).min(FRAME_LIMIT);
+    cap.min(anchor + left)
+}
+
 struct Pump<'a> {
     connection: Connection,
     session: Session,
@@ -70,7 +85,13 @@ impl Pump<'_> {
                 return Err(error);
             }
         }
-        let _ = self.connection.close(Instant::now() + CLOSE_LIMIT);
+        let end = deadline(
+            self.clock,
+            &self.session,
+            None,
+            Instant::now() + CLOSE_LIMIT,
+        );
+        let _ = self.connection.close(end);
         Ok(())
     }
 
@@ -85,27 +106,24 @@ impl Pump<'_> {
                 .session
                 .send_prepared(cmd.request, cmd.due, MAX_PENDING)
                 .map_err(Error::Protocol)?;
-            let now = (self.clock)();
-            if now >= cmd.due {
-                return Err(Error::TimedOut);
-            }
-            let until = Instant::now() + FRAME_LIMIT.min(cmd.due - now);
+            let until = deadline(
+                self.clock,
+                &self.session,
+                Some(cmd.due),
+                Instant::now() + FRAME_LIMIT,
+            );
             self.connection.send(&frame, until)?;
         }
         self.incoming()
     }
 
     fn incoming(&mut self) -> Result<(), Error> {
-        let now = (self.clock)();
-        let budget = self
-            .session
-            .next_deadline()
-            .map_or(FRAME_LIMIT, |due| due.saturating_sub(now).min(FRAME_LIMIT));
-        if budget.is_zero() {
+        let start = Instant::now();
+        let end = deadline(self.clock, &self.session, None, start + FRAME_LIMIT);
+        if end <= Instant::now() {
             return self.expire();
         }
-        let start = Instant::now();
-        let frame = self.connection.poll(start + budget, start + IDLE_POLL)?;
+        let frame = self.connection.poll(end, start + IDLE_POLL)?;
         self.expire()?;
         let Some(frame) = frame else {
             return Ok(());
@@ -123,10 +141,19 @@ impl Pump<'_> {
                 break;
             }
             if let Timeout::Subscription(_, close) = &timeout {
-                self.connection.send(close, Instant::now() + FRAME_LIMIT)?;
+                let end = deadline(
+                    self.clock,
+                    &self.session,
+                    None,
+                    Instant::now() + FRAME_LIMIT,
+                );
+                self.connection.send(close, end)?;
             }
             self.control.emit(Update::Expired(timeout))?;
         }
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod tests;

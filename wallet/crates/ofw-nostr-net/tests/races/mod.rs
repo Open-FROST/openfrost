@@ -124,3 +124,65 @@ fn an_explicit_close_can_send_both_close_frames() {
     conn.close(Instant::now() + WAIT).unwrap();
     task.join().unwrap();
 }
+
+#[test]
+fn an_on_time_count_is_ignored_if_the_session_expires_before_delivery() {
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    };
+    let expired = Arc::new(AtomicBool::new(false));
+    let clock = expired.clone();
+    let (ep, task) = serve(move |tls| {
+        upgrade(tls);
+        assert!(request(tls, 1).starts_with(br#"["COUNT","soon","#));
+        expired.store(true, Ordering::Release);
+        text(tls, r#"["COUNT","soon",{"count":9}]"#);
+        text(tls, r#"["NOTICE","still here"]"#);
+        assert_eq!(request(tls, 8), 1000u16.to_be_bytes());
+    });
+    let mut worker =
+        Worker::start(ep, move || WAIT * u32::from(clock.load(Ordering::Acquire))).unwrap();
+    let tx = link(&mut worker);
+    let c = ChannelSecret::from_bytes(&[1; 16]).channel(Scope::Protocol);
+    tx.send(Client::Count("soon", Filter::new(&c)), WAIT)
+        .unwrap();
+    assert!(matches!(
+        next(&mut worker),
+        Update::Expired(Timeout::Count(_))
+    ));
+    assert!(matches!(next(&mut worker), Update::Reply(Relay::Notice(_))));
+    worker.stop().unwrap();
+    task.join().unwrap();
+}
+
+#[test]
+fn a_delayed_clock_sample_cannot_extend_a_queued_send() {
+    let (release, ready) = std::sync::mpsc::sync_channel(1);
+    let (ep, task) = serve(|tls| {
+        upgrade(tls);
+        assert!(tls.read_some(&mut [0]).is_err());
+    });
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let calls = AtomicUsize::new(0);
+    let mut worker = Worker::start(ep, move || {
+        match calls.fetch_add(1, Ordering::Relaxed) {
+            0 => ready.recv_timeout(WAIT).unwrap(),
+            1 => std::thread::sleep(Duration::from_millis(80)),
+            _ => return WAIT,
+        }
+        Duration::ZERO
+    })
+    .unwrap();
+    let tx = link(&mut worker);
+    let c = ChannelSecret::from_bytes(&[1; 16]).channel(Scope::Protocol);
+    let due = Duration::from_millis(20);
+    tx.send(Client::Count("soon", Filter::new(&c)), due)
+        .unwrap();
+    release.send(()).unwrap();
+    assert_eq!(
+        worker.recv_timeout(WAIT).err(),
+        Some(ofw_nostr_net::Error::TimedOut)
+    );
+    task.join().unwrap();
+}

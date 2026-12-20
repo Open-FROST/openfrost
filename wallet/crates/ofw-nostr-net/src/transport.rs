@@ -25,10 +25,13 @@ pub(crate) fn remaining(deadline: Instant) -> io::Result<Duration> {
         .ok_or_else(|| io::ErrorKind::WouldBlock.into())
 }
 
+mod progress;
+use progress::ReadProgress;
+
 pub(crate) struct Tcp {
     socket: TcpStream,
     deadline: Cell<Instant>,
-    idle: Cell<Option<Instant>>,
+    progress: ReadProgress,
     stop: Option<Stop>,
     closing: Cell<bool>,
 }
@@ -44,7 +47,7 @@ impl Tcp {
         Ok(Self {
             socket,
             deadline: Cell::new(deadline),
-            idle: Cell::new(None),
+            progress: ReadProgress::default(),
             stop,
             closing: Cell::new(false),
         })
@@ -54,9 +57,9 @@ impl Tcp {
     // Retry here, before a short wait can reach the framing layers.
     fn attempt<T>(
         &self,
+        idle: Option<Instant>,
         mut op: impl FnMut(&TcpStream, Duration) -> io::Result<T>,
     ) -> io::Result<T> {
-        let idle = self.idle.get();
         let end = idle.unwrap_or(self.deadline.get());
         loop {
             let mut wait = remaining(end)?;
@@ -83,30 +86,28 @@ impl Tcp {
 
 impl Read for Tcp {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let n = self.attempt(|mut socket, wait| {
+        let n = self.attempt(self.progress.idle_deadline(), |mut socket, wait| {
             socket.set_read_timeout(Some(wait))?;
             socket.read(buf)
         })?;
-        // An incomplete record must finish within the original deadline.
-        self.idle.set(None);
+        self.progress.ciphertext(&buf[..n]);
         Ok(n)
     }
 }
 
 impl Write for Tcp {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.attempt(|mut socket, wait| {
+        self.attempt(None, |mut socket, wait| {
             socket.set_write_timeout(Some(wait))?;
             socket.write(&buf[..buf.len().min(WRITE_CHUNK)])
         })
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        self.attempt(|mut socket, wait| {
+        self.attempt(None, |mut socket, wait| {
             socket.set_write_timeout(Some(wait))?;
             socket.flush()
-        })?;
-        remaining(self.deadline.get()).map(|_| ())
+        })
     }
 }
 
@@ -118,11 +119,11 @@ impl Wire {
     }
 
     pub(crate) fn poll_until(&self, idle: Instant) {
-        self.0.get_ref().idle.set(Some(idle));
+        self.0.get_ref().progress.idle.set(Some(idle));
     }
 
-    pub(crate) fn was_idle(&self) -> bool {
-        self.0.get_ref().idle.take().is_some()
+    pub(crate) fn finish_poll(&self) -> io::Result<()> {
+        self.0.get_ref().progress.finish_poll()
     }
 
     pub(crate) fn closing(&self) {
@@ -135,7 +136,6 @@ impl Drop for Wire {
         // TLS can write on drop. Only an explicit close grants a shutdown budget.
         // In particular, an expired queued send never enters Connection::send.
         let tcp = self.0.get_ref();
-        tcp.idle.set(None);
         if !tcp.closing.get() {
             tcp.deadline.set(Instant::now());
         }
@@ -147,7 +147,7 @@ impl Read for Wire {
         remaining(self.0.get_ref().deadline.get())?;
         let n = self.0.read(buf)?;
         // TLS may have buffered these bytes during an earlier read.
-        self.0.get_ref().idle.set(None);
+        self.0.get_ref().progress.plaintext();
         Ok(n)
     }
 }
@@ -162,3 +162,6 @@ impl Write for Wire {
         self.0.flush()
     }
 }
+
+#[cfg(test)]
+mod tests;

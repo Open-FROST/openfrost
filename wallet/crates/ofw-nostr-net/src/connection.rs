@@ -59,11 +59,9 @@ impl Connection {
         socket.get_ref().until(deadline);
         socket.get_ref().poll_until(idle.min(deadline));
         let message = socket.read_step()?;
-        // Silence at a session deadline lets the caller expire its request.
-        // A partial TLS record or message must never get a new budget.
-        if !socket.get_ref().was_idle() {
-            remaining(deadline)?;
-        }
+        // A complete message or control frame leaves the socket aligned.
+        // Session expiry runs before delivery, even if the last read finished late.
+        socket.get_ref().finish_poll()?;
         self.socket = Some(socket);
         message.map(|msg| self.text(msg, deadline)).transpose()
     }
