@@ -503,6 +503,7 @@ name = "ofw-psbt"
 version = "0.1.0"
 dependencies = [
  "bitcoin",
+ "ofw-codec",
  "ofw-select",
  "ofw-wallet",
 ]

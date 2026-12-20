@@ -1,0 +1,85 @@
+use super::*;
+use crate::{Error, Import, Warning};
+use bitcoin::bip32::ChildNumber;
+use bitcoin::psbt::{Output, Psbt};
+
+fn parse(p: &Psbt, index: Option<u32>) -> crate::Result<crate::Reviewed> {
+    Import {
+        wallet: &wallet(),
+        coins: &coins(),
+        lock_time: lock(),
+        change_index: index,
+    }
+    .parse(&p.serialize())
+}
+
+#[test]
+fn only_verified_internal_change_can_leave_the_recipient_list() {
+    let mut p = proposal();
+    p.outputs.swap(0, 1);
+    p.unsigned_tx.output.swap(0, 1);
+    assert_eq!(
+        parse(&p, None)
+            .unwrap()
+            .review()
+            .change
+            .as_ref()
+            .unwrap()
+            .index,
+        12
+    );
+    assert_eq!(parse(&p, Some(10)).err(), Some(Error::Change));
+    p.outputs[0] = Output::default();
+    assert_eq!(parse(&p, Some(12)).err(), Some(Error::Change));
+    assert_eq!(parse(&p, None).unwrap().review().recipients.len(), 2);
+}
+
+#[test]
+fn wrong_change_script_key_or_origin_and_duplicate_change_fail() {
+    let mut p = proposal();
+    p.unsigned_tx.output[1].script_pubkey = payee();
+    assert_eq!(parse(&p, None).err(), Some(Error::Change));
+    let mut p = proposal();
+    p.outputs[1].tap_internal_key = None;
+    assert_eq!(parse(&p, None).err(), Some(Error::Change));
+    let mut p = proposal();
+    let origin = &mut p.outputs[1].tap_key_origins.values_mut().next().unwrap().1;
+    origin.1 = origin.1.child(ChildNumber::from_hardened_idx(2).unwrap());
+    assert_eq!(parse(&p, None).err(), Some(Error::Change));
+    let mut p = proposal();
+    p.outputs[0] = p.outputs[1].clone();
+    p.unsigned_tx.output[0].script_pubkey = p.unsigned_tx.output[1].script_pubkey.clone();
+    assert_eq!(parse(&p, None).err(), Some(Error::Change));
+}
+
+#[test]
+fn a_verified_receive_path_stays_visible_as_payment() {
+    let mut p = proposal();
+    let input = &p.inputs[0];
+    p.outputs[0].tap_key_origins = input.tap_key_origins.clone();
+    p.outputs[0].tap_internal_key = input.tap_internal_key;
+    p.unsigned_tx.output[0].script_pubkey =
+        input.witness_utxo.as_ref().unwrap().script_pubkey.clone();
+    assert_eq!(parse(&p, None).unwrap().review().recipients[0].vout, 0);
+}
+
+#[test]
+fn foreign_wallet_stays_reviewable_and_cannot_hide_outputs() {
+    let other = descriptor(&format!("tr([aabbccdd]{XPUB}/<1;2>/*)"));
+    let p = crate::build(&other, &selection(), &coins(), &[payee()], Some(3), lock()).unwrap();
+    let r = Import {
+        wallet: &wallet(),
+        coins: &[],
+        lock_time: lock(),
+        change_index: None,
+    }
+    .parse(&p.serialize())
+    .unwrap();
+    assert_eq!(r.review().recipients.len(), 2);
+    assert!(r.review().change.is_none());
+    assert!(r.review().owned_inputs.is_empty());
+    assert_eq!(r.review().fee, selection().fee);
+    assert!(r.review().warnings.contains(&Warning::ForeignInput(0)));
+    assert!(r.review().warnings.contains(&Warning::ForeignInput(1)));
+    assert!(r.review().warnings.contains(&Warning::EstimatedRate));
+}

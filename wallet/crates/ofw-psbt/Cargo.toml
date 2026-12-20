@@ -11,3 +11,4 @@ repository.workspace = true
 bitcoin = { version = "0.32.8", default-features = false, features = ["std"] }
 ofw-select = { path = "../ofw-select" }
 ofw-wallet = { path = "../ofw-wallet" }
+ofw-codec = { path = "../ofw-codec" }

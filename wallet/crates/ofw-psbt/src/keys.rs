@@ -164,3 +164,49 @@ fn children<'a>(parts: impl Iterator<Item = &'a str>) -> Result<Vec<ChildNumber>
         .map(|s| s.parse().map_err(|_| Error::Descriptor))
         .collect()
 }
+impl Keys {
+    pub(crate) fn fingerprint(&self) -> Fingerprint {
+        self.external.origin.0
+    }
+
+    pub(crate) fn locate(&self, source: &KeySource) -> Result<(KeychainKind, u32)> {
+        if let Some(index) = self.internal.as_ref().and_then(|b| b.index(source)) {
+            return Ok((KeychainKind::Internal, index));
+        }
+        let index = self.external.index(source).ok_or(Error::Change)?;
+        Ok((KeychainKind::External, index))
+    }
+}
+
+impl Branch {
+    fn index(&self, source: &KeySource) -> Option<u32> {
+        if source.0 != self.origin.0 {
+            return None;
+        }
+        let suffix = source.1.as_ref().strip_prefix(self.origin.1.as_ref())?;
+        match (&self.key, suffix) {
+            (Base::Fixed(_), []) => Some(0),
+            (Base::Ranged(_), [ChildNumber::Normal { index }]) => Some(*index),
+            _ => None,
+        }
+    }
+}
+
+impl Derived {
+    pub(crate) fn matches(
+        &self,
+        output: &TxOut,
+        key: Option<XOnlyPublicKey>,
+        origins: &std::collections::BTreeMap<
+            XOnlyPublicKey,
+            (Vec<bitcoin::TapLeafHash>, KeySource),
+        >,
+    ) -> bool {
+        self.output == *output
+            && key == Some(self.key)
+            && origins.len() == 1
+            && origins
+                .get(&self.key)
+                .is_some_and(|(leaves, origin)| leaves.is_empty() && origin == &self.origin)
+    }
+}

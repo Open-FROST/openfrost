@@ -13,6 +13,28 @@ pub enum Error {
     Transaction,
     /// A money total is out of range or outputs exceed inputs.
     Amount,
+    /// The binary or base64 size exceeds its cap.
+    TooLarge,
+    /// The clipboard text is not canonical padded base64.
+    Base64,
+    /// Malformed or unsupported PSBT encoding.
+    Encoding,
+    /// A global extended key belongs to another network family.
+    Network,
+    /// Missing, contradictory or invalid prevout at this input.
+    Prevout(usize),
+    /// The input names a wallet origin but lacks a matching local coin.
+    UnknownCoin(usize),
+    /// This coin must be unfrozen in the wallet first.
+    Frozen(usize),
+    /// This input is already finalized despite spending a wallet coin.
+    FinalizedInput(usize),
+    /// The input disagrees with the wallet's coin or key-path descriptor.
+    WalletInput(usize),
+    /// The owned input requires an unsupported signature hash.
+    Sighash(usize),
+    /// Change is missing, ambiguous or inconsistent with the descriptor.
+    Change,
 }
 
 impl fmt::Display for Error {

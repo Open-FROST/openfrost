@@ -1,0 +1,174 @@
+use super::*;
+use bitcoin::hashes::Hash;
+use bitcoin::{Amount, TxOut, Witness};
+use ofw_wallet::MAX_MONEY;
+
+#[test]
+fn known_outpoints_cannot_hide_behind_missing_hints_or_final_fields() {
+    let mut p = proposal();
+    p.inputs[0].tap_key_origins.clear();
+    p.inputs[0].tap_internal_key = None;
+    p.inputs[0].final_script_witness = Some(Witness::new());
+    reject(&p, Error::FinalizedInput(0));
+    p.inputs[0].final_script_witness = None;
+    p.inputs[0].final_script_sig = Some(ScriptBuf::new());
+    reject(&p, Error::FinalizedInput(0));
+    p.inputs[0].final_script_sig = None;
+    reject(&p, Error::WalletInput(0));
+}
+
+#[test]
+fn require_exact_prevout_key_origin_and_key_path_only() {
+    let cases: [fn(&mut bitcoin::psbt::Input); 8] = [
+        |i| i.witness_utxo.as_mut().unwrap().value = Amount::from_sat(1),
+        |i| i.witness_utxo.as_mut().unwrap().script_pubkey = payee(),
+        |i| i.tap_internal_key = None,
+        |i| i.tap_key_origins.clear(),
+        |i| i.tap_key_origins.values_mut().next().unwrap().1 .0 = Default::default(),
+        |i| {
+            i.tap_key_origins
+                .values_mut()
+                .next()
+                .unwrap()
+                .0
+                .push(bitcoin::TapLeafHash::all_zeros())
+        },
+        |i| i.tap_merkle_root = Some(bitcoin::TapNodeHash::all_zeros()),
+        |i| i.redeem_script = Some(payee()),
+    ];
+    for edit in cases {
+        let mut p = proposal();
+        edit(&mut p.inputs[1]);
+        reject(&p, Error::WalletInput(1));
+    }
+    let mut p = proposal();
+    p.inputs[0].sighash_type = Some(bitcoin::sighash::TapSighashType::All.into());
+    reject(&p, Error::Sighash(0));
+}
+
+#[test]
+fn do_not_spend_unknown_or_frozen_wallet_coins() {
+    let mut p = proposal();
+    p.unsigned_tx.input[0].previous_output.vout += 1;
+    reject(&p, Error::UnknownCoin(0));
+    let p = proposal();
+    let mut known = coins();
+    known[1].coin.frozen = true;
+    assert_eq!(
+        context(&wallet(), &known).parse(&p.serialize()).err(),
+        Some(Error::Frozen(1))
+    );
+    known[1] = known[0];
+    assert_eq!(
+        context(&wallet(), &known).parse(&p.serialize()).err(),
+        Some(Error::DuplicateCoin)
+    );
+}
+
+#[test]
+fn missing_prevouts_bad_txids_and_conflicting_utxos_fail() {
+    let mut p = proposal();
+    let old = p.inputs[0].witness_utxo.take().unwrap();
+    reject(&p, Error::Prevout(0));
+    let mut funding = p.unsigned_tx.clone();
+    funding.output = vec![old.clone()];
+    p.inputs[0].non_witness_utxo = Some(funding.clone());
+    reject(&p, Error::Prevout(0));
+    let outpoint = bitcoin::OutPoint::new(funding.compute_txid(), 0);
+    p.unsigned_tx.input[0].previous_output = outpoint;
+    let mut known = coins();
+    known[0].coin.outpoint = OutPoint {
+        txid: outpoint.txid.to_byte_array(),
+        vout: 0,
+    };
+    let d = wallet();
+    let reader = context(&d, &known);
+    assert!(reader.parse(&p.serialize()).is_ok());
+    p.inputs[0].witness_utxo = Some(old);
+    assert!(reader.parse(&p.serialize()).is_ok());
+    p.inputs[0].witness_utxo.as_mut().unwrap().value = Amount::ZERO;
+    assert_eq!(reader.parse(&p.serialize()).err(), Some(Error::Prevout(0)));
+    p.unsigned_tx.input[0].previous_output.vout = 1;
+    reject(&p, Error::Prevout(0));
+}
+
+#[test]
+fn transaction_structure_and_output_totals_follow_wallet_rules() {
+    let mut p = proposal();
+    p.unsigned_tx.input[1] = p.unsigned_tx.input[0].clone();
+    reject(&p, Error::Transaction);
+    p.unsigned_tx.input[1].previous_output = bitcoin::OutPoint::null();
+    reject(&p, Error::Transaction);
+    let mut p = proposal();
+    p.unsigned_tx.output[0].value = Amount::from_sat(MAX_MONEY);
+    reject(&p, Error::Transaction);
+    p.unsigned_tx.output[0].value = Amount::from_sat(u64::MAX);
+    reject(&p, Error::Transaction);
+    p.unsigned_tx.output.clear();
+    p.outputs.clear();
+    reject(&p, Error::Transaction);
+    let mut p = proposal();
+    p.unsigned_tx.input.clear();
+    p.inputs.clear();
+    reject(&p, Error::Transaction);
+}
+
+#[test]
+fn forbidden_64_byte_base_and_negative_fee_fail() {
+    let mut p = proposal();
+    p.inputs.pop();
+    p.unsigned_tx.input.pop();
+    p.outputs.pop();
+    p.unsigned_tx.output.pop();
+    p.unsigned_tx.output[0].script_pubkey = ScriptBuf::from_bytes(vec![1; 4]);
+    assert_eq!(p.unsigned_tx.base_size(), 64);
+    reject(&p, Error::Transaction);
+    let mut p = proposal();
+    p.unsigned_tx.output[0].value = Amount::from_sat(20001);
+    reject(&p, Error::Amount);
+}
+
+#[test]
+fn cumulative_foreign_amounts_cannot_exceed_the_supply_or_wrap() {
+    for value in [MAX_MONEY, u64::MAX] {
+        let mut p = proposal();
+        p.unsigned_tx.input[0].previous_output.vout += 1;
+        p.inputs[0] = bitcoin::psbt::Input {
+            witness_utxo: Some(TxOut {
+                value: Amount::from_sat(value),
+                script_pubkey: payee(),
+            }),
+            ..Default::default()
+        };
+        reject(&p, Error::Amount);
+    }
+}
+#[test]
+fn a_default_taproot_signature_cannot_carry_an_explicit_zero_byte() {
+    let mut p = proposal();
+    let key = raw::Key {
+        type_value: 0x13,
+        key: vec![],
+    };
+    p.inputs[0].unknown.insert(key, vec![0; 65]);
+    reject(&p, Error::Encoding);
+}
+
+#[test]
+fn tagged_change_requires_an_unhardened_bounded_child() {
+    let mut p = proposal();
+    let origin = &mut p.outputs[1].tap_key_origins.values_mut().next().unwrap().1;
+    origin.1 = "m/86'/0'/0'/9/7/65536".parse().unwrap();
+    reject(&p, Error::Change);
+}
+
+#[test]
+fn high_fee_is_visible_and_extreme_rates_fit() {
+    let mut p = proposal();
+    let mut known = coins();
+    known[0].coin.value = MAX_MONEY - known[1].coin.value;
+    p.inputs[0].witness_utxo.as_mut().unwrap().value = Amount::from_sat(known[0].coin.value);
+    let reviewed = context(&wallet(), &known).parse(&p.serialize()).unwrap();
+    assert!(reviewed.review().warnings.contains(&Warning::HighFee));
+    assert!(reviewed.review().fee_rate_sat_per_kvb > 0);
+}

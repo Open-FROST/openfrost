@@ -28,7 +28,12 @@ use ofw_wallet::{verify_raw_tx, KeychainKind, MAX_MONEY};
 
 mod build;
 mod error;
+mod import;
 mod keys;
+mod review;
+mod wire;
+pub use review::{Change, Import, Payment, Review, Reviewed, Warning};
+pub use wire::{MAX_BASE64_BYTES, MAX_PSBT_BYTES};
 
 pub use build::build;
 pub use error::Error;
@@ -72,12 +77,14 @@ fn add(total: u64, amount: u64) -> Result<u64> {
 }
 
 fn fee(tx: &Transaction, total: u64) -> Result<u64> {
+    total.checked_sub(output_total(tx)?).ok_or(Error::Amount)
+}
+
+fn output_total(tx: &Transaction) -> Result<u64> {
     verify_raw_tx(&serialize(tx), None).map_err(|_| Error::Transaction)?;
-    let spent = tx
-        .output
+    tx.output
         .iter()
-        .try_fold(0, |sum, o| add(sum, o.value.to_sat()))?;
-    total.checked_sub(spent).ok_or(Error::Amount)
+        .try_fold(0, |sum, o| add(sum, o.value.to_sat()))
 }
 
 const SIGNATURE_BYTES: usize = 64;

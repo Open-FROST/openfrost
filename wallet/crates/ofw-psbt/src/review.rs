@@ -1,0 +1,100 @@
+use crate::WalletCoin;
+use bitcoin::absolute::LockTime;
+use bitcoin::{Psbt, Sequence, TxOut};
+use ofw_wallet::WalletDescriptor;
+
+/// Trusted wallet state and expectations for a single review.
+pub struct Import<'a> {
+    /// The network-bound descriptor whose keys the signer controls.
+    pub wallet: &'a WalletDescriptor,
+    /// All known unspent wallet outputs including frozen outputs.
+    pub coins: &'a [WalletCoin],
+    /// Warn on any other lock time.
+    pub lock_time: LockTime,
+    /// Require change at this child, or use verified PSBT origins when absent.
+    pub change_index: Option<u32>,
+}
+
+/// The immutable packet and the review for its wallet inputs.
+pub struct Reviewed {
+    pub(crate) psbt: Psbt,
+    pub(crate) review: Review,
+    pub(crate) prevouts: Vec<TxOut>,
+}
+
+impl Reviewed {
+    /// Original decoded PSBT, including extension maps.
+    pub fn psbt(&self) -> &Psbt {
+        &self.psbt
+    }
+
+    /// Display this summary before signing.
+    pub fn review(&self) -> &Review {
+        &self.review
+    }
+
+    /// Resolved previous outputs in transaction order. Foreign values are untrusted.
+    pub fn prevouts(&self) -> &[TxOut] {
+        &self.prevouts
+    }
+}
+
+/// One output to display, with its original transaction position.
+pub struct Payment {
+    /// Zero-based transaction output index.
+    pub vout: usize,
+    /// Exact script and amount, even when the script has no address.
+    pub output: TxOut,
+}
+
+/// An output whose script and origin match the internal branch.
+pub struct Change {
+    /// Transaction output.
+    pub payment: Payment,
+    /// Verified descriptor child on the change branch.
+    pub index: u32,
+}
+
+/// Amounts in satoshis and sizes in virtual bytes.
+#[derive(Default)]
+pub struct Review {
+    /// Every output except verified internal change, in transaction order.
+    pub recipients: Vec<Payment>,
+    /// At most one verified change output.
+    pub change: Option<Change>,
+    /// Total inputs less outputs. Foreign amounts come from the packet.
+    pub fee: u64,
+    /// Expected signed size. See [`Warning::EstimatedRate`].
+    pub vbytes: u64,
+    /// Satoshis per 1,000 virtual bytes rounded down.
+    pub fee_rate_sat_per_kvb: u64,
+    /// Input positions in the required signature order.
+    pub owned_inputs: Vec<usize>,
+    /// All deviations to show during review.
+    pub warnings: Vec<Warning>,
+}
+
+/// Conditions the caller must surface in the send review.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Warning {
+    /// A foreign input at this position contributes an unverified amount.
+    ForeignInput(usize),
+    /// An unfinished foreign input uses a key-path placeholder for size.
+    EstimatedRate,
+    /// Number of global extended keys, proprietary fields and unknown fields.
+    ExtraGlobals(usize),
+    /// Proprietary or unknown fields on this input.
+    InputExtensions(usize),
+    /// Proprietary or unknown fields on this output.
+    OutputExtensions(usize),
+    /// Unexpected transaction version.
+    Version(i32),
+    /// The actual lock time differs from the wallet's expected value.
+    LockTime(LockTime),
+    /// The sequence at this position differs from the builder's sequence.
+    Sequence(usize, Sequence),
+    /// Fee exceeds the selector's warning threshold.
+    HighFee,
+    /// This input already carries a key-path signature.
+    ExistingSignature(usize),
+}
