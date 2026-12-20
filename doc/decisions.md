@@ -583,3 +583,39 @@ studio repository, because the phone-signer machine shares that design.
 
 A moved folder's staging item survives an erase of the moved folder. The item opens the store
 only from its old path.
+
+## 50. Focus moves by one ordered rule set
+
+`App` in `ofw-ui` owns keyboard focus and resolves every focus change through one ordered rule set
+once per publish. Focus runs after layout, popup settlement, snapshot build, secure sealing, modal
+isolation, fallback headings and focus-order collection. `doc/design/focus-and-reveal.md` records
+the full model, the reveal dialog for truncated labels and the build steps.
+
+The chrome review of PR #56 found seven focus defects across four separate code paths. Closing an
+overlay without an opener queued `Some(None)` as a primary request. That clear suppressed a new
+dialog's initial focus and defocused open modals. A covered dialog burned `needs_initial_focus`
+while hidden and forced a scroll reset on the active dialog above the cover. Pre-layout popup
+settlement missed a `MenuLayer` revealed during layout. A single held opener slot resurrected an
+earlier named return stop across an A, B, A opener switch. Withdrawing a fallback heading offer or
+losing a dialog's last focus stop left the open dialog unfocused. Fixing each defect separately did
+not converge because no single priority order governed overlays.
+
+The ordered rule set assigns each focus intent a distinct kind. A window lock clears focus and
+preserves pending modal initial focus. Explicit requests from `App::set_focus`, `Tab`,
+`A11yAction::Focus` and `EventCx::request_focus` apply before overlay rules. Closing overlays above
+the surviving active modal restore valid opener targets top to bottom, while covered closes drop
+their return targets. Only the single active modal resolves `needs_initial_focus` and triggers
+initial scroll. An explicit `None` return target from `MenuLayer::open_at_with_focus` clears focus
+only when no modal needs initial focus. An active modal recovers focus onto its entry stop when its
+focused stop or heading offer leaves the order without an explicit clear. Plain reconcile clears
+vanished focus outside modals.
+
+`MenuLayer` keeps a FIFO transition log of opens and closes and settles that log before layout,
+after layout and before close drains. `MenuLayer` and `DialogSheet` both resolve initial focus in
+the post-build focus step. Every truncated accessible name pairs with a modal `LabelDetailsDialog`
+reached by keyboard, pointer and custom actions under the same focus rules.
+
+This decision replaces the untyped `Option<Option<NodeId>>` pair in `apply_focus_pair` and
+unconditional `DialogSheet::resolve_initial_focus` across covered dialogs. The new model also
+replaces `MenuLayer::layout` initial focus, the single-slot `Held` field in `LayerState`, and
+silent focus loss inside open modals during `FocusManager::reconcile`.
