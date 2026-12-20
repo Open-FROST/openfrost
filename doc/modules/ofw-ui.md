@@ -689,7 +689,8 @@ chrome widgets.
   compares heights on the final publish and sends the latest change once to each channel.
   A covered status bar updates its baseline silently. Dismissing a modal never replays its
   progress. A publish without an effect drain keeps the latest visible change until the
-  next drain. Covering the bar or leaving sync drops pending progress.
+  next drain. A focus change through `App::set_focus` also drains pending speech.
+  Covering the bar or leaving sync drops pending progress.
   A slot names one signer. Only its first entry shows. Its presence group keeps its node when
   other slots move or disappear.
   Presence groups use distinct shapes and words and names capped at 160 scalars. Backend
