@@ -1,13 +1,13 @@
 mod common;
+#[path = "common/pending.rs"]
+mod pending;
 
 use common::{coin, pay, rate};
 use ofw_select::bump::{cpfp, BumpError, Parent, TxFee, DEFAULT_MIN_RELAY_SAT_PER_KVB};
 use ofw_select::{Coin, Error, FeeRate, Script, MAX_MONEY};
 
 fn output(value: u64) -> Coin {
-    let mut parent = coin(0, value);
-    parent.confirmed = false;
-    parent
+    pending::coin(0, value)
 }
 
 fn parent() -> Parent {
@@ -40,8 +40,7 @@ fn exact_parent_output_leaves_one_spendable_wallet_output() {
 fn one_sat_below_child_fee_and_dust_is_too_small() {
     let mut frozen = coin(1, 2_000);
     frozen.frozen = true;
-    let mut pending = coin(2, 2_000);
-    pending.confirmed = false;
+    let pending = pending::coin(2, 2_000);
     for extra in [&[][..], &[frozen, pending, coin(3, 116)][..]] {
         let got = cpfp(parent(), output(705), extra, rate(2_000), relay());
         assert_eq!(got, Err(BumpError::OutputTooSmall { shortfall: 1 }));
@@ -84,10 +83,11 @@ fn top_up_with_confirmed_coins_and_round_each_package_member_separately() {
     };
     let mut coins = [coin(1, 2_000), coin(2, 1_000), coin(3, 3_000)];
     coins[0].frozen = true;
-    coins[2].confirmed = false;
+    coins[2] = pending::coin(3, 3_000);
     // 154 + 169 = 323 vB. Adding the weights before rounding would give only 322 vB.
     let got = cpfp(parent, output(400), &coins, rate(2_001), relay()).unwrap();
     assert_eq!(got.inputs, [output(400), coins[1]]);
+    assert_ne!(got.inputs[0].outpoint.txid, got.inputs[1].outpoint.txid);
     assert_eq!((got.weight, got.fee), (674, 547));
     assert_eq!(got.outputs[0].value, 853);
 }
@@ -144,7 +144,7 @@ fn child_rejects_duplicate_inputs_and_amounts_over_the_money_cap() {
         ),
         invalid
     );
-    let duplicate = coin(0, 5_000);
+    let duplicate = output(706);
     assert_eq!(
         cpfp(parent(), output(706), &[duplicate], rate(2_000), relay()),
         Err(BumpError::Selection(Error::Duplicate(duplicate.outpoint)))

@@ -1,4 +1,6 @@
 mod common;
+#[path = "common/pending.rs"]
+mod pending;
 
 use common::{coin, pay, rate};
 use ofw_select::bump::{cpfp, rbf, Bump, BumpError, BumpKind, Original, Parent, TxFee};
@@ -65,8 +67,7 @@ fn warn_on_the_actual_fee_and_exclude_replacement_change() {
 
 #[test]
 fn report_the_combined_rate_separately_from_the_child_fee() {
-    let mut output = coin(0, 400);
-    output.confirmed = false;
+    let output = pending::coin(0, 400);
     let parent = Parent {
         tx: TxFee {
             fee: 100,
@@ -95,8 +96,7 @@ fn child_warning_uses_the_new_fee_and_the_wallet_return() {
         vbytes: 154,
     };
     for (value, warn) in [(1_221, false), (1_220, true)] {
-        let mut output = coin(0, value);
-        output.confirmed = false;
+        let output = pending::coin(0, value);
         let got = cpfp(parent, output, &[], rate(1_000), rate(1_000)).unwrap();
         check_balance(&got);
         assert_eq!(got.fee, 111);
@@ -107,8 +107,7 @@ fn child_warning_uses_the_new_fee_and_the_wallet_return() {
 
 #[test]
 fn actual_rates_can_exceed_the_estimate_limit_without_wrapping() {
-    let mut output = coin(0, 1_000);
-    output.confirmed = false;
+    let output = pending::coin(0, 1_000);
     let parent = Parent {
         tx: TxFee {
             fee: MAX_MONEY - 1_000,
@@ -133,8 +132,7 @@ fn callers_can_distinguish_eviction_and_funding_failures() {
             weight: 444,
         },
     };
-    let mut small = coin(0, 500);
-    small.confirmed = false;
+    let small = pending::coin(0, 500);
     let parent = Parent {
         tx: payment.tx,
         vbytes: 111,

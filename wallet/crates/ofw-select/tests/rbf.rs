@@ -1,4 +1,6 @@
 mod common;
+#[path = "common/pending.rs"]
+mod pending;
 
 use common::{coin, pay, rate};
 use ofw_select::bump::{
@@ -109,7 +111,7 @@ fn adds_confirmed_economic_inputs_in_selector_order_and_beats_the_original_rate(
         coin(3, 58),
     ];
     pool[2].frozen = true;
-    pool[3].confirmed = false;
+    pool[3] = pending::coin(2, 2_000);
     let got = rbf(old, &[], &pool, rate(1_000), increment()).unwrap();
     // The original paid 1 sat/vB. 846 WU rounds to 212 vB, so 212 sat is insufficient.
     assert_eq!(got.inputs, [inputs[0], pool[1]]);
@@ -125,7 +127,7 @@ fn unavailable_inputs_never_cover_a_shortfall_and_frozen_originals_block_replace
     let recipients = [pay(1_000)];
     let mut pool = [coin(1, 2_000), coin(2, 2_000), coin(3, 58)];
     pool[0].frozen = true;
-    pool[1].confirmed = false;
+    pool[1] = pending::coin(2, 2_000);
     let old = original(&inputs, &recipients, tx(111, 444));
     assert_eq!(
         rbf(old, &[], &pool, rate(1_000), increment()),

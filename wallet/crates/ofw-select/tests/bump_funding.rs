@@ -1,4 +1,6 @@
 mod common;
+#[path = "common/pending.rs"]
+mod pending;
 
 use common::{coin, pay, rate};
 use ofw_select::bump::{cpfp, rbf, BumpError, Original, Parent, TxFee};
@@ -23,10 +25,7 @@ fn parent(fee: u64) -> Parent {
 }
 
 fn output(value: u64) -> Coin {
-    Coin {
-        confirmed: false,
-        ..coin(0, value)
-    }
+    pending::coin(0, value)
 }
 
 #[test]

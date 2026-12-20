@@ -1,4 +1,6 @@
 mod common;
+#[path = "common/pending.rs"]
+mod pending;
 
 use common::{coin, pay, rate};
 use ofw_select::bump::{cpfp, rbf, BumpError, Original, Parent, TxFee};
@@ -46,8 +48,8 @@ fn frozen_inputs_cannot_hide_an_overweight_replacement_or_change() {
 #[test]
 fn package_and_child_size_errors_precede_frozen_parent_errors() {
     let output = Coin {
-        confirmed: false,
-        ..frozen(0, 500)
+        frozen: true,
+        ..pending::coin(0, 500)
     };
     let extras: Vec<_> = (1..=2_000).map(|i| coin(i, 580_001)).collect();
     for (vbytes, error) in [
@@ -91,10 +93,7 @@ fn rich_parent(fee: u64) -> Parent {
 
 #[test]
 fn parent_fee_and_child_funds_can_reach_the_supply_cap_but_never_exceed_it() {
-    let output = Coin {
-        confirmed: false,
-        ..coin(0, 330)
-    };
+    let output = pending::coin(0, 330);
     let bump = |fee| {
         cpfp(
             rich_parent(fee),
@@ -121,9 +120,8 @@ fn child_pool_cap_includes_unused_coins_before_filtering_or_unfreezing() {
     let parent = rich_parent(ofw_select::MAX_MONEY - 1_000);
     for frozen in [false, true] {
         let output = Coin {
-            confirmed: false,
             frozen,
-            ..coin(0, 1_000)
+            ..pending::coin(0, 1_000)
         };
         let got = cpfp(parent, output, &[coin(1, 1)], rate(1_000), rate(100));
         assert_eq!(got, Err(BumpError::Selection(Error::AmountOutOfRange)));
