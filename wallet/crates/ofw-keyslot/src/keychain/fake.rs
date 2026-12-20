@@ -49,22 +49,20 @@ impl Keychain for Items {
         Ok(())
     }
 
-    fn read(&mut self, names: &KeychainNames) -> Result<Secret, KeyError> {
+    fn read(&mut self, names: &KeychainNames, out: &mut [u8]) -> Result<usize, KeyError> {
         self.reads.push(names.clone());
         if self.fail_read {
             return Err(KeyError::Unavailable);
         }
-        let mut value = match self.reply.take() {
-            Some(secret) => secret,
-            None => Secret::from_bytes(
-                self.values
-                    .get(names.account())
-                    .ok_or(KeyError::NotFound)?
-                    .as_bytes(),
-            ),
-        };
-        observe(&mut value);
-        Ok(value)
+        let reply = self.reply.take();
+        let value = reply
+            .as_ref()
+            .or_else(|| self.values.get(names.account()))
+            .ok_or(KeyError::NotFound)?;
+        if value.len() == out.len() {
+            out.copy_from_slice(value.as_bytes());
+        }
+        Ok(value.len())
     }
 
     fn delete(&mut self, names: &KeychainNames) -> Result<(), KeyError> {
@@ -103,7 +101,7 @@ impl Drop for DropChecks {
     }
 }
 
-pub(super) fn observe(secret: &mut Secret) {
+pub(crate) fn observe(secret: &mut Secret) {
     if WATCHING.get() {
         watch::watch(secret);
     }

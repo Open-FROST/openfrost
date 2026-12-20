@@ -60,7 +60,7 @@ fn keychain_reread_errors_undo_only_the_new_deposit() {
         );
         assert_eq!(items.deleted.len(), 1);
         assert_eq!(items.deleted[0], items.deposited[0].0);
-        assert_wiped(if fail_read { 1 } else { 2 });
+        assert_wiped(2);
     }
 }
 
@@ -178,4 +178,22 @@ fn keychain_uncertain_rename_preserves_the_item_but_wipes_both_buffers() {
         })
         .unwrap();
     assert_wiped(1);
+}
+
+#[test]
+fn oversized_native_item_only_uses_a_fixed_read_buffer() {
+    let _checks = watch_drops();
+    let (world, mut items, kr) = setup();
+    let name = items.deposited[0].0.account();
+    items
+        .values
+        .insert(name.into(), Secret::zeroed(KEY_LEN * 128));
+    let err = open(&world, &mut items, &kr, &Inputs::default()).unwrap_err();
+    assert_eq!(err, OpenError::FactorKey(KeyError::InvalidSecretLength));
+    let drops = watch::take();
+    assert_eq!(drops.len(), 1);
+    assert_eq!(drops[0].before().len(), KEY_LEN);
+    let after = drops[0].after();
+    assert_eq!(after.bytes.len(), KEY_LEN);
+    assert!(after.bytes.iter().all(|b| *b == 0));
 }

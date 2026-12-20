@@ -93,7 +93,7 @@ fn keychain_rejects_bad_answers_and_wipes_them() {
     items.values.clear();
     let err = open(&world, &mut items, &kr, &Inputs::default()).unwrap_err();
     assert_eq!(err, OpenError::FactorKey(KeyError::NotFound));
-    assert_wiped(0);
+    assert_wiped(1);
 }
 
 fn mixed_store() -> (FakeWorld, Items, Store, Password) {

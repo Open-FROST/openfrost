@@ -120,7 +120,15 @@ fn read_keychain(
         .keystore
         .keychain()
         .ok_or(OpenError::FactorKey(crate::KeyError::Unavailable))?;
-    let secret = adapter.read(&names).map_err(OpenError::FactorKey)?;
+    let mut secret = ofw_secret::Secret::zeroed(crate::keys::KEY_LEN);
+    #[cfg(test)]
+    crate::keychain::fake::observe(&mut secret);
+    let len = adapter
+        .read(&names, secret.as_mut_bytes())
+        .map_err(OpenError::FactorKey)?;
+    if len != secret.len() {
+        return Err(OpenError::FactorKey(crate::KeyError::InvalidSecretLength));
+    }
     crate::derive_keychain_output(secret).map_err(OpenError::FactorKey)
 }
 

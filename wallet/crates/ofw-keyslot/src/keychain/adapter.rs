@@ -5,6 +5,8 @@ use crate::{FactorEntry, KeyError, Keystore};
 use ofw_secret::Secret;
 
 /// The caller's desktop factor store. Operations use the unlock service only.
+/// The crate builds each 85-byte account and 106-byte tag from fixed-width fields.
+/// Look up those names directly. Never enumerate or copy names from the service.
 pub trait Keychain {
     /// Inserts a new item. Never replace an existing item. An error leaves no new item.
     ///
@@ -17,8 +19,11 @@ pub trait Keychain {
         secret: &Secret,
     ) -> Result<(), KeyError>;
 
-    /// Reads this item into a fresh wiping buffer, preserving the actual byte length.
-    fn read(&mut self, names: &KeychainNames) -> Result<Secret, KeyError>;
+    /// Reads one binary item into the supplied 32-byte wiping buffer.
+    ///
+    /// Check the actual length before allocating or copying. Return that length or
+    /// [`KeyError::InvalidSecretLength`] for any other size. Never truncate or pad.
+    fn read(&mut self, names: &KeychainNames, out: &mut [u8]) -> Result<usize, KeyError>;
 
     /// Deletes only this item. A missing item already satisfies the request.
     fn delete(&mut self, names: &KeychainNames) -> Result<(), KeyError>;
