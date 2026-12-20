@@ -1,0 +1,94 @@
+//! The wallet can replace an unconfirmed payment to raise its fee.
+//! The caller supplies a consistent wallet snapshot and retains the actual scripts.
+
+mod funding;
+mod replacement;
+
+pub use replacement::{rbf, Original, DEFAULT_INCREMENTAL_RELAY_SAT_PER_KVB, MAX_EVICTIONS};
+
+use crate::weight::WU_PER_BYTE;
+use crate::{money, Coin, Error, Output, MAX_STANDARD_TX_WEIGHT};
+use std::fmt;
+
+/// Each unconfirmed transaction contributes its fee and weight.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TxFee {
+    /// The transaction pays this many satoshis to miners.
+    pub fee: u64,
+    /// The signed transaction weighs this many weight units.
+    pub weight: u64,
+}
+
+impl TxFee {
+    fn validate(self) -> Result<(), BumpError> {
+        money(self.fee)?;
+        if self.weight == 0 || self.weight > MAX_STANDARD_TX_WEIGHT {
+            return Err(BumpError::InvalidWeight);
+        }
+        Ok(())
+    }
+
+    fn vbytes(self) -> u64 {
+        self.weight.div_ceil(WU_PER_BYTE)
+    }
+}
+
+/// The caller builds the new transaction from these inputs and ordered outputs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Bump {
+    /// Required inputs precede additional wallet coins.
+    pub inputs: Vec<Coin>,
+    /// The transaction keeps recipient order and places any change last.
+    pub outputs: Vec<Output>,
+    /// The new transaction pays this many satoshis in fees.
+    pub fee: u64,
+    /// The final transaction weighs this many weight units.
+    pub weight: u64,
+    /// Dropping change adds this many satoshis above the required fee.
+    pub extra_fee: u64,
+}
+
+/// The caller can distinguish invalid requests from funding and relay limits.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BumpError {
+    /// The underlying selection or arithmetic check failed.
+    Selection(Error),
+    /// A supplied transaction has zero weight or exceeds the standard weight limit.
+    InvalidWeight,
+    /// The inputs, fee, weight and implied change cannot describe this payment.
+    InvalidOriginal,
+    /// The replacement would remove too many transactions.
+    TooManyEvictions {
+        /// This count includes the original payment.
+        count: usize,
+    },
+    /// Available coins cannot fund the replacement.
+    NoCoins {
+        /// The candidate lacks this many satoshis.
+        shortfall: u64,
+    },
+}
+
+impl From<Error> for BumpError {
+    fn from(error: Error) -> Self {
+        Self::Selection(error)
+    }
+}
+
+impl fmt::Display for BumpError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Selection(error) => error.fmt(f),
+            Self::InvalidWeight => f.write_str("The transaction weight is invalid."),
+            Self::InvalidOriginal => f.write_str("The original payment details disagree."),
+            Self::TooManyEvictions { count } => {
+                write!(f, "The replacement would evict {count} transactions.")
+            }
+            Self::NoCoins { shortfall } => {
+                write!(f, "The replacement needs {shortfall} more satoshis.")
+            }
+        }
+    }
+}
+
+impl std::error::Error for BumpError {}

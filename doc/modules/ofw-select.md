@@ -128,5 +128,39 @@ The sum of the outputs plus the actual fee equals the sum of the inputs.
 - `flags.high_fee` signals an actual fee strictly above `HIGH_FEE_PERCENT` (10%) of the
   amount sent to recipients. The comparison excludes change.
 
+## Fee bumps
+
+The `bump` module works from a wallet snapshot. The wallet supplies the real scripts,
+checks ownership and identifies the transactions a replacement would evict. The caller
+checks the current node policy before broadcast.
+
+### Replacement
+
+`bump::rbf` accepts an `Original`, the evicted descendants, additional coins, a target
+rate and an incremental relay rate. Supply each descendant once. Include all original
+inputs and the fee and weight of the full signed transaction. List the original recipients
+in order and omit the wallet's change. The selector infers any P2TR change from the
+balance and checks the original weight.
+
+A frozen original input blocks replacement. The selector spends change first. It keeps
+change when the new output can pay its fee and still reach 330 sat. Otherwise it
+recalculates the fee without change. If the inputs still fall short, it adds eligible
+confirmed coins in largest-first order. Required inputs and additional coins must have
+distinct outpoints. The wallet reuses each recipient script at its original index.
+
+The selector takes the highest of three fee requirements for the actual replacement size.
+
+- The fee must reach the target rate.
+- The fee must cover the sum of evicted fees plus the incremental relay charge.
+- The fee rate must strictly exceed every evicted transaction's rate. The calculation
+  uses exact ratios and rounds each transaction's weight up to whole virtual bytes.
+
+The [Bitcoin Core 30.0 policy defaults](https://bitcoincore.org/en/releases/30.0/#policy)
+set the incremental rate to 100 sat/kvB. Pass the node setting if different.
+The [replacement rules](https://github.com/bitcoin/bitcoin/blob/v30.0/doc/policy/mempool-replacements.md)
+limit this calculation to 100 evictions, including the original payment. This wallet also
+compares descendant rates. [Bitcoin Core 31.0](https://bitcoincore.org/en/releases/31.0/#mempool)
+checks the mempool fee-rate diagram. The snapshot cannot predict node acceptance.
+
 Run `cargo test --offline --locked -p ofw-select` from `wallet/`. Tests compare small
 searches with exhaustive subset enumeration and exercise the search limit on 40,000 coins.

@@ -1,0 +1,49 @@
+//! Both funding paths must retain the required outpoints, including their order.
+
+use super::BumpError;
+use crate::automatic::{eligible, total_value};
+use crate::selection::validate;
+use crate::{add_money, Coin, Error, FeeRate, Policy};
+use std::collections::BTreeSet;
+
+pub(super) struct Funding {
+    pub inputs: Vec<Coin>,
+    pub total: u64,
+    remaining: std::vec::IntoIter<Coin>,
+}
+
+impl Funding {
+    pub fn new(required: &[Coin], available: &[Coin], rate: FeeRate) -> Result<Self, BumpError> {
+        let total = validate(required)?;
+        let pool = eligible(available, rate, Policy::ConfirmedOnly)?;
+        let taken: BTreeSet<_> = required.iter().map(|c| c.outpoint).collect();
+        if let Some(coin) = available.iter().find(|coin| taken.contains(&coin.outpoint)) {
+            return Err(Error::Duplicate(coin.outpoint).into());
+        }
+        add_money(total, total_value(available)?)?;
+        let frozen: Vec<_> = required
+            .iter()
+            .filter(|c| c.frozen)
+            .map(|c| c.outpoint)
+            .collect();
+        if !frozen.is_empty() {
+            return Err(Error::Frozen(frozen).into());
+        }
+        Ok(Self {
+            inputs: required.to_vec(),
+            total,
+            remaining: pool.into_iter(),
+        })
+    }
+
+    // Each added input changes the policy fee. Reprice the whole candidate
+    // after each largest-first pick, including any wider CompactSize count.
+    pub fn extend(&mut self) -> Result<bool, Error> {
+        let Some(coin) = self.remaining.next() else {
+            return Ok(false);
+        };
+        self.total = add_money(self.total, coin.value)?;
+        self.inputs.push(coin);
+        Ok(true)
+    }
+}
