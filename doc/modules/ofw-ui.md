@@ -3,8 +3,8 @@
 This page covers the core of the wallet's GUI toolkit in `wallet/crates/ofw-ui`. The crate lays
 out widgets in logical points, routes keyboard and pointer input, manages focus, paints frames
 through `ofw-raster` and `ofw-font`, and publishes an immutable accessibility tree snapshot for
-screen readers and tests. It depends only on `ofw-raster`, `ofw-font` and `ofw-secret`, forbids
-unsafe code, and runs without a platform window.
+screen readers and tests. It depends on `ofw-raster`, `ofw-font`, `ofw-secret` and `sha2`.
+It forbids unsafe code and runs without a platform window.
 
 A signer will link this crate, and the default hasher seeds itself from the OS outside the
 wallet's one randomness path in [decision 27](../decisions.md#27-never-our-own-crypto). The crate
@@ -720,8 +720,9 @@ chrome widgets.
   whenever exact monetary amounts or fee lines would truncate. Box amounts, the fee and the fee rate
   follow the whole-amount rule. Tall diagrams scroll vertically by wheel, keyboard and
   `A11yAction::ScrollTo`. The transaction card paints its warnings below the fee and metadata lines.
-  On a model change the diagram matches warnings by their complete source and occurrence.
-  It retains a small ID for each warning. A warning cut to 160 scalars for speech also has
+  Each warning key uses the diagram ID, the SHA-256 digest of the complete source and the occurrence number.
+  A rebuild with the same diagram ID preserves warning identity across reorders.
+  A warning cut to 160 scalars for speech also has
   read-only text for navigation up to 65,536 escaped scalars.
   Input boxes keep outpoints visible alongside separate wallet labels. Output boxes middle-ellipsize
   long addresses or raw scripts and mark inferred change as `Believed change`. `compute_fee`

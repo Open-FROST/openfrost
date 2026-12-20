@@ -553,6 +553,7 @@ dependencies = [
  "ofw-font",
  "ofw-raster",
  "ofw-secret",
+ "sha2",
 ]
 
 [[package]]

@@ -21,7 +21,7 @@ pub(super) enum DiagramTarget {
 struct EmitCtx<'a> {
     wid: NodeId,
     layout: &'a DiagramLayout,
-    warning_ids: &'a [NodeId],
+    warning_keys: &'a [String],
     scrollable: bool,
     targets: &'a TargetMap,
 }
@@ -45,7 +45,7 @@ pub(super) fn build_diagram_a11y(
     widget_id: NodeId,
     name: &str,
     model: &TxModel,
-    warning_ids: &[NodeId],
+    warning_keys: &[String],
     layout: &DiagramLayout,
     targets: &TargetMap,
     builder: &mut A11yBuilder,
@@ -58,7 +58,7 @@ pub(super) fn build_diagram_a11y(
     }
     let ctx = EmitCtx {
         wid: widget_id,
-        warning_ids,
+        warning_keys,
         layout,
         scrollable: layout.max_scroll() > 0.0,
         targets,
@@ -89,7 +89,7 @@ fn emit_sections(ctx: &EmitCtx<'_>, model: &TxModel, b: &mut A11yBuilder) -> Gro
             ctx.layout.outputs_group,
             b,
         ),
-        details: emit_details_group(ctx.wid, model, ctx.warning_ids, ctx.layout, ctx.targets, b),
+        details: emit_details_group(ctx.wid, model, ctx.warning_keys, ctx.layout, ctx.targets, b),
     }
 }
 

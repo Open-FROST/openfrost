@@ -250,3 +250,23 @@ fn long_blank_warning_uses_the_fallback() {
     let app = App::new(Box::new(TxDiagram::new(tx)), Theme::light());
     assert_eq!(warning_values(&app)[0].1, "Warning");
 }
+
+#[test]
+fn rebuild_keeps_warning_ids_across_duplicate_and_truncated_values() {
+    let (mut app, mut tx) = warning_collision();
+    tx.warnings.push(tx.warnings[0].clone());
+    let rebuild = |app: &mut App, model| {
+        let _ = app.update_root(|root, _| {
+            let id = root.id();
+            let diagram = (root as &mut dyn Any).downcast_mut::<TxDiagram>().unwrap();
+            *diagram = TxDiagram::new(model).with_id(id).force_linear(true);
+        });
+        app.a11y_snapshot().validate().unwrap();
+        warning_values(app)
+    };
+    let mut before = rebuild(&mut app, tx.clone());
+    assert_ne!(before[0].0, before[2].0);
+    before.swap(0, 1);
+    tx.warnings.swap(0, 1);
+    assert_eq!(rebuild(&mut app, tx), before);
+}
