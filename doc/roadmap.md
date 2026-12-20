@@ -133,10 +133,14 @@ and the tree schema.
   streams and keeps every stream that it cached. A signer started from older or copied state
   answers the app's nonce top-up with nonces that it already used. The app then signs with those
   nonces. The signer can't move to fresh streams alone, because empty slots leave the app with
-  stale public nonces, and signatures break. The fix belongs in the pinned fork, as
-  [frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694) tracks. Two ignored tests in
-  `crates/signer-core/tests/nonce_safety.rs` show the problem. Never restore or copy a state
-  directory before the fix lands.
+  stale public nonces, and signatures break. Design 23 closes this limitation once `signer-core`
+  and OpenFROST Wallet adopt [Signer Protocol v2](protocol.md#signer-protocol-v2)
+  ([decision 51](decisions.md#51-the-signer-names-its-nonce-streams-in-generations)). OpenFROST's
+  Frostsnap fork carries the first stages of v2, replacing the upstream fix that
+  [frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694) tracks. Frostsnap devices
+  stay on v1 and keep this limitation. Two ignored tests in
+  `crates/signer-core/tests/nonce_safety.rs` still show the problem until `signer-core` and the
+  wallet adopt v2. Never restore or copy a state directory until that adoption lands.
 - **The desktop signer can't reach the Frostsnap app.**
   [modules/signer-desktop.md](modules/signer-desktop.md) gives the reason.
 - **The signer executables run on Unix only.** The state directory fsyncs directories, and the
