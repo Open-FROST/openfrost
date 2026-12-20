@@ -121,3 +121,87 @@ fn zero_width_side_boxes_have_no_pager_actions() {
     assert_eq!(pagers.len(), 2);
     assert!(pagers.iter().all(|(_, rect)| !rect.is_empty()));
 }
+
+#[test]
+fn a_warning_clipped_to_zero_device_pixels_has_no_visible_cells() {
+    let warning = "W".repeat(170);
+    for scale in [1.0, 2.0] {
+        let mut app = narrow(40.2, &warning, 1.0);
+        app.resize(Size::new(40.2, HEIGHT), scale);
+        let snap = app.a11y_snapshot();
+        let node = snap
+            .nodes
+            .iter()
+            .find(|n| n.name == "Transaction warning")
+            .unwrap();
+        assert_eq!(node.bounds.to_device(scale).w, 0.0);
+        let info = node.text.as_ref().unwrap();
+        assert_eq!(info.value, warning);
+        assert_eq!(info.char_bounds.len(), info.scalar_len());
+        assert!(
+            info.char_bounds.iter().all(|cell| cell.is_empty()),
+            "{scale}x"
+        );
+        assert!(node.bounds.is_empty());
+    }
+}
+
+#[test]
+fn a_fractional_warning_that_rounds_to_a_pixel_keeps_its_cells() {
+    let warning = "W".repeat(170);
+    let mut app = narrow(40.3, &warning, 1.0);
+    app.resize(Size::new(40.3, HEIGHT), 2.0);
+    let snap = app.a11y_snapshot();
+    let node = snap
+        .nodes
+        .iter()
+        .find(|n| n.name == "Transaction warning")
+        .unwrap();
+    assert_eq!(node.bounds.to_device(2.0).w, 1.0);
+    assert!(!node.text.as_ref().unwrap().char_bounds[0].is_empty());
+}
+
+#[test]
+fn a_pager_needs_a_device_pixel_to_publish_or_accept_a_press() {
+    let tx = TxDiagram::new(model(1, 1, &["1", "2", "3", "4", "5"]));
+    let size = Size::new(40.3, HEIGHT);
+    let (mut app, _) = super::diagram::diagram_app(tx, Theme::light(), size);
+    app.resize(size, 2.0);
+    let (_, rect) = super::pager_nodes(&app)[0];
+    let center = ofw_ui::Point::new(rect.x + rect.w / 2.0, rect.y + rect.h / 2.0);
+    assert_eq!(rect.to_device(2.0).w, 1.0);
+    app.resize(size, 1.0);
+    assert_eq!(rect.to_device(1.0).w, 0.0);
+    super::diagram::click(&mut app, center);
+    assert_eq!(super::diagram::page_of(&app), 0);
+    assert!(super::pager_nodes(&app).is_empty());
+    app.resize(size, 2.0);
+    super::diagram::click(&mut app, center);
+    assert_eq!(super::diagram::page_of(&app), 1);
+}
+
+#[test]
+fn warning_clip_rounding_includes_the_widget_offset() {
+    use ofw_ui::{Column, Padding};
+
+    // With 20 points of inset, 20.4..20.6 covers one pixel and 20.6..21.2 covers none.
+    for (left, inner, visible) in [(0.4, 0.2, true), (0.6, 0.6, false)] {
+        let warning = "W".repeat(170);
+        let diagram = TxDiagram::new(model(1, 1, &[&warning]));
+        let column = Column::new()
+            .padding(Padding::new(0.0, 0.0, 0.0, left))
+            .push(diagram);
+        let mut app = App::new(Box::new(column), Theme::light());
+        app.resize(Size::new(40.0 + inner + left, HEIGHT), 1.0);
+        let snap = app.a11y_snapshot();
+        let node = snap
+            .nodes
+            .iter()
+            .find(|n| n.name == "Transaction warning")
+            .unwrap();
+        let info = node.text.as_ref().unwrap();
+        assert_eq!(info.value, warning);
+        assert_eq!(!info.char_bounds[0].is_empty(), visible, "left {left}");
+        assert_eq!(!node.bounds.is_empty(), visible);
+    }
+}

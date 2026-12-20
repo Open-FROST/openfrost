@@ -40,7 +40,7 @@ pub(super) fn emit_details_group(
         emit_fee_detail(wid, model, layout.card.fee.translate(b.origin()), b);
         for ((warn, part), block) in warns.iter().zip(keys).zip(&layout.card.warnings) {
             let key = A11yKey::model("ofw-ui:tx-detail-warn", wid.raw()).part(part);
-            emit_warning_detail(key, warn, block, b);
+            emit_warning_detail(key, warn, block, layout.card.scale, b);
         }
         emit_io_details(wid, sides, layout, &mut BTreeMap::new(), b);
         emit_pager_details(wid, layout, targets, b);
@@ -87,7 +87,7 @@ fn emit_pager_details(
         spec.pages,
         spec.others()
     );
-    let slots = PAGER_KEYS.iter().zip(layout.pager_slots());
+    let slots = PAGER_KEYS.iter().zip(layout.pager_slots(b.origin()));
     for (key, rect) in slots.filter_map(|(key, rect)| Some((key, rect?))) {
         let oid = b.id_for_key(A11yKey::model(*key, wid.raw()));
         let bounds = rect.translate(b.origin());
@@ -227,15 +227,16 @@ fn emit_warning_detail(
     key: A11yKey,
     warn: &str,
     block: &super::measure::TextBlock,
+    scale: f32,
     b: &mut A11yBuilder,
 ) {
-    let bounds = block.rect.translate(b.origin());
+    let bounds = super::layout::painted_bounds(block.rect.translate(b.origin()), scale);
     use crate::access_escape::TRUNCATED;
     let text = a11y_label(warn, "Warning");
     let mut node = A11yNode::new(b.id_for_key(key), Role::Text, "Transaction warning", bounds);
     if text.ends_with(TRUNCATED) {
         node.states.insert(crate::States::READ_ONLY);
-        node.text = Some(super::warning::details(warn, block, bounds.origin()));
+        node.text = Some(super::warning::details(warn, block, bounds, scale));
     }
     node.value = Some(A11yValue::Text(text));
     b.add_leaf(node);

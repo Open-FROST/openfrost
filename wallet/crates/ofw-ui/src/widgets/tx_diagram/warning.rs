@@ -4,7 +4,7 @@ use super::measure::TextBlock;
 use super::model::MAX_LABEL_CHARS;
 use crate::access_escape::{a11y_name, escaped_widths, paint_label};
 use crate::fonts::measure_cells;
-use crate::{LayoutCx, Point, Rect, TextInfo, TextStyle};
+use crate::{LayoutCx, Rect, TextInfo, TextStyle};
 
 const DETAIL_CHARS: usize = 65_536;
 
@@ -40,7 +40,8 @@ pub(super) fn line_cells(
     cells
 }
 
-pub(super) fn details(raw: &str, block: &TextBlock, origin: Point) -> TextInfo {
+pub(super) fn details(raw: &str, block: &TextBlock, bounds: Rect, scale: f32) -> TextInfo {
+    let origin = bounds.origin();
     let value = a11y_name("", raw, DETAIL_CHARS);
     let mut shown = paint_label(raw, MAX_LABEL_CHARS);
     if raw.chars().nth(MAX_LABEL_CHARS).is_some() {
@@ -48,8 +49,11 @@ pub(super) fn details(raw: &str, block: &TextBlock, origin: Point) -> TextInfo {
         shown.pop();
     }
     let mut char_bounds = Vec::with_capacity(value.chars().count());
-    for (width, cell) in escaped_widths(raw, &shown).zip(&block.cells) {
-        char_bounds.extend(std::iter::repeat_n(cell.translate(origin), width));
+    if !bounds.is_empty() {
+        for (width, cell) in escaped_widths(raw, &shown).zip(&block.cells) {
+            let rect = super::layout::painted_bounds(cell.translate(origin), scale);
+            char_bounds.extend(std::iter::repeat_n(rect, width));
+        }
     }
     char_bounds.resize(
         value.chars().count(),

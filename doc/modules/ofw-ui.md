@@ -739,8 +739,9 @@ chrome widgets.
   read-only text for navigation up to 65,536 escaped scalars.
   Each escape token shares the cell of its painted character. Spaces that wrapping removes,
   hidden suffixes and the truncation notice have empty cells.
-  Paint and warning cells share the card's inner width. With no room between
-  the side padding, the warning keeps its text with empty bounds and cells.
+  Paint and warning cells share the card's inner width. The warning and pagers use
+  the same window position and pixel rounding as the painted clip. If the side padding
+  leaves no device pixels, the warning keeps its text with empty bounds and cells.
   Input boxes keep outpoints visible alongside separate wallet labels. Output boxes middle-ellipsize
   long addresses or raw scripts and mark inferred change as `Believed change`. `compute_fee`
   enforces order-independent precedence where invalid sums override missing inputs, then returns
@@ -762,9 +763,8 @@ chrome widgets.
   warnings, inputs and outputs of the current page, each at its painted rect, and an `Additional
   entries` button at each pager, whose `A11yAction::Press` turns the same page. An empty
   side box or warning label has no pager target or button. Keyboard paging still works.
-  Each button is keyed
-  by its pager's purpose, inputs, outputs or warnings, so it keeps its node while other pagers come
-  and go. A page holds at most 70 detail entries, under `MAX_A11Y_DETAIL_NODES` (128). Each input
+  Each button uses its pager's purpose as a key. Inputs, outputs and warnings keep their
+  own nodes while other pagers come and go. A page holds at most 70 detail entries, under `MAX_A11Y_DETAIL_NODES` (128). Each input
   and output entry is a `Group`, `Input N` or `Output N`, whose description holds only what its
   nodes leave out: an input's sequence, sighash type and wallet label, and an output's believed
   change and wallet label. The group holds an `Amount` text node with the exact amount, then the

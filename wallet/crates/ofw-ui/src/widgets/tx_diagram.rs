@@ -188,7 +188,7 @@ impl TxDiagram {
     /// `handle_mouse_down` turns the page on a press on a pager the diagram's bounds show.
     fn handle_mouse_down(&mut self, cx: &mut EventCx, at: Point) -> Handled {
         let shown = Rect::from_origin_size(Point::ZERO, self.layout.size).contains(at);
-        let hit_pager = shown && self.layout.pager_rects().any(|r| r.contains(at));
+        let hit_pager = shown && self.layout.hits_pager(at, cx.origin());
         if hit_pager && self.layout.spec.pages > 1 {
             cx.request_focus(self, Some(self.id));
             return self.step_visual_page(1, cx);

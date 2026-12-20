@@ -106,6 +106,7 @@ pub(super) struct TextBlock {
 /// until layout places the card.
 #[derive(Clone, Debug, Default)]
 pub(super) struct TxCard {
+    pub(super) scale: f32,
     pub(super) h: f32,
     pub(super) fee: Rect,
     pub(super) warnings: Vec<TextBlock>,
@@ -142,6 +143,7 @@ pub(super) fn measure_tx_card(model: &TxModel, cx: &LayoutCx, box_w: f32, ps: &P
         .filter(|note| !note.rect.is_empty());
     y += center_pager_row(&mut note);
     TxCard {
+        scale: cx.scale(),
         h: (y + BOX_PAD_Y + CARD_BOTTOM_SLACK).ceil(),
         fee,
         warnings,

@@ -31,6 +31,17 @@ pub(super) struct DiagramLayout {
     pub(super) card: TxCard,
 }
 
+/// Use the same window-space edge rounding as PaintCx::push_clip. A narrow
+/// strip can gain or lose its last pixel when the diagram moves.
+pub(super) fn painted_bounds(rect: Rect, scale: f32) -> Rect {
+    let pixels = rect.to_device(scale);
+    if pixels.w > 0.0 && pixels.h > 0.0 {
+        rect
+    } else {
+        Rect::new(rect.x, rect.y, 0.0, 0.0)
+    }
+}
+
 impl DiagramLayout {
     pub(super) fn max_scroll(&self) -> f32 {
         (self.content_h - self.size.h).max(0.0)
@@ -39,17 +50,21 @@ impl DiagramLayout {
     /// `pager_slots` gives the rect of each pager by its purpose: the input side's last box, the
     /// output side's last box and the row around the warning pager's label, `None` where the page
     /// paints no such pager.
-    pub(super) fn pager_slots(&self) -> [Option<Rect>; 3] {
+    pub(super) fn pager_slots(&self, origin: Point) -> [Option<Rect>; 3] {
         let note = self.card.note.as_ref().map(|n| {
             let pad = target_pad(n.rect.h);
             Rect::new(n.rect.x, n.rect.y - pad, n.rect.w, n.rect.h + 2.0 * pad)
         });
-        [self.in_pager_rect, self.out_pager_rect, note]
+        [self.in_pager_rect, self.out_pager_rect, note].map(|slot| {
+            slot.filter(|rect| !painted_bounds(rect.translate(origin), self.card.scale).is_empty())
+        })
     }
 
-    /// `pager_rects` lists the rects that turn the page.
-    pub(super) fn pager_rects(&self) -> impl Iterator<Item = Rect> {
-        self.pager_slots().into_iter().flatten()
+    pub(super) fn hits_pager(&self, at: Point, origin: Point) -> bool {
+        self.pager_slots(origin)
+            .into_iter()
+            .flatten()
+            .any(|rect| rect.contains(at))
     }
 }
 
