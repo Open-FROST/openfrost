@@ -17,8 +17,11 @@ For each recipient supply the amount and the actual scriptPubKey's class and byt
 without its length prefix. `Script::Witness` means a native witness program.
 `Script::Legacy` includes pay-to-script-hash. Equal lengths can have different dust limits.
 The wallet retains the script bytes, validates them and matches them to the result by index.
-This API covers spendable recipients. It does not implement data outputs or node policy
-checks such as a maximum transaction weight.
+This API covers spendable recipients. The selector limits the final transaction to
+`MAX_STANDARD_TX_WEIGHT` (400,000 WU), including any change. Manual picks cannot exceed
+this limit. Automatic search skips overweight subsets. If no prefix fits, the wallet
+gets `Error::TooLarge`. The selector refuses overweight change instead of paying that
+value as a fee. The separate `transaction_weight` calculator can measure larger transactions.
 
 - `manual` uses the picks in order. Small and unconfirmed inputs are allowed. If any are
   frozen, `Error::Frozen` lists all frozen outpoints in pick order. The send view can
@@ -27,7 +30,9 @@ checks such as a maximum transaction weight.
 - `send_max` compares the net payment for each input count, using the largest coins first.
   The wider count at input 253 can reduce the payment. Later coins can cover that cost.
   The largest net payment wins. Ties favor fewer inputs. The payment must meet the dust limit.
-  This mode never adds change.
+  This mode never adds change. It stops at the weight limit and leaves the smallest coins
+  behind. `skipped_inputs` counts eligible coins omitted for weight or payout. Other modes
+  report zero.
 
 Automatic selection and send max skip frozen inputs. `Policy::ConfirmedOnly` excludes
 unconfirmed coins. `Policy::IncludeUnconfirmed` admits them. Both modes exclude coins

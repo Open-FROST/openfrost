@@ -57,9 +57,16 @@ impl<'a> Target<'a> {
         })
     }
 
-    pub(crate) fn quote(&self, count: usize, change: bool) -> Result<(u64, u64), Error> {
+    fn weight(&self, count: usize, change: bool) -> Result<u64, Error> {
         let inputs = u64::try_from(count.max(1)).map_err(|_| Error::Overflow)?;
-        let weight = self.payments.weight(inputs, change)?;
+        self.payments.weight(inputs, change)
+    }
+
+    pub(crate) fn quote(&self, count: usize, change: bool) -> Result<(u64, u64), Error> {
+        let weight = self.weight(count, change)?;
+        if weight > crate::MAX_STANDARD_TX_WEIGHT {
+            return Err(Error::TooLarge);
+        }
         Ok((weight, self.rate.fee_for_weight(weight)?))
     }
 
@@ -70,7 +77,7 @@ impl<'a> Target<'a> {
     pub(crate) fn search_floor(&self, count: usize) -> Result<Option<u64>, Error> {
         // Fees cannot fall as the count increases. Drop only this branch.
         match self.needed(count) {
-            Err(Error::AmountOutOfRange) => Ok(None),
+            Err(Error::AmountOutOfRange | Error::TooLarge) => Ok(None),
             result => result.map(Some),
         }
     }
@@ -102,8 +109,10 @@ impl<'a> Target<'a> {
         let budget = total
             .checked_sub(self.payments.amount)
             .ok_or(Error::Overflow)?;
-        let change_fee = match self.quote(count, true) {
-            Ok((_, fee)) => fee,
+        // Price the optional output first. Settlement must refuse overweight
+        // spendable change instead of converting its value into a fee.
+        let change_fee = match self.rate.fee_for_weight(self.weight(count, true)?) {
+            Ok(fee) => fee,
             // No valid input total could cover this optional output.
             Err(Error::AmountOutOfRange) => return Ok(None),
             Err(err) => return Err(err),
@@ -131,6 +140,7 @@ impl<'a> Target<'a> {
             sent: self.payments.amount,
             method,
             search_steps: 0,
+            skipped_inputs: 0,
             coins: coins.to_vec(),
             weight,
             fee,

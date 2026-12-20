@@ -25,6 +25,9 @@ pub use weight::{
     TX_OVERHEAD_WEIGHT,
 };
 
+/// The selector allows at most this many weight units under default relay policy.
+pub const MAX_STANDARD_TX_WEIGHT: u64 = 400_000;
+
 /// The supply limit of 21 million BTC in satoshis.
 pub const MAX_MONEY: u64 = 2_100_000_000_000_000;
 
@@ -105,6 +108,8 @@ pub enum Error {
     InvalidFeeRate,
     /// A monetary value or total exceeds [`MAX_MONEY`].
     AmountOutOfRange,
+    /// The transaction exceeds [`MAX_STANDARD_TX_WEIGHT`].
+    TooLarge,
     /// A size, count or arithmetic result failed to fit.
     Overflow,
 }
@@ -121,6 +126,7 @@ impl std::fmt::Display for Error {
             Self::Insufficient { shortfall } => write!(f, "missing {shortfall} satoshis"),
             Self::InvalidFeeRate => f.write_str("invalid fee rate"),
             Self::AmountOutOfRange => f.write_str("amount exceeds the money supply"),
+            Self::TooLarge => f.write_str("transaction exceeds the standard weight limit"),
             Self::Overflow => f.write_str("coin selection arithmetic overflow"),
         }
     }

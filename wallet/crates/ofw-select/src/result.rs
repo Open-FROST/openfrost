@@ -78,6 +78,8 @@ pub struct Selection {
     pub method: Method,
     /// Number of branch-and-bound candidates tested.
     pub search_steps: usize,
+    /// Send max reports eligible inputs left behind. Other modes report zero.
+    pub skipped_inputs: usize,
     /// Each input appears exactly once.
     pub coins: Vec<Coin>,
     /// Satoshis above the target fee because no change was returned.

@@ -26,8 +26,9 @@ pub fn send_max(
     target.ensure_funded(count, total)?;
     let (weight, fee) = target.quote(count, false)?;
     let sent = total.checked_sub(fee).ok_or(Error::Overflow)?;
+    let skipped = pool.len().checked_sub(count).ok_or(Error::Overflow)?;
     pool.truncate(count);
-    payment(pool, script, weight, fee, sent)
+    payment(pool, script, weight, fee, sent, skipped)
 }
 
 fn payment(
@@ -36,9 +37,11 @@ fn payment(
     weight: u64,
     fee: u64,
     sent: u64,
+    skipped_inputs: usize,
 ) -> Result<Selection, Error> {
     Ok(Selection {
         coins: pool,
+        skipped_inputs,
         method: Method::SendMax,
         search_steps: 0,
         weight,
@@ -64,7 +67,10 @@ fn best_prefix(pool: &[Coin], target: &Target) -> Result<(usize, u64), Error> {
     for (index, coin) in pool.iter().enumerate() {
         let count = index.checked_add(1).ok_or(Error::Overflow)?;
         total = add_money(total, coin.value)?;
-        let (_, fee) = target.quote(count, false)?;
+        let (_, fee) = match target.quote(count, false) {
+            Err(Error::TooLarge) => break,
+            result => result?,
+        };
         let net = i128::from(total)
             .checked_sub(i128::from(fee))
             .ok_or(Error::Overflow)?;

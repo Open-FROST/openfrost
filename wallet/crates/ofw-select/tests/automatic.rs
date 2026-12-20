@@ -127,7 +127,8 @@ fn branch_and_bound_matches_every_subset_on_small_examples() {
 #[test]
 fn hostile_coin_set_reaches_the_iteration_bound_then_falls_back() {
     let pool: Vec<_> = (0..40_000).map(|i| coin(i, 10_000)).collect();
-    let got = select(&pool, 100_000_000);
+    // Keep the funded prefix within the standard transaction limit.
+    let got = select(&pool, 10_000_000);
     assert_eq!(got.search_steps, MAX_BNB_STEPS);
     assert_eq!(got.method, Method::LargestFirst);
     assert!(got.change().is_some());
