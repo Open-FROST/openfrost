@@ -85,3 +85,26 @@ fn unpainted_identifier_keeps_text_without_hit_geometry() {
     assert!(outpoint.bounds.is_empty());
     assert!(text.char_bounds.is_empty());
 }
+
+#[test]
+fn input_overflow_counts_characters_without_guessing_the_encoding() {
+    let limit = PART_CHARS * super::MAX_PARTS;
+    for (value, omitted) in [
+        (format!("tb1p{}", "x".repeat(limit)), "4 more characters"),
+        ("a".repeat(limit + 2), "2 more characters"),
+    ] {
+        let mut tx = model("5120aa");
+        tx.inputs[0].address_or_script = value;
+        let snap = linear(tx, 520.0).a11y_snapshot();
+        let last = snap
+            .nodes
+            .iter()
+            .find(|n| n.name.starts_with("Address or script, part 4"))
+            .unwrap();
+        assert!(
+            last.name.ends_with(&format!("{omitted} not shown")),
+            "{}",
+            last.name
+        );
+    }
+}

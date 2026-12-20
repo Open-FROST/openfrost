@@ -135,7 +135,8 @@ fn emit_input_detail(
     node.description = Some(input_detail_desc(inp));
     let ids = [
         identifier("Outpoint", &inp.outpoint, Some(MAX_LABEL_CHARS), false),
-        identifier("Address or script", &inp.address_or_script, None, true),
+        // This field carries no encoding tag, so even hex-looking addresses count in scalars.
+        identifier("Address or script", &inp.address_or_script, None, false),
     ];
     let amount = sats_a11y_value(inp.value_sats);
     b.with_node(node, |b| emit_entry_parts(&key, amount, item, &ids, b));
