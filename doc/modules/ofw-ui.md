@@ -129,7 +129,8 @@ and draw nothing.
   `States::MODAL`, traversal stays inside that modal subtree and the nodes it owns.
 - The widget that owns the focused node receives keyboard, text, paste, menu-command, IME and
   window-focus events first, and unhandled events bubble up its ancestor chain. Each widget receives
-  the window origin of its first published node. A focused `SecureTextField`'s character keys and
+  the window origin of its first published node, except for a popup menu.
+  A popup menu receives its widget placement origin. A focused `SecureTextField`'s character keys and
   space bar without `Cmd` or `Ctrl`, `Text`, `Paste` and IME events never reach another widget. The
   rule covers presses and releases. Shortcuts with `Cmd` or `Ctrl` and keys that type nothing, such
   as `Enter`, `Tab`, arrows and `Backspace`, still bubble, so shortcuts and focus moves work.
@@ -345,9 +346,7 @@ and `TextInfo`, so selections and character bounds keep their offsets.
   retired without a key counts among the model records. Widget keys come from a fixed
   set of names in code. A key built from data, such as one per record, uses `A11yKey::model`. A key
   takes back a released id before it gets a fresh one. A key therefore keeps no more records than
-  the ids it held at once. Keyboard handlers get their window origin from their accessibility
-  node. A widget without one gets the window origin, so it doesn't place a menu it opens from a
-  key.
+  the ids it held at once. A widget without a published node gets the window origin for keyboard events.
 - **Secure fields.** `App` publishes a `SecureTextField` node as a leaf without `value` or `text`.
   It drops the nodes below the field, the nodes the field owns, and the nodes below or owned by
   those. A build that gives a secure field's id to a second node locks the window, as **Lock**
