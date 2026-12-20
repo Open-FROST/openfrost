@@ -21,7 +21,8 @@ and [ofw-qr](ofw-qr.md) for QR detection and UR decoding.
    or opening a session, even if the host already has a grant.
 4. On a worker thread, call `Capture::start(&device.id)`. With no grant this returns
    `Error::Permission` carrying the current status. The backend checks again before creating
-   the input, because creation can trigger a system prompt. Setup failures, such as a missing
+   the input, because creation can trigger a system prompt. If this check fails, the error
+   carries the permission seen at that point. Other setup failures, such as a missing
    camera or unsupported format, return `Error::Unavailable`.
 5. Keep the session on that thread. Clone `capture.frames()` to give a reader on another
    thread access to the same slot. Call `capture.stop()` or drop the session on success,

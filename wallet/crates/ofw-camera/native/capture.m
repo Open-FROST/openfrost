@@ -112,14 +112,15 @@ static bool chooseSize(AVCaptureSession *session) {
 @end
 
 @implementation OFWCameraSession
-- (AVCaptureDeviceInput *)inputFor:(NSString *)uid {
+- (AVCaptureDeviceInput *)inputFor:(NSString *)uid status:(NSInteger *)status {
     AVCaptureDevice *device = [AVCaptureDevice deviceWithUniqueID:uid];
     if (![device.uniqueID isEqualToString:uid] || ![device hasMediaType:AVMediaTypeVideo]) {
         return nil;
     }
     // Creating an input can itself display a prompt. Recheck after device lookup.
     if (@available(macOS 10.14, *)) {
-        if ([AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeVideo] != AVAuthorizationStatusAuthorized) {
+        *status = [AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeVideo];
+        if (*status != AVAuthorizationStatusAuthorized) {
             return nil;
         }
     } else {
@@ -128,8 +129,8 @@ static bool chooseSize(AVCaptureSession *session) {
     return [AVCaptureDeviceInput deviceInputWithDevice:device error:NULL];
 }
 
-- (BOOL)configure:(NSString *)uid {
-    AVCaptureDeviceInput *input = [self inputFor:uid];
+- (BOOL)configure:(NSString *)uid status:(NSInteger *)status {
+    AVCaptureDeviceInput *input = [self inputFor:uid status:status];
     _session = [AVCaptureSession new];
     if (!input || ![_session canAddInput:input]) {
         return NO;
@@ -181,7 +182,8 @@ static bool chooseSize(AVCaptureSession *session) {
 }
 @end
 
-void *ofw_camera_open(const uint8_t *bytes, size_t length, const void *context, Deliver deliver) {
+void *ofw_camera_open(const uint8_t *bytes, size_t length, const void *context,
+                      Deliver deliver, NSInteger *status) {
     @autoreleasepool {
         if (!bytes || !length || length > MaxDeviceBytes) {
             return NULL;
@@ -191,7 +193,7 @@ void *ofw_camera_open(const uint8_t *bytes, size_t length, const void *context, 
             NSString *uid = [[NSString alloc] initWithBytes:bytes length:length
                                                    encoding:NSUTF8StringEncoding];
             capture = [OFWCameraSession new];
-            if (uid.length && [capture configure:uid] && [capture start:context deliver:deliver]) {
+            if (uid.length && [capture configure:uid status:status] && [capture start:context deliver:deliver]) {
                 return (__bridge_retained void *)capture;
             }
         } @catch (...) {}

@@ -6,6 +6,8 @@ use std::ffi::c_void;
 use std::ptr::NonNull;
 use std::sync::{Arc, Mutex};
 
+const UNCHECKED: isize = -1;
+
 type Deliver = unsafe extern "C" fn(*const c_void, *const u8, usize, usize, usize, usize);
 
 extern "C" {
@@ -15,6 +17,7 @@ extern "C" {
         len: usize,
         context: *const c_void,
         deliver: Deliver,
+        status: *mut isize,
     ) -> *mut c_void;
     fn ofw_camera_close(handle: *mut c_void);
 }
@@ -38,10 +41,11 @@ impl Capture {
         preflight(description, authorization)?;
         let frames = Frames::new();
         let context = Arc::as_ptr(&frames.0).cast();
-        // SAFETY: open copies id. On failure it drains callbacks before returning.
+        let mut status = UNCHECKED;
+        // SAFETY: open copies id, borrows status only during this call and drains on failure.
         // On success the Arc keeps context alive through close in Drop.
-        let raw = unsafe { ofw_camera_open(id.as_ptr(), id.len(), context, deliver) };
-        let handle = NonNull::new(raw).ok_or(Error::Unavailable)?;
+        let raw = unsafe { ofw_camera_open(id.as_ptr(), id.len(), context, deliver, &mut status) };
+        let handle = NonNull::new(raw).ok_or_else(|| open_error(status))?;
         Ok(Self { handle, frames })
     }
 
@@ -54,6 +58,13 @@ impl Capture {
     pub fn stop(self) {
         drop(self);
     }
+}
+
+fn open_error(status: isize) -> Error {
+    crate::authorization_from(status)
+        .and_then(crate::require_access)
+        .err()
+        .unwrap_or(Error::Unavailable)
 }
 
 impl Drop for Capture {
@@ -124,5 +135,15 @@ mod tests {
         for id in ["", &"x".repeat(crate::mac::MAX_DEVICE_BYTES + 1)] {
             assert_eq!(Capture::start(id).err(), Some(Error::Unavailable));
         }
+    }
+
+    #[test]
+    fn report_the_permission_seen_by_the_native_recheck() {
+        use crate::Authorization::{Denied, NotDetermined, Restricted};
+        for (status, state) in [(0, NotDetermined), (1, Restricted), (2, Denied)] {
+            assert_eq!(open_error(status), Error::Permission(state));
+        }
+        assert_eq!(open_error(3), Error::Unavailable);
+        assert_eq!(open_error(-1), Error::Unavailable);
     }
 }
