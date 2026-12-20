@@ -1,4 +1,4 @@
-//! Parse once before choosing a decoder. All construction paths validate the part.
+//! Parse once before choosing a decoder.
 
 use super::bytewords::decode_minimal;
 use super::cbor::decode_message_bytes;
@@ -32,9 +32,9 @@ impl UrFragment {
     }
 }
 
-/// A validated UR ready for delivery or routing to a stream's decoder.
+/// A complete message or an animation fragment for a decoder.
 pub enum UrPart {
-    /// A single-part UR or a complete one-fragment fountain message.
+    /// A complete message. Callers can wrap any [`UrMessage`] here, including a reassembled one.
     Complete(UrMessage),
     /// One part of an animation. The full message checksum is checked on completion.
     Fragment(UrFragment),
@@ -42,6 +42,8 @@ pub enum UrPart {
 
 impl UrPart {
     /// Applies the same part checks as [`super::UrDecoder::receive`] without changing any scan.
+    /// Returns [`Self::Complete`] only for a valid single-part UR or one-fragment fountain
+    /// message. Other valid parts yield [`Self::Fragment`].
     pub fn parse(part: &[u8]) -> Result<Self, UrError> {
         Self::parse_inner(part, false)
     }
