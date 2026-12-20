@@ -554,8 +554,10 @@ profiles and synced folders.
 - **Rollback and copies.** Users back up, image and clone laptops more readily than small
   dedicated signers. The design keeps the state directory out of backups. It also tells the user
   plainly, "Never restore this laptop from a backup or image to recover the signer. Restore the
-  share from its backup words." Fresh nonce streams require a fix in the pinned fork
-  (frostsnap#694). Phone integration must resolve the same rollback problem.
+  share from its backup words." Never run a signer in a virtual machine that a user or host
+  snapshots or clones. A laptop has no security chip, so a snapshotted or cloned virtual machine
+  can repeat its OS randomness and draw the same nonces. Fresh nonce streams require a fix in the
+  pinned fork (frostsnap#694). Phone integration must resolve the same rollback problem.
 - **Randomization.** The app keeps its duty to randomize every signing session
   ([protocol section 7](../protocol.md#7-randomization)).
 
