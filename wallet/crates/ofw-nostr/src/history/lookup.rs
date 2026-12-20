@@ -70,7 +70,17 @@ impl<'a> Lookup<'a> {
         let allowed = self.decision == Decision::Publish
             && self.channel.id() == channel.id()
             && self.channel.scope() == channel.scope()
-            && self.channel.read_inner(inner, self.wallet).is_ok();
+            && self
+                .channel
+                .read_inner(inner, self.wallet)
+                .is_ok_and(|message| {
+                    matches!(
+                        message.body,
+                        Body::KeygenCreation(Some(_))
+                            | Body::RecoveryCreation(Some(_))
+                            | Body::SigningCreation(_)
+                    )
+                });
         if allowed {
             self.decision = Decision::Publishing;
         }

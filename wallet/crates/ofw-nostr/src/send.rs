@@ -4,7 +4,7 @@ use crate::{
     channel::{Channel, Scope},
     event::{Event, Id},
     history::{Lookup, Replay},
-    inner::{CHAT, CREATION, RECEIVE},
+    inner::{Body, CHAT, CREATION, RECEIVE},
     relay::{Client, Relay},
     Error, Result,
 };
@@ -31,7 +31,15 @@ impl Gate<'_, '_> {
             (_, Scope::Signing(_) | Scope::Protocol, Self::Open) => true,
             _ => false,
         };
-        allowed.then_some(()).ok_or(Error::Unexpected)
+        if !allowed {
+            return Err(Error::Unexpected);
+        }
+        if inner.draft().kind != CREATION
+            && matches!(channel.read_inner(inner, None)?.body, Body::InvalidStart)
+        {
+            return Err(Error::Event);
+        }
+        Ok(())
     }
 }
 

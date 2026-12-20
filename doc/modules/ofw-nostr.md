@@ -205,7 +205,8 @@ partial read. A complete absence allows publication. Otherwise the delays
 are 2, 4, 8, 16 and 32 seconds. The sixth inconclusive result allows
 publication before the 60-second backoff cap would apply.
 
-Pass a locally sealed event to `Publication::new`. A creation requires
+Pass a locally sealed event to `Publication::new`. It checks the inner
+payload and rejects receive-only outcomes. A creation requires
 the matching lookup's publish decision. A live creation still wins before
 this call, even during a read. Finish that outstanding read once. A successful
 publication constructor consumes the decision. Other lobby sends require

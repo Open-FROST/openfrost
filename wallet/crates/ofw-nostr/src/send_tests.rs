@@ -46,7 +46,7 @@ fn dispatch(p: &mut Publication<'_>, e: &Event) -> [Session; 2] {
 #[test]
 fn signing_sends_to_each_relay_once_and_applies_on_first_ok() {
     let c = signing();
-    let e = seal(&c, &signed(9001, 1, ""));
+    let e = seal(&c, &payload(9001, "SigningMessage::Request"));
     let mut p = Publication::new(&c, &e, [1, 0, 1], Gate::Open).unwrap();
     let mut sessions = dispatch(&mut p, &e);
     assert_eq!(p.take_effect(), None);
@@ -64,9 +64,11 @@ fn signing_sends_to_each_relay_once_and_applies_on_first_ok() {
 
 #[test]
 fn pending_chat_and_shared_addresses_record_the_inner_id_only_after_acceptance() {
-    for kind in [42, 7800] {
+    for inner in [
+        signed(42, 1, "hello"),
+        payload(7800, "ReceiveAddressPayload"),
+    ] {
         let c = signing();
-        let inner = signed(kind, 1, "");
         let e = seal(&c, &inner);
         let mut p = Publication::new(&c, &e, [0, 1], Gate::Open).unwrap();
         assert_eq!(p.take_effect(), Some(Effect::Pending(inner.id())));
@@ -85,7 +87,7 @@ fn pending_chat_and_shared_addresses_record_the_inner_id_only_after_acceptance()
 #[test]
 fn reject_and_timeout_purge_only_after_every_relay_finishes_without_an_ok() {
     let c = signing();
-    let e = seal(&c, &signed(9001, 1, ""));
+    let e = seal(&c, &payload(9001, "SigningMessage::Request"));
     let mut p = Publication::new(&c, &e, [0, 1], Gate::Open).unwrap();
     let mut sessions = dispatch(&mut p, &e);
     let no = sessions[0].receive(ack(&e, false).as_bytes()).unwrap();
@@ -105,7 +107,7 @@ fn reject_and_timeout_purge_only_after_every_relay_finishes_without_an_ok() {
 #[test]
 fn no_relays_or_all_connections_failed_purge_without_retrying() {
     let c = signing();
-    let e = seal(&c, &signed(9001, 1, ""));
+    let e = seal(&c, &payload(9001, "SigningMessage::Request"));
     for relays in [vec![], vec![1, 2]] {
         let mut p = Publication::new(&c, &e, relays, Gate::Open).unwrap();
         while let Some((r, _)) = p.next_request() {
@@ -121,7 +123,7 @@ fn no_relays_or_all_connections_failed_purge_without_retrying() {
 #[test]
 fn early_foreign_and_wrong_relay_acks_never_trigger_local_effects() {
     let c = signing();
-    let e = seal(&c, &signed(9001, 1, ""));
+    let e = seal(&c, &payload(9001, "SigningMessage::Request"));
     let mut p = Publication::new(&c, &e, [0], Gate::Open).unwrap();
     let reply = Relay::parse(ack(&e, true).as_bytes()).unwrap();
     assert!(p.receive(0, &reply).is_err());
@@ -142,7 +144,7 @@ fn lobby() -> Channel {
 #[test]
 fn lobby_waits_for_replay_and_one_acceptance_even_if_another_relay_fails() {
     let c = lobby();
-    let e = seal(&c, &signed(9002, 1, ""));
+    let e = seal(&c, &payload(9002, "KeygenLobbyMessage::Presence"));
     let mut replay = Replay::after_local(&c);
     assert!(Publication::new(&c, &e, [0], Gate::Open).is_err());
     assert!(Publication::new(&c, &e, [0], Gate::Lobby(&replay)).is_err());
@@ -167,7 +169,7 @@ fn lobby_waits_for_replay_and_one_acceptance_even_if_another_relay_fails() {
 #[test]
 fn creation_needs_a_publish_decision_for_its_channel() {
     let c = lobby();
-    let e = seal(&c, &signed(40, 1, ""));
+    let e = seal(&c, &payload(40, "LobbyChannelMetadata (Test)"));
     let mut lookup = Lookup::new(&c, None).unwrap();
     assert!(Publication::new(&c, &e, [0], Gate::Open).is_err());
     assert!(Publication::new(&c, &e, [0], Gate::Creation(&mut lookup)).is_err());
@@ -198,14 +200,14 @@ fn one_channels_replay_cannot_release_another_lobbys_sends() {
     read.receive(0, end, |_| true).unwrap();
     replay.processed(&read.finish().unwrap(), DUE).unwrap();
     let other = ChannelSecret::from_bytes(&[7; 16]).channel(c.scope());
-    let event = seal(&other, &signed(9002, 1, ""));
+    let event = seal(&other, &payload(9002, "KeygenLobbyMessage::Presence"));
     assert!(Publication::new(&other, &event, [0], Gate::Lobby(&replay)).is_err());
 }
 
 #[test]
 fn immediate_acceptance_still_requests_every_remaining_relay() {
     let c = signing();
-    let event = seal(&c, &signed(9001, 1, ""));
+    let event = seal(&c, &payload(9001, "SigningMessage::Request"));
     let mut p = Publication::new(&c, &event, [0, 1], Gate::Open).unwrap();
     let (first, _) = p.next_request().unwrap();
     let reply = Relay::parse(ack(&event, true).as_bytes()).unwrap();
@@ -214,4 +216,14 @@ fn immediate_acceptance_still_requests_every_remaining_relay() {
     assert!(!p.done());
     assert_eq!(p.next_request().unwrap().0, 1);
     assert!(p.next_request().is_none());
+}
+
+mod validation;
+
+fn payload(kind: u16, name: &str) -> Event {
+    signed(
+        kind,
+        1,
+        &ofw_codec::base64::encode(&crate::vectors::raw(name)),
+    )
 }
