@@ -18,14 +18,16 @@ use crate::widget::Widget;
 /// dismissing a dialog never replays background progress.
 pub(super) struct LiveSpeech {
     last: std::collections::BTreeMap<NodeId, crate::Announcement>,
-    changed: Vec<crate::Announcement>,
+    // A recovery publish has no effect drain. Keep only the latest visible
+    // change for each live region until the host can receive it.
+    pending: std::collections::BTreeMap<NodeId, crate::Announcement>,
 }
 
 impl LiveSpeech {
     pub(super) fn new(records: &crate::access_record::Records) -> Self {
         Self {
             last: records.speech.clone(),
-            changed: Vec::new(),
+            pending: std::collections::BTreeMap::new(),
         }
     }
 }
@@ -37,13 +39,16 @@ impl App {
         events: &mut Vec<crate::A11yEvent>,
     ) {
         let speech = &mut self.speech;
-        speech.changed.clear();
+        speech.pending.retain(|id, message| {
+            self.build.records.speech.get(id) == Some(message)
+                && crate::app_a11y_gate::can_deliver_to(next, *id)
+        });
         for (&id, message) in &self.build.records.speech {
             if speech.last.get(&id) != Some(message)
                 && self.snapshot.node(id).is_some()
                 && crate::app_a11y_gate::can_deliver_to(next, id)
             {
-                speech.changed.push(message.clone());
+                let _ = speech.pending.insert(id, message.clone());
                 events.push(crate::A11yEvent::Announcement(message.clone()));
             }
         }
@@ -77,13 +82,14 @@ impl App {
     }
 
     pub(super) fn filter_effects(
-        &self,
+        &mut self,
         tagged: Vec<TaggedEffect>,
         before: &SecureView,
     ) -> Vec<AppEffect> {
         let after = (&self.secure_view(), &self.build.records);
         let mut effects = filter_clipboard_effects(tagged, &self.id_map, before, after);
-        effects.extend(self.speech.changed.iter().cloned().map(AppEffect::Announce));
+        let pending = std::mem::take(&mut self.speech.pending);
+        effects.extend(pending.into_values().map(AppEffect::Announce));
         effects
     }
 
