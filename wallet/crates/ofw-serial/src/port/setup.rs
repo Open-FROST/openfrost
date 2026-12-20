@@ -1,3 +1,4 @@
+use super::syscall::{check, retry_interrupted};
 use super::Port;
 use crate::Error;
 use std::fs::{File, OpenOptions};
@@ -15,21 +16,21 @@ pub(super) fn open(path: &Path) -> Result<Port, Error> {
     if name.len() >= libc::PATH_MAX as usize || !path.is_absolute() || name.contains(&0) {
         return Err(Error::InvalidPath);
     }
-    let file = OpenOptions::new()
+    let mut options = OpenOptions::new();
+    options
         .read(true)
         .write(true)
-        .custom_flags(libc::O_NOCTTY | libc::O_NONBLOCK | libc::O_NOFOLLOW | libc::O_CLOEXEC)
-        .open(path)
-        .map_err(Error::port)?;
+        .custom_flags(libc::O_NOCTTY | libc::O_NONBLOCK | libc::O_NOFOLLOW | libc::O_CLOEXEC);
+    let file = retry_interrupted(|| options.open(path).map_err(Error::port))?;
     let fd = file.as_raw_fd();
-    check_terminal(fd)?;
+    retry_interrupted(|| check_terminal(fd))?;
     exclusive(&file)?;
     // The guard also releases exclusivity on every setup failure.
     let port = Port { file };
     #[cfg(target_os = "linux")]
     check_discipline(fd)?;
     raw_mode(fd)?;
-    modem_lines(fd)?;
+    retry_interrupted(|| modem_lines(fd))?;
     Ok(port)
 }
 
@@ -44,12 +45,14 @@ fn check_terminal(fd: RawFd) -> Result<(), Error> {
 fn exclusive(file: &File) -> Result<(), Error> {
     // Some pseudo-terminals accept TIOCEXCL but allow a second open. The advisory
     // lock also closes the race between two wallet opens before either reaches ioctl.
-    file.try_lock().map_err(|e| match e {
-        std::fs::TryLockError::WouldBlock => Error::Busy,
-        std::fs::TryLockError::Error(e) => Error::port(e),
+    retry_interrupted(|| {
+        file.try_lock().map_err(|e| match e {
+            std::fs::TryLockError::WouldBlock => Error::Busy,
+            std::fs::TryLockError::Error(e) => Error::port(e),
+        })
     })?;
     // SAFETY: file owns this open descriptor. TIOCEXCL has no payload.
-    check(unsafe {
+    check(|| unsafe {
         libc::ioctl(
             file.as_raw_fd(),
             libc::TIOCEXCL as _,
@@ -58,18 +61,11 @@ fn exclusive(file: &File) -> Result<(), Error> {
     })
 }
 
-fn check(result: libc::c_int) -> Result<(), Error> {
-    if result < 0 {
-        return Err(Error::port(io::Error::last_os_error()));
-    }
-    Ok(())
-}
-
 #[cfg(target_os = "linux")]
 fn check_discipline(fd: RawFd) -> Result<(), Error> {
     let mut line: libc::c_int = -1;
     // SAFETY: fd is live and TIOCGETD writes one int into line.
-    check(unsafe { libc::ioctl(fd, libc::TIOCGETD as _, &mut line as *mut libc::c_int) })?;
+    check(|| unsafe { libc::ioctl(fd, libc::TIOCGETD as _, &mut line as *mut libc::c_int) })?;
     require_n_tty(line)
 }
 
@@ -86,7 +82,7 @@ fn require_n_tty(line: libc::c_int) -> Result<(), Error> {
 fn attributes(fd: RawFd) -> Result<libc::termios, Error> {
     let mut settings = MaybeUninit::<libc::termios>::zeroed();
     // SAFETY: the port owns fd and the output has the size and alignment of termios.
-    check(unsafe { libc::tcgetattr(fd, settings.as_mut_ptr()) })?;
+    check(|| unsafe { libc::tcgetattr(fd, settings.as_mut_ptr()) })?;
     // SAFETY: all termios fields are integers or arrays of integers. Zero is valid
     // even for trailing fields that tcgetattr can leave untouched on musl.
     Ok(unsafe { settings.assume_init() })
@@ -101,7 +97,7 @@ fn requested(mut settings: libc::termios) -> Result<libc::termios, Error> {
     settings.c_cc[libc::VMIN] = 1;
     settings.c_cc[libc::VTIME] = 0;
     // SAFETY: settings is writable and LINE_SPEED is a supported termios speed.
-    check(unsafe { libc::cfsetspeed(&mut settings, LINE_SPEED) })?;
+    check(|| unsafe { libc::cfsetspeed(&mut settings, LINE_SPEED) })?;
     Ok(settings)
 }
 
@@ -139,17 +135,17 @@ fn raw_mode(fd: RawFd) -> Result<(), Error> {
     let settings = requested(attributes(fd)?)?;
     // Changing IXON can restart output. Discard the previous session's bytes first.
     // SAFETY: the port owns fd and TCOFLUSH discards queued output.
-    check(unsafe { libc::tcflush(fd, libc::TCOFLUSH) })?;
+    check(|| unsafe { libc::tcflush(fd, libc::TCOFLUSH) })?;
     // SAFETY: fd is live and settings stays initialized through the synchronous call.
-    check(unsafe { libc::tcsetattr(fd, libc::TCSANOW, &settings) })?;
+    check(|| unsafe { libc::tcsetattr(fd, libc::TCSANOW, &settings) })?;
     // A driver can report success after applying only part of the request.
     verify(&settings, &attributes(fd)?)?;
     // The old discipline could still echo or translate incoming bytes during setup.
     // SAFETY: the port owns fd and TCIOFLUSH selects both terminal queues.
-    check(unsafe { libc::tcflush(fd, libc::TCIOFLUSH) })?;
+    check(|| unsafe { libc::tcflush(fd, libc::TCIOFLUSH) })?;
     // Disabling flow control does not undo an earlier output stop.
     // SAFETY: the port owns fd and TCOON resumes output without sending a control byte.
-    check(unsafe { libc::tcflow(fd, libc::TCOON) })
+    check(|| unsafe { libc::tcflow(fd, libc::TCOON) })
 }
 
 fn modem_lines(fd: RawFd) -> Result<(), Error> {

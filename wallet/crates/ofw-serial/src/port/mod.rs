@@ -1,6 +1,7 @@
 //! An exclusively opened callout with nonblocking system calls and absolute deadlines.
 
 mod setup;
+mod syscall;
 
 use crate::Error;
 use std::fs::File;

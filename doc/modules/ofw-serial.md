@@ -45,7 +45,8 @@ id pair, so `list_signer_ports()` skips that device.
 `open(path)` takes an absolute terminal path and returns a `Port`. The system opens it
 nonblocking with `O_NOCTTY`, `O_CLOEXEC` and `O_NOFOLLOW`. An advisory lock also protects
 against a second wallet open on terminals that accept `TIOCEXCL` without enforcing it.
-Exclusive access does not revoke handles another process already holds. The port releases
+If a signal interrupts setup, the port retries the interrupted call. Exclusive access does
+not revoke handles another process already holds. The port releases
 `TIOCEXCL` and closes its descriptor on drop, including on a setup error after locking.
 
 On Linux the port checks the active line discipline before changing the terminal. It returns
