@@ -44,10 +44,12 @@ impl Scanner {
     }
 
     /// Consumes at most one frame. Returns the first complete UR message once.
-    /// Ignore absent frames, unreadable codes and parts rejected by the decoder.
+    /// Ignores unreadable codes and parts rejected by the decoder.
+    /// After completion each poll discards a pending frame until reset.
     /// The caller must check the message type and validate the payload.
     pub fn scan(&mut self, frames: &Frames) -> Option<UrMessage> {
         if self.progress.estimated_percent == COMPLETE {
+            frames.read(|_, _, _| ());
             return None;
         }
         let codes = frames.read(|pixels, width, height| {

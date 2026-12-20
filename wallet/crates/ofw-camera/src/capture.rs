@@ -85,3 +85,30 @@ unsafe extern "C" fn deliver(
         })
     });
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_delivery_boundary_checks_lengths_and_skips_padding() {
+        let frames = Frames::new();
+        let context = Arc::as_ptr(&frames.0).cast();
+        let row: [u8; 6] = [1, 2, 99, 99, 3, 4];
+        // SAFETY: frames owns the context and both visible rows are readable.
+        // A shorter declared bound must reject even a physically complete plane.
+        unsafe {
+            deliver(context, row.as_ptr(), 2, 2, 4, row.len() - 1);
+            assert!(frames.read(|_, _, _| ()).is_none());
+            deliver(context, row.as_ptr(), 2, 2, 4, row.len());
+        }
+        frames
+            .read(|pixels, _, _| assert_eq!(pixels, [1, 2, 3, 4]))
+            .unwrap();
+    }
+
+    #[test]
+    fn callback_panic_is_contained() {
+        assert!(!contain_panic(|| panic!("callback failed")));
+    }
+}

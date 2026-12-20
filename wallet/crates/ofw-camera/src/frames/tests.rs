@@ -52,3 +52,53 @@ fn copy_only_visible_bytes_and_consume_the_latest_once() {
     let slot = frames.0.lock().unwrap();
     assert!(slot.pixels.as_bytes().iter().all(|&x| x == 0));
 }
+
+#[test]
+fn unwinding_reader_wipes_the_slot_and_next_offer_reuses_it() {
+    let frames = Frames::new();
+    assert!(frames.offer(&[9; 12], 4, 3, 4));
+    let address = frames.0.lock().unwrap().pixels.as_bytes().as_ptr();
+    let result = std::panic::catch_unwind(|| frames.read::<()>(|_, _, _| panic!("reader failed")));
+    assert!(result.is_err());
+    assert!(frames.read(|_, _, _| ()).is_none());
+    let clear = try_slot(&frames.0).unwrap();
+    assert!(clear.pixels.as_bytes().iter().all(|&byte| byte == 0));
+    drop(clear);
+    assert!(frames.offer(&[7; 4], 2, 2, 2));
+    assert_eq!(frames.read(|bytes, _, _| bytes.as_ptr()), Some(address));
+}
+
+#[test]
+fn unwind_halfway_through_a_write_leaves_no_partial_image() {
+    let frames = Frames::new();
+    let layout = Layout::new(4, 3, 4, 12).unwrap();
+    let result = std::panic::catch_unwind(|| {
+        publish(&frames.0, layout, |offset, row| {
+            assert_eq!(offset, 0);
+            row.fill(9);
+        })
+    });
+    assert!(result.is_err());
+    assert!(frames.read(|_, _, _| ()).is_none());
+    let clear = try_slot(&frames.0).unwrap();
+    assert!(clear.pixels.as_bytes().iter().all(|&byte| byte == 0));
+}
+
+#[test]
+fn drop_busy_frames_on_the_producer_thread_and_wipe_a_replaced_tail() {
+    let frames = Frames::new();
+    assert!(frames.offer(&[9; 12], 4, 3, 4));
+    assert!(frames.offer(&[1; 4], 2, 2, 2));
+    let slot = frames.0.lock().unwrap();
+    assert_eq!(&slot.pixels.as_bytes()[4..12], &[0; 8]);
+    drop(slot);
+    let producer = frames.clone();
+    frames
+        .read(|bytes, _, _| {
+            let writer = std::thread::spawn(move || producer.offer(&[2; 4], 2, 2, 2));
+            assert!(!writer.join().unwrap());
+            assert_eq!(bytes, &[1; 4]);
+        })
+        .unwrap();
+    assert!(frames.read(|_, _, _| ()).is_none());
+}
