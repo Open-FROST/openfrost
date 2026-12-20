@@ -260,6 +260,10 @@ impl Store {
         self.require_on_disk(env)?;
         let mut created = Created::default();
         let retired = exclude.and_then(|id| crate::KeychainNames::removed(self.keyring(), id));
+        if retired.is_some() && env.keystore.keychain().is_none() {
+            let cause = ChangeCause::Keystore(crate::KeyError::Unavailable);
+            return Err(ChangeError::NotCommitted(cause));
+        }
         let staged = stage_rekey(self, env, rng, next_gen, exclude, enroll_new, &mut created);
         let (bytes, parsed, slot_set, new_mk, state_key, new_id) =
             self.finish_stage(env, &mut created, staged)?;

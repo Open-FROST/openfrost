@@ -136,3 +136,80 @@ fn keychain_add_keeps_both_items_until_remove_commits() {
     assert!(items.values.contains_key(items.deposited[1].0.account()));
     assert_wiped(7);
 }
+
+fn password_factor(pwd: &Password) -> [NewFactor<'_>; 1] {
+    [NewFactor::Password {
+        typed: pwd,
+        retyped: pwd,
+    }]
+}
+
+fn password_and_native_slots(
+    world: &FakeWorld,
+    items: &mut Items,
+    pwd: &Password,
+) -> (Keyring, SlotId, SlotId) {
+    let mut rng = ScriptedEntropy::new();
+    let mut store = create(world, items, &mut rng);
+    let native = store.slot_ids()[0];
+    let factors = password_factor(pwd);
+    let password = items.run(world, |env| {
+        let fresh = store
+            .reauthenticate(env, native, &Inputs::default())
+            .unwrap();
+        store
+            .add(env, &mut rng, fresh, &NewSlot { factors: &factors })
+            .unwrap()
+    });
+    (store.keyring().clone(), native, password)
+}
+
+fn without_adapter<T>(world: &FakeWorld, f: impl FnOnce(&mut crate::Env<'_>) -> T) -> T {
+    let (mut root, _, mut states, mut floor) = world.handles();
+    f(&mut crate::Env {
+        root: &mut root,
+        states: &mut states,
+        keystore: &mut crate::NoKeystore,
+        floor: Some(&mut floor),
+    })
+}
+
+fn missing_retirement_adapter(replace: bool) {
+    let world = FakeWorld::new();
+    let mut items = Items::default();
+    let pwd = Password::from_bytes(b"keep password slot").unwrap();
+    let (kr, native, password) = password_and_native_slots(&world, &mut items, &pwd);
+    let inputs = Inputs {
+        password: Some(&pwd),
+    };
+    let mut rng = ScriptedEntropy::new();
+    without_adapter(&world, |env| {
+        let (mut store, fresh) =
+            Store::open(env, &kr, password, &inputs, MissingFloor::Refuse).unwrap();
+        let factors = password_factor(&pwd);
+        let spec = NewSlot { factors: &factors };
+        let result = if replace {
+            store
+                .replace(env, &mut rng, fresh, native, &spec)
+                .map(|_| ())
+        } else {
+            store.remove(env, &mut rng, fresh, native, &[password])
+        };
+        let cause = ChangeCause::Keystore(KeyError::Unavailable);
+        assert_eq!(result, Err(ChangeError::NotCommitted(cause)));
+        assert!(!store.is_locked());
+    });
+    assert!(rng.log().is_empty());
+    assert_eq!(world.0.borrow().durable_keyring, Some(kr.to_bytes()));
+    assert_eq!(items.values.len(), 1);
+}
+
+#[test]
+fn removal_requires_the_native_adapter_before_staging() {
+    missing_retirement_adapter(false);
+}
+
+#[test]
+fn replacement_requires_the_native_adapter_before_staging() {
+    missing_retirement_adapter(true);
+}
