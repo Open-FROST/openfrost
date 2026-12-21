@@ -1,5 +1,7 @@
 #![forbid(unsafe_code)]
 
+#[path = "support/canonical.rs"]
+mod canonical;
 use std::path::Path;
 
 use ofw_app::{fixtures, wallet, WalletSnapshot, MIN_SIZE, WINDOW_SIZE};
@@ -28,6 +30,7 @@ fn assert_png(app: &mut App, name: &str, size: Size) {
             std::fs::create_dir_all(SCREENS).expect("create screens directory");
             std::fs::write(&path, &actual).expect("write wallet screen");
         }
+        assert_tree(app, &path.with_extension("json"));
         let expected =
             std::fs::read(&path).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
         assert!(actual == expected, "screen differs at {}", path.display());
@@ -154,4 +157,43 @@ fn reduced_motion() {
     app.set_theme(ofw_ui::Theme::light().with_reduced_motion(true));
     activate(&mut app, Role::Button, "Coins, 1 needs a label");
     assert_png(&mut app, "reduced-coins", MIN_SIZE);
+}
+
+fn assert_tree(app: &App, path: &Path) {
+    let tree = canonical::canonical(app.a11y_snapshot());
+    if std::env::var("UPDATE_SCREENS").as_deref() == Ok("1") {
+        std::fs::write(path, &tree).unwrap();
+    }
+    let expected =
+        std::fs::read_to_string(path).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+    assert!(tree == expected, "tree differs at {}", path.display());
+}
+
+#[test]
+fn inspection_and_width_dialogs() {
+    let mut app = wallet(fixtures::hostile());
+    activate(&mut app, Role::Button, "Name");
+    assert_png(&mut app, "hostile-name", MIN_SIZE);
+    activate(&mut app, Role::Button, "Code points");
+    assert_png(&mut app, "hostile-points", MIN_SIZE);
+    let mut app = wallet(fixtures::normal());
+    for k in [Key::Tab, Key::Tab, Key::Menu] {
+        key(&mut app, k);
+    }
+    assert_png(&mut app, "normal-width", MIN_SIZE);
+    let mut app = wallet(fixtures::normal());
+    app.set_theme(ofw_ui::Theme::light().with_text_scale(2.0));
+    activate(&mut app, Role::Button, "Coins, 1 needs a label");
+    let table = app
+        .a11y_snapshot()
+        .nodes
+        .into_iter()
+        .find(|n| n.role == Role::Table)
+        .unwrap();
+    app.perform_a11y(table.id, ofw_ui::A11yAction::Focus, None);
+    key(&mut app, Key::Space);
+    activate(&mut app, Role::Button, "Freeze");
+    assert_png(&mut app, "large-frozen", MIN_SIZE);
+    activate(&mut app, Role::Button, "ID");
+    assert_png(&mut app, "large-outpoint", MIN_SIZE);
 }
