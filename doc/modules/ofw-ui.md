@@ -513,10 +513,16 @@ implement the basic controls alongside `widgets/table.rs`.
 - **Label.** `Label` paints one line of `display_safe` text ellipsized to its laid-out width. It
   publishes `Role::Text` with the escaped string in `A11yValue::Text`, up to 65,536
   scalars. Setting `decorative(true)` omits the accessibility node.
+- **Labels and errors.** `is_label_content` re-exports the font's visible-base test.
+  `Label::set_hint_error` switches the hint between muted and error colours.
+  `TextField::has_preedit` lets the form check for unfinished composition.
+  `TextField::set_described_by` links the current message to the field.
 - **Button.** `Button` paints normal, primary, pressed and disabled styles meeting WCAG 2.2 AA
   contrast rules, with a 32-point default height. Left click with pointer capture, focused `Enter`
   or `Space` and `A11yAction::Press` run the same `on_press(&Button, &mut EventCx)` callback with
-  live `App` state. Pressed chrome paints only while the button holds live pointer capture.
+  live `App` state. `Button::description` supplies an escaped accessible description.
+  Replacing a button with another instance that keeps its focus id cancels a held press.
+  Pressed chrome paints only while the button holds live pointer capture.
   `Button::event` gates on `EventCx::runs_for(self)`. Disabled buttons show a dashed navy border
   with full-opacity navy text and expose no actions.
 - **TextField.** `TextField` stores raw valid UTF-8 in `widgets/text_field/buffer.rs` and maps
@@ -546,7 +552,10 @@ implement the basic controls alongside `widgets/table.rs`.
 `selection_range.rs`, `selection_scan.rs`, `scroll.rs`, `horizontal.rs`, `paint.rs`, `paint_marks.rs`, `input.rs`,
 `nav.rs`, `a11y.rs`, `a11y_rows.rs` and `a11y_actions.rs`) implement `Table` over `TableModel`.
 
-- **Model and selection.** `TableModel::row_key` returns a unique durable `u64` key per row,
+- **Model and selection.** `TableModel` requires `Any`. A table owner can downcast
+  the owned model to update rows in place. A keyboard context menu on an unselected
+  active row selects it before invoking the menu callback.
+  `TableModel::row_key` returns a unique durable `u64` key per row,
   `TableModel::row_for_key` maps a key back to its current row and `TableModel::revision` returns a
   version number that changes whenever the model's rows, their order, their keys or their cell text
   change. Each key names one record for the table's life, and reusing an earlier key for a new
@@ -600,8 +609,8 @@ implement the basic controls alongside `widgets/table.rs`.
   view. When the body is shorter than one row, scrolling aligns the row top with the body top
   without flipping on repeat calls. Focused headers and active rows draw an inset navy and white
   focus mark, even when unselected. When the body holds focus while the active row is off-screen,
-  the focus mark paints around the whole body. When the active header is clipped past the table's
-  right edge, the table paints its focus mark at the table's right edge. The table never records a
+  the focus mark paints around the whole body. When the active header falls outside the table,
+  the mark moves to the corresponding left or right edge. The table never records a
   zero focus rectangle without painting a mark. Selected rows draw a glacier fill, a 2-point navy
   border and a navy check mark.
 - **Horizontal scrolling.** `Table::scrollable_columns` opts into measured floors. Layout
@@ -695,10 +704,14 @@ chrome widgets.
   announcing the count.
 - **Long labels.** `widgets::label::LabelPage` shows escaped text or the original code
   points in pages of up to 1,000 scalars. Escaped tokens stay whole across page breaks.
+- **Landmark focus.** The root's `Widget::root_focus_changed` hook can remember the last
+  focused stop for a region. It observes published focus changes and must leave the tree intact.
 - **Scrollable pages.** `widgets::dialog::ScrollPane` gives a page a minimum height scaled
   with text size. It reveals the focused child or active descendant and lets a nested
   table take wheel events first. Page Up and Page Down also scroll the pane if the
-  focused control leaves the keys unused.
+  focused control leaves the keys unused. `ScrollPane::intrinsic` measures the full height
+  of fixed content. The pane restricts pointer input to the viewport. Both the pane and
+  dialog ignore subpixel rounding when deciding whether to reveal a moved focus target.
 - **SideRail.** `widgets/side_rail.rs` implements a navy (`#102F3B`) `Role::Navigation` landmark
   with `RailItem` buttons and `active_descendant`. `Tab` crosses the rail in one stop, and arrow
   keys move across enabled items and scroll the active item into view. `Enter`, `Space` or clicks
@@ -708,7 +721,8 @@ chrome widgets.
   applies to each popup panel's height. Its anchor can use the full layer height.
   A menu opened from an item uses the rail's coordinates on both a press and a click.
   `SideRail::with_badge` marks an item with an exclamation mark and adds the escaped reason
-  to the button name. The label, separator and reason share one 160-scalar limit.
+  to the button name. The label, separator and reason share one 160-scalar limit and
+  one truncation notice.
   Paint leaves space between a shortened label and its badge. `SideRail::max_width`
   caps the scaled width for narrow windows.
   The rail keeps `FocusRingStyle::OnRail` rings inside its navy bounds.
@@ -727,6 +741,9 @@ chrome widgets.
   triangle and border.
 - **StatusBar.** `widgets/status_bar.rs` implements a polite `Role::StatusBar` live region on light
   surface tokens. `StatusBar::tab_stop` adds the landmark to the keyboard focus order.
+  `StatusBar::on_details` also accepts Enter, Space, a click or an accessibility press.
+  It reserves the caller's requested workspace height and shortens the backend name to
+  show the connection state and the details action.
   It publishes representable counts as `A11yValue::Int` and falls back to
   `A11yValue::Text` above `i64::MAX`. The sync value and polite announcement both include the
   unit, as in `Block 812,400 of 870,000`. The first snapshot establishes the baseline. The app
@@ -738,7 +755,7 @@ chrome widgets.
   A slot names one signer. Only its first entry shows. Its presence group keeps its node when
   other slots move or disappear.
   Presence groups use distinct shapes and words and names capped at 160 scalars. Backend
-  names fold spaces before the length cap. The bar paints the lines it measured. Long backend
+  names fold spaces before the length cap. The bar paints the lines it measured. By default, long backend
   summaries wrap across lines for every backend state. A letter wider than the line
   keeps its accent. When the bar is too short for every line, the
   name is ellipsized so the whole state, such as `connected, block 890,000`, stays on the first line

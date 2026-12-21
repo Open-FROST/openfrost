@@ -108,7 +108,9 @@ and the tree schema.
   [#27](https://github.com/Open-FROST/openfrost/pull/27). The toolkit includes the accessibility
   tree, the macOS bridge and paired PNG and accessibility snapshots. [`ofw-app`](modules/ofw-app.md) runs the
   side-rail demo on fake data. It shows Transactions, Coins with local freeze controls,
-  Receive with one address per request, and Addresses with a warning before copying a used address.
+  Receive with one address per request, and Addresses with read-only inspection and a
+  warning before copying a used address. The demo retains disputed indexes across refreshes.
+  The status bar opens the full backend and signer names.
   A later phone-signer setting will let a widget withhold its nodes. Phone-signer design 21,
   "Accessible secret screens", describes it. The toolkit now places every widget's nodes itself,
   so the idea needs only a small addition.
