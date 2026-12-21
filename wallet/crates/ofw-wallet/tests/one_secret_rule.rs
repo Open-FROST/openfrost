@@ -182,3 +182,24 @@ fn a_card_that_does_not_decode_gets_a_raw_scan() {
     let oversized = format!("{MAIN_WIF} {}", "a".repeat(2 * 1024 * 1024));
     assert_eq!(card_error(&oversized), Some(WalletError::InvalidWalletCard));
 }
+
+#[test]
+fn edit_decoders_use_the_same_key_check_as_plain_input() {
+    for sample in [
+        MAIN_WIF.replace('5', "%35"),
+        MAIN_WIF.replace('5', "\\u0035"),
+        MAIN_XPRV.replacen('x', "%78", 1),
+        BIP38_KEY.replacen('P', "\\u0050", 1),
+    ] {
+        assert_eq!(ofw_wallet::screen_plain_input(&sample), Ok(()));
+        let mut refused = false;
+        for decode in ofw_wallet::INPUT_DECODERS {
+            if let Some(decoded) = decode(&sample) {
+                let text = std::str::from_utf8(decoded.as_bytes()).unwrap();
+                refused |= ofw_wallet::screen_plain_input(text).err() == REFUSED;
+            }
+        }
+        assert!(refused);
+        assert_eq!(ofw_wallet::screen_input(&sample).err(), REFUSED);
+    }
+}

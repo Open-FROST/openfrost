@@ -6,11 +6,13 @@
 //! decode budget, as the per-field ruling in the module doc says.
 
 use ofw_json::Value;
+use ofw_secret::Secret;
 
 use crate::WalletError;
 
-/// Refuses `text` when it holds secret key material.
-pub(crate) fn refuse_secret(text: &str) -> Result<(), WalletError> {
+/// Check one bounded, already decoded string. For raw edits, use [`screen_input`]
+/// or register [`INPUT_DECODERS`] alongside this check.
+pub fn refuse_secret(text: &str) -> Result<(), WalletError> {
     if crate::descriptor::contains_secret_key_material(text) {
         return Err(WalletError::PrivateKeyRefused);
     }
@@ -32,34 +34,49 @@ pub(crate) fn refuse_json_secrets(value: &Value) -> Result<(), WalletError> {
     }
 }
 
-use ofw_secret::Secret;
-/// Check watch-only text before storing or publishing it. Also recognize
-/// ASCII key characters escaped in a payment URI or JSON string. Callers
-/// must cap the input and wipe their own buffers on refusal.
+/// Check watch-only text before storing or publishing it. Callers must cap the
+/// input and wipe their own buffers on refusal.
 pub fn screen_input(text: &str) -> Result<(), WalletError> {
     refuse_secret(text)?;
-    if !text.contains(['%', '\\']) {
-        return Ok(());
+    for decode in INPUT_DECODERS {
+        if let Some(copy) = decode(text) {
+            let ascii =
+                std::str::from_utf8(copy.as_bytes()).map_err(|_| WalletError::PrivateKeyRefused)?;
+            refuse_secret(ascii)?;
+        }
     }
+    Ok(())
+}
+
+/// ASCII forms of bounded watch-only edits for key screening only. Each decoder
+/// returns a wiped buffer when applicable. A literal percent sign in JSON or
+/// backslash in a URI must not change how the other format reads its input.
+pub const INPUT_DECODERS: &[fn(&str) -> Option<Secret>] = &[
+    |text| text.contains('%').then(|| decode(text, true, false)),
+    |text| text.contains("\\u00").then(|| decode(text, false, true)),
+    // Preserve the conservative check for mixed escapes as well.
+    |text| (text.contains('%') && text.contains("\\u00")).then(|| decode(text, true, true)),
+];
+
+fn decode(text: &str, percent: bool, json: bool) -> Secret {
     let mut decoded = Secret::with_capacity(text.len());
     let mut bytes = text.as_bytes();
     while let Some((&head, tail)) = bytes.split_first() {
         let escaped = match head {
-            b'%' => hex_pair(tail).map(|b| (b, 2)),
-            b'\\' if tail.starts_with(b"u00") => hex_pair(&tail[3..]).map(|b| (b, 5)),
+            b'%' if percent => hex_pair(tail).map(|b| (b, 2)),
+            b'\\' if json && tail.starts_with(b"u00") => hex_pair(&tail[3..]).map(|b| (b, 5)),
             _ => None,
         };
         let (byte, count) = escaped.unwrap_or((head, 0));
         // Non-ASCII bytes are token boundaries in the key scan.
         decoded
             .push(if byte.is_ascii() { byte } else { b' ' })
-            .map_err(|_| WalletError::PrivateKeyRefused)?;
+            .expect("each output byte consumes at least one input byte");
         bytes = &tail[count..];
     }
-    let ascii =
-        std::str::from_utf8(decoded.as_bytes()).map_err(|_| WalletError::PrivateKeyRefused)?;
-    refuse_secret(ascii)
+    decoded
 }
+
 fn hex_pair(input: &[u8]) -> Option<u8> {
     let [a, b, ..] = *input else {
         return None;
