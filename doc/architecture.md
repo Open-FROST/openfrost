@@ -154,6 +154,8 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 - **Security keys.** `ofw-fido` uses PIN/UV protocol 2 and the `hmac-secret` extension for
   keyslot factor `0x04`. It checks the assertion and its ES256 signature before it decrypts the
   factor output. The caller supplies randomness and carries the messages over NFC or USB HID.
+  The wallet vendors RustCrypto's `cbc` for PIN encryption. The `ecdsa` feature of `p256` brings
+  `ecdsa`, `signature` and `rfc6979`. Only the simulated key in tests uses `rfc6979` to sign.
 - **Coin selection.** `ofw-select` supports manual picks, automatic selection and send max.
   It checks frozen coins, dust limits and transaction weight. Automatic selection tries
   branch-and-bound before choosing the largest coins first. Send max compares net payments
