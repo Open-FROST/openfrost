@@ -182,11 +182,13 @@ impl TextField {
         self.clear_invalid_on_edit = clear;
     }
 
-    pub(crate) fn set_described_by(&mut self, id: Option<NodeId>) {
+    /// Link the current hint or validation message to this field.
+    pub fn set_described_by(&mut self, id: Option<NodeId>) {
         self.described_by = id;
     }
 
-    pub(crate) fn has_preedit(&self) -> bool {
+    /// Whether uncommitted text still requires a composition decision.
+    pub fn has_preedit(&self) -> bool {
         self.buf.preedit.is_some()
     }
 

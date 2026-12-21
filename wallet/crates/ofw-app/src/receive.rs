@@ -23,6 +23,7 @@ const COLUMN_GAP: f32 = 24.0;
 enum Command {
     Fill(String),
     Create,
+    Issued(u32),
     Activate(usize),
     Selected,
     New,
@@ -35,7 +36,8 @@ pub(crate) struct Receive {
     shown: Option<u32>,
     dirty: bool,
     stacked: bool,
-    invalid_hint: Option<NodeId>,
+    hint: Option<NodeId>,
+    correctable: bool,
     reopen: Option<NodeId>,
     selected: Option<u32>,
     pub focus: Option<NodeId>,
@@ -51,7 +53,8 @@ impl Receive {
             shown: None,
             dirty: false,
             stacked: false,
-            invalid_hint: None,
+            hint: None,
+            correctable: false,
             reopen: None,
             selected: None,
             focus: None,
@@ -64,7 +67,7 @@ impl Receive {
         self.shown = None;
         self.dirty = false;
         if self.signet {
-            self.form(theme, "", None)
+            self.form(theme)
         } else {
             page(
                 "Receive",
@@ -134,7 +137,8 @@ impl Receive {
                 self.clear_error(view);
                 return None;
             }
-            Command::Create => return self.create(view, theme),
+            Command::Create => return None,
+            Command::Issued(index) => index,
             Command::Activate(row) => {
                 u32::try_from(child::<Table>(view)?.model().row_key(row)).ok()?
             }
@@ -143,20 +147,6 @@ impl Receive {
         let request = self.book.get(Chain::Receive, index)?.request_id?;
         self.book.reopen(request)?;
         self.detail(index, theme)
-    }
-
-    fn create(&mut self, view: &mut dyn Widget, theme: &Theme) -> Option<Column> {
-        let draft = child::<TextField>(view)?.value();
-        match self.book.open(draft) {
-            Ok(entry) => {
-                let index = entry.index;
-                self.detail(index, theme)
-            }
-            Err(error) => {
-                let form = self.form(theme, draft, Some(error));
-                Some(self.focus_form(form))
-            }
-        }
     }
 
     fn focus_form(&mut self, mut view: Column) -> Column {
@@ -174,7 +164,7 @@ impl Receive {
         self.stacked = layout::stack(theme);
         self.shown = Some(index);
         self.reopen = None;
-        self.invalid_hint = None;
+        self.hint = None;
         if let Some(uri) = self.book.payment_uri(entry.request_id?) {
             let copy = copy_button(entry.address);
             self.focus = Some(copy.id());

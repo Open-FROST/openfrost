@@ -14,12 +14,13 @@ const HINT: &str = "Payment label   /   Only visible in this wallet";
 const EMPTY: &str = "Unpaid requests will appear here.";
 
 impl Receive {
-    pub(super) fn form(&mut self, theme: &Theme, draft: &str, error: Option<IssueError>) -> Column {
-        let hint = self.message(error, theme);
-        self.invalid_hint = (error == Some(IssueError::Label)).then_some(hint.id());
+    pub(super) fn form(&mut self, theme: &Theme) -> Column {
+        let hint = Label::new(HINT).muted();
+        self.hint = Some(hint.id());
+        self.correctable = false;
         let mut view = page("Receive", "New request".into(), theme.muted_text)
             .push(hint)
-            .push(self.input(draft, error));
+            .push(self.input());
         if let Some(recent) = self.recent() {
             view = view.push(recent);
         }
@@ -35,39 +36,73 @@ impl Receive {
         view.push(header).push_flex(1.0, self.list())
     }
 
-    pub(crate) fn clear_error(&mut self, view: &mut dyn Widget) {
-        let Some(id) = self.invalid_hint else { return };
+    // Drain before layout so the submitting event carries the error speech.
+    pub(crate) fn prepare_form(&mut self, view: &mut dyn Widget) {
+        self.clear_error(view);
+        let Some(command) = self.pending.take() else {
+            return;
+        };
+        if !matches!(command, Command::Create) {
+            self.pending.set(Some(command));
+            return;
+        }
+        self.submit(view);
+    }
+
+    fn submit(&mut self, view: &mut dyn Widget) {
+        let Some(id) = self.hint else { return };
         let Some(field) = crate::workspace::child::<TextField>(view) else {
             return;
         };
-        if valid_label(field.value()) {
-            field.set_invalid(false);
-            if let Some(hint) = super::find::<Label>(view, id) {
-                hint.set_text(HINT);
+        let (message, retry) = if field.has_preedit() {
+            ("Finish entering the label first.".to_owned(), true)
+        } else {
+            match self.book.open(field.value()) {
+                Ok(entry) => return self.pending.set(Some(Command::Issued(entry.index))),
+                Err(IssueError::Label) => (
+                    format!("Enter a visible label (up to {MAX_REQUEST_LABEL} characters)."),
+                    true,
+                ),
+                Err(IssueError::Exhausted) => ("No fresh demo addresses remain.".to_owned(), false),
             }
-            self.invalid_hint = None;
+        };
+        self.correctable = retry;
+        self.focus = Some(field.id());
+        field.set_invalid(retry);
+        field.set_described_by(Some(id));
+        self.message(view, id, &message, true);
+        self.announcement = Some(ofw_ui::Announcement::polite(message));
+    }
+
+    pub(crate) fn clear_error(&mut self, view: &mut dyn Widget) {
+        if !self.correctable {
+            return;
+        }
+        let Some(id) = self.hint else { return };
+        let Some(field) = crate::workspace::child::<TextField>(view) else {
+            return;
+        };
+        if !field.has_preedit() && valid_label(field.value()) {
+            field.set_invalid(false);
+            field.set_described_by(None);
+            self.message(view, id, HINT, false);
+            self.correctable = false;
         }
     }
 
-    fn message(&self, error: Option<IssueError>, theme: &Theme) -> Label {
-        let message = match error {
-            None => return Label::new(HINT).muted(),
-            Some(IssueError::Label) => {
-                return Label::new(format!("Enter a visible label of up to {MAX_REQUEST_LABEL} characters for this payment.")).muted();
-            }
-            Some(IssueError::Exhausted) => "No fresh demo addresses remain.".to_owned(),
-        };
-        Label::new(message).color(theme.wait)
+    fn message(&self, view: &mut dyn Widget, id: ofw_ui::NodeId, text: &str, error: bool) {
+        if let Some(hint) = super::find::<Label>(view, id) {
+            hint.set_text(text);
+            hint.set_hint_error(error);
+        }
     }
 
-    fn input(&self, draft: &str, error: Option<IssueError>) -> Row {
+    fn input(&self) -> Row {
         let field = TextField::new()
             .with_name("Payment label")
             .placeholder("What is this payment for?")
             .required(true)
-            .fill_width()
-            .invalid(error == Some(IssueError::Label))
-            .with_value(draft);
+            .fill_width();
         Row::new()
             .align(CrossAlign::Center)
             .gap(GAP)

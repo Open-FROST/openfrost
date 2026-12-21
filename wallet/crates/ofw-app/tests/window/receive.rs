@@ -69,6 +69,7 @@ fn label_first_even_for_recent_labels_then_only_the_address_in_the_code() {
     assert!(node(&app, Role::TextField, "Payment label")
         .states
         .contains(States::INVALID));
+    assert!(app.take_a11y_events().iter().any(|e|matches!(e,ofw_ui::A11yEvent::Announcement(a) if a.text.starts_with("Enter a visible label"))));
     open(&mut app, "Use label “Studio rent”");
     assert!(text(&app, LABEL));
     assert!(!app
@@ -189,6 +190,7 @@ fn correcting_the_label_in_place_clears_the_error_before_submission() {
     open(&mut app, "Create request");
     let id = node(&app, Role::TextField, "Payment label").id;
     assert_eq!(app.focus(), Some(id));
+    assert!(app.take_a11y_events().iter().any(|e|matches!(e,ofw_ui::A11yEvent::Announcement(a) if a.text.starts_with("Enter a visible label"))));
     app.handle(Event::Text(LABEL.into()));
     let field = node(&app, Role::TextField, "Payment label");
     assert_eq!(field.id, id);
@@ -202,3 +204,6 @@ fn correcting_the_label_in_place_clears_the_error_before_submission() {
 
 #[path = "payments.rs"]
 mod payments;
+
+#[path = "validation.rs"]
+mod validation;

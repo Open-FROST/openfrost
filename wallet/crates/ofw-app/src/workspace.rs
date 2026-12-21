@@ -176,7 +176,7 @@ impl Widget for Workspace {
         // A field edit may only redraw. Clear a corrected error before
         // publishing even if this event does not trigger layout.
         if self.current == Some(Page::Receive) {
-            self.receive.clear_error(self.layer.background_mut());
+            self.receive.prepare_form(self.layer.background_mut());
         }
         if self.current == Some(Page::Addresses) {
             let book = &self.receive.book;
