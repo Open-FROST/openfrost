@@ -572,6 +572,8 @@ implement the basic controls alongside `widgets/table.rs`.
   key or pointer press. This lets a view update actions for the selected row. The default is off.
 - **Warnings.** `TableModel::cell_warning` gives a cell amber text and an escaped
   accessibility description. A selected warning keeps a light background behind its text.
+- **Abbreviated cells.** `TableModel::display_cell` can shorten an identifier for paint.
+  The accessible value still comes from `cell`. Both paths escape untrusted text.
 - **Integer cells.** `TableModel::cell_integer` optionally supplies a signed value such as satoshis.
   The sanitized cell text stays the readable value. An integer that exceeds the column width
   shows an ellipsis alone so a prefix cannot pass for the amount.

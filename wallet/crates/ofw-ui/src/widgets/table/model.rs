@@ -88,6 +88,13 @@ pub trait TableModel {
     /// `cell` returns the complete unformatted text for logical `row` and `col`.
     fn cell(&self, row: usize, col: usize) -> String;
 
+    /// Return a shorter form for paint when an identifier needs a middle
+    /// ellipsis. Paint still sanitizes this string. The complete accessible
+    /// value always comes from `cell`. Change the revision when either changes.
+    fn display_cell(&self, row: usize, col: usize) -> String {
+        self.cell(row, col)
+    }
+
     /// Return the exact integer behind the cell text, such as signed satoshis.
     /// Its sanitized text is still the spoken value. A narrow cell hides the digits
     /// together. Change the revision when the integer changes.

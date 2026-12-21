@@ -148,7 +148,7 @@ impl Table {
         for (col_idx, col) in self.columns.iter().enumerate() {
             let cell_rect = Rect::new(self.column_x(x), row_y, col.width, self.row_height);
             if cell_rect.intersect(body_rect).is_some() {
-                let raw = self.model.cell(row, col_idx);
+                let raw = self.model.display_cell(row, col_idx);
                 let extra_left = if selected && col_idx == 0 {
                     CHECK_TEXT_RESERVE
                 } else {
