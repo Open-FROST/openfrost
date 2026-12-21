@@ -153,7 +153,8 @@ impl Table {
                 } else {
                     0.0
                 };
-                paint_body_cell(cx, cell_rect, col.align, extra_left, &raw);
+                let integer = self.model.cell_integer(row, col_idx).is_some();
+                paint_body_cell(cx, cell_rect, col.align, extra_left, &raw, integer);
             }
             x += f64::from(col.width);
         }
@@ -205,7 +206,14 @@ fn paint_header_cell(cx: &mut PaintCx, rect: Rect, col: &Column, sort: Option<So
     cx.pop_clip();
 }
 
-fn paint_body_cell(cx: &mut PaintCx, rect: Rect, align: Align, extra_left: f32, raw: &str) {
+fn paint_body_cell(
+    cx: &mut PaintCx,
+    rect: Rect,
+    align: Align,
+    extra_left: f32,
+    raw: &str,
+    integer: bool,
+) {
     if rect.is_empty() {
         return;
     }
@@ -214,14 +222,28 @@ fn paint_body_cell(cx: &mut PaintCx, rect: Rect, align: Align, extra_left: f32, 
     let safe = paint_label(raw, MAX_CELL_CHARS);
     let pad_left = CELL_PAD_X + extra_left;
     let inner_w = (rect.w - pad_left - CELL_PAD_X).max(0.0);
+    let text = cell_text(cx, raw, &safe, integer, inner_w);
     draw_aligned_text(
         cx,
         Rect::new(rect.x + pad_left, rect.y, inner_w, rect.h),
         align,
         TextStyle::Body,
-        &safe,
+        text,
     );
     cx.pop_clip();
+}
+
+fn cell_text<'a>(cx: &PaintCx, raw: &str, safe: &'a str, integer: bool, width: f32) -> &'a str {
+    if !integer {
+        return safe;
+    }
+    let pt = cx.theme().font_size(TextStyle::Body);
+    let font = cx.fonts().for_style(TextStyle::Body);
+    if raw.chars().nth(MAX_CELL_CHARS).is_some() || layout_line(font, safe, pt).width > width {
+        "…"
+    } else {
+        safe
+    }
 }
 
 fn paint_status(cx: &mut PaintCx, body_rect: Rect, status: &str) {

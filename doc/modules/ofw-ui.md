@@ -568,6 +568,11 @@ implement the basic controls alongside `widgets/table.rs`.
   range once. `Cmd+A` costs O(rows) once per user action, and a revision change with more than 64
   selected keys costs one model scan. Models hold finite in-memory collections bounded by the
   wallet's parser limits. A `usize::MAX`-row model is supported for scrolling and painting only.
+- **Dependent controls.** `Table::relayout_on_input(true)` requests layout after a handled
+  key or pointer press. This lets a view update actions for the selected row. The default is off.
+- **Integer cells.** `TableModel::cell_integer` optionally supplies a signed value such as satoshis.
+  The sanitized cell text stays the readable value. An integer that exceeds the column width
+  shows an ellipsis alone so a prefix cannot pass for the amount.
 - **Layout and painting.** A table fills its available height even at 8,192 points and above.
   A dialog sheet uses a separate `LayoutCx` for its scrollable content. Inside that context a
   table requests its header and one to twelve rows. Side rails and menu layers use the same
@@ -678,6 +683,8 @@ chrome widgets.
   A popup panel's inset does not shift its callbacks. In a dialog the 480-point limit
   applies to each popup panel's height. Its anchor can use the full layer height.
   A menu opened from an item uses the rail's coordinates on both a press and a click.
+  `SideRail::with_badge` marks an item with an exclamation mark and adds the escaped reason
+  to the button name.
   The rail keeps `FocusRingStyle::OnRail` rings inside its navy bounds.
 - **Whole amounts.** `widgets/whole.rs` holds the rule that the chrome draws an amount whole or
   not at all, because a split or cut amount reads as another value. `amount_lines` wraps amount

@@ -69,6 +69,7 @@ pub struct Table {
     a11y_targets: RefCell<BTreeMap<NodeId, A11yTarget>>,
     a11y_cells: RefCell<A11yCellCache>,
     window_origin: Cell<Point>,
+    relayout_on_input: bool,
     on_activate: Option<ActivateFn>,
     on_context_menu: Option<ContextMenuFn>,
     on_header_width_request: Option<HeaderWidthFn>,
@@ -100,6 +101,7 @@ impl Table {
             a11y_targets: RefCell::new(BTreeMap::new()),
             a11y_cells: RefCell::new(A11yCellCache::new(initial_rev)),
             window_origin: Cell::new(Point::ZERO),
+            relayout_on_input: false,
             on_activate: None,
             on_context_menu: None,
             on_header_width_request: None,
@@ -136,6 +138,13 @@ impl Table {
             let speech = crate::access_escape::a11y_label(&raw, "");
             (!paint.trim().is_empty()).then_some((paint, speech))
         });
+    }
+
+    /// Request layout after a handled key or pointer press, so dependent controls
+    /// can follow the selection or open a row menu. Accessibility already lays out.
+    pub fn relayout_on_input(mut self, enabled: bool) -> Self {
+        self.relayout_on_input = enabled;
+        self
     }
 
     /// `on_activate` registers the callback invoked when `Enter` activates a row.
@@ -188,7 +197,14 @@ impl Widget for Table {
     }
 
     fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
-        self.handle_event(cx, ev)
+        let result = self.handle_event(cx, ev);
+        if self.relayout_on_input
+            && result.is_handled()
+            && matches!(ev, Event::Key { down: true, .. } | Event::MouseDown { .. })
+        {
+            cx.request_layout(self);
+        }
+        result
     }
 
     fn focusable(&self) -> bool {

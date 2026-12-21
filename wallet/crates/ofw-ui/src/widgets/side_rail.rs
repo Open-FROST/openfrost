@@ -68,6 +68,7 @@ pub struct SideRail {
     pub(super) id: NodeId,
     pub(super) name: String,
     pub(super) items: Vec<RailItem>,
+    badges: BTreeMap<usize, String>,
     pub(super) current: usize,
     pub(super) active: usize,
     pub(super) size: Size,
@@ -89,6 +90,7 @@ impl SideRail {
             id: NodeId::next(),
             name: DEFAULT_RAIL_NAME.to_string(),
             items,
+            badges: BTreeMap::new(),
             current: first_enabled,
             active: first_enabled,
             size: Size::ZERO,
@@ -112,6 +114,16 @@ impl SideRail {
     /// `with_name` sets the sanitized accessible landmark name.
     pub fn with_name(mut self, name: impl Into<String>) -> SideRail {
         self.name = crate::access_escape::a11y_label(&name.into(), DEFAULT_RAIL_NAME);
+        self
+    }
+
+    /// Mark one item with an alert badge. Its button name includes the reason.
+    /// A blank reason or an out-of-range index leaves the rail unchanged.
+    pub fn with_badge(mut self, index: usize, reason: &str) -> Self {
+        let text = crate::access_escape::a11y_label(reason, "");
+        if index < self.items.len() && !text.is_empty() {
+            self.badges.insert(index, text);
+        }
         self
     }
 

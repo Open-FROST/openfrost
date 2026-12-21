@@ -88,6 +88,13 @@ pub trait TableModel {
     /// `cell` returns the complete unformatted text for logical `row` and `col`.
     fn cell(&self, row: usize, col: usize) -> String;
 
+    /// Return the exact integer behind the cell text, such as signed satoshis.
+    /// Its sanitized text is still the spoken value. A narrow cell hides the digits
+    /// together. Change the revision when the integer changes.
+    fn cell_integer(&self, _row: usize, _col: usize) -> Option<i64> {
+        None
+    }
+
     /// `sort` reorders the model by `col` in ascending or descending order.
     fn sort(&mut self, col: usize, ascending: bool);
 }

@@ -191,7 +191,10 @@ impl Table {
             let bounds = Rect::new(self.column_x(x), row_y, col.width, self.row_height)
                 .translate(b.origin());
             let mut cell = A11yNode::new(cell_id, Role::Cell, String::new(), bounds);
-            cell.value = Some(A11yValue::Text(text));
+            cell.value = Some(match self.model.cell_integer(row, col_idx) {
+                Some(value) => A11yValue::int(value, text),
+                None => A11yValue::Text(text),
+            });
             cell.clip = Some(bounds);
             cell.relations.headers = vec![header_ids[col_idx]];
             cell.table_info = Some(make_table_info(rows, cols, Some(row), Some(col_idx), None));

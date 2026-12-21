@@ -62,7 +62,11 @@ impl SideRail {
     }
 
     fn emit_item_a11y(&self, b: &mut A11yBuilder, idx: usize, item: &super::RailItem) -> NodeId {
-        let label = crate::access_escape::a11y_label(&item.label, FALLBACK_ITEM_LABEL);
+        let mut label = crate::access_escape::a11y_label(&item.label, FALLBACK_ITEM_LABEL);
+        if let Some(reason) = self.badges.get(&idx) {
+            label.push_str(", ");
+            label.push_str(reason);
+        }
         let bounds = self.item_rect(idx).translate(b.origin());
         let mut node = A11yNode::new(item.id, Role::Button, label, bounds);
         node.set_info = Some(SetInfo {
@@ -99,22 +103,15 @@ impl SideRail {
                 continue;
             }
             let label = sanitize_text(&item.label, FALLBACK_ITEM_LABEL);
-            self.paint_item(cx, rect, &label, idx == self.current, item.enabled);
+            self.paint_item(cx, rect, &label, idx, item.enabled);
         }
         cx.pop_clip();
         self.record_active_focus(cx, bounds);
     }
 
-    fn paint_item(
-        &self,
-        cx: &mut PaintCx,
-        rect: Rect,
-        label: &str,
-        is_current: bool,
-        enabled: bool,
-    ) {
+    fn paint_item(&self, cx: &mut PaintCx, rect: Rect, label: &str, index: usize, enabled: bool) {
         let theme = *cx.theme();
-        let (style, text_color) = if is_current && enabled {
+        let (style, text_color) = if index == self.current && enabled {
             paint_current_pill(cx, rect, theme.accent, theme.ink);
             (TextStyle::Strong, theme.ink)
         } else if !enabled {
@@ -123,7 +120,11 @@ impl SideRail {
         } else {
             (TextStyle::Body, theme.rail_text)
         };
-        paint_item_label(cx, rect, label, style, text_color);
+        let mut text_rect = rect;
+        if self.badges.contains_key(&index) {
+            text_rect.w -= paint_badge(cx, rect, text_color);
+        }
+        paint_item_label(cx, text_rect, label, style, text_color);
     }
 
     fn record_active_focus(&self, cx: &mut PaintCx, bounds: Rect) {
@@ -143,6 +144,29 @@ impl SideRail {
             .unwrap_or_else(|| edge_focus_rect(rect, safe));
         cx.record_focus_rect(focus_rect, FocusRingStyle::OnRail);
     }
+}
+
+fn paint_badge(cx: &mut PaintCx, rect: Rect, color: Color) -> f32 {
+    const BADGE_SIZE: f32 = 18.0;
+    let side = BADGE_SIZE * cx.theme().text_scale;
+    if rect.w < side + ITEM_TEXT_PAD_X * 2.0 {
+        return 0.0;
+    }
+    let x = rect.right() - ITEM_TEXT_PAD_X - side;
+    let y = rect.y + (rect.h - side) / 2.0;
+    cx.fill_rounded_rect(Rect::new(x, y, side, side), CORNER_RADIUS, color);
+    let style = TextStyle::Strong;
+    let font = cx.fonts().for_style(style);
+    let pt = cx.theme().font_size(style);
+    let dx = (side - ofw_font::layout_line(font, "!", pt).width) / 2.0;
+    let dy = (side - font.line_metrics(pt).height()) / 2.0;
+    let ink = if color == cx.theme().ink {
+        cx.theme().accent
+    } else {
+        cx.theme().ink
+    };
+    cx.draw_text("!", Point::new(x + dx, y + dy), style, ink);
+    side
 }
 
 fn edge_focus_rect(rect: Rect, safe: Rect) -> Rect {
