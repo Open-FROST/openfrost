@@ -200,7 +200,7 @@ fn invalid_optional_note_blocks_signer_choice_and_save_until_fixed() {
     }
 }
 
-fn visible_error(app: &App, message: &str) {
+pub(super) fn visible_error(app: &App, message: &str) {
     let snap = app.a11y_snapshot();
     let n = snap
         .nodes

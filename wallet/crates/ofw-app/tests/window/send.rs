@@ -253,3 +253,6 @@ mod access;
 
 #[path = "send/responses.rs"]
 mod responses;
+
+#[path = "send/funding.rs"]
+mod funding;

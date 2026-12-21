@@ -25,9 +25,12 @@ impl Flow {
         let mut page = Column::new()
             .gap(GAP)
             .padding(Padding::xy(MARGIN, GAP))
-            .push(Marker::heading())
+            .push(Marker::heading());
+        let diagram = TxDiagram::new(plan.diagram().clone());
+        page = self
+            .hint(page, None, theme)
             .push(self.button("Payment details", Act::Details))
-            .push(TxDiagram::new(plan.diagram().clone()));
+            .push(diagram);
         page = self.fees(page);
         let label = self.field(Field::Label, "Transaction label", self.draft.label.clone());
         page = page
@@ -35,7 +38,6 @@ impl Flow {
             .push(label.placeholder("Private to this wallet"));
         page = self.hint(page, Some(Field::Label), theme);
         page = self.notes(page, theme);
-        page = self.hint(page, None, theme);
         self.review_controls(page)
     }
     fn review_controls(&self, page: Column) -> Column {

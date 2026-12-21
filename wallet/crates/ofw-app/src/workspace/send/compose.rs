@@ -10,6 +10,7 @@ impl Flow {
             .gap(GAP)
             .padding(Padding::xy(MARGIN, GAP))
             .push(top);
+        page = self.hint(page, None, theme);
         for i in 0..self.draft.payees.len() {
             page = page.push(self.recipient(i, theme));
         }
@@ -22,7 +23,6 @@ impl Flow {
                 .push_flex(1., rate),
         );
         page = self.hint(page, Some(Field::Rate), theme);
-        page = self.hint(page, None, theme);
         self.controls(page)
     }
     fn controls(&self, page: Column) -> Column {
