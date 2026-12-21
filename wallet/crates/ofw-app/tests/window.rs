@@ -108,3 +108,6 @@ mod paging;
 
 #[path = "window/signers.rs"]
 mod signers;
+
+#[path = "window/send.rs"]
+mod send;

@@ -42,6 +42,9 @@ impl Widget for Shell {
         self.names.run(&mut self.dialog);
         self.widths.run(&mut self.dialog);
         self.size = self.dialog.layout(cx, max);
+        if self.update_chrome() {
+            self.size = self.dialog.layout(cx, max);
+        }
         self.widths.bind(self.dialog.background_mut());
         self.size
     }
@@ -133,5 +136,27 @@ impl Shell {
             self.dialog.close();
         }
         fallback
+    }
+}
+
+impl Shell {
+    fn update_chrome(&mut self) -> bool {
+        use crate::workspace::{child, Workspace};
+        let root = self.dialog.background_mut();
+        let Some(w) = child::<Workspace>(root) else {
+            return false;
+        };
+        let notice = w.send_notice();
+        let posted = w.take_post();
+        if let Some((balance, missing)) = posted {
+            if let Some(header) = child::<ofw_ui::Header>(root) {
+                header.set_balance_sats(balance);
+            }
+            if let Some(rail) = child::<ofw_ui::SideRail>(root) {
+                crate::window::update_badge(rail, missing);
+            }
+        }
+        child::<ofw_ui::StatusBar>(root).is_some_and(|bar| bar.set_notice(notice))
+            || posted.is_some()
     }
 }

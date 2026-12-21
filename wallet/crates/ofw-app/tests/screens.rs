@@ -248,3 +248,6 @@ fn status_details_and_address_lookup() {
 
 #[path = "support/signer_screens.rs"]
 mod signer_screens;
+
+#[path = "support/send_screens.rs"]
+mod send_screens;

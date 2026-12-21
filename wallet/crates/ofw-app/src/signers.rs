@@ -63,7 +63,7 @@ impl Card {
 }
 
 pub(crate) struct Directory {
-    signers: Vec<Signer>,
+    pub(crate) signers: Vec<Signer>,
     cards: BTreeMap<u16, Card>,
     add: NodeId,
     health: NodeId,
@@ -175,7 +175,7 @@ impl Directory {
     }
 }
 
-fn name(s: &Signer) -> &str {
+pub(crate) fn name(s: &Signer) -> &str {
     if s.has_valid_name() {
         &s.name
     } else {

@@ -1,3 +1,4 @@
+mod send;
 use std::any::Any;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -55,6 +56,7 @@ pub(crate) struct Workspace {
     lookup: Lookup,
     pub receive: Receive,
     pub signers: crate::signers::Directory,
+    flow: send::Flow,
     layer: MenuLayer,
     size: Size,
     origin: Cell<Point>,
@@ -67,6 +69,8 @@ impl Workspace {
         coins: Vec<Coin>,
         receive: Receive,
         signers: crate::signers::Directory,
+        threshold: (u16, u16),
+        balance: Option<u64>,
     ) -> Self {
         Self {
             id: NodeId::next(),
@@ -78,6 +82,7 @@ impl Workspace {
             lookup: Lookup::default(),
             receive,
             signers,
+            flow: send::Flow::new(threshold, balance),
             layer: MenuLayer::new(Column::new()),
             size: Size::ZERO,
             origin: Cell::new(Point::ZERO),
@@ -85,14 +90,24 @@ impl Workspace {
     }
 
     fn show(&mut self, page: Page, cx: &LayoutCx) {
-        let theme = cx.theme();
+        if self.current == Some(Page::Send) {
+            self.leave_send();
+        }
         self.actions = Actions::default();
         self.lookup = Lookup::default();
         if self.current == Some(Page::Signers) {
             self.signers.leave();
         }
         self.current = Some(page);
+        self.show_page(page, cx);
+    }
+    fn show_page(&mut self, page: Page, cx: &LayoutCx) {
+        let theme = cx.theme();
         let view = match page {
+            Page::Send => {
+                self.start_send(theme);
+                return;
+            }
             Page::Signers => {
                 self.layer = self.signers.layer(theme);
                 return;
@@ -115,6 +130,7 @@ impl Workspace {
 
     pub fn payment_changed(&mut self, index: u32) {
         match self.current {
+            Some(Page::Send) => self.check_send(),
             Some(Page::Receive) => self.receive.changed(index, self.layer.background_mut()),
             Some(Page::Addresses) => {
                 self.lookup
@@ -177,6 +193,9 @@ impl Widget for Workspace {
                 self.layer = self.receive.layer(view);
             }
         }
+        if page == Page::Send {
+            self.sync_send(cx.theme());
+        }
         if page == Page::Coins {
             self.actions
                 .sync(&mut self.layer, &self.coins, self.origin.get());
@@ -190,6 +209,9 @@ impl Widget for Workspace {
     }
 
     fn take_effects(&mut self) -> Vec<ofw_ui::AppEffect> {
+        if self.current == Some(Page::Send) {
+            self.send_command();
+        }
         // A field edit may only redraw. Clear a corrected error before
         // publishing even if this event does not trigger layout.
         if self.current == Some(Page::Receive) {

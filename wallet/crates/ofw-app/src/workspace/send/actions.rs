@@ -1,0 +1,174 @@
+use super::*;
+
+impl Workspace {
+    pub(in crate::workspace) fn send_command(&mut self) {
+        let Some(action) = self.flow.pending.take() else {
+            return;
+        };
+        if !matches!(action, Act::Cancel) {
+            if let Err(key) = self.flow.read(self.layer.background_mut()) {
+                self.receive.focus = self.flow.fields.get(&key).copied();
+                self.receive.announcement =
+                    Some(Announcement::assertive("Finish editing the field first."));
+                return;
+            }
+        }
+        self.flow.error = None;
+        self.flow.own = None;
+        self.flow.dirty = true;
+        self.flow.next.set(None);
+        match action {
+            Act::Review => self.fund(),
+            Act::Pick(index) => self.pick(index),
+            Act::Fresh(i) => {
+                if let Err(problem) = self.flow.draft.fresh(i, &mut self.receive.book) {
+                    self.flow.refuse(problem);
+                }
+            }
+            Act::Broadcast => self.post(),
+            other => self.flow.apply(other, &self.signers.signers),
+        }
+        self.receive.announcement = self.flow.speech(action);
+    }
+
+    fn pick(&mut self, i: usize) {
+        let Some(coin) = self.coins.rows.get(i) else {
+            return;
+        };
+        let picks = self.flow.draft.picks.get_or_insert_with(BTreeSet::new);
+        if !picks.remove(&coin.coin.outpoint) {
+            coin.frozen.set(false);
+            picks.insert(coin.coin.outpoint.clone());
+        }
+        self.flow.picked = Some(i);
+    }
+
+    fn fund(&mut self) {
+        let coins = self.current_coins();
+        let f = &mut self.flow;
+        match f.draft.review(&mut self.receive.book, &coins, &f.saved) {
+            Ok(plan) => {
+                f.stage = if plan.reuse() {
+                    Stage::Warning
+                } else {
+                    Stage::Review
+                };
+                f.plan = Some(plan);
+            }
+            Err(problem) => f.refuse(problem),
+        }
+    }
+
+    pub(super) fn current_coins(&self) -> Vec<Coin> {
+        self.coins
+            .rows
+            .iter()
+            .map(|c| Coin {
+                frozen: c.frozen.get(),
+                ..c.coin.clone()
+            })
+            .collect()
+    }
+}
+
+impl Flow {
+    fn apply(&mut self, action: Act, signers: &[crate::Signer]) {
+        match action {
+            Act::Example => self.draft.payees[0] = Payee::new(EXAMPLE, EXAMPLE_SATS),
+            Act::Add => self.draft.payees.push(Payee::default()),
+            Act::Remove(i) => {
+                self.draft.payees.remove(i);
+            }
+            Act::Max => self.draft.payees[0].amount = "max".into(),
+            Act::Coins => self.stage = Stage::Coins,
+            Act::Auto => {
+                self.draft.picks = None;
+                self.edit();
+            }
+            Act::Edit => self.edit(),
+            Act::Cancel => self.reset(),
+            Act::Continue => self.stage = Stage::Review,
+            Act::Save => self.save(),
+            Act::Resume(i) => self.resume(i),
+            Act::Choose => self.validate(signers),
+            Act::Toggle(slot) => self.toggle(slot),
+            Act::Start => self.start(),
+            Act::Sign(slot) => self.sign(slot),
+            _ => {}
+        }
+    }
+
+    fn save(&mut self) {
+        self.saved.push(std::mem::take(&mut self.draft));
+        self.reset();
+    }
+    fn resume(&mut self, i: usize) {
+        let draft = self.saved.remove(i);
+        self.reset();
+        self.draft = draft;
+    }
+    fn speech(&self, action: Act) -> Option<Announcement> {
+        if let Some((_, message)) = &self.error {
+            return Some(Announcement::assertive(message));
+        }
+        let text = match action {
+            Act::Sign(slot) if self.stage == Stage::Ready => {
+                format!("Signer {slot} signed in the demo. Ready to broadcast.")
+            }
+            Act::Sign(slot) => format!("Signer {slot} signed in the demo."),
+            Act::Start => NOTICE.into(),
+            Act::Broadcast => "Demo only. Nothing was broadcast.".into(),
+            Act::Review if self.stage == Stage::Warning => {
+                return Some(Announcement::assertive("Recipient address reused."))
+            }
+            Act::Fresh(_) => "New address reserved.".into(),
+            _ => return None,
+        };
+        Some(Announcement::polite(text))
+    }
+
+    pub(super) fn refuse(&mut self, p: Problem) {
+        use ofw_select::Error;
+        let (key, message) = match p {
+            Problem::Own(i) => {
+                self.own = Some(i);
+                (
+                    Some(Field::Address(i)),
+                    "This wallet address is unavailable.",
+                )
+            }
+            Problem::Amount(i) => (Some(Field::Amount(i)), "Check the amount and payment link."),
+            Problem::Address(i) => (
+                Some(Field::Address(i)),
+                "Enter a valid signet address or link.",
+            ),
+            Problem::Exhausted => (None, "No fresh demo addresses remain."),
+            Problem::Coin => (None, "Pick available coins first."),
+            Problem::Label => (Some(Field::Label), "Enter a label (1 to 80 characters)."),
+            Problem::Select(Error::InvalidFeeRate) => {
+                (Some(Field::Rate), "Enter 1 to 10000 sat/vB.")
+            }
+            Problem::Select(Error::Dust { index, .. }) => {
+                (Some(Field::Amount(index)), "Amount below the dust limit.")
+            }
+            Problem::Select(e) => (None, reason(e)),
+        };
+        self.error = Some((key, message.into()));
+    }
+}
+fn reason(error: ofw_select::Error) -> &'static str {
+    use ofw_select::Error::*;
+    match error {
+        Insufficient { .. } => "Not enough funds including the fee.",
+        NoRecipients => "Add a recipient.",
+        Frozen(_) => "Unfreeze the selected coins first.",
+        Duplicate(_) => "A coin appears twice.",
+        InvalidFeeRate => "Check the fee rate.",
+        AmountOutOfRange => "Amount exceeds the bitcoin supply.",
+        ExcessFee { .. } => "Excess fee. Choose different coins.",
+        TooLarge => "Too many inputs or outputs.",
+        TooSmall => "Transaction too small.",
+        Overflow => "Amount or size is out of range.",
+        Dust { .. } => "Amount below the dust limit.",
+    }
+}

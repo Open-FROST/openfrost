@@ -29,3 +29,56 @@ impl Issuance {
         }
     }
 }
+
+impl Issuance {
+    pub(crate) fn record_demo(&mut self, model: &ofw_ui::TxModel, txid: &str) -> Vec<crate::Coin> {
+        let mut received = Vec::new();
+        let mut rows: std::collections::BTreeMap<_, _> = self
+            .receive
+            .iter_mut()
+            .chain(&mut self.change)
+            .filter(|row| row.state == AddressState::Reserved)
+            .map(|row| (row.address, row))
+            .collect();
+        for out in &model.outputs {
+            let Some(dest) = out.address.as_deref() else {
+                continue;
+            };
+            if let Some(row) = rows.remove(dest) {
+                let outpoint = format!("{txid}:{}", out.index);
+                row.state = AddressState::Used;
+                row.label = out.label.clone();
+                row.outpoint = Some(outpoint.clone());
+                received.push(incoming(outpoint, out));
+            } else if let Ok(uri) = parse(dest, 0) {
+                self.paid.insert(uri.address().script_pubkey().into_bytes());
+            }
+        }
+        self.input_labels(model);
+        received
+    }
+
+    fn input_labels(&mut self, model: &ofw_ui::TxModel) {
+        let labels: std::collections::BTreeMap<_, _> = model
+            .inputs
+            .iter()
+            .filter_map(|c| Some((&c.outpoint, c.label.as_ref()?)))
+            .collect();
+        for row in self.receive.iter_mut().chain(&mut self.change) {
+            if let Some(label) = row.outpoint.as_ref().and_then(|p| labels.get(p)) {
+                row.label = Some((*label).clone());
+            }
+        }
+    }
+}
+
+fn incoming(outpoint: String, out: &ofw_ui::TxOutput) -> crate::Coin {
+    crate::Coin {
+        outpoint,
+        amount: out.value_sats,
+        label: out.label.clone(),
+        confirmations: 0,
+        frozen: false,
+        reuse: None,
+    }
+}

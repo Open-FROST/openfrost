@@ -155,31 +155,42 @@ pub(crate) fn content(
     let current = Rc::new(Cell::new(page));
     let missing = w.coins.iter().filter(|coin| missing(coin)).count();
     let rail = navigation(current.clone(), missing).with_id(rail_id);
-    let balance = w.balance.confirmed.saturating_add(w.balance.unconfirmed);
+    let balance = Some(w.balance.confirmed.saturating_add(w.balance.unconfirmed));
     let header = Header::new(w.name, w.threshold)
         .with_action(names.opener())
         .network(w.network, false)
-        .balance_sats(Some(balance));
-    let status = names.status(
-        StatusBar::new(backend(w.sync))
-            .signers(signers.dots())
-            .nostr_waiting(w.nostr_waiting),
-    );
+        .balance_sats(balance);
+    let status = status_bar(names, w.sync, &signers, w.nostr_waiting);
     let receive = Receive::new(w.issuance, w.network);
-    let body = Workspace::new(current, w.transactions, w.coins, receive, signers);
+    let body = Workspace::new(
+        current,
+        w.transactions,
+        w.coins,
+        receive,
+        signers,
+        w.threshold,
+        balance,
+    );
     let main = Column::new().push(header).push_flex(1.0, body).push(status);
     Row::new().push(rail).push_flex(1.0, main)
 }
-
+fn status_bar(
+    names: &crate::shell::Names,
+    sync: SyncStatus,
+    signers: &crate::signers::Directory,
+    waiting: usize,
+) -> StatusBar {
+    names.status(
+        StatusBar::new(backend(sync))
+            .signers(signers.dots())
+            .nostr_waiting(waiting),
+    )
+}
 fn navigation(current: Rc<Cell<Page>>, missing: usize) -> SideRail {
-    let mut items = Vec::new();
-    let mut coins = 0;
-    for section in SECTIONS {
-        if section == Page::Coins {
-            coins = items.len();
-        }
-        items.push(RailItem::new(section.title()));
-    }
+    let items = SECTIONS
+        .iter()
+        .map(|section| RailItem::new(section.title()))
+        .collect();
     // Keep Transactions legible and the first coin amount in view at double text.
     const RAIL_LIMIT: f32 = 232.0;
     let start = SECTIONS
@@ -190,11 +201,20 @@ fn navigation(current: Rc<Cell<Page>>, missing: usize) -> SideRail {
         .current(start)
         .max_width(RAIL_LIMIT)
         .on_select(move |_, index, _| current.set(SECTIONS[index]));
-    match missing {
-        0 => rail,
-        1 => rail.with_badge(coins, "1 needs a label"),
-        n => rail.with_badge(coins, &format!("{n} need a label")),
-    }
+    let mut rail = rail;
+    update_badge(&mut rail, missing);
+    rail
+}
+pub(crate) fn update_badge(rail: &mut SideRail, missing: usize) {
+    let Some(index) = SECTIONS.iter().position(|p| *p == Page::Coins) else {
+        return;
+    };
+    let reason = match missing {
+        0 => None,
+        1 => Some("1 needs a label".into()),
+        n => Some(format!("{n} need a label")),
+    };
+    rail.set_badge(index, reason.as_deref());
 }
 
 fn backend(sync: SyncStatus) -> BackendStatus {

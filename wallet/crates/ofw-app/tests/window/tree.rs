@@ -157,7 +157,14 @@ fn page_titles_are_headings_inside_the_named_main_area() {
         open(&mut app, section);
         let main = node(&app, Role::Main, title);
         let heading = node(&app, Role::Heading, title);
-        assert_eq!(heading.parent, Some(main.id));
+        let parent = if section == "Send" {
+            let pane = node(&app, Role::Group, "Scrollable content");
+            assert_eq!(pane.parent, Some(main.id));
+            pane.id
+        } else {
+            main.id
+        };
+        assert_eq!(heading.parent, Some(parent));
     }
 }
 

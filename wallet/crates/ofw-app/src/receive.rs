@@ -253,7 +253,7 @@ fn selection(view: &mut dyn Widget) -> Option<u32> {
     u32::try_from(key).ok()
 }
 
-fn find<T: Widget>(view: &mut dyn Widget, id: NodeId) -> Option<&mut T> {
+pub(crate) fn find<T: Widget>(view: &mut dyn Widget, id: NodeId) -> Option<&mut T> {
     if view.id() == id {
         return (view as &mut dyn std::any::Any).downcast_mut::<T>();
     }
