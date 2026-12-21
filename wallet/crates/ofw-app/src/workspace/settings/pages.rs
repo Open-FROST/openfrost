@@ -118,7 +118,6 @@ impl Panel {
         self.top("Display")
             .push(pair("Text size", Label::new("").with_id(self.size)))
             .push(pair("Motion", Label::new("").with_id(self.motion)))
-            .push(Label::new("Use the View menu to change these.").muted())
     }
     pub(super) fn about(&mut self) -> Column {
         let mut page = self.top("About");

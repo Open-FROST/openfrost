@@ -206,7 +206,7 @@ fn display_tracks_the_live_theme() {
         );
         assert!(text(&app, words));
         assert!(text(&app, &format!("{}%", scale * 100.)));
-        assert!(app.a11y_snapshot().to_json().contains("View menu"));
+        assert!(!app.a11y_snapshot().to_json().contains("View menu"));
         assert_eq!(app.focus(), Some(id));
     }
     click(&mut app, "All settings");
