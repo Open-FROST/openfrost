@@ -8,6 +8,9 @@ use crate::{
     LayoutCx, NodeId, PaintCx, Point, Rect, Role, Size, Widget,
 };
 
+// Overlap pages so a whole amount clipped at one edge can paint on the next page.
+const PAGE_FRACTION: f32 = 0.5;
+
 /// A page whose minimum usable height grows with text size. Children get
 /// wheel input first, so a nested table can still scroll its own rows.
 pub struct ScrollPane {
@@ -178,12 +181,12 @@ impl ScrollPane {
                 key: Key::PageDown,
                 mods,
                 down: true,
-            } if !mods.any() => self.viewport.h,
+            } if !mods.any() => self.viewport.h * PAGE_FRACTION,
             Event::Key {
                 key: Key::PageUp,
                 mods,
                 down: true,
-            } if !mods.any() => -self.viewport.h,
+            } if !mods.any() => -self.viewport.h * PAGE_FRACTION,
             _ => return Handled::No,
         };
         let next = (self.offset + delta).clamp(0.0, self.limit());

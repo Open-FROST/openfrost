@@ -4,7 +4,7 @@ impl App {
     /// and rebuilds when a dialog scrolled.
     pub(super) fn reveal(
         &mut self,
-        next: A11ySnapshot,
+        mut next: A11ySnapshot,
         moved: bool,
         wheel: bool,
         target: Option<NodeId>,
@@ -18,7 +18,17 @@ impl App {
         };
         if scroll_focused_dialog(self.root.as_mut(), &next, &self.id_map, focused, reveal) {
             self.layout_tree();
-            return self.build_raw_next();
+            next = self.build_raw_next();
+        }
+        if target.is_some() {
+            // Track keyboard focus at the new offset so a later publish keeps the requested view.
+            scroll_focused_dialog(
+                self.root.as_mut(),
+                &next,
+                &self.id_map,
+                self.focus.current(),
+                Reveal::Hold,
+            );
         }
         next
     }

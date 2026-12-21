@@ -244,3 +244,6 @@ mod drafts;
 
 #[path = "send/commands.rs"]
 mod commands;
+
+#[path = "send/scroll.rs"]
+mod scroll;
