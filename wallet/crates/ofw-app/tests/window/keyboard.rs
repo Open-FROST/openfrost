@@ -23,7 +23,7 @@ fn arrows_and_enter_replace_the_single_main_in_rail_order() {
             .iter()
             .filter(|n| n.states.contains(States::CURRENT));
         assert_eq!(current.count(), 1);
-        if !matches!(title, "Transactions" | "Coins" | "Receive" | "Addresses") {
+        if matches!(title, "Send" | "Settings") {
             assert!(!snap.nodes.iter().any(|n| n.role == Role::Table));
             assert!(snap.to_json().contains("later phase"));
         }

@@ -92,6 +92,10 @@ impl Shell {
         else {
             return;
         };
+        if let Some(sheet) = body.signers.sheet() {
+            sheet.apply(&mut self.dialog);
+            return;
+        }
         if let Some(sheet) = body.address_sheet() {
             sheet.apply(&mut self.dialog);
             return;

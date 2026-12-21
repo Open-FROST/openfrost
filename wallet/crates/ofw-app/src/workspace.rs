@@ -31,7 +31,7 @@ pub(crate) fn page(title: &str, summary: String, color: Color) -> Column {
         .push(top)
 }
 
-fn heading(title: &str) -> Row {
+pub(crate) fn heading(title: &str) -> Row {
     Row::new()
         .with_a11y(Role::Heading, title)
         .push(Label::new(title).style(TextStyle::Big).decorative(true))
@@ -54,6 +54,7 @@ pub(crate) struct Workspace {
     actions: Actions,
     lookup: Lookup,
     pub receive: Receive,
+    pub signers: crate::signers::Directory,
     layer: MenuLayer,
     size: Size,
     origin: Cell<Point>,
@@ -65,6 +66,7 @@ impl Workspace {
         transactions: Vec<Transaction>,
         coins: Vec<Coin>,
         receive: Receive,
+        signers: crate::signers::Directory,
     ) -> Self {
         Self {
             id: NodeId::next(),
@@ -75,6 +77,7 @@ impl Workspace {
             actions: Actions::default(),
             lookup: Lookup::default(),
             receive,
+            signers,
             layer: MenuLayer::new(Column::new()),
             size: Size::ZERO,
             origin: Cell::new(Point::ZERO),
@@ -87,6 +90,10 @@ impl Workspace {
         self.lookup = Lookup::default();
         self.current = Some(page);
         let view = match page {
+            Page::Signers => {
+                self.layer = self.signers.layer(theme);
+                return;
+            }
             Page::Addresses => {
                 self.layer = self.lookup.layer(&self.receive, theme);
                 return;

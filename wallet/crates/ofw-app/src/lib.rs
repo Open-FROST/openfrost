@@ -25,6 +25,7 @@ mod payment_code;
 mod receive;
 mod redacted;
 mod shell;
+mod signers;
 mod transactions;
 mod window;
 mod workspace;

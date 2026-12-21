@@ -128,10 +128,10 @@ fn content(w: WalletSnapshot, names: &crate::shell::Names) -> (Row, NodeId) {
         .balance_sats(Some(balance));
     let dots = w
         .signers
-        .into_iter()
+        .iter()
         .map(|signer| SignerStatusDot {
             slot: signer.slot,
-            name: signer.name,
+            name: signer.name.clone(),
             presence: signer.state.presence(),
         })
         .collect();
@@ -141,7 +141,8 @@ fn content(w: WalletSnapshot, names: &crate::shell::Names) -> (Row, NodeId) {
             .nostr_waiting(w.nostr_waiting),
     );
     let receive = Receive::new(w.issuance, w.network);
-    let body = Workspace::new(current, w.transactions, w.coins, receive);
+    let signers = crate::signers::Directory::new(w.signers);
+    let body = Workspace::new(current, w.transactions, w.coins, receive, signers);
     let main = Column::new().push(header).push_flex(1.0, body).push(status);
     (Row::new().push(rail).push_flex(1.0, main), rail_id)
 }

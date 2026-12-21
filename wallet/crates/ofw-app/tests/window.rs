@@ -105,3 +105,6 @@ mod updates;
 
 #[path = "window/paging.rs"]
 mod paging;
+
+#[path = "window/signers.rs"]
+mod signers;

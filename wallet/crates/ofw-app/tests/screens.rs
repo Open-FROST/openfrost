@@ -245,3 +245,6 @@ fn status_details_and_address_lookup() {
     activate(&mut app, Role::MenuItem, "Inspect address");
     assert_png(&mut app, "normal-inspect-address", MIN_SIZE);
 }
+
+#[path = "support/signer_screens.rs"]
+mod signer_screens;
