@@ -259,9 +259,11 @@ in whole or in any 16-byte window, nor the SHA-256 of any such secret.
   a test that bends one answer and expects that check's error.
 - A relay test swaps in its own key agreement. It learns the PIN's hash and the factor's output,
   which is design 24's documented residual for an active attacker on the link.
-- The fixed vectors live in `tests/vectors/`. `flows.txt` pins every request byte for byte
-  and every answer's result. `protocol2.txt`, `salt1.txt` and
-  `cbor.txt` pin the parts. `examples.txt` holds CTAP 2.1's sample `hmac-secret` request and
+- [`fido.py`](../../wallet-tools/vectors/fido.py) makes the vectors in `tests/vectors/`.
+  The [vector guide](../../wallet-tools/vectors/README.md#security-keys) lists its local inputs
+  and independent checks. `flows.txt` pins each request byte for byte and each answer's result.
+  `protocol2.txt`, `salt1.txt` and `cbor.txt` pin the parts. `examples.txt` holds
+  CTAP 2.1's sample `hmac-secret` request and
   CTAP 2.0's sample `getAssertion` answer. `wycheproof_ecdh.txt` runs Wycheproof's ECDH P-256
   cases through `Exchange::begin`, and `wycheproof_ecdsa.txt` runs its ECDSA P-256 SHA-256 cases
   through the assertion's signature check.

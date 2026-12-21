@@ -91,7 +91,7 @@ These docs are for developers who work on this repository's code.
 - [wallet-tools/fuzz/README.md](../wallet-tools/fuzz/README.md) tells you how to run the wallet's
   fuzz targets.
 - [wallet-tools/vectors/README.md](../wallet-tools/vectors/README.md) tells you how to make the
-  keyslot test vectors from an implementation apart from the Rust code.
+  keyslot and security key test vectors independently of the Rust code.
 - `cargo doc --workspace --no-deps --open` builds the API docs for every signer crate. Run the same
   command in `wallet/` for the wallet's crates.
 - [modules/signer-core.md](modules/signer-core.md),

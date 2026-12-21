@@ -1,4 +1,4 @@
-//! Fixed vectors from an independent implementation and published test cases.
+//! The vectors from `wallet-tools/vectors/fido.py`, an implementation apart from this crate.
 
 mod flows;
 mod primitives;

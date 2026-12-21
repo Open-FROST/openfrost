@@ -30,3 +30,33 @@ python3 wallet-tools/vectors/keyslot.py wallet/patches/hpke-0.13.0/test-vectors-
 ```
 
 Inputs use fixed names or explicit byte sequences, so a second run writes the same files. A change to the vectors comes with a change to the scripts.
+
+## Security keys
+
+`fido.py` makes the vectors of `ofw-fido` (design 24) in `wallet/crates/ofw-fido/tests/vectors/`.
+It uses Python's `cryptography` package, version 44 or later, for P-256, AES-256-CBC and
+deterministic ECDSA. It also needs Yubico's `fido2` package, version 2 or later, for its
+checks. [doc/modules/ofw-fido.md](../../doc/modules/ofw-fido.md) states the crate's rules.
+
+| File | Contents |
+| --- | --- |
+| `fido_ctap.py` | CTAP 2.1's canonical CBOR, PIN/UV auth protocol 2 and the messages the crate sends and reads, written from the CTAP 2.1 spec |
+| `fido_cases.py` | The CBOR cases, the published examples, and Wycheproof's cases in the vectors' text form |
+| `fido.py` | The vector files, and the checks that run before the script writes any file |
+
+Before it writes any file, `fido.py` checks its protocol 2 and every CBOR map it writes against
+`python-fido2`. It also checks each Wycheproof case it copies with `cryptography`. Each ECDH point
+must fall on or off the curve as its result says, and each ECDH shared secret must match. Each
+valid ECDSA signature must verify, and every other ECDSA signature must fail.
+
+The generator needs no network access. Run it from the repository root with `wycheproof` set
+to the path of a local C2SP/Wycheproof checkout at commit
+`c0cfeee0654850a5f407628a00381e6e685227cd`. It reads the two JSON files below. It keeps
+the ECDH cases with a 65-byte uncompressed point, splits each point into its x and y
+coordinates and writes valid private scalars as 32 bytes. It keeps all ECDSA cases with
+their DER signatures. Both files retain the upstream test ids and verdicts.
+
+```sh
+python3 wallet-tools/vectors/fido.py "$wycheproof/testvectors_v1/ecdh_secp256r1_ecpoint_test.json" \
+  "$wycheproof/testvectors_v1/ecdsa_secp256r1_sha256_test.json" wallet/crates/ofw-fido/tests/vectors
+```
