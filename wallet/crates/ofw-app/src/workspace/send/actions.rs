@@ -76,10 +76,8 @@ impl Flow {
     fn apply(&mut self, action: Act, signers: &[crate::Signer]) {
         match action {
             Act::Example => self.draft.payees[0] = Payee::new(EXAMPLE, EXAMPLE_SATS),
-            Act::Add => self.draft.payees.push(Payee::default()),
-            Act::Remove(i) => {
-                self.draft.payees.remove(i);
-            }
+            Act::Add => self.add_recipient(),
+            Act::Remove(i) => self.remove_recipient(i),
             Act::Max => self.draft.payees[0].amount = "max".into(),
             Act::Coins => self.stage = Stage::Coins,
             Act::Auto => {

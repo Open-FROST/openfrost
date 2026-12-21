@@ -91,7 +91,7 @@ impl Flow {
         let row = Row::new()
             .gap(GAP)
             .align(CrossAlign::Center)
-            .push(Label::new("Amount (sats)"))
+            .push(Label::new("Sats"))
             .push_flex(1., amount)
             .push(action);
         self.hint(page.push(row), Some(Field::Amount(i)), theme)
@@ -188,5 +188,31 @@ impl Flow {
             body = body.push(Label::new("Address reused").color(theme.wait));
         }
         body
+    }
+}
+
+impl Flow {
+    pub(super) fn add_recipient(&mut self) {
+        let id = NodeId::next();
+        self.fields
+            .insert(Field::Address(self.draft.payees.len()), id);
+        self.next.set(Some(id));
+        self.draft.payees.push(Payee::default());
+    }
+
+    pub(super) fn remove_recipient(&mut self, i: usize) {
+        self.draft.payees.remove(i);
+        self.fields.remove(&Field::Address(i));
+        self.fields.remove(&Field::Amount(i));
+        for j in i..self.draft.payees.len() {
+            for field in [Field::Address, Field::Amount] {
+                if let Some(id) = self.fields.remove(&field(j + 1)) {
+                    self.fields.insert(field(j), id);
+                }
+            }
+        }
+        let target = i.min(self.draft.payees.len().saturating_sub(1));
+        self.next
+            .set(self.fields.get(&Field::Address(target)).copied());
     }
 }

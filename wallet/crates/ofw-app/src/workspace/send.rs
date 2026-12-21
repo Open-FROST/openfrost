@@ -63,6 +63,21 @@ enum Field {
     Note(usize),
 }
 
+struct Slot {
+    group: NodeId,
+    check: NodeId,
+    action: NodeId,
+}
+impl Slot {
+    fn new() -> Self {
+        Self {
+            group: NodeId::next(),
+            check: NodeId::next(),
+            action: NodeId::next(),
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Flow {
     pub(super) readers: Readers,
@@ -74,7 +89,7 @@ pub(super) struct Flow {
     picked: Option<usize>,
     choices: BTreeSet<u16>,
     signed: BTreeSet<u16>,
-    checks: BTreeMap<u16, NodeId>,
+    checks: BTreeMap<u16, Slot>,
     pending: Rc<Cell<Option<Act>>>,
     fields: BTreeMap<Field, NodeId>,
     stage: Stage,
@@ -107,14 +122,14 @@ impl Flow {
 
     fn field(&mut self, key: Field, title: &str, value: String) -> TextField {
         let required = !matches!(key, Field::Note(_) | Field::Amount(_));
-        let field = TextField::new()
+        let id = *self.fields.entry(key).or_insert_with(NodeId::next);
+        TextField::new()
+            .with_id(id)
             .with_name(title)
             .fill_width()
             .max_chars(FIELD_LIMIT)
             .with_value(value)
-            .required(required);
-        self.fields.insert(key, field.id());
-        field
+            .required(required)
     }
 
     fn read(&mut self, view: &mut dyn Widget) -> Result<(), Field> {
@@ -142,11 +157,11 @@ impl Flow {
 
     fn reset(&mut self) {
         self.draft = Draft::default();
-
         self.edit();
     }
     fn edit(&mut self) {
         self.detail = false;
+        self.fields.clear();
         self.plan = None;
         self.stage = Stage::Compose;
         self.signed.clear();
@@ -177,7 +192,9 @@ impl Workspace {
 
     fn render_send(&mut self, theme: &Theme, focus: bool) {
         let f = &mut self.flow;
-        f.fields.clear();
+        if f.stage != Stage::Compose {
+            f.fields.clear();
+        }
         f.hint = None;
         f.fresh_button = None;
         let page = match f.stage {

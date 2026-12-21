@@ -98,7 +98,7 @@ impl Flow {
             return;
         }
         self.stage = Stage::Pick;
-        self.checks = signers.iter().map(|s| (s.slot, NodeId::next())).collect();
+        self.checks = signers.iter().map(|s| (s.slot, Slot::new())).collect();
     }
 
     pub(super) fn labelled(&self) -> Option<ofw_ui::TxModel> {

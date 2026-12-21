@@ -14,7 +14,7 @@ impl Flow {
         if !self.choices.remove(&slot) {
             self.choices.insert(slot);
         }
-        self.next.set(self.checks.get(&slot).copied());
+        self.next.set(self.checks.get(&slot).map(|ids| ids.check));
     }
 
     pub(super) fn start(&mut self) {
@@ -68,7 +68,8 @@ impl Flow {
         let (need, total) = self.threshold;
         page = page.push(Label::new(format!("Choose {need} of {total}")).style(TextStyle::Strong));
         if self.next.get().is_none() {
-            self.next.set(self.checks.values().next().copied());
+            self.next
+                .set(self.checks.values().next().map(|ids| ids.check));
         }
         for s in signers {
             let slot = s.slot;
@@ -78,11 +79,11 @@ impl Flow {
                 slot,
                 crate::signers::name(s),
                 self.lines(s, theme),
-                self.checks[&slot],
+                self.checks[&slot].check,
                 checked,
                 move |_, _, _| pending.set(Some(Act::Toggle(slot))),
             );
-            page = page.push(tile);
+            page = page.push(tile.with_id(self.checks[&slot].group));
         }
         let count = self.choices.len();
         page.push(Label::new(format!("{count} selected"))).push(
@@ -123,10 +124,14 @@ impl Flow {
         } else {
             format!("Sign as {slot}")
         };
-        let button = self.button(title, Act::Sign(slot)).disabled(done);
+        let button = self
+            .button(title, Act::Sign(slot))
+            .with_id(self.checks[&slot].action)
+            .disabled(done);
         if !done && self.next.get().is_none() {
             self.next.set(Some(button.id()));
         }
         SignerTile::overview(slot, crate::signers::name(s), self.lines(s, theme), button)
+            .with_id(self.checks[&slot].group)
     }
 }

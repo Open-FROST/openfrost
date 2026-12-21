@@ -187,3 +187,52 @@ fn a_picked_coin_that_refreezes_cannot_silently_drop_out_of_send_max() {
     open(&mut app, "Review");
     assert!(text(&app, "Unfreeze the selected coins first."));
 }
+
+#[test]
+fn recipient_controls_follow_their_output_when_adding_and_removing() {
+    let mut app = start(2.);
+    let first = node(&app, Role::TextField, "Address 1").id;
+    open(&mut app, "Add recipient");
+    assert_eq!(node(&app, Role::TextField, "Address 1").id, first);
+    let second = node(&app, Role::TextField, "Address 2").id;
+    assert_eq!(app.focus(), Some(second));
+    fill(&mut app, "Address 2", DEST);
+    open(&mut app, "Remove 1");
+    let kept = node(&app, Role::TextField, "Address 1");
+    assert_eq!(kept.id, second);
+    assert!(app.a11y_snapshot().node(first).is_none());
+    assert_eq!(kept.text.unwrap().value, DEST);
+}
+
+#[test]
+fn all_digits_of_the_largest_valid_entry_fit_at_double_text() {
+    let mut app = start(2.);
+    fill(&mut app, "Amount 1 in sats", "2100000000000000");
+    let amount = node(&app, Role::TextField, "Amount 1 in sats");
+    let digits = amount.text.unwrap().char_bounds;
+    assert_eq!(digits.len(), 16);
+    assert!(digits
+        .iter()
+        .all(|r| !r.is_empty() && r.x >= amount.bounds.x && r.right() <= amount.bounds.right()));
+}
+
+#[test]
+fn the_choice_group_and_remaining_action_follow_the_slot() {
+    let mut app = example();
+    fill(&mut app, "Transaction label", "Rent");
+    open(&mut app, "Choose signers");
+    let slot = node(&app, Role::CheckBox, "Select Signer 1")
+        .parent
+        .unwrap();
+    choose(&mut app, 1);
+    assert_eq!(
+        node(&app, Role::CheckBox, "Select Signer 1").parent,
+        Some(slot)
+    );
+    choose(&mut app, 3);
+    open(&mut app, "Start demo");
+    let last = node(&app, Role::Button, "Sign as 3").id;
+    open(&mut app, "Sign as 1");
+    assert_eq!(node(&app, Role::Button, "Sign as 3").id, last);
+    assert_eq!(app.focus(), Some(last));
+}
