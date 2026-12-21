@@ -704,13 +704,16 @@ chrome widgets.
   announcing the count.
 - **Long labels.** `widgets::label::LabelPage` shows escaped text or the original code
   points in pages of up to 1,000 scalars. Escaped tokens stay whole across page breaks.
+  Use `Label::preview` beside a full inspector to limit the spoken preview to 160
+  scalars including the truncation notice.
 - **Landmark focus.** The root's `Widget::root_focus_changed` hook can remember the last
   focused stop for a region. It observes published focus changes and must leave the tree intact.
 - **Scrollable pages.** `widgets::dialog::ScrollPane` gives a page a minimum height scaled
   with text size. It reveals the focused child or active descendant and lets a nested
   table take wheel events first. Page Up and Page Down also scroll the pane if the
   focused control leaves the keys unused. `ScrollPane::intrinsic` measures the full height
-  of fixed content. The pane restricts pointer input to the viewport. Both the pane and
+  of fixed content. With `reveal_groups()` a focus move reveals the immediate parent
+  group when it fits. The pane restricts pointer input to the viewport. Both the pane and
   dialog ignore subpixel rounding when deciding whether to reveal a moved focus target.
 - **SideRail.** `widgets/side_rail.rs` implements a navy (`#102F3B`) `Role::Navigation` landmark
   with `RailItem` buttons and `active_descendant`. `Tab` crosses the rail in one stop, and arrow
@@ -780,6 +783,11 @@ chrome widgets.
   `Signed` help text states that the signer screen remains authoritative.
   `standard_assurance_warning` deduplicates selected signer slots and warns when at least two
   distinct selected slots use `Assurance::Standard`.
+  `SignerTransport` covers USB, QR, file exchange and Nostr.
+  Outside signing, `SignerTile::overview` returns a `SignerOverview` card with the
+  same frame and bounded group name. It takes a column of status lines and a Details
+  button. This form has no selection control. Use `with_id` to keep the group with its
+  slot during a refresh.
 - **TxDiagram.** `widgets/tx_diagram.rs` paints a three-column flow diagram with quadratic
   connectors. It switches to a vertical linear layout below `520 * text_scale` logical points or
   whenever exact monetary amounts or fee lines would truncate. Box amounts, the fee and the fee rate

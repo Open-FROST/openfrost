@@ -2,8 +2,8 @@
 
 This workspace holds OpenFROST Wallet, the reference desktop wallet. Phase 1 includes a
 [macOS demo](../doc/modules/ofw-app.md) with fake data. It shows transactions, coins,
-payment requests and address lookup. The macOS bridge still needs to follow text size and
-reduced motion preferences. Phase 2 will connect real signet data.
+payment requests, address lookup and signer details. The macOS bridge still needs to follow
+text size and reduced motion preferences. Phase 2 will connect real signet data.
 
 Run `cargo run --offline --locked -p ofw-app --example demo` from this directory on macOS.
 Never send funds to the demo addresses. The demo has no signing keys and saves no changes.

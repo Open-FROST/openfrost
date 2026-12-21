@@ -16,7 +16,8 @@ cargo run --offline --locked -p ofw-app --example demo
 `wallet(snapshot)` returns an `ofw_ui::App`. The snapshot owns the wallet name, threshold,
 network, confirmed and unconfirmed satoshis, scan progress, signers, transactions, coins
 and issuance history.
-A signer's slot follows its position in the list. Times are fixed-width UTC strings.
+Each signer carries its one-based wallet slot. The window sorts signers by slot and
+keeps the first record for a repeated slot. Transaction times are fixed-width UTC strings.
 The header marks a balance above the supply cap as invalid, even if addition overflows.
 It shows a network badge on test networks. The status bar reports the backend, height
 while connected or syncing, each signer's presence and the snapshot's `nostr_waiting`
@@ -24,23 +25,25 @@ count. Snapshot records redact their fields in debug output.
 
 `fixtures::normal` has twelve transactions and eight unspent outputs. One payment is
 waiting, one coin needs a label, one is frozen and one has a reused address.
-Two requests are open. Three of the eight coins are change.
-`fixtures::empty` shows the first scan.
+Two requests are open. Three of the eight coins are change. Desk connects over USB,
+Vault uses QR and Phone has a pending Nostr request.
+`fixtures::empty` shows the first scan with no paired signers.
 `fixtures::hostile` puts long labels, controls, bidirectional overrides, supply-limit amounts
-and 1,001 rows into Transactions and Coins. It adds two open requests. All identifiers
-are synthetic.
+and 1,001 rows into Transactions and Coins. It adds two open requests, signer names at
+both length limits, a file signer and a long device model. All identifiers are synthetic.
 
 `replace_snapshot` refreshes the same demo wallet in its window. The host applies its returned
-effects. It starts again on Transactions and recounts unlabeled coins. This operation
-discards selection and any local freeze changes. The window merges the two histories,
-keeps retirements and fills missing request metadata from either copy. If distinct requests
-claim one index, the row stays disputed. Open a separate window for a different wallet.
+effects. The Signers page stays open. Other pages return to Transactions.
+Refresh recounts unlabeled coins and discards table selections and local freezes.
+The window merges the two histories, keeps retirements and fills missing request
+metadata from either copy. If distinct requests claim one index, the row stays disputed.
+Open a separate window for a different wallet.
 
 ## Navigation and commands
 
 The rail takes one Tab stop. Up and Down choose an entry. Home and End jump to the ends.
-Enter or Space opens that page in the single main area. Send, Signers and Settings each
-show a short note until their views arrive.
+Enter or Space opens that page in the single main area. Send and Settings each show a
+short note until their views arrive.
 
 F6 cycles through the rail, header, content and status bar. Shift+F6 reverses direction.
 The cycle skips hidden controls. Returning to the content restores the last focused stop
@@ -81,6 +84,40 @@ move through the logical rows. Space selects the current row.
   Changing the selection cancels a held button press, including on **Reopen request**.
   A freeze command also checks that the selected coin still has the expected freeze state.
   Local freezes survive page changes.
+
+## Signers
+
+Open Signers from the rail. **Add signer** is the first control. Each card shows the
+signer's name, manufacturer and model, manufacturer badge and next step. An amber
+`Backup not confirmed` line marks a missing confirmation. The status bar uses the
+same slots and states.
+
+| Card | Status bar |
+| --- | --- |
+| Ready | Here |
+| Plug in, Scan its code, Open a file or Offline | Offline |
+| Waiting or Asked over Nostr | Waiting |
+
+Tab to **Details** on a card and press Enter. Focus brings the whole card into view.
+The first page lists the slot, transport, name, manufacturer and model. Choose **Next**
+for backup status, the manufacturer check and the last health check. A `Checked` badge
+has a scope and date. A phone check can appear under `Not checked`. It leaves the
+manufacturer badge unchanged.
+
+A valid signer name has 1 to 14 printable ASCII bytes and no outer spaces.
+Malformed names show as `Invalid name` on the card. **Inspect name** still opens the
+original input as escaped text or code points. Each device field with a preview has
+its own inspector. **Back** returns to that details page. Page Up and Page Down scroll
+long text. Escape closes the dialog and returns to the card.
+
+During a refresh the focused **Details** button follows its slot. An unchanged
+inspection keeps its page and focus, even if another signer leaves. A presence change
+updates the card and status bar without interrupting a check. Changed device details
+close the stale dialog. If the focused slot disappears, focus moves to **Add signer**.
+A held press cannot transfer to another card.
+
+**Add signer**, **Health check** and **Check an address** explain the phase 3 device
+flows. The demo uses fixture evidence and performs no pairing, verification or signing.
 
 ## Receive and Addresses
 
@@ -168,7 +205,10 @@ They cover every rail entry on all three fixtures at 960 by 600 and 840 by 460 l
 points, at 1x and 2x. Every case runs at 100% and 200% text with both motion settings.
 Static screens share their PNG and tree across motion settings. The tests check focus
 and warning bounds, including the open request, receipt, copy warning, width editor and
-name inspectors. Tests decode the rendered QR at 1x, 1.5x and 2x and check the exact URI. Refresh both files after a deliberate change with
+name inspectors. The Signers cases include the focused backup warning, both Details
+pages, a phone check, pairing and a device model in both inspector modes.
+Tests decode the rendered QR at 1x, 1.5x and 2x and check the exact URI. Refresh both
+files after a deliberate change with
 
 ```sh
 UPDATE_SCREENS=1 cargo test --offline --locked -p ofw-app --test screens

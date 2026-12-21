@@ -25,9 +25,9 @@ in place.
 ## Next
 
 1. **Wallet phase 1, the toolkit.** The side-rail demo covers transactions, coins, payment
-   requests and address lookup on fake data. The macOS bridge still needs to track text size
-   and reduced motion preferences, expose the current rail selection and expand control
-   tokens for speech. Phase 2 brings real signet data.
+   requests, address lookup and signer status on fake data. The macOS bridge still needs
+   to track text size and reduced motion preferences, expose the current rail selection
+   and expand control tokens for speech. Phase 2 brings real signet data.
 2. **Phone and tablet signers.** Build the Android signer first, then one app for iPhone and iPad,
    on one Rust core. Android uses StrongBox for Strong assurance, or TrustZone alone for Standard
    assurance. Warn against a second Standard signer in one wallet. iPhone and iPad use the Secure
@@ -110,14 +110,15 @@ and the tree schema.
   side-rail demo on fake data. It shows Transactions, Coins with local freeze controls,
   Receive with one address per request, and Addresses with read-only inspection and a
   warning before copying a used address. The demo retains disputed indexes across refreshes.
-  The status bar opens the full backend and signer names.
+  The Signers page shows each device, its next step, manufacturer check and backup status.
+  The status bar uses the same slots and opens the full backend and signer names.
   A later phone-signer setting will let a widget withhold its nodes. Phone-signer design 21,
   "Accessible secret screens", describes it. The toolkit now places every widget's nodes itself,
   so the idea needs only a small addition.
 - **2, watch-only.** Phase 2 shows real signet data from Bitcoin Core or Electrum, with the
   wallet's storage key in the keychain.
 - **3, signers.** Phase 3 connects Frostsnap devices over USB and phone signers by QR, with
-  keygen, the Signers view and a restore from devices. [`ofw-serial`](modules/ofw-serial.md)
+  keygen, live signer checks and a restore from devices. [`ofw-serial`](modules/ofw-serial.md)
   finds USB serial ports, filters candidates by Frostsnap's USB ids and carries bytes on macOS
   and Linux. The wallet still needs Frostsnap framing and the signer protocol.
   [`ofw-camera`](modules/ofw-camera.md) captures frames on macOS and scans animated UR replies
