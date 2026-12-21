@@ -78,6 +78,9 @@ impl Names {
         true
     }
 
+    pub fn reading(&self, id: NodeId) -> bool {
+        self.source == id && self.selected == Some(self.items.len())
+    }
     pub fn retain_reader(&mut self, old: &Self, id: NodeId) -> bool {
         if old.source != id || old.selected != Some(old.items.len()) {
             return false;

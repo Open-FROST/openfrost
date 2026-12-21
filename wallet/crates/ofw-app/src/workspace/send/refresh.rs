@@ -105,3 +105,15 @@ fn clear_hint(f: &mut Flow, root: &mut dyn Widget) {
         button.set_disabled(true);
     }
 }
+
+impl Workspace {
+    pub fn carry_drafts(&mut self, old: &mut Self) {
+        if self.receive.signet && old.receive.signet {
+            self.flow.draft = std::mem::take(&mut old.flow.draft);
+            self.flow.saved = std::mem::take(&mut old.flow.saved);
+        }
+    }
+    pub fn expired_send(&self) -> bool {
+        self.current == Some(Page::Send) && self.flow.dirty
+    }
+}

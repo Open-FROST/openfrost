@@ -238,3 +238,6 @@ mod refresh;
 
 #[path = "send/amounts.rs"]
 mod amounts;
+
+#[path = "send/drafts.rs"]
+mod drafts;

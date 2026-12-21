@@ -100,6 +100,9 @@ impl Flow {
     pub(super) fn labelled(&self) -> Option<ofw_ui::TxModel> {
         let mut model = self.plan.as_ref()?.labelled(&self.draft.label).ok()?;
         for c in &mut model.inputs {
+            if c.label.as_deref().is_some_and(crate::issuance::has_label) {
+                continue;
+            }
             if let Some(note) = self
                 .draft
                 .notes

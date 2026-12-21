@@ -52,8 +52,13 @@ pub fn replace_snapshot(app: &mut App, mut snapshot: WalletSnapshot) -> Vec<AppE
         }
     }
     let prior = (app.root() as &dyn std::any::Any).downcast_ref::<crate::shell::Shell>();
-    let (root, rail) = window(snapshot, prior.map(|shell| &shell.names));
-    let mut effects = app.set_root(Box::new(root));
+    let (mut root, rail) = window(snapshot, prior.map(|shell| &shell.names));
+    let mut effects = app.update_root(|old, _| {
+        if let (Some(next), Some(prev)) = (child::<Workspace>(&mut root), child::<Workspace>(old)) {
+            next.carry_drafts(prev);
+        }
+    });
+    effects.extend(app.set_root(Box::new(root)));
     effects.extend(app.set_focus(Some(rail)).1);
     effects
 }
@@ -73,6 +78,7 @@ fn refresh_page(app: &mut App, snapshot: WalletSnapshot, page: Page) -> Vec<AppE
     if let Some(id) = fallback {
         effects.extend(app.set_focus(Some(id)).1);
     }
+    restore_focus(app, &mut effects, focus);
     effects
 }
 
@@ -96,13 +102,31 @@ pub fn confirm_payment(app: &mut App, index: u32) -> Vec<AppEffect> {
 }
 
 fn payment(app: &mut App, index: u32, update: fn(&mut Issuance, u32) -> bool) -> Vec<AppEffect> {
-    app.update_root(|root, _| {
+    let prior = app.focus();
+    let mut effects = app.update_root(|root, _| {
         if let Some(workspace) = child::<Workspace>(root) {
             if update(&mut workspace.receive.book, index) {
                 workspace.payment_changed(index);
+                if workspace.expired_send() {
+                    if let Some(shell) = child::<crate::shell::Shell>(root) {
+                        shell.close_send_reader();
+                    }
+                }
             }
         }
-    })
+    });
+    restore_focus(app, &mut effects, prior);
+    effects
+}
+// A modal can queue focus for an opener that the new review removed.
+fn restore_focus(app: &mut App, effects: &mut Vec<AppEffect>, prior: Option<NodeId>) {
+    if prior.is_some() && app.focus().is_none() {
+        if let Some(target) =
+            workspace(app.root()).and_then(|w| crate::workspace::stops(w).first().copied())
+        {
+            effects.extend(app.set_focus(Some(target)).1);
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

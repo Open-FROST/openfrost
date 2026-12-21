@@ -138,8 +138,9 @@ impl Shell {
         });
         // Retain the actual modal controls, focus and scroll for an unchanged
         // signer. A changed record must never leave old evidence on screen.
-        *child::<ofw_ui::Row>(root)? =
-            crate::window::content(w, &names, next, rail, crate::window::Page::Signers);
+        let mut row = crate::window::content(w, &names, next, rail, crate::window::Page::Signers);
+        child::<Workspace>(&mut row)?.carry_drafts(child::<Workspace>(root)?);
+        *child::<ofw_ui::Row>(root)? = row;
         self.names = names;
         if close {
             self.dialog.close();
@@ -223,5 +224,17 @@ impl Shell {
             self.dialog.close();
         }
         None
+    }
+}
+
+impl Shell {
+    pub fn close_send_reader(&mut self) {
+        if self
+            .dialog
+            .opener()
+            .is_some_and(|id| self.names.reading(id))
+        {
+            self.dialog.close();
+        }
     }
 }

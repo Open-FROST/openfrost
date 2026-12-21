@@ -2,6 +2,7 @@ use super::*;
 
 impl Workspace {
     pub fn adopt_settings(&mut self, old: &mut Self, target: Option<NodeId>) -> bool {
+        self.carry_drafts(old);
         let keep = target.is_some_and(|id| self.unchanged_source(old, id));
         let focus = target.filter(|id| stops(old.layer.background()).contains(id));
         std::mem::swap(&mut self.layer, &mut old.layer);
