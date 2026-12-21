@@ -5,6 +5,11 @@
 
 mod marks;
 
+/// True when a scalar can supply visible content on its own in a required label.
+pub fn is_label_content(c: char) -> bool {
+    ofw_font::is_label_content(c) && !marks::contains(c)
+}
+
 use ofw_font::display_safe;
 
 pub(crate) const MAX_NAME_CHARS: usize = 160;
