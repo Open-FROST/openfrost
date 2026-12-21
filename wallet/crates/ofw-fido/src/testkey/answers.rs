@@ -135,19 +135,26 @@ impl FakeKey {
         if self.faults.bad_signature {
             *signature.last_mut().unwrap() ^= 0x01;
         }
+        let mut enc = Encoder::bare();
+        enc.map(2 + usize::from(!self.faults.omit_credential));
+        if !self.faults.omit_credential {
+            self.descriptor(&mut enc);
+        }
+        enc.int(2).bytes(&auth).int(3).bytes(&signature);
+        ok(enc.finish())
+    }
+
+    fn descriptor(&self, enc: &mut Encoder) {
         let id = self
             .faults
             .credential_id
             .as_ref()
             .unwrap_or(&self.credential_id);
         let kind = self.faults.credential_type.unwrap_or(Some(PUBLIC_KEY));
-        let mut enc = Encoder::bare();
-        enc.map(3).int(1).map(1 + usize::from(kind.is_some()));
+        enc.int(1).map(1 + usize::from(kind.is_some()));
         enc.text("id").bytes(id);
         if let Some(kind) = kind {
             enc.text("type").text(kind);
         }
-        enc.int(2).bytes(&auth).int(3).bytes(&signature);
-        ok(enc.finish())
     }
 }

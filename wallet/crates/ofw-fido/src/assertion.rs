@@ -143,7 +143,10 @@ impl Assertion {
     pub fn finish(self, response: &[u8]) -> Result<FactorOutput, FidoError> {
         let body = ctap::response_map(response)?;
         let answer = read_answer(ctap::top(&body))?;
-        if answer.credential_id != self.credential_id.as_slice() {
+        if answer
+            .credential_id
+            .is_some_and(|id| id != self.credential_id.as_slice())
+        {
             return Err(FidoError::CredentialMismatch);
         }
         let output = self.check(&AuthData::parse(answer.auth_data)?)?;
@@ -187,27 +190,31 @@ impl Assertion {
 
 /// The parts of an assertion answer that the checks read.
 struct Answer<'a> {
-    credential_id: &'a [u8],
+    credential_id: Option<&'a [u8]>,
     auth_data: &'a [u8],
     signature: &'a [u8],
 }
 
-/// Reads an assertion answer's credential id, authenticator data and signature. The credential is
-/// a `PublicKeyCredentialDescriptor`, so its type must be `public-key` (CTAP 2.1 6.2.2).
-fn read_answer<'a>(map: Map<'_, 'a>) -> Result<Answer<'a>, FidoError> {
-    let credential = ctap::map(
-        ctap::field(map, RESPONSE_CREDENTIAL, "credential")?,
-        "credential",
-    )?;
+/// CTAP 2.1 section 6.2.2 permits omission because our allowList always contains just one id.
+/// A present descriptor still has to name a public-key credential.
+fn response_id<'a>(map: Map<'_, 'a>) -> Result<Option<&'a [u8]>, FidoError> {
+    let Some(value) = map.int(RESPONSE_CREDENTIAL) else {
+        return Ok(None);
+    };
+    let credential = ctap::map(value, "credential")?;
     if credential.text("type").and_then(|v| v.as_text()) != Some(PUBLIC_KEY) {
         return Err(FidoError::Malformed("credential"));
     }
     let id = credential
         .text("id")
         .ok_or(FidoError::Malformed("credential"))?;
+    ctap::bytes(id, "credential").map(Some)
+}
+
+fn read_answer<'a>(map: Map<'_, 'a>) -> Result<Answer<'a>, FidoError> {
     let field = |key, name| ctap::bytes(ctap::field(map, key, name)?, name);
     Ok(Answer {
-        credential_id: ctap::bytes(id, "credential")?,
+        credential_id: response_id(map)?,
         auth_data: field(RESPONSE_AUTH_DATA, "authData")?,
         signature: field(RESPONSE_SIGNATURE, "signature")?,
     })

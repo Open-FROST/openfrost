@@ -125,8 +125,9 @@ no token. The crate never sets the `uv` option. Before any draw, `Exchange::asse
 `Assertion::finish` checks the answer in the order below. Design 24's checks keep the design's
 order. The credential's type in step 1, and steps 2 and 4, go past the design's list.
 
-1. The credential has the type `public-key` (`Malformed`), and its id equals the entry's
-   (`CredentialMismatch`).
+1. The key may omit `credential` because the allow list holds one id (CTAP 2.1 section 6.2.2).
+   If present, it must have type `public-key` and a byte-string id (`Malformed`). The id must
+   equal the entry's (`CredentialMismatch`). Both forms require the signature in step 6.
 2. The authenticator data has no attested credential data (`AttestedData`).
 3. The RP id hash matches (`RpIdMismatch`), UP is set (`NoUserPresence`), and UV equals the
    entry's state (`UvMismatch`).

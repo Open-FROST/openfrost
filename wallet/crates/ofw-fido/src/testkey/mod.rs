@@ -37,6 +37,7 @@ pub(crate) struct Faults {
     pub(crate) clear_flags: u8,
     pub(crate) rp_hash: Option<[u8; 32]>,
     pub(crate) credential_id: Option<Vec<u8>>,
+    pub(crate) omit_credential: bool,
     pub(crate) hmac_created: Option<bool>,
     pub(crate) cred_protect: Option<u64>,
     pub(crate) output_len: Option<usize>,

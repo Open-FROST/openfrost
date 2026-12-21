@@ -267,3 +267,17 @@ fn verifies_under_the_stored_credential_key() {
         FidoError::BadSignature
     );
 }
+
+#[test]
+fn a_single_credential_allows_either_answer_shape_and_still_needs_a_signature() {
+    let (mut run, entry) = enrolled(InfoSpec::pin_key(), UvSetting::Off);
+    let echoed = run.unlock(&entry, None, &salt1()).unwrap();
+    run.key.faults.omit_credential = true;
+    let omitted = run.unlock(&entry, None, &salt1()).unwrap();
+    assert_eq!(bytes(omitted), bytes(echoed));
+    run.key.faults.bad_signature = true;
+    assert_eq!(
+        run.unlock(&entry, None, &salt1()).unwrap_err(),
+        FidoError::BadSignature
+    );
+}
