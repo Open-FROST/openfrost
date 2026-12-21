@@ -2,7 +2,7 @@ use crate::{NetworkKind, SignerPresence, SignerTransport};
 
 /// A read-only input to the window. Names and labels are untrusted source text.
 /// Signer order gives the slot numbers, starting at one.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct WalletSnapshot {
     /// Wallet name.
     pub name: String,
@@ -27,7 +27,7 @@ pub struct WalletSnapshot {
 }
 
 /// Both amounts are in satoshis.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub struct Balance {
     /// Value in confirmed outputs.
     pub confirmed: u64,
@@ -36,7 +36,7 @@ pub struct Balance {
 }
 
 /// The wallet's view of the chain.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct SyncStatus {
     /// Backend name.
     pub backend: String,
@@ -61,7 +61,7 @@ pub enum SyncState {
 }
 
 /// One participant and its present availability.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Signer {
     /// Signer nickname.
     pub name: String,
@@ -72,7 +72,7 @@ pub struct Signer {
 }
 
 /// One change to the wallet balance.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Transaction {
     /// Abbreviated identifier for display only.
     pub short_txid: String,
@@ -89,7 +89,7 @@ pub struct Transaction {
 }
 
 /// One unspent output.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Coin {
     /// Transaction identifier and output index.
     pub outpoint: String,

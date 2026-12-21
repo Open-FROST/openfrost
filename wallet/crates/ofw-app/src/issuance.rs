@@ -21,7 +21,7 @@ pub enum Chain {
 }
 
 /// A payment request owns exactly one receive index for its entire lifetime.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct RequestId(u32);
 
 /// Each index can move only toward retirement.
@@ -36,7 +36,7 @@ pub enum AddressState {
 }
 
 /// One record in the demo issuance history.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Address {
     /// Receive or change.
     pub chain: Chain,
@@ -67,7 +67,7 @@ pub enum IssueError {
 
 /// The last record on each chain is its highest issued index. There are no
 /// holes and no operation removes a record or returns it to the open state.
-#[derive(Clone, Default, Debug, PartialEq, Eq)]
+#[derive(Clone, Default, PartialEq, Eq)]
 pub struct Issuance {
     receive: Vec<Address>,
     change: Vec<Address>,

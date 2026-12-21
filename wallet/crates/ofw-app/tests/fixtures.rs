@@ -62,3 +62,21 @@ fn hostile_rows_exercise_both_signs_long_text_and_virtualization() {
         assert!(label.contains('\u{202e}') && label.contains('\n'));
     }
 }
+
+#[test]
+fn snapshot_debug_never_contains_private_fields() {
+    let w = fixtures::normal();
+    let record = w.issuance.addresses().next().unwrap();
+    for debug in [
+        format!("{w:?}"),
+        format!("{:?}", w.signers[0]),
+        format!("{:?}", w.sync),
+        format!("{:?}", w.transactions[0]),
+        format!("{:?}", w.coins[0]),
+        format!("{:?}", w.issuance),
+        format!("{record:?}"),
+        format!("{:?}", w.balance),
+    ] {
+        assert!(debug.ends_with("{ .. }"), "record was not redacted");
+    }
+}

@@ -21,6 +21,7 @@ mod coins;
 mod grid;
 mod payment_code;
 mod receive;
+mod redacted;
 mod transactions;
 mod window;
 mod workspace;
