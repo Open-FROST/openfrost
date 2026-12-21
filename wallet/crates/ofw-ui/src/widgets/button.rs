@@ -27,6 +27,7 @@ pub struct Button {
     pub(super) id: NodeId,
     pub(super) label: String,
     name: String,
+    description: Option<String>,
     pub(super) primary: bool,
     pub(super) disabled: bool,
     pub(super) pressed: bool,
@@ -48,6 +49,7 @@ impl Button {
             id: NodeId::next(),
             label: sanitize_label(&text),
             name: crate::access_escape::a11y_label(&text, FALLBACK_LABEL),
+            description: None,
             primary: false,
             disabled: false,
             pressed: false,
@@ -60,6 +62,12 @@ impl Button {
             pending_a11y: Vec::new(),
             pending_focus: None,
         }
+    }
+
+    /// Attach a short accessible explanation to the button.
+    pub fn description(mut self, raw: &str) -> Self {
+        self.description = Some(crate::access_escape::a11y_label(raw, ""));
+        self
     }
 
     /// `with_id` assigns an explicit [`NodeId`] to this button.
@@ -161,6 +169,7 @@ impl Widget for Button {
 
     fn build_a11y(&self, builder: &mut A11yBuilder) -> Option<NodeId> {
         let mut node = A11yNode::new(self.id, Role::Button, &self.name, builder.bounds(self.size));
+        node.description = self.description.clone();
         if self.disabled {
             node.states.insert(States::DISABLED);
         } else {

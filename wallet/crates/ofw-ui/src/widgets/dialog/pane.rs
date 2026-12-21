@@ -13,7 +13,7 @@ use crate::{
 pub struct ScrollPane {
     id: NodeId,
     page: Box<dyn Widget>,
-    minimum: f32,
+    minimum: Option<f32>,
     viewport: Size,
     content: Size,
     offset: f32,
@@ -26,11 +26,20 @@ impl ScrollPane {
         Self {
             id: NodeId::next(),
             page: Box::new(page),
-            minimum: minimum.max(0.0),
+            minimum: Some(minimum.max(0.0)),
             viewport: Size::ZERO,
             content: Size::ZERO,
             offset: 0.0,
             seen: None,
+        }
+    }
+
+    /// Use the natural height of fixed content. Pages with vertical flex
+    /// children should use [Self::new] to supply a finite allocation.
+    pub fn intrinsic(page: impl Widget + 'static) -> Self {
+        Self {
+            minimum: None,
+            ..Self::new(page, 0.0)
         }
     }
 
@@ -88,7 +97,9 @@ impl Widget for ScrollPane {
     }
     fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
         self.viewport = max;
-        let height = max.h.max(self.minimum * cx.theme().text_scale);
+        let height = self
+            .minimum
+            .map_or(f32::MAX, |h| max.h.max(h * cx.theme().text_scale));
         self.content = self.page.layout(cx, Size::new(max.w, height));
         self.offset = self.offset.min(self.limit());
         self.viewport

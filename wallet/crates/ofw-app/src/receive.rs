@@ -36,6 +36,7 @@ pub(crate) struct Receive {
     shown: Option<u32>,
     dirty: bool,
     stacked: bool,
+    controls: layout::Controls,
     hint: Option<NodeId>,
     correctable: bool,
     reopen: Option<NodeId>,
@@ -53,6 +54,7 @@ impl Receive {
             shown: None,
             dirty: false,
             stacked: false,
+            controls: layout::Controls::new(),
             hint: None,
             correctable: false,
             reopen: None,
@@ -65,6 +67,7 @@ impl Receive {
     pub fn start(&mut self, theme: &Theme) -> Column {
         self.pending.take();
         self.shown = None;
+        self.controls = layout::Controls::new();
         self.dirty = false;
         if self.signet {
             self.form(theme)
@@ -97,11 +100,10 @@ impl Receive {
         if !self.signet {
             return None;
         }
-        if std::mem::take(&mut self.dirty)
-            || (self.shown.is_some() && self.stacked != layout::stack(theme))
-        {
+        let transition = std::mem::take(&mut self.dirty);
+        if transition || (self.shown.is_some() && self.stacked != layout::stack(theme)) {
             self.pending.take();
-            return self.detail(self.shown?, theme);
+            return self.detail(self.shown?, theme, transition);
         }
         let selected = selection(view);
         if self.selected != selected {
@@ -126,10 +128,7 @@ impl Receive {
         selected: Option<u32>,
     ) -> Option<Column> {
         let index = match command {
-            Command::New => {
-                let form = self.start(theme);
-                return Some(self.focus_form(form));
-            }
+            Command::New => return Some(self.focus_form(theme)),
             Command::Fill(label) => {
                 let field = child::<TextField>(view)?;
                 field.set_value(label);
@@ -146,41 +145,61 @@ impl Receive {
         };
         let request = self.book.get(Chain::Receive, index)?.request_id?;
         self.book.reopen(request)?;
-        self.detail(index, theme)
+        self.focus = Some(self.controls.copy);
+        self.detail(index, theme, false)
     }
 
-    fn focus_form(&mut self, mut view: Column) -> Column {
+    fn focus_form(&mut self, theme: &Theme) -> Column {
+        let mut view = self.start(theme);
         self.focus = child::<TextField>(&mut view).map(|field| field.id());
         view
     }
 
-    fn detail(&mut self, index: u32, theme: &Theme) -> Option<Column> {
+    fn detail(&mut self, index: u32, theme: &Theme, transition: bool) -> Option<Column> {
         let entry = self.book.get(Chain::Receive, index)?;
         let summary = format!("Request {}", index + 1);
         let label = entry.label.as_deref()?;
-        let mut body = page("Receive", summary, theme.muted_text)
+        let body = page("Receive", summary, theme.muted_text)
             .push(Label::new(format!("Private label   /   {label}")));
-        let new = self.button("New request", Command::New);
+        let new = self
+            .button("New request", Command::New)
+            .with_id(self.controls.new);
         self.stacked = layout::stack(theme);
         self.shown = Some(index);
         self.reopen = None;
         self.hint = None;
         if let Some(uri) = self.book.payment_uri(entry.request_id?) {
-            let copy = copy_button(entry.address);
-            self.focus = Some(copy.id());
+            let copy = copy_button(entry.address).with_id(self.controls.copy);
+            let read = read_button(entry.address).with_id(self.controls.read);
             if self.stacked {
-                return Some(layout::stacked(body, entry, &uri, copy, new));
+                return Some(layout::stacked(body, entry, &uri, copy, read, new));
             }
-            body = body
-                .push(payment(entry, &uri))
-                .push(buttons(copy, entry.address, new));
+            Some(
+                body.push(payment(entry, &uri))
+                    .push(buttons(copy, read, new)),
+            )
         } else {
-            let text = receipt(entry.confirmed);
-            self.announcement = Some(Announcement::polite(text));
-            self.focus = Some(new.id());
-            body = layout::paid(body, text, theme, new);
+            Some(self.paid(body, entry.confirmed, theme, new, transition))
         }
-        Some(body)
+    }
+
+    fn paid(
+        &mut self,
+        body: Column,
+        confirmed: bool,
+        theme: &Theme,
+        new: Button,
+        transition: bool,
+    ) -> Column {
+        let text = receipt(confirmed);
+        if transition {
+            self.announcement = Some(Announcement::polite(text));
+            if !self.controls.paid {
+                self.focus = Some(new.id());
+            }
+            self.controls.paid = true;
+        }
+        layout::paid(body, text, theme, new)
     }
 }
 
@@ -212,6 +231,7 @@ fn payment(entry: &Address, uri: &str) -> Row {
 
 fn copy_button(address: &'static str) -> Button {
     Button::new("Copy full receiving address")
+        .description(NOTE)
         .primary()
         .on_press(move |button, cx| {
             cx.set_clipboard(button, address.into());
@@ -242,10 +262,6 @@ fn find<T: Widget>(view: &mut dyn Widget, id: NodeId) -> Option<&mut T> {
         .find_map(|child| find(child, id))
 }
 
-fn buttons(copy: Button, address: &'static str, new: Button) -> Row {
-    Row::new()
-        .gap(GAP)
-        .push(copy)
-        .push(read_button(address))
-        .push(new)
+fn buttons(copy: Button, read: Button, new: Button) -> Row {
+    Row::new().gap(GAP).push(copy).push(read).push(new)
 }

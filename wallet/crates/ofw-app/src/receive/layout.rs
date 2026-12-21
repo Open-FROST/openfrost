@@ -1,46 +1,66 @@
-use super::{read_button, Receive, ReceivingAddress, Symbol, GAP, NOTE};
+use super::{Receive, ReceivingAddress, Symbol, GAP, NOTE};
 use crate::Address;
 use ofw_ui::widgets::dialog::ScrollPane;
-use ofw_ui::{Button, Column, Label, MenuLayer, Theme};
+use ofw_ui::{Button, Column, CrossAlign, Label, MenuLayer, NodeId, Row, TextStyle, Theme};
 
-// Reserve a row below the request headers. Larger type puts the QR,
-// address and three actions on separate lines at the minimum window width.
+// Allow one table row beneath the form controls.
 const FORM_HEIGHT: f32 = 210.0;
-const DETAIL_HEIGHT: f32 = 320.0;
 const STACK_THRESHOLD: f32 = 1.2;
 
 pub(crate) fn stack(theme: &Theme) -> bool {
     theme.text_scale > STACK_THRESHOLD
 }
 
+// A control keeps its identity only for the lifetime of this detail.
+pub(super) struct Controls {
+    pub copy: NodeId,
+    pub read: NodeId,
+    pub new: NodeId,
+    pub paid: bool,
+}
+impl Controls {
+    pub fn new() -> Self {
+        Self {
+            copy: NodeId::next(),
+            read: NodeId::next(),
+            new: NodeId::next(),
+            paid: false,
+        }
+    }
+}
 impl Receive {
     pub(crate) fn layer(&self, body: Column) -> MenuLayer {
-        let height = if self.shown.is_some() {
-            DETAIL_HEIGHT
+        let pane = if self.shown.is_some() {
+            ScrollPane::intrinsic(body)
         } else {
-            FORM_HEIGHT
+            ScrollPane::new(body, FORM_HEIGHT)
         };
-        MenuLayer::new(ScrollPane::new(body, height))
+        MenuLayer::new(pane)
     }
 }
 
 pub(super) fn stacked(
-    mut body: Column,
+    body: Column,
     entry: &Address,
     uri: &str,
     copy: Button,
+    read: Button,
     new: Button,
 ) -> Column {
-    if let Some(code) = Symbol::encode(uri, entry.address) {
-        body = body.push(code);
-    } else {
-        body = body.push(Label::new("QR unavailable"));
-    }
+    // Revealing the first action also reveals the whole code and its warning.
+    let top = Row::new().gap(GAP).align(CrossAlign::End);
+    let top = match Symbol::encode(uri, entry.address) {
+        Some(code) => top.push(code),
+        None => top.push(Label::new("QR unavailable")),
+    };
+    let actions = Column::new()
+        .gap(GAP)
+        .push(Label::new(NOTE).style(TextStyle::Small))
+        .push(copy);
     body.gap(GAP)
-        .push(copy)
-        .push(Label::new(NOTE))
+        .push(top.push_flex(1.0, actions))
         .push(ReceivingAddress::new(entry.address))
-        .push(read_button(entry.address))
+        .push(read)
         .push(new)
 }
 
