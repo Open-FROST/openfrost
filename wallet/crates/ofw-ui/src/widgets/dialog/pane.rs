@@ -96,11 +96,24 @@ impl ScrollPane {
             .filter(|&p| self.groups && p != pane)
             .and_then(|p| snap.node(p))
             .filter(|p| p.role == Role::Group && p.bounds.h <= self.viewport.h);
-        let rect = context
-            .unwrap_or(node)
-            .bounds
-            .translate(Point::new(0.0, self.offset - page.bounds.y));
+        let bounds = self.with_error(snap, pane, node, context.unwrap_or(node).bounds);
+        let rect = bounds.translate(Point::new(0.0, self.offset - page.bounds.y));
         self.scroll_to(target, rect, reveal)
+    }
+    // Keep an adjacent error in view along with its invalid field.
+    fn with_error(&self, snap: &A11ySnapshot, pane: NodeId, node: &A11yNode, bounds: Rect) -> Rect {
+        if !self.groups || !node.states.contains(crate::States::INVALID) {
+            return bounds;
+        }
+        node.relations
+            .described_by
+            .iter()
+            .copied()
+            .filter(|&id| is_descendant_or_self(snap, id, pane))
+            .filter_map(|id| snap.node(id))
+            .map(|hint| bounds.union(hint.bounds))
+            .find(|area| area.h <= self.viewport.h)
+            .unwrap_or(bounds)
     }
     fn scroll_to(&mut self, target: NodeId, rect: Rect, reveal: Reveal) -> bool {
         let fresh = self.seen.is_none_or(|p| p.0 != target);

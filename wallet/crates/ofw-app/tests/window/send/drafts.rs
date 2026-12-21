@@ -143,6 +143,7 @@ fn keep_committed_edits_after_composition_on_leave_and_invalidation() {
     w.coins[3].frozen = true;
     let _ = replace_snapshot(&mut app, w);
     assert!(text(&app, "Payment changed. Review it again."));
+    visible_error(&app, "Payment changed. Review it again.");
     let _ = replace_snapshot(&mut app, fixtures::normal());
     open(&mut app, "Review");
     assert!(text(&app, "Lunch") && text(&app, "Old"));
@@ -159,6 +160,7 @@ fn review_waits_for_commit_once_and_links_the_composition_error() {
     assert_eq!(n.relations.described_by.len(), 1);
     assert!(n.text.unwrap().marked_range.is_some());
     assert!(text(&app, "Finish editing the field first."));
+    visible_error(&app, "Finish editing the field first.");
     app.handle(Event::ImeCommit("0".into()));
     check(&app);
     assert!(present(&app, "Choose signers"));
@@ -191,8 +193,24 @@ fn invalid_optional_note_blocks_signer_choice_and_save_until_fixed() {
         assert_eq!(app.focus(), Some(n.id));
         assert!(n.states.contains(States::INVALID));
         assert_eq!(n.relations.described_by.len(), 1);
+        visible_error(&app, "Use 1 to 80 characters or leave blank.");
         let _ = app.perform_a11y(n.id, A11yAction::SetText, Some(A11yValue::Text("".into())));
         open(&mut app, button);
         assert!(!present(&app, "Input 1 label"));
     }
+}
+
+fn visible_error(app: &App, message: &str) {
+    let snap = app.a11y_snapshot();
+    let n = snap
+        .nodes
+        .iter()
+        .find(|n| matches!(&n.value,Some(A11yValue::Text(s)) if s==message))
+        .unwrap();
+    let clip = n.clip.unwrap();
+    assert!(
+        n.bounds.y >= clip.y && n.bounds.bottom() <= clip.bottom(),
+        "{message} {:?} in {clip:?}",
+        n.bounds
+    );
 }
