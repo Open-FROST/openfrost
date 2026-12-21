@@ -14,6 +14,7 @@ impl Workspace {
         match action {
             Act::Review => self.fund(),
             Act::Pick(index) => self.pick(index),
+            Act::Unfreeze(index) => self.unfreeze(index),
             Act::Fresh(i) => {
                 if !own.is_some_and(|(index, old)| {
                     index == i && self.flow.draft.still_refused(i, &old, &self.receive.book)
@@ -35,6 +36,17 @@ impl Workspace {
             if let Some((_, message)) = &self.flow.error {
                 self.receive.announcement = Some(Announcement::assertive(message.clone()));
             }
+        }
+    }
+    fn unfreeze(&mut self, i: usize) {
+        if let Some(row) = self
+            .coins
+            .rows
+            .get(i)
+            .filter(|row| self.flow.selected(&row.coin))
+        {
+            row.frozen.set(false);
+            self.flow.picked = Some(i);
         }
     }
     fn pick(&mut self, i: usize) {

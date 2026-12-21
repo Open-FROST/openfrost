@@ -43,6 +43,7 @@ enum Act {
     Remove(usize),
     Coins,
     Pick(usize),
+    Unfreeze(usize),
     Auto,
     Edit,
     Review,

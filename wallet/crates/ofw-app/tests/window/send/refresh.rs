@@ -199,6 +199,15 @@ fn a_picked_coin_that_refreezes_cannot_silently_drop_out_of_send_max() {
     let _ = replace_snapshot(&mut app, w);
     open(&mut app, "Review");
     assert!(text(&app, "Unfreeze the selected coins first."));
+    open(&mut app, "Coin control");
+    assert!(text(&app, "Selected coin is frozen."));
+    open(&mut app, "Unfreeze 2");
+    assert!(present(&app, "Remove 2"));
+    assert!(!text(&app, "Selected coin is frozen."));
+    open(&mut app, "Use coins");
+    assert!(text(&app, "2 picked"));
+    open(&mut app, "Review");
+    assert!(present(&app, "Review payment"));
 }
 
 #[test]

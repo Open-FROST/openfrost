@@ -132,15 +132,15 @@ impl Flow {
         }
         page
     }
-    fn pick_button(&self, i: usize, output: &Output) -> Button {
-        let coin = &output.coin;
-        let n = i + 1;
-        let picked = self
-            .draft
+    pub(super) fn selected(&self, coin: &Coin) -> bool {
+        self.draft
             .picks
             .as_ref()
-            .is_some_and(|p| p.contains(&coin.outpoint));
-        let verb = if picked {
+            .is_some_and(|p| p.contains(&coin.outpoint))
+    }
+    fn pick_button(&self, i: usize, output: &Output) -> Button {
+        let n = i + 1;
+        let verb = if self.selected(&output.coin) {
             "Remove"
         } else if output.frozen.get() {
             "Unfreeze and pick"
@@ -187,6 +187,11 @@ impl Flow {
             .push(line)
             .push(coin_amount(n, coin))
             .push(self.coin_details(n, coin));
+        if output.frozen.get() && self.selected(coin) {
+            body = body
+                .push(Label::new("Selected coin is frozen.").color(theme.wait))
+                .push(self.button(format!("Unfreeze {n}"), Act::Unfreeze(i)));
+        }
         if coin.reuse.is_some() {
             body = body.push(Label::new("Address reused").color(theme.wait));
         }
