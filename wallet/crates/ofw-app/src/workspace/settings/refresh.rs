@@ -1,7 +1,11 @@
 use super::*;
 
 impl Workspace {
-    pub fn adopt_settings(&mut self, old: &mut Self, target: Option<NodeId>) -> bool {
+    pub fn adopt_settings(
+        &mut self,
+        old: &mut Self,
+        target: Option<NodeId>,
+    ) -> (bool, Option<NodeId>) {
         self.carry_drafts(old);
         let keep = target.is_some_and(|id| self.unchanged_source(old, id));
         let focus = target.filter(|id| stops(old.layer.background()).contains(id));
@@ -10,7 +14,7 @@ impl Workspace {
         std::mem::swap(&mut self.panel.info, &mut old.panel.info);
         self.current = Some(Page::Settings);
         self.panel.refresh(&old.panel.info, focus);
-        keep
+        (keep, self.panel.next)
     }
     fn unchanged_source(&self, old: &Self, id: NodeId) -> bool {
         let Some((act, _)) = old.panel.ids.iter().find(|(_, control)| **control == id) else {
@@ -111,10 +115,14 @@ impl Panel {
             self.next = Some(replacement.port.id);
         }
         self.form = replacement;
+        let mut replaced = false;
         for action in [Action::Read(Document::Pin), Action::Option, Action::Switch] {
             if self.ids.remove(&action).is_some_and(|id| Some(id) == focus) {
-                self.next = Some(self.id(Action::Switch));
+                replaced = true;
             }
+        }
+        if replaced {
+            self.next = Some(self.id(Action::Switch));
         }
     }
 }

@@ -19,18 +19,21 @@ impl Entry {
         }
     }
     pub fn row(&self, title: &str, limit: usize) -> Column {
-        let input = TextField::new()
+        let mut input = TextField::new()
             .with_name(title)
             .with_id(self.id)
             .required(true)
             .fill_width()
             .max_chars(limit + 1)
             .with_value(&self.value);
+        self.describe(&mut input);
+        let mut hint = Label::new(self.error.unwrap_or_default()).with_id(self.hint);
+        hint.set_hint_error(self.error.is_some());
         Column::new()
             .with_a11y(Role::Group, title)
             .gap(GAP)
             .push(line().push(Label::new(title)).push_flex(1., input))
-            .push(Label::new("").with_id(self.hint))
+            .push(hint)
     }
     fn sync(&mut self, root: &mut dyn Widget) -> bool {
         let Some(field) = find::<TextField>(root, self.id) else {
@@ -46,10 +49,13 @@ impl Entry {
         self.present(root);
         changed
     }
+    fn describe(&self, field: &mut TextField) {
+        field.set_invalid(self.error.is_some());
+        field.set_described_by(self.error.map(|_| self.hint));
+    }
     fn present(&self, root: &mut dyn Widget) {
         if let Some(field) = find::<TextField>(root, self.id) {
-            field.set_invalid(self.error.is_some());
-            field.set_described_by(self.error.map(|_| self.hint));
+            self.describe(field);
         }
         if let Some(hint) = find::<Label>(root, self.hint) {
             hint.set_text(self.error.unwrap_or_default());
@@ -144,6 +150,7 @@ impl Panel {
             return self.preview(root);
         }
         let form = &mut self.form;
+        form.message(root, "");
         form.host.committed(root)?;
         form.port.committed(root)?;
         if act == Action::Check {

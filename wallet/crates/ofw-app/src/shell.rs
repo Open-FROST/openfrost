@@ -214,7 +214,8 @@ impl Shell {
         let mut row =
             crate::window::content(w, &names, signers, rail, crate::window::Page::Settings);
         let previous = child::<Workspace>(root)?;
-        let keep = child::<Workspace>(&mut row)?.adopt_settings(previous, opener.or(focus));
+        let (keep, replacement) =
+            child::<Workspace>(&mut row)?.adopt_settings(previous, opener.or(focus));
         if let Some(id) = opener.filter(|_| keep) {
             names.retain_reader(&self.names, id);
         }
@@ -222,6 +223,8 @@ impl Shell {
         self.names = names;
         if opener.is_some() && !chrome && !keep {
             self.dialog.close();
+            // Closing queues focus on the old opener. Restore its successor after layout.
+            return replacement;
         }
         None
     }
