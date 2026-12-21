@@ -74,9 +74,11 @@ impl Receive {
         }
     }
 
-    pub fn changed(&mut self, index: u32) {
-        if self.signet && self.shown.is_none_or(|i| index == i) {
+    pub fn changed(&mut self, index: u32, view: &mut dyn Widget) {
+        if self.shown == Some(index) {
             self.dirty = true;
+        } else if self.shown.is_none() {
+            form::remove_paid(view, index);
         }
     }
 
@@ -96,7 +98,7 @@ impl Receive {
             || (self.shown.is_some() && self.stacked != layout::stack(theme))
         {
             self.pending.take();
-            return self.refresh(view, theme);
+            return self.detail(self.shown?, theme);
         }
         let selected = selection(view);
         if self.selected != selected {
@@ -155,15 +157,6 @@ impl Receive {
                 Some(self.focus_form(form))
             }
         }
-    }
-
-    fn refresh(&mut self, view: &mut dyn Widget, theme: &Theme) -> Option<Column> {
-        if let Some(index) = self.shown {
-            return self.detail(index, theme);
-        }
-        let draft = child::<TextField>(view)?.value();
-        let form = self.form(theme, draft, None);
-        Some(self.focus_form(form))
     }
 
     fn focus_form(&mut self, mut view: Column) -> Column {

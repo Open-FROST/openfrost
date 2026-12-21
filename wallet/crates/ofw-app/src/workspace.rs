@@ -103,9 +103,13 @@ impl Workspace {
     }
 
     pub fn payment_changed(&mut self, index: u32) {
-        self.receive.changed(index);
-        if self.current == Some(Page::Addresses) {
-            self.current = None;
+        match self.current {
+            Some(Page::Receive) => self.receive.changed(index, self.layer.background_mut()),
+            Some(Page::Addresses) => {
+                self.lookup
+                    .changed(&mut self.layer, &self.receive.book, index)
+            }
+            _ => {}
         }
     }
 

@@ -270,14 +270,5 @@ fn right_click_after_sort_checks_the_same_record_as_the_warning() {
     assert!(effects.contains(&AppEffect::Clipboard(address.into())));
 }
 
-#[test]
-fn payment_clears_a_pending_confirmation_and_the_old_button_cannot_copy() {
-    let mut app = addresses(fixtures::normal());
-    menu(&mut app, "Row 1");
-    warn(&mut app);
-    let id = node(&app, Role::Button, COPY).id;
-    let _ = mark_paid(&mut app, 5);
-    assert!(row_has(&app, "Row 6", "Used"));
-    no_copy(&app.perform_a11y(id, A11yAction::Press, None).1);
-    lookup_only(&app);
-}
+#[path = "addresses/pending.rs"]
+mod pending;

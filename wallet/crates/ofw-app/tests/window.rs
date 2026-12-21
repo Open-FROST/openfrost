@@ -99,3 +99,6 @@ mod details;
 
 #[path = "window/commands.rs"]
 mod commands;
+
+#[path = "window/updates.rs"]
+mod updates;

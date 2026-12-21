@@ -100,7 +100,7 @@ impl Receive {
     }
 
     fn list(&self) -> Table {
-        let list = OpenList(self.book.open_requests().cloned().collect());
+        let list = OpenList(self.book.open_requests().cloned().collect(), 0);
         let status = list.0.is_empty().then(|| EMPTY.to_owned());
         let fields = vec![column("Request", INDEX_WIDTH), column("Label", LABEL_WIDTH)];
         let pending = self.pending.clone();
@@ -123,14 +123,32 @@ fn column(title: &str, width: f32) -> Field {
     }
 }
 
-struct OpenList(Vec<Address>);
+struct OpenList(Vec<Address>, u64);
+
+pub(super) fn remove_paid(view: &mut dyn Widget, index: u32) {
+    let Some(table) = crate::workspace::child::<Table>(view) else {
+        return;
+    };
+    let Some(list) = (table.model_mut() as &mut dyn std::any::Any).downcast_mut::<OpenList>()
+    else {
+        return;
+    };
+    let Some(row) = list.row_for_key(index.into()) else {
+        return;
+    };
+    list.0.remove(row);
+    list.1 = list.1.wrapping_add(1);
+    if list.0.is_empty() {
+        table.set_status(Some(EMPTY.into()));
+    }
+}
 
 impl TableModel for OpenList {
     fn rows(&self) -> usize {
         self.0.len()
     }
     fn revision(&self) -> u64 {
-        0
+        self.1
     }
     fn row_key(&self, row: usize) -> u64 {
         self.0[row].index.into()

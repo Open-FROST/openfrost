@@ -35,6 +35,18 @@ pub(crate) struct Lookup {
 }
 
 impl Lookup {
+    pub fn changed(&self, layer: &mut MenuLayer, book: &Issuance, index: u32) {
+        let Some(dialog) = child::<Dialog>(layer.background_mut()) else {
+            return;
+        };
+        let Some(table) = child::<Table>(dialog.background_mut()) else {
+            return;
+        };
+        if let Some(record) = book.get(crate::Chain::Receive, index) {
+            grid::update(table, record);
+        }
+    }
+
     pub fn layer(&self, receive: &Receive, theme: &Theme) -> MenuLayer {
         if !receive.signet {
             return MenuLayer::new(page(

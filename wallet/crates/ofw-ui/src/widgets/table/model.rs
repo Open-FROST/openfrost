@@ -61,7 +61,9 @@ impl Column {
 /// Models hold finite in-memory collections bounded by the wallet's parser limits. `Cmd+A` costs
 /// O(rows) once per user action, and a revision change with more than 64 selected keys costs one
 /// model scan. A `usize::MAX`-row model is supported for scrolling and painting only.
-pub trait TableModel {
+/// The table owns its model. The owner can downcast a mutable model to
+/// apply a targeted change without replacing the table or losing selection.
+pub trait TableModel: std::any::Any {
     /// `rows` returns the total number of logical rows in the data source.
     fn rows(&self) -> usize;
 

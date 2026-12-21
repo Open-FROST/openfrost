@@ -148,3 +148,24 @@ fn compare(a: &Address, b: &Address, field: Field) -> Ordering {
         Field::State => state(a).cmp(state(b)),
     }
 }
+
+pub(super) fn update(table: &mut Table, record: &Address) {
+    let sort = table.sort_state();
+    let Some(model) = (table.model_mut() as &mut dyn std::any::Any).downcast_mut::<Addresses>()
+    else {
+        return;
+    };
+    let Some(row) = model.row_for_key(record.key()) else {
+        return;
+    };
+    let changed = model.rows[row].state != record.state;
+    model.rows[row].clone_from(record);
+    if !changed {
+        return;
+    }
+    if let Some((col, order)) = sort.filter(|(col, _)| FIELDS[*col] == Field::State) {
+        model.sort(col, order == ofw_ui::SortDirection::Ascending);
+    } else {
+        model.revision = model.revision.wrapping_add(1);
+    }
+}
