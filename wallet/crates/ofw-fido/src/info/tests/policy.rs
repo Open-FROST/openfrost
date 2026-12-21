@@ -112,3 +112,18 @@ fn independent_pin_restrictions_preserve_the_creation_policy() {
         Ok(Some(UvPath::BuiltIn))
     );
 }
+
+#[test]
+fn message_size_must_fit_the_platform_without_saturating() {
+    let mut spec = InfoSpec::pin_key();
+    let boundary = u64::from(u32::MAX);
+    for size in [boundary, boundary + 1, u64::MAX] {
+        spec.max_msg_size = Some(size);
+        let reported = parse(&spec).map(|info| info.max_msg_size() as u64);
+        if size <= usize::MAX as u64 {
+            assert_eq!(reported, Ok(size));
+        } else {
+            assert_eq!(reported, Err(FidoError::Malformed("maxMsgSize")));
+        }
+    }
+}

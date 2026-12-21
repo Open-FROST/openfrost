@@ -67,7 +67,8 @@ change is the only obstacle to the PIN path, a PIN entry or PIN token request re
 the same error. Status `0x37` maps to `Status::PinPolicyViolation`.
 
 The built-in path needs `pinUvAuthToken` and `uv` true. The request limit is `maxMsgSize` or
-1,024 bytes when the key gives none. Every request counts its command byte toward that limit.
+1,024 bytes when the key gives none. The reported value must fit the platform's `usize`.
+Every request counts its command byte toward that limit.
 
 Before an unlock, `Info::check_entry` checks the entry against the key. A UV-off entry fails on a
 key with `alwaysUv` true (`AlwaysUv`). A PIN entry needs a usable PIN path, because the app asks

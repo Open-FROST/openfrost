@@ -90,7 +90,8 @@ impl Info {
         let aaguid = ctap::exact(ctap::field(map, KEY_AAGUID, "aaguid")?, "aaguid")?;
         let max_msg_size = match map.int(KEY_MAX_MSG_SIZE) {
             None => DEFAULT_MAX_MSG_SIZE,
-            Some(value) => usize::try_from(ctap::uint(value, "maxMsgSize")?).unwrap_or(usize::MAX),
+            Some(value) => usize::try_from(ctap::uint(value, "maxMsgSize")?)
+                .map_err(|_| FidoError::Malformed("maxMsgSize"))?,
         };
         let options = match map.int(KEY_OPTIONS) {
             None => Options::default(),
