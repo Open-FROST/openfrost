@@ -7,7 +7,9 @@ use crate::widget::EventCx;
 impl Table {
     pub(super) fn on_key_down(&mut self, cx: &mut EventCx, key: Key, mods: Mods) -> Handled {
         if cx.is_focused(self, self.header_row_id) {
-            return self.on_header_key_down(cx, key, mods);
+            let result = self.on_header_key_down(cx, key, mods);
+            self.reveal_column(self.active_header);
+            return result;
         }
         if !cx.is_focused(self, self.id) || self.active_status().is_some() {
             return Handled::No;
@@ -89,6 +91,9 @@ impl Table {
             return Handled::No;
         };
         self.scroll_row_into_view(row);
+        if self.on_context_menu.is_some() && !self.is_row_selected(row) {
+            self.select_only(row);
+        }
         let win_pt = cx.origin().offset(0.0, self.row_local_y(row));
         if let Some(cb) = &mut self.on_context_menu {
             cb(row, win_pt);

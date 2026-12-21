@@ -119,8 +119,7 @@ pub fn display_safe(text: &str, max_chars: usize) -> String {
             (false, true) => MAX_MARKS,
             (false, false) => 0,
         };
-        let replaced =
-            c.is_control() || within(HIDDEN, c) || within(UNSHOWN, c) || marks > MAX_MARKS;
+        let replaced = replaced_by_default(c) || marks > MAX_MARKS;
         shown.push(if replaced { LOZENGE } else { c });
     }
     shown
@@ -128,4 +127,28 @@ pub fn display_safe(text: &str, max_chars: usize) -> String {
 
 fn within(ranges: &[RangeInclusive<char>], c: char) -> bool {
     ranges.iter().any(|range| range.contains(&c))
+}
+
+fn replaced_by_default(c: char) -> bool {
+    c.is_control() || within(HIDDEN, c) || within(UNSHOWN, c)
+}
+
+/// A mandatory label needs a visible base character in its source.
+/// Replacements and marks without a base cannot supply one.
+pub fn is_label_content(c: char) -> bool {
+    !c.is_whitespace() && !replaced_by_default(c) && !within(COMBINING, c)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_hidden_range_supplies_a_label() {
+        for range in HIDDEN.iter().chain(UNSHOWN) {
+            assert!(!range.clone().any(is_label_content));
+        }
+        assert!(is_label_content(LOZENGE));
+        assert!(is_label_content('Z'));
+    }
 }

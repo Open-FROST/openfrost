@@ -61,7 +61,9 @@ impl Column {
 /// Models hold finite in-memory collections bounded by the wallet's parser limits. `Cmd+A` costs
 /// O(rows) once per user action, and a revision change with more than 64 selected keys costs one
 /// model scan. A `usize::MAX`-row model is supported for scrolling and painting only.
-pub trait TableModel {
+/// The table owns its model. The owner can downcast a mutable model to
+/// apply a targeted change without replacing the table or losing selection.
+pub trait TableModel: std::any::Any {
     /// `rows` returns the total number of logical rows in the data source.
     fn rows(&self) -> usize;
 
@@ -88,6 +90,36 @@ pub trait TableModel {
     /// `cell` returns the complete unformatted text for logical `row` and `col`.
     fn cell(&self, row: usize, col: usize) -> String;
 
+    /// Return a shorter form for paint when an identifier needs a middle
+    /// ellipsis. Paint still sanitizes this string. The complete accessible
+    /// value always comes from `cell`. Change the revision when either changes.
+    fn display_cell(&self, row: usize, col: usize) -> String {
+        self.cell(row, col)
+    }
+
+    /// Return the exact integer behind the cell text, such as signed satoshis.
+    /// Its sanitized text is still the spoken value. A narrow cell hides the digits
+    /// together. Change the revision when the integer changes.
+    fn cell_integer(&self, _row: usize, _col: usize) -> Option<i64> {
+        None
+    }
+
+    /// Return the reason to highlight this cell in amber. The accessible
+    /// description escapes the reason. Change the revision when it changes.
+    fn cell_warning(&self, _row: usize, _col: usize) -> Option<&str> {
+        None
+    }
+
+    /// Representative text to keep whole in scrollable columns.
+    fn column_sample(&self, _col: usize) -> String {
+        String::new()
+    }
+
+    /// A confirmation count adds a clock or check to the cell and a spoken explanation.
+    fn confirmations(&self, _row: usize, _col: usize) -> Option<u32> {
+        None
+    }
+
     /// `sort` reorders the model by `col` in ascending or descending order.
     fn sort(&mut self, col: usize, ascending: bool);
 }
@@ -104,7 +136,7 @@ impl Table {
     }
 
     pub(super) fn column_x(&self, raw_x: f64) -> f32 {
-        raw_x.clamp(0.0, MAX_COL_COORD) as f32
+        raw_x.clamp(0.0, MAX_COL_COORD) as f32 - self.horizontal.offset
     }
 
     fn column_min_width(&self, col: usize) -> f64 {
@@ -213,6 +245,9 @@ impl Table {
         // sideways yet, so it never snaps a column that sits outside its clamp range.
         if !candidate.is_finite() || candidate == f64::from(old) {
             return false;
+        }
+        if self.horizontal.enabled {
+            return self.resize_scrolling(col, candidate);
         }
         let clamped = self.clamp_column_width(col, candidate);
         // A grow never narrows and a shrink never widens, so a clamp against the request keeps

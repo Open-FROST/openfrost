@@ -1,7 +1,9 @@
 //! This module implements [`Label`], a single-line static text widget.
 
+mod page;
 use crate::access_escape::paint_label;
 use ofw_raster::Color;
+pub use page::LabelPage;
 
 use crate::access::{A11yAction, A11yBuilder, A11yNode, A11yResult, A11yValue, NodeId, Role};
 use crate::event::{Event, Handled};
@@ -18,6 +20,7 @@ const MAX_A11Y_CHARS: usize = 65_536;
 enum LabelColor {
     Primary,
     Muted,
+    Error,
     Custom(Color),
 }
 
@@ -85,11 +88,21 @@ impl Label {
         self.raw = text.into();
     }
 
+    /// Switch an inline field hint between muted and error colours.
+    pub fn set_hint_error(&mut self, error: bool) {
+        self.color = if error {
+            LabelColor::Error
+        } else {
+            LabelColor::Muted
+        };
+    }
+
     fn resolve_color(&self, cx: &PaintCx) -> Color {
         match self.color {
             LabelColor::Primary => cx.theme().ink,
             LabelColor::Muted => cx.theme().muted_text,
             LabelColor::Custom(color) => color,
+            LabelColor::Error => cx.theme().bad,
         }
     }
 }

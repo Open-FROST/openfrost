@@ -24,8 +24,10 @@ in place.
 
 ## Next
 
-1. **Wallet phase 1, the toolkit.** Finish the wallet's own toolkit, `ofw-ui`, with accessibility,
-   headless PNG tests and the side-rail demo. The rasterizer and the fonts merged.
+1. **Wallet phase 1, the toolkit.** The side-rail demo covers transactions, coins, payment
+   requests and address lookup on fake data. The macOS bridge still needs to track text size
+   and reduced motion preferences, expose the current rail selection and expand control
+   tokens for speech. Phase 2 brings real signet data.
 2. **Phone and tablet signers.** Build the Android signer first, then one app for iPhone and iPad,
    on one Rust core. Android uses StrongBox for Strong assurance, or TrustZone alone for Standard
    assurance. Warn against a second Standard signer in one wallet. iPhone and iPad use the Secure
@@ -101,12 +103,15 @@ and the tree schema.
   client and OS randomness merged in [#23](https://github.com/Open-FROST/openfrost/pull/23), the
   HTTP/1.1 client in [#24](https://github.com/Open-FROST/openfrost/pull/24), and the fuzz targets
   in [#26](https://github.com/Open-FROST/openfrost/pull/26).
-- **1, the toolkit.** Phase 1 is in progress. The rasterizer merged in
+- **1, the toolkit.** The rasterizer merged in
   [#25](https://github.com/Open-FROST/openfrost/pull/25), and the fonts in
-  [#27](https://github.com/Open-FROST/openfrost/pull/27). The remaining work builds the GUI
-  toolkit on macOS, with the accessibility tree and the macOS bridge. It also adds headless PNG
-  tests and a demo of the side-rail window on fake data. One idea from the phone signers waits for
-  later: a widget that publishes no nodes unless a setting is on. Phone-signer design 21,
+  [#27](https://github.com/Open-FROST/openfrost/pull/27). The toolkit includes the accessibility
+  tree, the macOS bridge and paired PNG and accessibility snapshots. [`ofw-app`](modules/ofw-app.md) runs the
+  side-rail demo on fake data. It shows Transactions, Coins with local freeze controls,
+  Receive with one address per request, and Addresses with read-only inspection and a
+  warning before copying a used address. The demo retains disputed indexes across refreshes.
+  The status bar opens the full backend and signer names.
+  A later phone-signer setting will let a widget withhold its nodes. Phone-signer design 21,
   "Accessible secret screens", describes it. The toolkit now places every widget's nodes itself,
   so the idea needs only a small addition.
 - **2, watch-only.** Phase 2 shows real signet data from Bitcoin Core or Electrum, with the

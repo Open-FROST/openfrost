@@ -239,6 +239,9 @@ impl App {
             next = self.maybe_scroll_dialog(next, Reveal::for_publish(moved, change.wheel));
         }
         apply_focus_to_snapshot(&mut next, self.focus.current());
+        if prev != self.focus.current() {
+            self.root.root_focus_changed(self.focus.current());
+        }
         self.count_secure_turn(&next);
         self.collect_live_speech(&next, &mut explicit);
         let diff = diff_snapshots(&self.snapshot, &next, explicit, change.ime_commit);

@@ -191,13 +191,30 @@ impl Table {
             let bounds = Rect::new(self.column_x(x), row_y, col.width, self.row_height)
                 .translate(b.origin());
             let mut cell = A11yNode::new(cell_id, Role::Cell, String::new(), bounds);
-            cell.value = Some(A11yValue::Text(text));
+            cell.value = Some(match self.model.cell_integer(row, col_idx) {
+                Some(value) => A11yValue::int(value, text),
+                None => A11yValue::Text(text),
+            });
+            cell.description = self.warning_description(row, col_idx);
             cell.clip = Some(bounds);
             cell.relations.headers = vec![header_ids[col_idx]];
             cell.table_info = Some(make_table_info(rows, cols, Some(row), Some(col_idx), None));
             b.add_leaf(cell);
             x += f64::from(col.width);
         }
+    }
+
+    fn warning_description(&self, row: usize, col: usize) -> Option<String> {
+        if let Some(n) = self.model.confirmations(row, col).filter(|n| *n > 0) {
+            let unit = if n == 1 {
+                "confirmation"
+            } else {
+                "confirmations"
+            };
+            return Some(format!("This payment has {n} {unit}."));
+        }
+        let raw = self.model.cell_warning(row, col)?;
+        Some(crate::access_escape::a11y_label(raw, "Warning"))
     }
 
     fn emit_proxy_row(&self, b: &mut A11yBuilder, row: usize, key: u64) -> NodeId {

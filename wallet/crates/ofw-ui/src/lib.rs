@@ -71,7 +71,7 @@ pub use focus::FocusManager;
 pub use geometry::{Padding, Point, Rect, Size};
 pub use layout::{Column, CrossAlign, Row};
 pub use menu_spec::SubmenuSpec;
-pub use ofw_font::{Font, GlyphCache};
+pub use ofw_font::{is_label_content, Font, GlyphCache};
 pub use ofw_raster::{Canvas, Color, Path};
 pub use render::{Fonts, PaintCx};
 pub use theme::{

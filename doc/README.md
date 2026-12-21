@@ -129,6 +129,8 @@ These docs are for developers who work on this repository's code.
   its Keychain and password unlock, and its resumable erase.
 - [modules/ofw-storage-protocol.md](modules/ofw-storage-protocol.md) lists each step of the
   desktop wallet's create, create rollback and erase, with the state after a crash at each step.
+- [modules/ofw-app.md](modules/ofw-app.md) describes the wallet window, its demo data and
+  the keyboard commands for Transactions and Coins.
 - [modules/ofw-ui.md](modules/ofw-ui.md) describes the wallet's headless widget core, layout,
   events, focus, theme, widgets and accessibility tree.
 - [modules/ofw-mac.md](modules/ofw-mac.md) describes the macOS AppKit window layer, input

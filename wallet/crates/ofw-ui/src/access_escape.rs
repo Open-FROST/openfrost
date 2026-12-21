@@ -148,7 +148,7 @@ fn bounded(prefix: &str, raw: &str, bytes: usize, chars: usize, notice: &str) ->
 }
 
 /// Write tokens directly into the result. All generated token text is ASCII.
-fn push_piece(text: &mut String, c: char, shown: char) -> usize {
+pub(crate) fn push_piece(text: &mut String, c: char, shown: char) -> usize {
     use std::fmt::Write;
     if (shown != LOZENGE || c == LOZENGE) && c != TOKEN_OPEN {
         text.push(c);
