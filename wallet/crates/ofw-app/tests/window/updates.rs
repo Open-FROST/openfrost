@@ -82,3 +82,29 @@ fn payment_keeps_the_addresses_table_and_sort_selection_and_scroll() {
     let row = now.model().row_for_key(998).unwrap();
     assert_eq!(now.model().cell(row, 3), "Used");
 }
+
+#[test]
+fn accessibility_scroll_reveals_rows_without_moving_focus() {
+    for (row_action, action) in [
+        (true, A11yAction::ScrollTo),
+        (false, A11yAction::ScrollToRow(0)),
+    ] {
+        let mut app = wallet(fixtures::normal());
+        app.set_theme(ofw_ui::Theme::light().with_text_scale(2.));
+        app.resize(ofw_app::MIN_SIZE, 1.);
+        open(&mut app, "Receive");
+        let focus = app.focus();
+        let row = node(&app, Role::Row, "Row 1");
+        let table = node(&app, Role::Table, "Open requests");
+        let id = if row_action { row.id } else { table.id };
+        act(&mut app, id, action);
+        let row = node(&app, Role::Row, "Row 1");
+        let clip = row.clip.unwrap();
+        assert!(
+            row.bounds.y >= clip.y - 0.01 && row.bounds.bottom() <= clip.bottom() + 0.01,
+            "{:?} {clip:?}",
+            row.bounds
+        );
+        assert_eq!(app.focus(), focus);
+    }
+}

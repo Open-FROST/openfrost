@@ -1,6 +1,8 @@
 //! This module publishes accessibility snapshots for [`App`]: it builds the next tree, applies
 //! focus, cleans the explicit events and diffs the result against the published snapshot.
 
+#[path = "app_publish/scroll.rs"]
+mod scroll;
 use super::App;
 use crate::access::{A11yAction, A11yEvent, A11yResult, A11ySnapshot, NodeId};
 use crate::access_diff::diff_snapshots;
@@ -35,6 +37,7 @@ pub(super) struct Change {
     pub(super) prev_focus: Option<Option<NodeId>>,
     pub(super) scroll_focus: bool,
     pub(super) wheel: bool,
+    pub(super) scroll_target: Option<NodeId>,
 }
 
 impl App {
@@ -76,6 +79,7 @@ impl App {
             ime_commit: matches!(ev, Event::ImeCommit(_)),
             wheel: matches!(ev, Event::Scroll { .. }),
             started_capture,
+            scroll_target: None,
             prev_focus: Some(prev_focus),
             scroll_focus: matches!(
                 ev,
@@ -153,7 +157,8 @@ impl App {
             &self.id_map,
             &mut d.req,
         );
-        let ch = a11y_change(d.explicit, d.req, d.fb, prev, action == A11yAction::Focus);
+        let mut ch = a11y_change(d.explicit, d.req, d.fb, prev, action == A11yAction::Focus);
+        ch.scroll_target = scroll::target(&next, id, &action, result);
         let changed = self.apply_focus_and_publish(next, &order, ch);
         self.finish_a11y_effects(d.tagged, &before, outcome, changed)
     }
@@ -234,9 +239,9 @@ impl App {
         let (focus_changed, dlg_reset) =
             self.apply_focus_step(&next, order, change.focus_request, change.fallback_focus);
         let moved =
-            focus_changed || prev != self.focus.current() || change.scroll_focus || dlg_reset;
+            focus_changed || change.scroll_focus || dlg_reset || prev != self.focus.current();
         if !self.keeps_live_capture(change.started_capture, prev) {
-            next = self.maybe_scroll_dialog(next, Reveal::for_publish(moved, change.wheel));
+            next = self.reveal(next, moved, change.wheel, change.scroll_target);
         }
         apply_focus_to_snapshot(&mut next, self.focus.current());
         if prev != self.focus.current() {
@@ -252,17 +257,6 @@ impl App {
         self.sync_capture_state(change.started_capture, prev);
         self.forget_unheld_secure();
         tree_changed || focus_changed
-    }
-
-    /// `maybe_scroll_dialog` keeps the focus target of each dialog in view, as `reveal` decides,
-    /// and rebuilds when a dialog scrolled.
-    fn maybe_scroll_dialog(&mut self, next: A11ySnapshot, reveal: Reveal) -> A11ySnapshot {
-        let focused = self.focus.current();
-        if scroll_focused_dialog(self.root.as_mut(), &next, &self.id_map, focused, reveal) {
-            self.layout_tree();
-            return self.build_raw_next();
-        }
-        next
     }
 
     fn apply_focus_step(
