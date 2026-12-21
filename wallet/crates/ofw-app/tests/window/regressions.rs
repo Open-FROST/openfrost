@@ -145,3 +145,32 @@ fn keyboard_coin_menu_selects_the_active_row_before_freezing() {
             .contains(States::SELECTED));
     }
 }
+
+#[test]
+fn all_hidden_character_families_fail_both_label_checks() {
+    for c in [
+        '\u{ad}',
+        '\u{34f}',
+        '\u{fe0f}',
+        '\u{115f}',
+        '\u{3164}',
+        '\u{ffa0}',
+        '\u{fff9}',
+        '\u{600}',
+        '\u{e0100}',
+        '\u{149}',
+        '\u{e000}',
+    ] {
+        for raw in [c.to_string(), format!(" \t{c}\n ")] {
+            let mut book = ofw_app::Issuance::default();
+            assert_eq!(book.open(&raw), Err(ofw_app::IssueError::Label), "{c:?}");
+            let mut w = fixtures::normal();
+            w.coins[0].label = Some(raw.clone());
+            let mut app = wallet(w);
+            open(&mut app, "Coins, 2 need a label");
+            assert!(row_has(&app, "Row 1", "Needs a label"));
+            let valid = format!("A{raw}");
+            assert_eq!(book.open(&valid).unwrap().label.as_ref(), Some(&valid));
+        }
+    }
+}

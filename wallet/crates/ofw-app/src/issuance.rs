@@ -255,14 +255,7 @@ pub(crate) fn valid_label(text: &str) -> bool {
 // Folding runs of line breaks and tabs to a space, as BIP-329 does,
 // cannot add a visible scalar. Preserve the original for escaped display.
 pub(crate) fn has_label(text: &str) -> bool {
-    let visible = |c: char| {
-        !c.is_whitespace()
-            && !c.is_control()
-            && !matches!(c,
-        '\u{061c}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' |
-        '\u{2060}'..='\u{206f}' | '\u{feff}')
-    };
-    text.chars().any(visible)
+    text.chars().any(ofw_ui::is_label_content)
 }
 
 // These synthetic witness programs have no signing keys. The first four
