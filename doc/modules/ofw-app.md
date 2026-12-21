@@ -26,7 +26,10 @@ The input limit allows four bytes per scalar in the largest field, including its
 overflow sentinel. Larger edits get `Text too long.` Each form still enforces its
 own limits. Public request, payment and review methods check their own arguments
 because callers can bypass the window. An oversized argument produces the relevant
-label, address or amount error. The window also screens the backend host before
+label, address, amount or fee rate error. Review rechecks all destinations,
+amounts and the rate because a caller can edit them after construction. A
+detected key in any bounded field takes priority over another field’s length
+or format error. The window also screens the backend host before
 the snapshot can supply it to either the form or the pin viewer.
 
 `wallet(snapshot)` returns an `ofw_ui::App`. The snapshot owns the wallet name, threshold,

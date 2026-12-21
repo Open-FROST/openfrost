@@ -23,15 +23,22 @@ enum Refusal {
     Amount,
 }
 
+impl Refusal {
+    fn check(address: &str, amount: &str) -> Option<Self> {
+        use crate::InputError::{PrivateKey, TooLong};
+        match (crate::check_input(address), crate::check_input(amount)) {
+            (Err(PrivateKey), _) | (_, Err(PrivateKey)) => Some(Self::PrivateKey),
+            (Err(TooLong), _) => Some(Self::Address),
+            (_, Err(TooLong)) => Some(Self::Amount),
+            (Ok(()), Ok(())) => None,
+        }
+    }
+}
+
 impl Payee {
     /// Begin with no right to spend to an issued wallet address.
     pub fn new(address: &str, amount: &str) -> Self {
-        let refused = match (crate::check_input(address), crate::check_input(amount)) {
-            (Err(crate::InputError::TooLong), _) => Some(Refusal::Address),
-            (_, Err(crate::InputError::TooLong)) => Some(Refusal::Amount),
-            (Err(_), _) | (_, Err(_)) => Some(Refusal::PrivateKey),
-            (Ok(()), Ok(())) => None,
-        };
+        let refused = Refusal::check(address, amount);
         if refused.is_some() {
             return Self {
                 refused,
@@ -187,12 +194,39 @@ impl Draft {
         };
         Plan::build(book, coins, targets, selection, change, reuse)
     }
+    // Public draft fields can change after construction. Check all of them
+    // before a format or length error on an earlier field can end the review.
+    fn check_inputs(&self) -> Result<(), Problem> {
+        let rate = crate::check_input(&self.rate);
+        if matches!(rate, Err(crate::InputError::PrivateKey)) {
+            return Err(Problem::PrivateKeyRefused);
+        }
+        let mut length = None;
+        for (i, p) in self.payees.iter().enumerate() {
+            if matches!(p.refused, Some(Refusal::PrivateKey)) {
+                return Err(Problem::PrivateKeyRefused);
+            }
+            if let Some(problem) = Refusal::check(&p.address, &p.amount) {
+                length.get_or_insert(match problem {
+                    Refusal::PrivateKey => return Err(Problem::PrivateKeyRefused),
+                    Refusal::Amount => Problem::Amount(i),
+                    Refusal::Address => Problem::Address(i),
+                });
+            }
+        }
+        if let Some(problem) = length {
+            return Err(problem);
+        }
+        rate.map_err(|_| Problem::Select(ofw_select::Error::InvalidFeeRate))
+    }
+
     fn funding(
         &self,
         book: &Issuance,
         coins: &[Coin],
         others: &[Self],
     ) -> Result<(Vec<Bip21Uri>, ofw_select::Selection, bool), Problem> {
+        self.check_inputs()?;
         let targets = self
             .payees
             .iter()

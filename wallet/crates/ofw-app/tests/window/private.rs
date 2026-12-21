@@ -282,3 +282,6 @@ fn a_host_limit_cannot_hide_a_key_assembled_across_a_paste() {
     );
     safe(&app);
 }
+
+#[path = "private/review.rs"]
+mod review;
