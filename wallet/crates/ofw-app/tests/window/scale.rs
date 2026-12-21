@@ -171,3 +171,16 @@ fn at_double_text_coins_open_with_amounts_visible_and_pan_to_the_full_status() {
     });
     assert_eq!(node(&app, Role::ColumnHeader, "Amount").bounds, amount);
 }
+
+#[test]
+fn normal_history_shows_the_last_digit_without_panning_at_double_text() {
+    let frame = |sats| {
+        let mut w = fixtures::normal();
+        w.transactions[0].net = sats;
+        let mut app = wallet(w);
+        app.set_theme(Theme::light().with_text_scale(2.0));
+        app.resize(MIN_SIZE, 1.0);
+        app.render().pixels().to_vec()
+    };
+    assert!(frame(1) != frame(2));
+}

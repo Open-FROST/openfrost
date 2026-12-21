@@ -7,9 +7,9 @@ use std::rc::Rc;
 use ofw_ui::widgets::table::{Align, Column, Table, TableModel};
 use ofw_ui::{format_btc_sats, format_grouped_u64, MAX_BTC_SATS};
 
-const DATE_WIDTH: f32 = 112.0;
+const DATE_WIDTH: f32 = 91.0;
 const LABEL_WIDTH: f32 = 54.0;
-const AMOUNT_WIDTH: f32 = 170.0;
+const AMOUNT_WIDTH: f32 = 136.0;
 const CONFIRMATIONS_WIDTH: f32 = 132.0;
 const STATUS_WIDTH: f32 = 176.0;
 
@@ -96,7 +96,24 @@ impl<T: Record + 'static> Records<T> {
     }
 
     pub fn table(self: &Rc<Self>, title: &str, fields: [Field; 4], empty: &str) -> Table {
+        let largest = self
+            .rows
+            .iter()
+            .filter_map(Record::sats)
+            .map(i64::abs)
+            .max()
+            .unwrap_or_default();
+        let confirmations_max = self
+            .rows
+            .iter()
+            .map(Record::confirmation_count)
+            .max()
+            .unwrap_or_default();
         let data = Grid {
+            // Counts and amounts stay fixed for the life of this snapshot.
+            amount_sample: amount(Some(largest.max(1)), true),
+            // Two wide glyphs leave room for the confirmation icon.
+            confirmation_sample: format!("MM{}", confirmations(confirmations_max)),
             source: self.clone(),
             order: (0..self.rows.len()).collect(),
             positions: (0..self.rows.len()).collect(),
@@ -112,6 +129,8 @@ impl<T: Record + 'static> Records<T> {
 
 // The inverse permutation avoids scanning the table for each selected key.
 struct Grid<T> {
+    amount_sample: String,
+    confirmation_sample: String,
     source: Rc<Records<T>>,
     order: Vec<usize>,
     positions: Vec<usize>,
@@ -145,19 +164,10 @@ impl<T: Record + 'static> TableModel for Grid<T> {
 
     fn column_sample(&self, col: usize) -> String {
         match self.fields[col] {
-            Field::Amount => amount(Some(MAX_BTC_SATS as i64), true),
+            Field::Amount => self.amount_sample.clone(),
             Field::Status => "Address reused (frozen)".into(),
-            Field::Confirmations => {
-                // Two wide glyphs leave room for the confirmation icon.
-                let max = self
-                    .source
-                    .rows
-                    .iter()
-                    .map(Record::confirmation_count)
-                    .max()
-                    .unwrap_or_default();
-                format!("MM{}", confirmations(max))
-            }
+            Field::Confirmations => self.confirmation_sample.clone(),
+            Field::Date => "M0000-00-00".into(),
             _ => String::new(),
         }
     }
