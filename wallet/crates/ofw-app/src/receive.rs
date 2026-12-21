@@ -32,6 +32,8 @@ pub(crate) struct Receive {
     pending: Rc<Cell<Option<Command>>>,
     shown: Option<u32>,
     dirty: bool,
+    invalid_hint: Option<NodeId>,
+    reopen: Option<NodeId>,
     pub focus: Option<NodeId>,
     pub announcement: Option<Announcement>,
 }
@@ -44,6 +46,8 @@ impl Receive {
             pending: Rc::default(),
             shown: None,
             dirty: false,
+            invalid_hint: None,
+            reopen: None,
             focus: None,
             announcement: None,
         }
@@ -87,7 +91,7 @@ impl Receive {
             return self.refresh(view, theme);
         }
         let selected = selection(view);
-        if let Some(button) = reopen_button(view) {
+        if let Some(button) = self.reopen.and_then(|id| find::<Button>(view, id)) {
             button.set_disabled(selected.is_none());
         }
         let command = self.pending.take()?;
@@ -109,8 +113,8 @@ impl Receive {
             Command::Fill(label) => {
                 let field = child::<TextField>(view)?;
                 field.set_value(label);
-                field.set_invalid(false);
                 self.focus = Some(field.id());
+                self.clear_error(view);
                 return None;
             }
             Command::Create => return self.create(view, theme),
@@ -160,6 +164,8 @@ impl Receive {
             .push(Label::new(format!("Private label   /   {label}")));
         let new = self.button("New request", Command::New);
         self.shown = Some(index);
+        self.reopen = None;
+        self.invalid_hint = None;
         if let Some(uri) = self.book.payment_uri(entry.request_id?) {
             let copy = copy_button(entry.address);
             self.focus = Some(copy.id());
@@ -232,9 +238,11 @@ fn selection(view: &mut dyn Widget) -> Option<u32> {
     u32::try_from(key).ok()
 }
 
-fn reopen_button(view: &mut dyn Widget) -> Option<&mut Button> {
-    if (view as &dyn std::any::Any).is::<Button>() {
-        return child::<Button>(view).filter(|button| button.label() == "Reopen request");
+fn find<T: Widget>(view: &mut dyn Widget, id: NodeId) -> Option<&mut T> {
+    if view.id() == id {
+        return (view as &mut dyn std::any::Any).downcast_mut::<T>();
     }
-    view.children_mut().into_iter().find_map(reopen_button)
+    view.children_mut()
+        .into_iter()
+        .find_map(|child| find(child, id))
 }

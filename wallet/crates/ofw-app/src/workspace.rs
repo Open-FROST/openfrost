@@ -142,6 +142,21 @@ impl Widget for Workspace {
         self.size
     }
 
+    fn take_effects(&mut self) -> Vec<ofw_ui::AppEffect> {
+        // A field edit may only redraw. Clear a corrected error before
+        // publishing even if this event does not trigger layout.
+        if self.current == Some(Page::Receive) {
+            self.receive.clear_error(self.layer.background_mut());
+        }
+        self.receive
+            .announcement
+            .as_ref()
+            .cloned()
+            .map(ofw_ui::AppEffect::Announce)
+            .into_iter()
+            .collect()
+    }
+
     fn take_a11y_events(&mut self) -> Vec<ofw_ui::A11yEvent> {
         self.receive
             .announcement

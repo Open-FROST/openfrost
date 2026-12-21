@@ -1,5 +1,5 @@
 use ofw_ui::widgets::table::{Align, Column as Field, Table, TableModel};
-use ofw_ui::{Column, CrossAlign, Label, Row, TextField, TextStyle, Theme};
+use ofw_ui::{Column, CrossAlign, Label, Row, TextField, TextStyle, Theme, Widget};
 
 use super::{Command, Receive};
 use crate::issuance::valid_label;
@@ -10,31 +10,49 @@ const GAP: f32 = 8.0;
 const RECENTS: usize = 2;
 const INDEX_WIDTH: f32 = 132.0;
 const LABEL_WIDTH: f32 = 160.0;
+const HINT: &str = "Payment label   /   Only visible in this wallet";
 const EMPTY: &str = "Unpaid requests will appear here.";
 
 impl Receive {
-    pub(super) fn form(&self, theme: &Theme, draft: &str, error: Option<IssueError>) -> Column {
+    pub(super) fn form(&mut self, theme: &Theme, draft: &str, error: Option<IssueError>) -> Column {
+        let hint = self.message(error, theme);
+        self.invalid_hint = (error == Some(IssueError::Label)).then_some(hint.id());
         let mut view = page("Receive", "New request".into(), theme.muted_text)
-            .push(self.message(error, theme))
+            .push(hint)
             .push(self.input(draft, error));
         if let Some(recent) = self.recent() {
             view = view.push(recent);
         }
+        let reopen = self
+            .button("Reopen request", Command::Selected)
+            .disabled(true);
+        self.reopen = Some(reopen.id());
         let header = Row::new()
             .align(CrossAlign::Center)
             .push_flex(1.0, Label::new("Open requests").style(TextStyle::Strong))
-            .push(
-                self.button("Reopen request", Command::Selected)
-                    .disabled(true),
-            );
+            .push(reopen);
         view.push(header).push_flex(1.0, self.list())
+    }
+
+    pub(crate) fn clear_error(&mut self, view: &mut dyn Widget) {
+        let Some(id) = self.invalid_hint else { return };
+        let Some(field) = crate::workspace::child::<TextField>(view) else {
+            return;
+        };
+        if valid_label(field.value()) {
+            field.set_invalid(false);
+            if let Some(hint) = super::find::<Label>(view, id) {
+                hint.set_text(HINT);
+            }
+            self.invalid_hint = None;
+        }
     }
 
     fn message(&self, error: Option<IssueError>, theme: &Theme) -> Label {
         let message = match error {
-            None => return Label::new("Payment label   /   Only visible in this wallet").muted(),
+            None => return Label::new(HINT).muted(),
             Some(IssueError::Label) => {
-                format!("Enter a visible label of up to {MAX_REQUEST_LABEL} characters.")
+                return Label::new(format!("Enter a visible label of up to {MAX_REQUEST_LABEL} characters for this payment.")).muted();
             }
             Some(IssueError::Exhausted) => "No fresh demo addresses remain.".to_owned(),
         };
