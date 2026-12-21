@@ -109,6 +109,10 @@ impl Workspace {
         }
     }
 
+    pub fn inspection(&self) -> Option<(NodeId, &str)> {
+        self.actions.inspection(&self.coins)
+    }
+
     pub fn settings(&self) {
         self.requested.set(Page::Settings);
     }

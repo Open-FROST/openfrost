@@ -19,6 +19,7 @@ mod actions;
 mod addresses;
 mod coins;
 mod grid;
+mod outpoint;
 mod payment_code;
 mod receive;
 mod redacted;

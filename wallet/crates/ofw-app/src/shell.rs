@@ -13,6 +13,7 @@ pub(crate) struct Shell {
     dialog: Dialog,
     size: Size,
     names: Names,
+    close: std::rc::Rc<std::cell::Cell<bool>>,
     resume: Option<NodeId>,
     widths: width::Widths,
 }
@@ -24,6 +25,7 @@ impl Shell {
             names,
             dialog: Dialog::new(window, Column::new()),
             size: Size::ZERO,
+            close: Default::default(),
             resume: None,
             widths: Default::default(),
         }
@@ -38,6 +40,7 @@ impl Widget for Shell {
         self.id
     }
     fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
+        self.inspect();
         self.names.run(&mut self.dialog);
         self.widths.run(&mut self.dialog);
         self.size = self.dialog.layout(cx, max);
@@ -64,5 +67,31 @@ impl Widget for Shell {
     }
     fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
         vec![&mut self.dialog]
+    }
+}
+
+impl Shell {
+    fn inspect(&mut self) {
+        if self.close.replace(false) {
+            self.dialog.close();
+        }
+        let Some(body) =
+            crate::workspace::child::<crate::workspace::Workspace>(self.dialog.background_mut())
+        else {
+            return;
+        };
+        let Some((opener, raw)) = body.inspection() else {
+            return;
+        };
+        let page = ofw_ui::widgets::label::LabelPage::new(raw, false, 0);
+        let close = self.close.clone();
+        let done = ofw_ui::Button::new("Done").on_press(move |button, cx| {
+            close.set(true);
+            cx.request_layout(button);
+        });
+        self.dialog
+            .set_header(ofw_ui::DialogKind::Standard, "Selected outpoint", "", true);
+        self.dialog.set_content(Column::new().push(page).push(done));
+        self.dialog.open_from(Some(opener));
     }
 }

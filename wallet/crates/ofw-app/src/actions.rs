@@ -34,6 +34,7 @@ impl Target {
 #[derive(Default)]
 pub(crate) struct Actions {
     press: Rc<Cell<Option<Target>>>,
+    inspect: Rc<Cell<Option<(NodeId, usize)>>>,
     popup: Rc<Cell<Option<(usize, Point)>>>,
     menu_target: Option<Target>,
     displayed: Option<Target>,
@@ -98,17 +99,15 @@ impl Actions {
         let Some(footer) = layer.background_mut().children_mut().pop() else {
             return;
         };
-        if let Some(label) = child::<Label>(footer) {
-            let text = target.map_or(HINT, |t| coins.rows[t.key].coin.outpoint.as_str());
-            label.set_text(text);
-        }
-        if let Some(button) = child::<Button>(footer) {
-            // A new selection must cancel any pointer capture held by the old coin.
-            let next = self.button(target);
-            *button = if self.displayed.map(|t| t.key) == target.map(|t| t.key) {
-                next.with_id(button.id())
-            } else {
-                next
+        // Keep keyboard focus across a freeze but cancel a held press on a different coin.
+        if self.displayed.map(|t| t.key) == target.map(|t| t.key) {
+            if let Some(button) = child::<Button>(footer) {
+                *button = self.button(target).with_id(button.id());
+            }
+        } else if let Some(row) = child::<Row>(footer) {
+            *row = match target {
+                Some(t) => self.selected_footer(t, &coins.rows[t.key].coin.outpoint),
+                None => self.footer(),
             };
         }
         self.displayed = target;
@@ -142,5 +141,26 @@ fn toggle(table: &mut Table, coins: &Records<Output>, target: Target) {
         table
             .model_mut()
             .sort(col, direction == SortDirection::Ascending);
+    }
+}
+
+impl Actions {
+    fn selected_footer(&self, target: Target, raw: &str) -> Row {
+        let inspect = self.inspect.clone();
+        let details = Button::new("ID").on_press(move |button, cx| {
+            inspect.set(Some((button.id(), target.key)));
+            cx.request_layout(button);
+        });
+        Row::new()
+            .align(CrossAlign::Center)
+            .gap(FOOTER_GAP)
+            .push_flex(1.0, crate::outpoint::Outpoint::new(raw))
+            .push(self.button(Some(target)))
+            .push(details)
+    }
+
+    pub fn inspection<'a>(&self, coins: &'a Records<Output>) -> Option<(NodeId, &'a str)> {
+        let (id, key) = self.inspect.take()?;
+        (self.displayed?.key == key).then(|| (id, coins.rows[key].coin.outpoint.as_str()))
     }
 }

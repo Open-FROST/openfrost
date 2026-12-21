@@ -52,3 +52,41 @@ fn a_page_boundary_keeps_escapes_and_accents_together() {
         assert_eq!(app.focus(), Some(node(&app, Role::Button, "Name").id));
     }
 }
+
+#[test]
+fn even_the_longest_output_index_has_character_bounds_and_keyboard_details() {
+    let mut w = fixtures::normal();
+    let raw = format!("{}:{}", "f".repeat(64), u32::MAX);
+    w.coins[0].outpoint = raw.clone();
+    let mut app = on_coins(w);
+    press(&mut app, Key::Space);
+    for scale in [1.0, 2.0] {
+        app.set_theme(ofw_ui::Theme::light().with_text_scale(scale));
+        app.resize(ofw_app::MIN_SIZE, 2.0);
+        let node = node(&app, Role::Text, "Selected outpoint");
+        check_identifier(node, &raw);
+    }
+    inspect(&mut app, &raw);
+}
+
+fn check_identifier(node: A11yNode, raw: &str) {
+    let info = node.text.unwrap();
+    assert!(node.states.contains(States::READ_ONLY));
+    assert_eq!(info.value, raw);
+    assert_eq!(info.char_bounds.len(), raw.len());
+    assert!(info.char_bounds.iter().any(|c| c.is_empty()));
+    assert!(info.char_bounds[64..]
+        .iter()
+        .all(|r| !r.is_empty() && r.right() <= node.bounds.right()));
+}
+fn inspect(app: &mut App, raw: &str) {
+    press(app, Key::Tab);
+    press(app, Key::Tab);
+    let id = node(app, Role::Button, "ID").id;
+    assert_eq!(app.focus(), Some(id));
+    press(app, Key::Enter);
+    node(app, Role::Dialog, "Selected outpoint");
+    assert_eq!(page(app, "Sanitized text"), raw);
+    press(app, Key::Escape);
+    assert_eq!(app.focus(), Some(id));
+}

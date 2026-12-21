@@ -43,9 +43,15 @@ fn button_follows_selection_and_local_freezes_survive_navigation() {
     press(&mut app, Key::Space);
     assert!(row_has(&app, "Row 2", "Available"));
     press(&mut app, Key::Enter);
-    press(&mut app, Key::Tab);
+    press(&mut app, Key::F6);
+    press(&mut app, Key::F6);
+    assert_eq!(
+        app.focus(),
+        Some(node(&app, Role::Navigation, "Wallet sections").id)
+    );
     press(&mut app, Key::Home);
     press(&mut app, Key::Enter);
+    node(&app, Role::Main, "Transactions");
     open(&mut app, COINS);
     assert!(row_has(&app, "Row 2", "Frozen"));
     assert!(row_has(&app, "Row 1", "Available"));
