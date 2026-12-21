@@ -45,6 +45,15 @@ impl Widget for Shell {
         self.widths.bind(self.dialog.background_mut());
         self.size
     }
+    fn take_effects(&mut self) -> Vec<ofw_ui::AppEffect> {
+        use crate::workspace::{child, Workspace};
+        let opener = self.dialog.opener();
+        opener
+            .and_then(|id| child::<Workspace>(self.dialog.background_mut())?.copy_address(id))
+            .into_iter()
+            .collect()
+    }
+
     fn root_focus_changed(&mut self, focused: Option<NodeId>) {
         use crate::workspace::{child, stops, Workspace};
         if let Some(page) = child::<Workspace>(self.dialog.background_mut()) {
@@ -83,6 +92,10 @@ impl Shell {
         else {
             return;
         };
+        if let Some(sheet) = body.address_sheet() {
+            sheet.apply(&mut self.dialog);
+            return;
+        }
         let Some((opener, raw)) = body.inspection() else {
             return;
         };

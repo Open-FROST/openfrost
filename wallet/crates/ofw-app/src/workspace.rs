@@ -114,6 +114,13 @@ impl Workspace {
         }
     }
 
+    pub fn address_sheet(&mut self) -> Option<crate::addresses::Sheet> {
+        self.lookup.sheet(&mut self.layer, &self.receive.book)
+    }
+    pub fn copy_address(&mut self, opener: NodeId) -> Option<ofw_ui::AppEffect> {
+        self.lookup
+            .confirmed(&mut self.layer, &self.receive.book, opener)
+    }
     pub fn inspection(&self) -> Option<(NodeId, &str)> {
         self.actions.inspection(&self.coins)
     }
@@ -131,7 +138,6 @@ impl Workspace {
     }
     pub fn overlay(&mut self) -> bool {
         self.layer.is_open()
-            || child::<ofw_ui::Dialog>(self.layer.background_mut()).is_some_and(|d| d.is_open())
     }
     fn bounds(&self) -> Rect {
         Rect::from_origin_size(Point::ZERO, self.size)
@@ -182,9 +188,6 @@ impl Widget for Workspace {
         if self.current == Some(Page::Addresses) {
             let book = &self.receive.book;
             self.lookup.announcement = self.lookup.command(&mut self.layer, book);
-            if let Some(effect) = self.lookup.confirmed(&mut self.layer, book) {
-                return vec![effect];
-            }
         }
         self.receive
             .announcement

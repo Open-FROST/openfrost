@@ -38,10 +38,7 @@ pub(crate) struct Lookup {
 
 impl Lookup {
     pub fn changed(&self, layer: &mut MenuLayer, book: &Issuance, index: u32) {
-        let Some(dialog) = child::<Dialog>(layer.background_mut()) else {
-            return;
-        };
-        let Some(table) = child::<Table>(dialog.background_mut()) else {
+        let Some(table) = child::<Table>(layer.background_mut()) else {
             return;
         };
         if let Some(record) = book.get(crate::Chain::Receive, index) {
@@ -64,28 +61,15 @@ impl Lookup {
         let count = receive.book.addresses().count();
         let summary = format!("{count} issued   /   Used addresses are for lookup only.");
         let body = page("Addresses", summary, theme.muted_text).push_flex(1.0, table);
-        MenuLayer::new(Dialog::new(body, Row::new()))
+        MenuLayer::new(body)
     }
 
     pub fn sync(&mut self, layer: &mut MenuLayer, book: &Issuance, origin: Point) {
-        let Some(dialog) = child::<Dialog>(layer.background_mut()) else {
-            return;
-        };
-        if self.dismiss.replace(false) {
-            dialog.close();
-        }
-        if dialog.is_open() {
-            return;
-        }
-        let Some(table) = child::<Table>(dialog.background_mut()) else {
+        let Some(table) = child::<Table>(layer.background_mut()) else {
             return;
         };
         let opener = table.id();
-        if let Some(a) = self.inspect.take().and_then(|key| book.by_key(key)) {
-            self.inspect(dialog, opener, a);
-        } else if let Some(a) = self.warning.take().and_then(|key| retired(book, key)) {
-            self.warn(dialog, opener, a, a.key());
-        } else if let Some((row, at)) = self.popup.take() {
+        if let Some((row, at)) = self.popup.take() {
             let key = table.model().row_key(row);
             let Some(a) = book.by_key(key) else {
                 return;
@@ -118,48 +102,61 @@ impl Lookup {
         None
     }
 
-    // The button only submits a key. The window can finish a copy after
-    // closing the sheet, even when accessibility activated the button.
-    pub fn confirmed(&self, layer: &mut MenuLayer, book: &Issuance) -> Option<ofw_ui::AppEffect> {
-        let key = self.confirm.take()?;
-        let dialog = child::<Dialog>(layer.background_mut())?;
-        if !dialog.is_open() {
-            return None;
+    pub fn sheet(&mut self, layer: &mut MenuLayer, book: &Issuance) -> Option<Sheet> {
+        if self.dismiss.replace(false) {
+            return Some(Sheet::Close);
         }
-        let table = child::<Table>(dialog.background_mut())?;
-        if !single(table, key) {
+        let table = child::<Table>(layer.background_mut())?;
+        if let Some(key) = self.inspect.take() {
+            return Some(self.inspect(table.id(), book.by_key(key)?));
+        }
+        let key = self.warning.take()?;
+        Some(self.warn(table.id(), retired(book, key)?))
+    }
+
+    pub fn confirmed(
+        &self,
+        layer: &mut MenuLayer,
+        book: &Issuance,
+        opener: NodeId,
+    ) -> Option<ofw_ui::AppEffect> {
+        let key = self.confirm.take()?;
+        let table = child::<Table>(layer.background_mut())?;
+        if opener != table.id() || !single(table, key) {
             return None;
         }
         let address = retired(book, key)?.address;
         Some(ofw_ui::AppEffect::Clipboard(address.into()))
     }
 
-    fn inspect(&self, dialog: &mut Dialog, opener: NodeId, a: &Address) {
+    fn inspect(&self, opener: NodeId, a: &Address) -> Sheet {
         let dismiss = self.dismiss.clone();
         let done = Button::new("Done").on_press(move |button, cx| {
             dismiss.set(true);
             cx.request_layout(button);
         });
         let address = crate::payment_code::ReceivingAddress::lookup(a.address);
-        dialog.set_header(
-            DialogKind::Standard,
-            grid::index(a),
-            "Address for lookup only",
-            true,
-        );
-        dialog.set_content(ofw_ui::Column::new().gap(GAP).push(address).push(done));
-        dialog.open_from(Some(opener));
+        let content = ofw_ui::Column::new().gap(GAP).push(address).push(done);
+        Sheet::Open {
+            opener,
+            title: grid::index(a),
+            warning: false,
+            content,
+        }
     }
 
-    fn warn(&self, dialog: &mut Dialog, opener: NodeId, a: &Address, key: u64) {
-        dialog.set_header(DialogKind::Alert, "Copy a used address?", WARNING, false);
+    fn warn(&self, opener: NodeId, a: &Address) -> Sheet {
         let label = format!("{}   /   {}", grid::index(a), short(a.address));
         let content = ofw_ui::Column::new()
             .gap(GAP)
             .push(Label::new(label))
-            .push(self.buttons(key));
-        dialog.set_content(content);
-        dialog.open_from(Some(opener));
+            .push(self.buttons(a.key()));
+        Sheet::Open {
+            opener,
+            title: "Copy a used address?".into(),
+            warning: true,
+            content,
+        }
     }
 
     fn buttons(&self, key: u64) -> Row {
@@ -203,4 +200,36 @@ fn menu(a: &Address, single: bool) -> MenuSpec {
     items.push(item(READ, "Read as character groups"));
     items.push(item(INSPECT, "Inspect address"));
     MenuSpec { items }
+}
+
+// Use the full window so the warning and Cancel fit together at double text.
+pub(crate) enum Sheet {
+    Close,
+    Open {
+        opener: NodeId,
+        title: String,
+        warning: bool,
+        content: ofw_ui::Column,
+    },
+}
+impl Sheet {
+    pub fn apply(self, dialog: &mut Dialog) {
+        let Self::Open {
+            opener,
+            title,
+            warning,
+            content,
+        } = self
+        else {
+            dialog.close();
+            return;
+        };
+        if warning {
+            dialog.set_header(DialogKind::Alert, title, WARNING, false);
+        } else {
+            dialog.set_header(DialogKind::Standard, title, "Address for lookup only", true);
+        }
+        dialog.set_content(content);
+        dialog.open_from(Some(opener));
+    }
 }

@@ -19,22 +19,45 @@ const VIEWS: [&str; 7] = [
     "Settings",
 ];
 
+#[path = "support/matrix.rs"]
+mod matrix;
+
 fn assert_png(app: &mut App, name: &str, size: Size) {
-    for (suffix, scale) in [("1x", 1.0), ("2x", 2.0)] {
-        app.resize(size, scale);
-        assert!(!app.is_locked());
-        app.a11y_snapshot().validate().unwrap();
-        let actual = encode_png(app.render());
-        let path = Path::new(SCREENS).join(format!("{name}@{suffix}.png"));
-        if std::env::var("UPDATE_SCREENS").as_deref() == Ok("1") {
-            std::fs::create_dir_all(SCREENS).expect("create screens directory");
-            std::fs::write(&path, &actual).expect("write wallet screen");
+    let normal = if name.starts_with("large-") { 2.0 } else { 1.0 };
+    let other = if normal == 1.0 {
+        "-text200"
+    } else {
+        "-text100"
+    };
+    for (scale, tag) in [(normal, ""), (3.0 - normal, other)] {
+        for reduced in [false, true] {
+            app.set_theme(
+                ofw_ui::Theme::light()
+                    .with_text_scale(scale)
+                    .with_reduced_motion(reduced),
+            );
+            for (suffix, backing) in [("1x", 1.0), ("2x", 2.0)] {
+                app.resize(size, backing);
+                let file = format!("{name}{tag}@{suffix}.png");
+                matrix::check(app, name, size);
+                compare(app, &file, !reduced);
+            }
         }
-        assert_tree(app, &path.with_extension("json"));
-        let expected =
-            std::fs::read(&path).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
-        assert!(actual == expected, "screen differs at {}", path.display());
     }
+    app.set_theme(ofw_ui::Theme::light().with_text_scale(normal));
+}
+
+fn compare(app: &mut App, file: &str, baseline: bool) {
+    let actual = encode_png(app.render());
+    let path = Path::new(SCREENS).join(file);
+    let update = baseline && std::env::var("UPDATE_SCREENS").as_deref() == Ok("1");
+    if update {
+        std::fs::create_dir_all(SCREENS).expect("create screens directory");
+        std::fs::write(&path, &actual).expect("write wallet screen");
+    }
+    assert_tree(app, &path.with_extension("json"), update);
+    let expected = std::fs::read(&path).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+    assert!(actual == expected, "screen differs at {}", path.display());
 }
 
 fn key(app: &mut App, key: Key) {
@@ -159,9 +182,9 @@ fn reduced_motion() {
     assert_png(&mut app, "reduced-coins", MIN_SIZE);
 }
 
-fn assert_tree(app: &App, path: &Path) {
+fn assert_tree(app: &App, path: &Path, update: bool) {
     let tree = canonical::canonical(app.a11y_snapshot());
-    if std::env::var("UPDATE_SCREENS").as_deref() == Ok("1") {
+    if update {
         std::fs::write(path, &tree).unwrap();
     }
     let expected =
@@ -196,4 +219,29 @@ fn inspection_and_width_dialogs() {
     assert_png(&mut app, "large-frozen", MIN_SIZE);
     activate(&mut app, Role::Button, "ID");
     assert_png(&mut app, "large-outpoint", MIN_SIZE);
+}
+
+#[test]
+fn status_details_and_address_lookup() {
+    let mut app = wallet(fixtures::normal());
+    activate(&mut app, Role::StatusBar, "Wallet status");
+    assert_png(&mut app, "normal-status", MIN_SIZE);
+    activate(&mut app, Role::Button, "Signer 1");
+    assert_png(&mut app, "normal-signer", MIN_SIZE);
+    key(&mut app, Key::Escape);
+    activate(&mut app, Role::StatusBar, "Wallet status");
+    activate(&mut app, Role::Button, "Backend");
+    assert_png(&mut app, "normal-backend", MIN_SIZE);
+    key(&mut app, Key::Escape);
+    activate(&mut app, Role::Button, "Addresses");
+    let id = app
+        .a11y_snapshot()
+        .nodes
+        .into_iter()
+        .find(|n| n.role == Role::Row && n.name == "Row 1")
+        .unwrap()
+        .id;
+    app.perform_a11y(id, ofw_ui::A11yAction::ShowMenu, None);
+    activate(&mut app, Role::MenuItem, "Inspect address");
+    assert_png(&mut app, "normal-inspect-address", MIN_SIZE);
 }
