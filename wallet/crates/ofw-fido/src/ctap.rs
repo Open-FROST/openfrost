@@ -38,6 +38,8 @@ pub(crate) const ERR_PIN_BLOCKED: u8 = 0x32;
 pub(crate) const ERR_PIN_AUTH_INVALID: u8 = 0x33;
 /// `CTAP2_ERR_PIN_AUTH_BLOCKED`.
 pub(crate) const ERR_PIN_AUTH_BLOCKED: u8 = 0x34;
+/// `CTAP2_ERR_PIN_POLICY_VIOLATION`.
+pub(crate) const ERR_PIN_POLICY_VIOLATION: u8 = 0x37;
 /// `CTAP2_ERR_UV_BLOCKED`.
 pub(crate) const ERR_UV_BLOCKED: u8 = 0x3C;
 /// `CTAP2_ERR_UV_INVALID`.

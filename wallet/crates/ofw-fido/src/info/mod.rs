@@ -25,6 +25,7 @@ const KEY_AAGUID: i64 = 0x03;
 const KEY_OPTIONS: i64 = 0x04;
 const KEY_MAX_MSG_SIZE: i64 = 0x05;
 const KEY_PROTOCOLS: i64 = 0x06;
+const KEY_FORCE_PIN_CHANGE: i64 = 0x0C;
 
 const PIN_KEY_PROTOCOL: i64 = 0x01;
 const PIN_KEY_SUBCOMMAND: i64 = 0x02;
@@ -72,6 +73,7 @@ pub struct Info {
     aaguid: [u8; AAGUID_LEN],
     max_msg_size: usize,
     options: Options,
+    force_pin_change: bool,
 }
 
 impl Info {
@@ -84,13 +86,13 @@ impl Info {
     pub fn parse(response: &[u8]) -> Result<Self, FidoError> {
         let body = ctap::response_map(response)?;
         let map = ctap::top(&body);
-        if !texts(ctap::field(map, KEY_VERSIONS, "versions")?, "versions")?
-            .contains(&VERSION_FIDO_2_1)
-        {
-            return Err(FidoError::NotFido21);
-        }
-        check_protocols(map)?;
-        check_extensions(map)?;
+        check_profile(map)?;
+        let force_pin_change = match map.int(KEY_FORCE_PIN_CHANGE) {
+            None => false,
+            Some(value) => value
+                .as_bool()
+                .ok_or(FidoError::Malformed("forcePINChange"))?,
+        };
         let aaguid = ctap::exact(ctap::field(map, KEY_AAGUID, "aaguid")?, "aaguid")?;
         let max_msg_size = match map.int(KEY_MAX_MSG_SIZE) {
             None => DEFAULT_MAX_MSG_SIZE,
@@ -104,6 +106,7 @@ impl Info {
             aaguid,
             max_msg_size,
             options,
+            force_pin_change,
         })
     }
 
@@ -117,10 +120,16 @@ impl Info {
         self.max_msg_size
     }
 
+    /// Whether the key requires a PIN change before issuing a PIN token.
+    pub fn force_pin_change(&self) -> bool {
+        self.force_pin_change
+    }
+
     /// Returns whether the PIN path can grant `mc` and `ga` tokens.
     pub fn pin_path_usable(&self) -> bool {
         let o = self.options;
-        o.pin_uv_auth_token == Some(true)
+        !self.force_pin_change
+            && o.pin_uv_auth_token == Some(true)
             && o.client_pin == Some(true)
             && o.no_mc_ga_permissions_with_client_pin != Some(true)
     }
@@ -157,6 +166,9 @@ impl Info {
         if self.builtin_path_usable() {
             return Ok(Some(UvPath::BuiltIn));
         }
+        if self.force_pin_change {
+            return Err(FidoError::PinChangeRequired);
+        }
         let o = self.options;
         let set_up = o.client_pin == Some(true) || o.uv == Some(true);
         if self.always_uv() || (set_up && o.make_cred_uv_not_rqd != Some(true)) {
@@ -186,6 +198,9 @@ impl Info {
             FidoUv::Pin => self.pin_path_usable(),
             FidoUv::BuiltIn => self.offers_uv_on(),
         };
+        if !usable && self.force_pin_change {
+            return Err(FidoError::PinChangeRequired);
+        }
         if !usable {
             return Err(FidoError::NoUvPath);
         }
@@ -221,6 +236,15 @@ fn texts<'a>(value: &Value<'a>, name: &'static str) -> Result<Vec<&'a str>, Fido
         .iter()
         .map(|item| item.as_text().ok_or(FidoError::Malformed(name)))
         .collect()
+}
+
+fn check_profile(map: Map<'_, '_>) -> Result<(), FidoError> {
+    if !texts(ctap::field(map, KEY_VERSIONS, "versions")?, "versions")?.contains(&VERSION_FIDO_2_1)
+    {
+        return Err(FidoError::NotFido21);
+    }
+    check_protocols(map)?;
+    check_extensions(map)
 }
 
 fn check_protocols(map: Map<'_, '_>) -> Result<(), FidoError> {

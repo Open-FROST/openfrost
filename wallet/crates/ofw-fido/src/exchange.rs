@@ -173,6 +173,9 @@ impl Exchange {
             return Err(FidoError::ExchangeUsed);
         }
         let usable = match path {
+            UvPath::Pin if self.info.force_pin_change() => {
+                return Err(FidoError::PinChangeRequired)
+            }
             UvPath::Pin => self.info.pin_path_usable(),
             UvPath::BuiltIn => self.info.builtin_path_usable(),
         };

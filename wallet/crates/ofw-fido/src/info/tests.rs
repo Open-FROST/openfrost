@@ -1,3 +1,5 @@
+mod policy;
+
 use ofw_keyslot::{FidoUv, SecurityKeyParams, TRANSPORT_NFC};
 
 use super::{Info, UvPath};

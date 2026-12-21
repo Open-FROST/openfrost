@@ -15,6 +15,7 @@ pub(crate) struct InfoSpec {
     pub(crate) options: Vec<(&'static str, bool)>,
     pub(crate) max_msg_size: Option<u64>,
     pub(crate) protocols: Option<Vec<u64>>,
+    pub(crate) force_pin_change: Option<bool>,
 }
 
 impl InfoSpec {
@@ -33,6 +34,7 @@ impl InfoSpec {
             ],
             max_msg_size: Some(1200),
             protocols: Some(vec![2, 1]),
+            force_pin_change: None,
         }
     }
 
@@ -50,6 +52,7 @@ impl InfoSpec {
             + usize::from(!self.options.is_empty())
             + usize::from(self.max_msg_size.is_some())
             + usize::from(self.protocols.is_some())
+            + usize::from(self.force_pin_change.is_some())
     }
 
     pub(crate) fn encode(&self) -> Vec<u8> {
@@ -75,6 +78,9 @@ impl InfoSpec {
             protocols.iter().for_each(|p| {
                 enc.uint(*p);
             });
+        }
+        if let Some(force) = self.force_pin_change {
+            enc.int(0x0c).bool(force);
         }
         ok(enc.finish())
     }

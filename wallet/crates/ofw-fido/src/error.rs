@@ -5,7 +5,7 @@ use core::fmt;
 use crate::cbor::CborError;
 use crate::ctap::{
     ERR_NO_CREDENTIALS, ERR_PIN_AUTH_BLOCKED, ERR_PIN_AUTH_INVALID, ERR_PIN_BLOCKED,
-    ERR_PIN_INVALID, ERR_UV_BLOCKED, ERR_UV_INVALID,
+    ERR_PIN_INVALID, ERR_PIN_POLICY_VIOLATION, ERR_UV_BLOCKED, ERR_UV_INVALID,
 };
 use crate::pin::PinError;
 
@@ -20,6 +20,8 @@ pub enum Status {
     PinAuthInvalid,
     /// `CTAP2_ERR_PIN_AUTH_BLOCKED` (0x34): three wrong PINs in a row, until the key loses power.
     PinAuthBlocked,
+    /// `CTAP2_ERR_PIN_POLICY_VIOLATION` (0x37). The PIN must satisfy the key's policy.
+    PinPolicyViolation,
     /// `CTAP2_ERR_NO_CREDENTIALS` (0x2E): the credential isn't on this key, or it needs UV.
     NoCredentials,
     /// `CTAP2_ERR_UV_BLOCKED` (0x3C): built-in user verification is locked.
@@ -39,6 +41,7 @@ impl Status {
             ERR_PIN_AUTH_INVALID => Status::PinAuthInvalid,
             ERR_PIN_AUTH_BLOCKED => Status::PinAuthBlocked,
             ERR_NO_CREDENTIALS => Status::NoCredentials,
+            ERR_PIN_POLICY_VIOLATION => Status::PinPolicyViolation,
             ERR_UV_BLOCKED => Status::UvBlocked,
             ERR_UV_INVALID => Status::UvInvalid,
             other => Status::Other(other),
@@ -73,6 +76,8 @@ pub enum FidoError {
     BadKeyAgreement,
     /// The FIDO PIN isn't printable ASCII of 4 to 63 bytes.
     Pin(PinError),
+    /// The key requires a PIN change before it can issue a PIN token.
+    PinChangeRequired,
     /// The key offers no PIN or built-in path that grants a token for this command.
     NoUvPath,
     /// The key always verifies its user, so it can't serve a factor with UV off.
@@ -159,6 +164,7 @@ impl fmt::Display for FidoError {
 fn message(error: FidoError) -> &'static str {
     match error {
         FidoError::BadKeyAgreement => "the security key's key agreement is invalid",
+        FidoError::PinChangeRequired => "Change this security key's PIN first",
         FidoError::NoUvPath => "the security key can't verify its user for this command",
         FidoError::AlwaysUv => "the security key always verifies its user",
         FidoError::CannotEnroll => "the security key can't create a credential",
