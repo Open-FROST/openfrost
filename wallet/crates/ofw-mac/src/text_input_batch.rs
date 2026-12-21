@@ -165,6 +165,11 @@ fn discard_effects((handled, effects): (Handled, Vec<AppEffect>)) -> Handled {
 /// `ImeDriverHost` extends [`TextInputHost`] with scoped access to [`ImeState`] so native
 /// callbacks hold no state borrow while dispatching events or calling AppKit.
 pub trait ImeDriverHost: TextInputHost {
+    /// Check incoming text before the IME keeps a copy or changes the selection.
+    /// Hosts with an input screen deliver the refusal effect and return true.
+    fn refuse_input(&mut self, _text: &str) -> bool {
+        false
+    }
     /// `with_ime` mutates the host's [`ImeState`] without holding the borrow across dispatches.
     fn with_ime<R>(&mut self, f: impl FnOnce(&mut ImeState) -> R) -> R;
 }

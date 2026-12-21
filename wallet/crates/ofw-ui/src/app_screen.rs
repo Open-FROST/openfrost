@@ -11,6 +11,11 @@ impl App {
         self.input_screen = Some(screen);
         self
     }
+    /// Screen a native callback before a host buffers it for composition.
+    /// On refusal, deliver this effect and wipe the callback text.
+    pub fn input_refusal(&self, text: &str) -> Option<AppEffect> {
+        self.input_screen?(text).err().map(announce)
+    }
     fn field(&self, id: NodeId) -> Option<&TextField> {
         fn find<'a>(root: &'a dyn Widget, id: NodeId, map: &NodeIdMap) -> Option<&'a TextField> {
             if map.resolve_live(root.id()) == id {
@@ -23,6 +28,8 @@ impl App {
     pub(super) fn refused_event(&self, id: Option<NodeId>, ev: &Event) -> Option<AppEffect> {
         let screen = self.input_screen?;
         let text = match ev {
+            // Empty marked text cancels composition without replacing the selection.
+            Event::ImePreedit { text, .. } if text.is_empty() => return None,
             Event::Text(t)
             | Event::Paste(t)
             | Event::ImeCommit(t)

@@ -233,3 +233,26 @@ fn borrowed_payees_are_bounded_before_wrapping_or_screening() {
         ));
     }
 }
+
+#[test]
+fn cancelling_marked_text_preserves_the_selected_separator() {
+    let mut app = wallet(fixtures::normal());
+    open(&mut app, "Receive");
+    let id = node(&app, Role::TextField, "Payment label").id;
+    act(&mut app, id, A11yAction::Focus);
+    let mut split = WIF.to_owned();
+    split.insert(10, ' ');
+    app.handle(Event::Text(split.clone()));
+    act(&mut app, id, A11yAction::SetSelection(10, 11));
+    app.handle(Event::ImePreedit {
+        text: "-".into(),
+        caret: 1,
+    });
+    app.handle(Event::ImePreedit {
+        text: String::new(),
+        caret: 0,
+    });
+    let field = node(&app, Role::TextField, "Payment label").text.unwrap();
+    assert!(field.marked_range.is_none());
+    assert_eq!(field.value, split);
+}

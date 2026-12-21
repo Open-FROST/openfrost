@@ -89,6 +89,13 @@ impl TextInputHost for MacTextInputHost {
 }
 
 impl ImeDriverHost for MacTextInputHost {
+    fn refuse_input(&mut self, text: &str) -> bool {
+        let Some(effect) = try_with_state(|s| s.app.input_refusal(text)).flatten() else {
+            return false;
+        };
+        let _ = crate::app_host::run_app_step(|_| (Handled::Yes, vec![effect]));
+        true
+    }
     fn with_ime<R>(&mut self, f: impl FnOnce(&mut ImeState) -> R) -> R {
         with_state_mut(|s| f(&mut s.ime)).expect("AppState exists during callback")
     }

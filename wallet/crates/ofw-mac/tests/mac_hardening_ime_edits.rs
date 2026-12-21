@@ -49,6 +49,9 @@ impl TextInputHost for SyncingHost {
 }
 
 impl ImeDriverHost for SyncingHost {
+    fn refuse_input(&mut self, text: &str) -> bool {
+        self.app.input_refusal(text).is_some()
+    }
     fn with_ime<R>(&mut self, f: impl FnOnce(&mut ImeState) -> R) -> R {
         f(&mut self.ime)
     }
@@ -144,6 +147,23 @@ impl Widget for BareField {
     fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
         Vec::new()
     }
+}
+
+#[test]
+fn a_refused_replacement_cannot_linger_in_the_native_marked_buffer() {
+    let mut host = host_with_field(None);
+    host.app = host.app.with_input_screen(|s| {
+        if s == "denied" {
+            Err("Refused.")
+        } else {
+            Ok(())
+        }
+    });
+    mark(&mut host, "ordinary");
+    mark(&mut host, "denied");
+    assert_eq!(host.ime.marked_text(), Some("ordinary"));
+    drive_ime_unmark_text(&mut host);
+    assert!(host.snapshot().to_json().contains("ordinary"));
 }
 
 /// `type_key` types `text` through one buffered `keyDown:` whose key event reaches the field first.

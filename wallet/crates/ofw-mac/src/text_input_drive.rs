@@ -121,9 +121,20 @@ fn abort_flushed_step(host: &mut impl ImeDriverHost, had_marked: bool, before_ep
     }
 }
 
+fn screened(host: &mut impl ImeDriverHost, text: String) -> Option<WipeString> {
+    let guarded = WipeString::new(text);
+    if !guarded.is_empty() && host.refuse_input(&guarded) {
+        host.with_ime(ImeState::mark_handled);
+        return None;
+    }
+    Some(guarded)
+}
+
 /// `drive_ime_insert_text` runs `insertText:replacementRange:` against `host`.
 pub fn drive_ime_insert_text(host: &mut impl ImeDriverHost, text: String, replacement: Utf16Range) {
-    let mut guarded = WipeString::new(text);
+    let Some(mut guarded) = screened(host, text) else {
+        return;
+    };
     let flush = host.with_ime(|ime| ime.should_flush_on_insert(replacement));
     let Some(origin) = prepare_ime_step(host, flush) else {
         return;
@@ -144,7 +155,9 @@ pub fn drive_ime_set_marked_text(
     selected: Utf16Range,
     replacement: Utf16Range,
 ) {
-    let mut guarded = WipeString::new(text);
+    let Some(mut guarded) = screened(host, text) else {
+        return;
+    };
     let Some(origin) = prepare_ime_step(host, true) else {
         return;
     };
