@@ -255,3 +255,19 @@ fn a_refused_native_commit_keeps_the_field_live_while_waiting() {
     assert!(!ime.has_marked_text());
     safe(&app);
 }
+
+#[test]
+fn escaped_label_text_is_refused_before_import() {
+    let (mut app, id) = focused("Settings", "BIP-329 text");
+    let prefix = &XPRV[..XPRV.len() - 1];
+    for label in [
+        format!(r"\\u00a{}", WIF.replace('J', r"\u004a")),
+        format!(r"\n{prefix}"),
+        format!(r"\ud83d\ude03{prefix}"),
+        WIF.replacen('5', "%35", 1).replace('J', r"\u004a"),
+    ] {
+        let input = format!(r#"{{"type":"tx","label":"{label}"}}"#);
+        let effects = app.handle(Event::Paste(input.clone()));
+        check_refused(&mut app, id, "", &input, &effects);
+    }
+}

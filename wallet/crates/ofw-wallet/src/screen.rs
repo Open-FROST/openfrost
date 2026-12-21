@@ -40,41 +40,60 @@ pub fn screen_input(text: &str) -> Result<(), WalletError> {
     refuse_secret(text)?;
     for decode in INPUT_DECODERS {
         if let Some(copy) = decode(text) {
-            let ascii =
+            let plain =
                 std::str::from_utf8(copy.as_bytes()).map_err(|_| WalletError::PrivateKeyRefused)?;
-            refuse_secret(ascii)?;
+            refuse_secret(plain)?;
         }
     }
     Ok(())
 }
 
-/// ASCII forms of bounded watch-only edits for key screening only. Each decoder
+/// Decoded forms of bounded watch-only edits for key screening only. Each decoder
 /// returns a wiped buffer when applicable. A literal percent sign in JSON or
 /// backslash in a URI must not change how the other format reads its input.
 pub const INPUT_DECODERS: &[fn(&str) -> Option<Secret>] = &[
     |text| text.contains('%').then(|| decode(text, true, false)),
-    |text| text.contains("\\u00").then(|| decode(text, false, true)),
+    |text| text.contains('\\').then(|| decode(text, false, true)),
     // Preserve the conservative check for mixed escapes as well.
-    |text| (text.contains('%') && text.contains("\\u00")).then(|| decode(text, true, true)),
+    |text| (text.contains('%') && text.contains('\\')).then(|| decode(text, true, true)),
 ];
 
 fn decode(text: &str, percent: bool, json: bool) -> Secret {
     let mut decoded = Secret::with_capacity(text.len());
-    let mut bytes = text.as_bytes();
-    while let Some((&head, tail)) = bytes.split_first() {
-        let escaped = match head {
-            b'%' if percent => hex_pair(tail).map(|b| (b, 2)),
-            b'\\' if json && tail.starts_with(b"u00") => hex_pair(&tail[3..]).map(|b| (b, 5)),
-            _ => None,
-        };
-        let (byte, count) = escaped.unwrap_or((head, 0));
-        // Non-ASCII bytes are token boundaries in the key scan.
+    let mut rest = text;
+    while !rest.is_empty() {
+        let (scalar, used) = next_scalar(rest, percent, json);
+        let mut utf8 = [0; char::MAX.len_utf8()];
         decoded
-            .push(if byte.is_ascii() { byte } else { b' ' })
-            .expect("each output byte consumes at least one input byte");
-        bytes = &tail[count..];
+            .push_bytes(scalar.encode_utf8(&mut utf8).as_bytes())
+            .expect("a decoded scalar uses at most its input length");
+        ofw_secret::wipe(&mut utf8);
+        rest = &rest[used..];
     }
     decoded
+}
+
+// A partial or invalid escape stays literal. Later escapes still need checking.
+fn next_scalar(text: &str, percent: bool, json: bool) -> (char, usize) {
+    const PERCENT_ESCAPE: usize = "%00".len();
+    if percent && text.starts_with('%') {
+        if let Some(byte) = hex_pair(&text.as_bytes()[1..]) {
+            // Non-ASCII bytes are token boundaries in the key scan.
+            let ch = if byte.is_ascii() {
+                char::from(byte)
+            } else {
+                ' '
+            };
+            return (ch, PERCENT_ESCAPE);
+        }
+    }
+    if json {
+        if let Some(decoded) = ofw_json::decode_escape(text) {
+            return decoded;
+        }
+    }
+    let ch = text.chars().next().expect("nonempty input");
+    (ch, ch.len_utf8())
 }
 
 fn hex_pair(input: &[u8]) -> Option<u8> {

@@ -386,9 +386,11 @@ use stack `[u8; 32]` SHA-256d buffers. Before it returns, the checker wipes the 
 both digest outputs with `ofw_secret::wipe`.
 
 Use `screen_input` to check bounded text before storing a watch-only edit.
-It runs `screen_plain_input` on the original and on each applicable ASCII form
-from `INPUT_DECODERS`. These decode percent escapes and JSON `\u00XX` characters
-independently. A third pass covers mixed escapes when both occur. The decoders
+It runs `screen_plain_input` on the original and on each applicable decoded form
+from `INPUT_DECODERS`. These decode percent escapes and JSON string escapes
+independently. The JSON pass uses the parser’s escape reader, including
+short escapes and surrogate pairs. It leaves incomplete escapes literal and
+continues scanning. A third pass covers mixed escapes when both occur. The decoders
 use `ofw_secret::Secret` and treat non-ASCII bytes as token boundaries.
 A field can register the same check and decoders directly. Callers set the
 length cap and wipe their own input on refusal. These copies serve only the key
