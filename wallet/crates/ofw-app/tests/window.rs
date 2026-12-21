@@ -117,3 +117,6 @@ mod round3_focus;
 
 #[path = "window/labels.rs"]
 mod labels;
+
+#[path = "window/settings.rs"]
+mod settings;

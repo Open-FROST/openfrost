@@ -4,6 +4,7 @@ use ofw_ui::MAX_BTC_SATS;
 
 use crate::{Balance, Coin, NetworkKind, SyncState, SyncStatus, Transaction, WalletSnapshot};
 
+const BIRTHDAY: u64 = 270_000;
 const TIP: u64 = 275_041;
 const STRESS_ROWS: usize = 1_001;
 const LONG_LABEL_RUN: usize = 12_000;
@@ -17,6 +18,7 @@ pub fn empty() -> WalletSnapshot {
         threshold: (0, 0),
         network: NetworkKind::Signet,
         balance: Balance::default(),
+        settings: crate::preferences::sample(),
         sync: SyncStatus {
             backend: "Bitcoin Core".into(),
             height: 0,
@@ -42,6 +44,7 @@ pub fn normal() -> WalletSnapshot {
 fn build_normal() -> WalletSnapshot {
     let mut wallet = empty();
     wallet.name = "North Shore".into();
+    wallet.settings.birthday = BIRTHDAY;
     wallet.threshold = (2, 3);
     wallet.signers = signers::normal();
     wallet.nostr_waiting = 1;
@@ -128,6 +131,7 @@ fn build_hostile() -> WalletSnapshot {
     );
     let mut wallet = empty();
     wallet.name.clone_from(&long);
+    wallet.settings.backend = crate::preferences::electrum();
     wallet.sync.backend = "Relay\u{202e}\n[offline]".into();
     wallet.sync.state = SyncState::Offline;
     wallet.threshold = (2, 3);

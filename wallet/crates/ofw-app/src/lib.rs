@@ -34,3 +34,6 @@ mod workspace;
 pub use window::{
     confirm_payment, mark_paid, replace_snapshot, wallet, MIN_SIZE, TITLE, WINDOW_SIZE,
 };
+
+mod preferences;
+pub use preferences::{Backend, Connection, Factor, Pin, Settings};

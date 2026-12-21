@@ -15,7 +15,12 @@ macro_rules! redact {
         }
     )+};
 }
+use crate::{Backend, Connection, Pin, Settings};
 redact!(
+    Settings,
+    Backend,
+    Connection,
+    Pin,
     Draft,
     Payee,
     Plan,

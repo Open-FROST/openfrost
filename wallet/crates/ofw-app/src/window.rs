@@ -32,7 +32,8 @@ pub fn wallet(mut snapshot: WalletSnapshot) -> App {
 
 /// Refresh this demo wallet. The window retains its issued indexes and
 /// retirements. Signers keeps focus by slot. Send keeps the current signet
-/// form and rechecks any review. Other pages return to
+/// form and rechecks any review. Settings keeps the active section and
+/// unchanged fields. Other pages return to
 /// Transactions. Selection and local freezes reset. Use a separate window
 /// for a different wallet. Apply the returned effects.
 #[must_use]
@@ -40,14 +41,14 @@ pub fn replace_snapshot(app: &mut App, mut snapshot: WalletSnapshot) -> Vec<AppE
     prepare(&mut snapshot);
     if let Some(previous) = workspace(app.root()) {
         snapshot.issuance.retain_history(&previous.receive.book);
-        if previous.current == Some(Page::Signers) {
-            return refresh_page(app, snapshot, false);
+        if let Some(page @ (Page::Signers | Page::Settings)) = previous.current {
+            return refresh_page(app, snapshot, page);
         }
         if previous.current == Some(Page::Send)
             && previous.receive.signet
             && snapshot.network == crate::NetworkKind::Signet
         {
-            return refresh_page(app, snapshot, true);
+            return refresh_page(app, snapshot, Page::Send);
         }
     }
     let prior = (app.root() as &dyn std::any::Any).downcast_ref::<crate::shell::Shell>();
@@ -57,15 +58,15 @@ pub fn replace_snapshot(app: &mut App, mut snapshot: WalletSnapshot) -> Vec<AppE
     effects
 }
 
-fn refresh_page(app: &mut App, snapshot: WalletSnapshot, send: bool) -> Vec<AppEffect> {
+fn refresh_page(app: &mut App, snapshot: WalletSnapshot, page: Page) -> Vec<AppEffect> {
     let focus = app.focus();
     let mut fallback = None;
     let mut effects = app.update_root(|root, _| {
         if let Some(shell) = child::<crate::shell::Shell>(root) {
-            fallback = if send {
-                shell.refresh_send(snapshot, focus)
-            } else {
-                shell.refresh_signers(snapshot, focus)
+            fallback = match page {
+                Page::Send => shell.refresh_send(snapshot, focus),
+                Page::Settings => shell.refresh_settings(snapshot, focus),
+                _ => shell.refresh_signers(snapshot, focus),
             };
         }
     });
@@ -163,6 +164,7 @@ pub(crate) fn content(
     rail_id: NodeId,
     page: Page,
 ) -> Row {
+    let info = crate::preferences::Info::new(&w);
     let current = Rc::new(Cell::new(page));
     let missing = w.coins.iter().filter(|coin| missing(coin)).count();
     let rail = navigation(current.clone(), missing).with_id(rail_id);
@@ -179,7 +181,7 @@ pub(crate) fn content(
         w.coins,
         receive,
         signers,
-        w.threshold,
+        info,
         balance,
     );
     let main = Column::new().push(header).push_flex(1.0, body).push(status);
@@ -249,3 +251,7 @@ pub(crate) fn settings(rail: &mut SideRail) {
         rail.set_current(i);
     }
 }
+
+#[cfg(test)]
+#[path = "window/settings_test.rs"]
+mod settings_test;

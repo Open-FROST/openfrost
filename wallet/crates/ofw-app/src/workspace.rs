@@ -1,5 +1,6 @@
 mod labels;
 mod send;
+mod settings;
 pub(crate) use labels::Readers;
 use std::any::Any;
 use std::cell::Cell;
@@ -40,14 +41,6 @@ pub(crate) fn heading(title: &str) -> Row {
         .push(Label::new(title).style(TextStyle::Big).decorative(true))
 }
 
-fn placeholder(title: &str) -> Column {
-    Column::new()
-        .padding(Padding::all(MARGIN))
-        .gap(GAP)
-        .push(heading(title))
-        .push(Label::new(format!("The {title} view comes in a later phase.")).muted())
-}
-
 pub(crate) struct Workspace {
     id: NodeId,
     requested: Rc<Cell<Page>>,
@@ -58,6 +51,7 @@ pub(crate) struct Workspace {
     lookup: Lookup,
     pub receive: Receive,
     pub signers: crate::signers::Directory,
+    panel: settings::Panel,
     flow: send::Flow,
     layer: MenuLayer,
     size: Size,
@@ -71,7 +65,7 @@ impl Workspace {
         coins: Vec<Coin>,
         receive: Receive,
         signers: crate::signers::Directory,
-        threshold: (u16, u16),
+        info: crate::preferences::Info,
         balance: Option<u64>,
     ) -> Self {
         Self {
@@ -84,7 +78,8 @@ impl Workspace {
             lookup: Lookup::default(),
             receive,
             signers,
-            flow: send::Flow::new(threshold, balance),
+            flow: send::Flow::new(info.threshold, balance),
+            panel: settings::Panel::new(info),
             layer: MenuLayer::new(Column::new()),
             size: Size::ZERO,
             origin: Cell::new(Point::ZERO),
@@ -125,7 +120,7 @@ impl Workspace {
                 self.layer = self.receive.layer(view);
                 return;
             }
-            other => placeholder(other.title()),
+            Page::Settings => return self.start_settings(),
         };
         self.layer = MenuLayer::new(view);
     }
@@ -195,6 +190,9 @@ impl Widget for Workspace {
                 self.layer = self.receive.layer(view);
             }
         }
+        if page == Page::Settings {
+            self.sync_settings(cx.theme());
+        }
         if page == Page::Send {
             self.sync_send(cx.theme());
         }
@@ -213,6 +211,8 @@ impl Widget for Workspace {
     fn take_effects(&mut self) -> Vec<ofw_ui::AppEffect> {
         if self.current == Some(Page::Send) {
             self.send_command();
+        } else if self.current == Some(Page::Settings) {
+            self.settings_command();
         }
         // A field edit may only redraw. Clear a corrected error before
         // publishing even if this event does not trigger layout.

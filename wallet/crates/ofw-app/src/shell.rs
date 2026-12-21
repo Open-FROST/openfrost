@@ -96,6 +96,10 @@ impl Shell {
         else {
             return;
         };
+        if let Some(sheet) = body.settings_sheet() {
+            sheet.apply(&mut self.dialog, &mut self.names);
+            return;
+        }
         if let Some(sheet) = body.signers.sheet() {
             sheet.apply(&mut self.dialog);
             return;
@@ -187,6 +191,35 @@ impl Shell {
         *child::<ofw_ui::Row>(root)? = row;
         self.names = names;
         if close {
+            self.dialog.close();
+        }
+        None
+    }
+}
+
+impl Shell {
+    pub fn refresh_settings(
+        &mut self,
+        mut w: crate::WalletSnapshot,
+        focus: Option<NodeId>,
+    ) -> Option<NodeId> {
+        use crate::workspace::{child, Workspace};
+        let opener = self.dialog.opener();
+        let root = self.dialog.background_mut();
+        let rail = child::<ofw_ui::SideRail>(root)?.id();
+        let mut names = Names::new(&w, Some(&self.names));
+        let chrome = opener.is_some_and(|id| names.retain_dialog(&self.names, id));
+        let signers = crate::signers::Directory::new(std::mem::take(&mut w.signers));
+        let mut row =
+            crate::window::content(w, &names, signers, rail, crate::window::Page::Settings);
+        let previous = child::<Workspace>(root)?;
+        let keep = child::<Workspace>(&mut row)?.adopt_settings(previous, opener.or(focus));
+        if let Some(id) = opener.filter(|_| keep) {
+            names.retain_reader(&self.names, id);
+        }
+        *child::<ofw_ui::Row>(root)? = row;
+        self.names = names;
+        if opener.is_some() && !chrome && !keep {
             self.dialog.close();
         }
         None

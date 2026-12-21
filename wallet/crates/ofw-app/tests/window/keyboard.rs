@@ -25,7 +25,7 @@ fn arrows_and_enter_replace_the_single_main_in_rail_order() {
         assert_eq!(current.count(), 1);
         if title == "Settings" {
             assert!(!snap.nodes.iter().any(|n| n.role == Role::Table));
-            assert!(snap.to_json().contains("later phase"));
+            assert!(snap.to_json().contains("Backend"));
         }
         press(&mut app, Key::Down);
     }

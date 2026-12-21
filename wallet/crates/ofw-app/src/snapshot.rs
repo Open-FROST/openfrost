@@ -12,6 +12,8 @@ pub struct WalletSnapshot {
     pub network: NetworkKind,
     /// Unspent amounts.
     pub balance: Balance,
+    /// Demo preferences. These contain no credentials.
+    pub settings: crate::Settings,
     /// Last backend update.
     pub sync: SyncStatus,
     /// Pending Nostr requests, independent of signer presence.

@@ -38,9 +38,11 @@ fn assert_png(app: &mut App, name: &str, size: Size) {
             );
             for (suffix, backing) in [("1x", 1.0), ("2x", 2.0)] {
                 app.resize(size, backing);
-                let file = format!("{name}{tag}@{suffix}.png");
+                let separate = name == "settings-display" && reduced;
+                let motion = if separate { "-reduced" } else { "" };
+                let file = format!("{name}{tag}{motion}@{suffix}.png");
                 matrix::check(app, name, size);
-                compare(app, &file, !reduced);
+                compare(app, &file, !reduced || separate);
             }
         }
     }
@@ -251,3 +253,6 @@ mod signer_screens;
 
 #[path = "support/send_screens.rs"]
 mod send_screens;
+
+#[path = "support/settings_screens.rs"]
+mod settings_screens;

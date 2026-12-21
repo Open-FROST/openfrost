@@ -55,7 +55,21 @@ fn payment(snap: &A11ySnapshot, name: &str, visible: impl Fn(&A11yNode), focus: 
             .iter()
             .any(|n| n.role == Role::Image || n.name == COPY));
     }
-    if name.ends_with("copy-warning") {
+    dialogs(snap, name, visible, focus);
+}
+fn dialogs(snap: &A11ySnapshot, name: &str, visible: impl Fn(&A11yNode), focus: &A11yNode) {
+    if name == "settings-refusals" {
+        for value in [
+            "Would apply 1 label",
+            "2 refusals",
+            "Line 2: invalid record",
+            "Line 3: unknown type",
+        ] {
+            visible(label(snap, value));
+        }
+    }
+    if name.ends_with("copy-warning") || name.starts_with("settings-") && name.ends_with("-warning")
+    {
         let warning = snap
             .nodes
             .iter()
@@ -63,6 +77,9 @@ fn payment(snap: &A11ySnapshot, name: &str, visible: impl Fn(&A11yNode), focus: 
             .unwrap();
         visible(snap.node(warning.relations.described_by[0]).unwrap());
         assert_eq!(focus.name, "Cancel");
+        if name.starts_with("settings-") {
+            visible(snap.nodes.iter().find(|n| n.name == "Show text").unwrap());
+        }
     }
 }
 fn label<'a>(snap: &'a A11ySnapshot, text: &str) -> &'a A11yNode {

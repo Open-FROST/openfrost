@@ -60,7 +60,7 @@ impl Workspace {
         }
     }
 
-    pub(super) fn current_coins(&self) -> Vec<Coin> {
+    pub(in crate::workspace) fn current_coins(&self) -> Vec<Coin> {
         self.coins
             .rows
             .iter()
