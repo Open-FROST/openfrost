@@ -66,7 +66,12 @@ impl SideRail {
             return crate::access_escape::a11y_label(&item.label, FALLBACK_ITEM_LABEL);
         };
         let budget = super::BADGED_LIMIT - reason.chars().count();
-        let name = crate::access_escape::a11y_name("", &item.label, budget);
+        // A clipped reason already carries the notice for the whole name.
+        let name = if reason.ends_with(crate::access_escape::TRUNCATED) {
+            crate::access_escape::a11y_cell(&item.label, usize::MAX, budget)
+        } else {
+            crate::access_escape::a11y_name("", &item.label, budget)
+        };
         let label = if name.trim().is_empty() {
             FALLBACK_ITEM_LABEL
         } else {

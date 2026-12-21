@@ -26,6 +26,7 @@ fn badge_shares_the_name_budget_and_never_splits_tokens_or_accents() {
         .name;
     assert!(name.chars().count() <= 160, "{name}");
     assert!(name.contains(", Missing "));
+    assert_eq!(name.matches("[label truncated").count(), 1, "{name}");
     assert!(!name.contains("e [label"));
     let clean = name
         .replace("[U+202E RLO]", "")
