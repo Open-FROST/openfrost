@@ -61,3 +61,39 @@ fn one_device_never_counts_twice() {
     assert!(!present(&app, "Start demo"));
     assert!(text(&app, "Check the wallet signer threshold."));
 }
+
+fn ready_to_choose() -> App {
+    let mut app = example();
+    fill(&mut app, "Transaction label", "Lunch");
+    app
+}
+#[test]
+fn held_space_cannot_choose_a_signer() {
+    let mut app = ready_to_choose();
+    reach(&mut app, "Choose signers");
+    key_event(&mut app, Key::Space, true);
+    key_event(&mut app, Key::Space, true);
+    assert!(text(&app, "0 selected"));
+    key_event(&mut app, Key::Space, false);
+}
+#[test]
+fn a_held_checkbox_toggles_once() {
+    let mut app = ready_to_choose();
+    open(&mut app, "Choose signers");
+    for _ in 0..2 {
+        key_event(&mut app, Key::Space, true);
+    }
+    assert!(text(&app, "1 selected"));
+    key_event(&mut app, Key::Space, false);
+    press(&mut app, Key::Space);
+    assert!(text(&app, "0 selected"));
+}
+#[test]
+fn typing_space_does_not_latch_a_command_during_composition() {
+    let mut app = ready_to_choose();
+    key_event(&mut app, Key::Space, true);
+    app.handle(Event::Text(" ".into()));
+    reach(&mut app, "Choose signers");
+    press(&mut app, Key::Space);
+    assert!(text(&app, "0 selected"));
+}

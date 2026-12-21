@@ -2,14 +2,21 @@ use super::App;
 use crate::{Event, Key, Role};
 
 impl App {
-    /// Require a release between keyboard button activations, even if the
+    /// Require a release between button and check box activations, even if the
     /// first activation moved focus. Hosts must send key-up and focus events.
     /// Text input, pointer presses and accessibility actions are independent.
     pub fn with_single_press_buttons(mut self) -> Self {
         self.held_activation = Some(Vec::new());
         self
     }
+    fn focused_role_for_activation(&self) -> Option<Role> {
+        self.focus
+            .current()
+            .and_then(|id| self.snapshot.node(id))
+            .map(|n| n.role)
+    }
     pub(super) fn repeat_on_button(&mut self, event: &Event) -> bool {
+        let role = self.focused_role_for_activation();
         let Some(held) = &mut self.held_activation else {
             return false;
         };
@@ -23,12 +30,12 @@ impl App {
                 down: true,
                 ..
             } => {
+                // IME composition may consume the corresponding release.
+                if matches!(role, Some(Role::TextField | Role::SecureTextField)) {
+                    return false;
+                }
                 if held.contains(&key) {
-                    return self
-                        .focus
-                        .current()
-                        .and_then(|id| self.snapshot.node(id))
-                        .is_some_and(|node| node.role == Role::Button);
+                    return matches!(role, Some(Role::Button | Role::CheckBox));
                 }
                 held.push(key);
             }
