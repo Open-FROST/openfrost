@@ -37,6 +37,7 @@ cargo +nightly fuzz run --fuzz-dir . font_parse -- -max_total_time=60
 cargo +nightly fuzz run --fuzz-dir . ur_decode -- -max_total_time=60
 cargo +nightly fuzz run --fuzz-dir . qr_scan -- -max_total_time=60
 cargo +nightly fuzz run --fuzz-dir . keyring_parse -- -max_total_time=60
+cargo +nightly fuzz run --fuzz-dir . fido_responses -- -max_total_time=60
 cargo +nightly fuzz run --fuzz-dir . descriptor_parse -- -max_total_time=60
 cargo +nightly fuzz run --fuzz-dir . raw_tx_verify -- -max_total_time=60
 cargo +nightly fuzz run --fuzz-dir . header_chain_parse -- -max_total_time=60

@@ -9,7 +9,7 @@
 
 use libfuzzer_sys::fuzz_target;
 use ofw_fido::{
-    Creation, Draw, Entropy, Exchange, FidoPin, Info, Permission, PinRetries, RpId, Salt1,
+    Creation, Draw, Entropy, Exchange, FidoPin, Info, Permission, PinRetries, RpId, Salt1, UvPath,
 };
 use ofw_keyslot::{EntropyError, FidoUv, Salt, SecurityKeyParams, SlotId, StoreId};
 
@@ -80,53 +80,72 @@ fn entry() -> SecurityKeyParams {
     }
 }
 
-fuzz_target!(|data: &[u8]| {
-    let Some((&mode, body)) = data.split_first() else {
+fn check_info(body: &[u8]) {
+    let Ok(info) = Info::parse(body) else {
         return;
     };
-    let mut rng = Counter(mode);
+    assert_eq!(body.first(), Some(&0));
+    assert!(body.len() <= ofw_fido::MAX_RESPONSE_LEN);
+    let pin = info.pin_path_usable();
+    let builtin = info.builtin_path_usable();
+    assert_eq!(info.offers_uv_on(), pin || builtin);
+    assert_eq!(info.offers_uv_off(), !info.always_uv());
+    assert!(!info.force_pin_change() || !pin);
+    if pin {
+        assert_eq!(info.creation_path(), Ok(Some(UvPath::Pin)));
+    } else if builtin {
+        assert_eq!(info.creation_path(), Ok(Some(UvPath::BuiltIn)));
+    } else if info.always_uv() {
+        assert!(info.creation_path().is_err());
+    } else {
+        assert!(info.creation_path().ok().flatten().is_none());
+    }
+}
+
+fn token_answer(body: &[u8], rng: &mut Counter) {
+    let pin = FidoPin::from_bytes(b"1234").expect("a valid PIN");
+    let (exchange, _) = exchange(rng)
+        .pin_token_request(&pin, Permission::GetAssertion, RpId::Signer, rng)
+        .expect("a fixed token request");
+    let _ = exchange.accept_token(body);
+}
+
+fn assertion_answer(body: &[u8], rng: &mut Counter) {
     let salt1 = Salt1::derive(
         StoreId::new([1; 16]),
         SlotId::new([2; 16]),
         Salt::new([3; 32]),
     );
-    match mode % 6 {
-        0 => {
-            if let Ok(info) = Info::parse(body) {
-                assert!(body.len() <= ofw_fido::MAX_RESPONSE_LEN);
-                let _ = (
-                    info.creation_path(),
-                    info.offers_uv_on(),
-                    info.offers_uv_off(),
-                );
-            }
-        }
+    let (_, pending) = exchange(rng)
+        .assertion(&entry(), RpId::Signer, &salt1, rng)
+        .expect("a fixed assertion request");
+    let _ = pending.finish(body);
+}
+
+fn credential_answer(body: &[u8], rng: &mut Counter) {
+    let bare = info(BARE_KEY_INFO);
+    let (_, pending) = Creation::tokenless(&bare, RpId::Wallet, SlotId::new([4; 16]), rng)
+        .expect("a fixed credential request");
+    let _ = pending.finish(body, 3);
+}
+
+const PARSERS: u8 = 6;
+
+fuzz_target!(|data: &[u8]| {
+    let Some((&mode, body)) = data.split_first() else {
+        return;
+    };
+    let mut rng = Counter(mode);
+    match mode % PARSERS {
+        0 => check_info(body),
         1 => {
             let _ = PinRetries::parse(body);
         }
         2 => {
             let _ = Exchange::begin(&info(PIN_KEY_INFO), body, &mut rng);
         }
-        3 => {
-            let pin = FidoPin::from_bytes(b"1234").expect("a valid PIN");
-            let (exchange, _) = exchange(&mut rng)
-                .pin_token_request(&pin, Permission::GetAssertion, RpId::Signer, &mut rng)
-                .expect("a fixed token request");
-            let _ = exchange.accept_token(body);
-        }
-        4 => {
-            let exchange = exchange(&mut rng);
-            let (_, pending) = exchange
-                .assertion(&entry(), RpId::Signer, &salt1, &mut rng)
-                .expect("a fixed assertion request");
-            let _ = pending.finish(body);
-        }
-        _ => {
-            let bare = info(BARE_KEY_INFO);
-            let (_, pending) =
-                Creation::tokenless(&bare, RpId::Wallet, SlotId::new([4; 16]), &mut rng)
-                    .expect("a fixed credential request");
-            let _ = pending.finish(body, 3);
-        }
+        3 => token_answer(body, &mut rng),
+        4 => assertion_answer(body, &mut rng),
+        _ => credential_answer(body, &mut rng),
     }
 });
