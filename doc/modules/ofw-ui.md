@@ -201,6 +201,10 @@ metrics and WCAG 2.2 contrast helpers (`relative_luminance` and `contrast_ratio`
   `#2F6B4F` (`6.29:1` on white) and amber at `#8A5200` (`6.39:1` on white).
 - `Theme::text_scale` scales every logical font size cleanly so text reflows instead of blurring a
   magnified buffer, and `Theme::reduced_motion` records the motion preference.
+- `Theme::with_text_size_action` applies `Bigger`, `Smaller` or `ActualSize` to the wallet reading
+  size. The commands use ten percentage point steps from 100% through 200%. `Restore(factor)`
+  rounds the saved scale to a step and clamps it to that range. Invalid factors return to 100%.
+  Apply the theme with `App::set_theme` to lay out the mounted widgets again.
 
 ## Accessibility
 
@@ -225,6 +229,14 @@ and cuts only between whole tokens, ending a cut label with the token
 the cap, also when the prefix leaves no room for the notice: the prefix is cut too, and a cap
 shorter than the notice cuts without one. The trusted prefix holds no `[`, which a debug assertion
 checks, because the label could close it into a token the name never held.
+
+The table in `access_escape/speech.rs` pairs token spellings with fixed speech for controls,
+bidirectional formatting, invisible marks and the opening bracket. Bridges call `spoken_text` on
+escaped text after truncation. It reads `[U+202E RLO]` as “right-to-left override” and spells other
+code points one hexadecimal digit at a time, using Alpha through Foxtrot for A through F.
+The pass expands `[U+005B]LF]` once, so a literal `[LF]` stays distinct from a line feed.
+The snapshot keeps its original tokens. Exact editable text and character ranges keep their
+original display strings.
 
 Paint and speech keep a combining accent with its base at each label cap.
 Painted labels, accessible names, table cells and identifier parts keep a whole run of
@@ -672,7 +684,8 @@ chrome widgets.
   announcing the count.
 - **SideRail.** `widgets/side_rail.rs` implements a navy (`#102F3B`) `Role::Navigation` landmark
   with `RailItem` buttons and `active_descendant`. `Tab` crosses the rail in one stop, and arrow
-  keys move across enabled items and scroll the active item into view. `Enter`, `Space` or clicks
+  keys move across enabled items and scroll the active item into view. The open destination keeps
+  `CURRENT | SELECTED` as the keyboard highlight moves. `Enter`, `Space` or clicks
   invoke `on_select(&SideRail, usize, &mut EventCx)` for enabled items only. Disabled items never
   become current. Accessibility actions use the publisher's placement origin.
   A popup panel's inset does not shift its callbacks. In a dialog the 480-point limit

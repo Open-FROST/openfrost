@@ -102,14 +102,16 @@ status dot appears directly on the navy rail without a white backing.
 
 ### Text
 
-The bundled font scales with the OS text size, and the wallet app never substitutes the OS font.
-Text layout runs again after a size change, because a magnified pixel buffer would blur text and
-clip controls.
+The wallet scales its bundled font with the desktop reading size where available. It lays text
+out again after a size change so glyphs stay sharp and controls have room to grow.
 
-- On macOS versions with preferred text styles, AppKit's preferred body-font point size supplies the
-  scale. The wallet app checks the size at launch and after each relevant defaults or accessibility
-  notification.
-- Older supported macOS versions use the AppKit system font size and the wallet text-size setting.
+- On macOS, [Text Size](https://support.apple.com/en-lk/guide/mac-help/mchld786f2cd/mac)
+  applies to the desktop, sidebars and listed apps. AppKit documents
+  [font styles](https://developer.apple.com/documentation/appkit/nsfont) and
+  [workspace display preferences](https://developer.apple.com/documentation/appkit/nsworkspace).
+  Neither provides a public reading scale for the wallet's custom renderer. View offers Bigger
+  (⌘+), Smaller (⌘−) and Actual Size (⌘0). The first two change the size by ten percentage points
+  from 100% through 200%. Actual Size restores 100%. The caller saves the factor for next launch.
 - On Linux, the toolkit reads the XSETTINGS `Gtk/FontName` size and the X resource `Xft/DPI`. The
   toolkit watches both values for changes and keeps text scale separate from window HiDPI scale.
 - A wallet text-size setting provides a fallback where the desktop publishes no usable value. The
@@ -193,9 +195,9 @@ The data role selectors are `List`, `ListItem`, `Table`, `Row`, `ColumnHeader`, 
 `Cell`. The toolkit uses standard roles for signer tiles, transaction diagrams and QR views. It
 invents no roles that an OS bridge cannot map.
 
-The side rail is a named `Navigation` that contains page buttons with `current` state. The content
-area has one named `Main`. The status bar is a named `StatusBar` that contains ordinary text and
-signer status groups.
+The side rail is a named `Navigation`. Its open page button has both `current` and `selected` state.
+Arrow keys move the active descendant independently. The content area has one named `Main`.
+The status bar is a named `StatusBar` that contains ordinary text and signer status groups.
 
 ### Names
 
@@ -376,6 +378,9 @@ selectors.
   `accessibilityPerformPress`, `accessibilityPerformShowMenu`, `accessibilityPerformPick` for
   selection, and `accessibilityTitle` on menu items. `accessibilityPerformCancel` and
   `accessibilityPerformConfirm` cover the signer dialog buttons.
+- **Side rail.** The navigation group reports the open page through
+  `accessibilitySelectedChildren`. Each rail button answers `isAccessibilitySelected`.
+  Opening a different page posts `AXSelectedChildrenChanged` on the group.
 - **Tables.** Tables implement `accessibilityRows`, `accessibilityColumns`,
   `accessibilityVisibleRows`, `accessibilityVisibleColumns`, `accessibilityRowCount`,
   `accessibilityColumnCount`, `accessibilitySelectedRows`, `accessibilityColumnHeaderUIElements`,
@@ -801,9 +806,11 @@ Orca user complete the core flows before 1.0.
 
 ## 7. Phases
 
-**Phase 1.** The toolkit lands the retained tree, stable IDs, keyboard commands, focus rendering, OS
-text scaling and reduced-motion inputs. It also lands text interfaces, virtual-table semantics, live
-events and headless tests.
+**Phase 1.** The toolkit lands the retained tree, stable IDs, keyboard commands, focus rendering,
+text scaling and reduced-motion inputs. On macOS it follows Reduce Motion at launch and on change.
+The View menu controls reading size because AppKit publishes no scale for custom text. The caller
+saves and restores the choice. Phase 1 also covers text interfaces, virtual tables, live events
+and headless tests.
 
 The macOS NSAccessibility bridge lands with the phase 1 widgets and does not wait for a later phase.
 It covers custom elements, focus, hit testing, actions, text, tables, geometry conversion, value

@@ -103,10 +103,11 @@ and the tree schema.
   in [#26](https://github.com/Open-FROST/openfrost/pull/26).
 - **1, the toolkit.** Phase 1 is in progress. The rasterizer merged in
   [#25](https://github.com/Open-FROST/openfrost/pull/25), and the fonts in
-  [#27](https://github.com/Open-FROST/openfrost/pull/27). The remaining work builds the GUI
-  toolkit on macOS, with the accessibility tree and the macOS bridge. It also adds headless PNG
-  tests and a demo of the side-rail window on fake data. One idea from the phone signers waits for
-  later: a widget that publishes no nodes unless a setting is on. Phone-signer design 21,
+  [#27](https://github.com/Open-FROST/openfrost/pull/27). The toolkit has an accessibility
+  tree, a macOS bridge and headless PNG tests. The bridge follows Reduce Motion and offers text
+  size controls in View. Phase 1 still needs the side-rail demo on fake data and its VoiceOver
+  walkthrough. One idea from the phone signers waits for a later phase. A widget could publish
+  nodes only when a setting is on. Phone-signer design 21,
   "Accessible secret screens", describes it. The toolkit now places every widget's nodes itself,
   so the idea needs only a small addition.
 - **2, watch-only.** Phase 2 shows real signet data from Bitcoin Core or Electrum, with the
