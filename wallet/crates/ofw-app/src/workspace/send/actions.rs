@@ -153,6 +153,7 @@ impl Flow {
                 Some(Field::Address(i)),
                 "Enter a valid signet address or link.",
             ),
+            Problem::PrivateKeyRefused => (None, crate::REFUSED),
             Problem::Exhausted => (None, "No fresh demo addresses remain."),
             Problem::Coin => (None, "Pick available coins first."),
             Problem::Label => (Some(Field::Label), "Enter a label (1 to 80 characters)."),

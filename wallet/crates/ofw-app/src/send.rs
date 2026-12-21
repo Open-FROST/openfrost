@@ -14,12 +14,20 @@ pub struct Payee {
     /// Whole satoshis, blank for a URI amount, or max for a single recipient.
     pub amount: String,
     owner: Option<RequestId>,
+    refused: bool,
 }
 
 impl Payee {
     /// Begin with no right to spend to an issued wallet address.
     pub fn new(address: &str, amount: &str) -> Self {
+        if crate::screen(address).is_err() || crate::screen(amount).is_err() {
+            return Self {
+                refused: true,
+                ..Self::default()
+            };
+        }
         Self {
+            refused: false,
             address: address.into(),
             amount: amount.into(),
             owner: None,
@@ -27,6 +35,9 @@ impl Payee {
     }
 
     fn target(&self, index: usize, book: &Issuance) -> Result<Bip21Uri, Problem> {
+        if self.refused {
+            return Err(Problem::PrivateKeyRefused);
+        }
         let uri = parse(&self.address, index)?;
         let dest = uri.address().to_string();
         // The canonical signet encoding identifies one script. Include
@@ -62,7 +73,11 @@ pub(crate) fn parse(text: &str, i: usize) -> Result<Bip21Uri, Problem> {
         wrapped = format!("bitcoin:{text}");
         &wrapped
     };
-    Bip21Uri::parse(uri, WalletNetwork::Signet).map_err(|_| Problem::Address(i))
+    crate::screen(uri).map_err(|_| Problem::PrivateKeyRefused)?;
+    Bip21Uri::parse(uri, WalletNetwork::Signet).map_err(|e| match e {
+        ofw_wallet::WalletError::PrivateKeyRefused => Problem::PrivateKeyRefused,
+        _ => Problem::Address(i),
+    })
 }
 
 /// A separate draft owns each fresh change reservation. Dropping it burns the index.
@@ -185,6 +200,8 @@ fn repeated(targets: &[Bip21Uri], book: &Issuance, others: &[Draft]) -> bool {
 /// A recoverable draft error. Recipient indexes start at zero.
 #[derive(PartialEq, Eq)]
 pub enum Problem {
+    /// This watch-only wallet refuses private keys.
+    PrivateKeyRefused,
     /// Invalid destination or unsupported payment URI.
     Address(usize),
     /// The destination belongs to this wallet without this recipient's reservation.

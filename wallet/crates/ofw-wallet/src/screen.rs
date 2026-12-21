@@ -31,3 +31,39 @@ pub(crate) fn refuse_json_secrets(value: &Value) -> Result<(), WalletError> {
         Value::Null | Value::Bool(_) | Value::Number(_) => Ok(()),
     }
 }
+
+use ofw_secret::Secret;
+/// Check watch-only text before storing or publishing it. Also recognize
+/// ASCII key characters escaped in a payment URI or JSON string. Callers
+/// must cap the input and wipe their own buffers on refusal.
+pub fn screen_input(text: &str) -> Result<(), WalletError> {
+    refuse_secret(text)?;
+    if !text.contains(['%', '\\']) {
+        return Ok(());
+    }
+    let mut decoded = Secret::with_capacity(text.len());
+    let mut bytes = text.as_bytes();
+    while let Some((&head, tail)) = bytes.split_first() {
+        let escaped = match head {
+            b'%' => hex_pair(tail).map(|b| (b, 2)),
+            b'\\' if tail.starts_with(b"u00") => hex_pair(&tail[3..]).map(|b| (b, 5)),
+            _ => None,
+        };
+        let (byte, count) = escaped.unwrap_or((head, 0));
+        // Non-ASCII bytes are token boundaries in the key scan.
+        decoded
+            .push(if byte.is_ascii() { byte } else { b' ' })
+            .map_err(|_| WalletError::PrivateKeyRefused)?;
+        bytes = &tail[count..];
+    }
+    let ascii =
+        std::str::from_utf8(decoded.as_bytes()).map_err(|_| WalletError::PrivateKeyRefused)?;
+    refuse_secret(ascii)
+}
+fn hex_pair(input: &[u8]) -> Option<u8> {
+    let [a, b, ..] = *input else {
+        return None;
+    };
+    let (hi, lo) = (char::from(a).to_digit(16)?, char::from(b).to_digit(16)?);
+    Some((hi * 16 + lo) as u8)
+}

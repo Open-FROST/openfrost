@@ -125,3 +125,6 @@ mod settings;
 
 #[path = "window/position.rs"]
 mod position;
+
+#[path = "window/private.rs"]
+mod private;

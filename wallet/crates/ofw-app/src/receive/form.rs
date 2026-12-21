@@ -60,6 +60,7 @@ impl Receive {
         } else {
             match self.book.open(field.value()) {
                 Ok(entry) => return self.pending.set(Some(Command::Issued(entry.index))),
+                Err(IssueError::PrivateKeyRefused) => (crate::REFUSED.to_owned(), true),
                 Err(IssueError::Label) => (requirement(), true),
                 Err(IssueError::Exhausted) => ("No fresh demo addresses remain.".to_owned(), false),
             }

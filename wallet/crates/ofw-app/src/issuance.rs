@@ -83,6 +83,8 @@ pub struct Address {
 /// Reasons a new demo request cannot be created.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IssueError {
+    /// A private key cannot label a request.
+    PrivateKeyRefused,
     /// A short, visible label is required.
     Label,
     /// No fresh fixture address remains.
@@ -145,6 +147,7 @@ impl Issuance {
 
     /// Reserve the next receive index before returning its new request.
     pub fn open(&mut self, label: &str) -> Result<&Address, IssueError> {
+        crate::screen(label).map_err(|_| IssueError::PrivateKeyRefused)?;
         if !valid_label(label) {
             return Err(IssueError::Label);
         }
@@ -259,7 +262,7 @@ impl Issuance {
 mod merge;
 
 pub(crate) fn valid_label(text: &str) -> bool {
-    text.chars().nth(MAX_REQUEST_LABEL).is_none() && has_label(text)
+    text.chars().nth(MAX_REQUEST_LABEL).is_none() && has_label(text) && crate::screen(text).is_ok()
 }
 
 // Folding runs of line breaks and tabs to a space, as BIP-329 does,

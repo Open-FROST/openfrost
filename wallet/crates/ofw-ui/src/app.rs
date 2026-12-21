@@ -9,6 +9,8 @@ mod capture;
 mod menu;
 #[path = "app_publish.rs"]
 mod publish;
+#[path = "app_screen.rs"]
+mod screen;
 #[path = "app_state.rs"]
 mod state;
 #[path = "app_wipe.rs"]
@@ -66,6 +68,7 @@ pub struct App {
     retired_secure: BTreeSet<NodeId>,
     pointer_capture: Option<PointerCapture>,
     held_buttons: Vec<MouseButton>,
+    input_screen: Option<screen::Screen>,
     held_activation: Option<Vec<crate::Key>>,
     cursor: Cursor,
     pending_cursor_reset: bool,
@@ -88,7 +91,6 @@ impl App {
         let fonts = Fonts::bundled();
         let (focus, snapshot, build) =
             initial_focus_and_snapshot(root.as_mut(), &theme, &fonts, &mut id_map, size);
-        let clean_records = (!snapshot.locked).then(|| build.records.clone());
         App {
             root,
             theme,
@@ -100,12 +102,13 @@ impl App {
             scale: DEFAULT_SCALE,
             focus,
             id_map,
+            clean_records: (!snapshot.locked).then(|| build.records.clone()),
             snapshot,
-            clean_records,
             retired_secure: BTreeSet::new(),
             speech: state::LiveSpeech::new(&build.records),
             build,
             pointer_capture: None,
+            input_screen: None,
             held_activation: None,
             held_buttons: Vec::new(),
             cursor: Cursor::Default,
@@ -269,31 +272,5 @@ impl App {
     /// drains.
     pub fn take_a11y_events(&mut self) -> Vec<A11yEvent> {
         std::mem::take(&mut self.snapshot.events)
-    }
-
-    /// `perform_a11y` hands an accessibility action to the widget that published the node `id`.
-    /// It refuses while the window is locked.
-    pub fn perform_a11y(
-        &mut self,
-        id: NodeId,
-        action: A11yAction,
-        value: Option<A11yValue>,
-    ) -> (A11yResult, Vec<AppEffect>) {
-        if self.is_locked() {
-            return (A11yResult::Unsupported, Vec::new());
-        }
-        if let Some(blocked) = check_a11y_gate(&self.snapshot, id, &action) {
-            return (blocked, Vec::new());
-        }
-        // The first published node may be an inset panel inside the widget.
-        let records = &self.build.records;
-        let origin = records
-            .publisher(id)
-            .and_then(|index| records.get(index))
-            .map_or(Point::ZERO, |record| record.origin);
-        let result = self.run_a11y_action(id, origin, action.clone(), value);
-        // Whatever the answer, the widget may have changed state or queued work, such as marking
-        // itself invalid, so the call always drains and publishes.
-        self.finish_a11y_action(id, action, result, origin)
     }
 }

@@ -26,7 +26,8 @@ pub fn wallet(mut snapshot: WalletSnapshot) -> App {
     let (root, rail) = window(snapshot, None);
     let mut app = App::new(Box::new(root), Theme::light())
         .with_title(TITLE)
-        .with_single_press_buttons();
+        .with_single_press_buttons()
+        .with_input_screen(crate::screen);
     app.resize(WINDOW_SIZE, 1.0);
     let _ = app.set_focus(Some(rail));
     app
@@ -167,6 +168,10 @@ impl Page {
 }
 
 fn prepare(w: &mut WalletSnapshot) {
+    let host = &mut w.settings.backend.host;
+    if crate::screen(host).is_err() {
+        ofw_ui::wipe_string(host);
+    }
     // Match the status bar rule for a repeated slot in a snapshot.
     w.signers.sort_by_key(|signer| signer.slot);
     w.signers.dedup_by_key(|signer| signer.slot);

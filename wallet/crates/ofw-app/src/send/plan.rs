@@ -33,6 +33,7 @@ impl Plan {
 
     /// Give every payment the transaction label and mark change separately.
     pub fn labelled(&self, label: &str) -> Result<TxModel, Problem> {
+        crate::screen(label).map_err(|_| Problem::PrivateKeyRefused)?;
         if !crate::issuance::valid_label(label) {
             return Err(Problem::Label);
         }

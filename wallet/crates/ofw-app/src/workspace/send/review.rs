@@ -86,8 +86,8 @@ impl Flow {
         let Some(plan) = &self.plan else {
             return;
         };
-        if plan.labelled(&self.draft.label).is_err() {
-            return self.refuse(Problem::Label);
+        if let Err(problem) = plan.labelled(&self.draft.label) {
+            return self.refuse(problem);
         }
         let (need, total) = self.threshold;
         if need == 0 || need > total || usize::from(total) != signers.len() {

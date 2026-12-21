@@ -6,6 +6,7 @@ mod buffer;
 mod input;
 mod paint;
 mod pointer;
+mod screen;
 mod words;
 
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
