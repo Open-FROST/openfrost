@@ -71,11 +71,119 @@ mod mac {
         }
     }
 
+    use super::common::a11y_objc::{sel, Id, Sel};
+    use ofw_mac::menu::{MenuAction, CMD_ACTUAL_SIZE, CMD_BIGGER, CMD_SMALLER};
+
+    fn choose(host: &mut HeadlessA11y, id: u32) {
+        // SAFETY: A null event represents a menu click without a key equivalent.
+        unsafe { host.choose_menu_item(std::ptr::null_mut(), MenuAction::MenuBar(id)) };
+    }
+
+    fn select_row(host: &HeadlessA11y, table: NodeId) -> (Id, Id) {
+        let element = host.element(table);
+        let row = read_array(msg_id(element, c"accessibilityRows"))[0];
+        assert!(msg_bool(row, c"accessibilityPerformPick"));
+        (element, row)
+    }
+
+    fn text_commands_preserve_focus_and_selection_and_save_changes() {
+        let table = NodeId::next();
+        let root = super::common::a11y_text_mock::make_thousand_row_table(table);
+        let theme = Theme::light().with_reduced_motion(true);
+        let theme = theme.with_text_scale(1.3);
+        let mut app = App::new(Box::new(root), theme);
+        let _ = app.set_focus(Some(table));
+        let mut host = HeadlessA11y::new(app);
+        let (element, row) = select_row(&host, table);
+        let values = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let saved = values.clone();
+        host.on_text_scale_changed(move |v| saved.borrow_mut().push(v));
+        for (cmd, scale) in [
+            (CMD_BIGGER, 1.4),
+            (CMD_SMALLER, 1.3),
+            (CMD_ACTUAL_SIZE, 1.0),
+            (CMD_SMALLER, 1.0),
+        ] {
+            choose(&mut host, cmd);
+            host.with_app(|a| {
+                assert_eq!(a.focus(), Some(table));
+                assert_eq!(*a.theme(), theme.with_text_scale(scale));
+            });
+            assert_eq!(
+                read_array(msg_id(element, c"accessibilitySelectedRows")),
+                vec![row]
+            );
+        }
+        assert_eq!(*values.borrow(), [1.4, 1.3, 1.0]);
+    }
+
+    extern "C" {
+        static NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification: Id;
+        fn objc_getClass(name: *const std::ffi::c_char) -> Id;
+        fn objc_msgSend();
+    }
+
+    fn post_display_options(workspace: Id) {
+        let center = msg_id(workspace, c"notificationCenter");
+        // SAFETY: The live workspace center accepts a notification name and a sender.
+        unsafe {
+            let post: extern "C" fn(Id, Sel, Id, Id) =
+                std::mem::transmute(objc_msgSend as *const ());
+            post(
+                center,
+                sel(c"postNotificationName:object:"),
+                NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification,
+                workspace,
+            );
+        }
+    }
+
+    fn workspace_motion_is_read_at_start_and_on_display_changes() {
+        // SAFETY: NSWorkspace is an AppKit class with a sharedWorkspace class method.
+        let class = unsafe { objc_getClass(c"NSWorkspace".as_ptr()) };
+        let workspace = msg_id(class, c"sharedWorkspace");
+        let reduced = msg_bool(workspace, c"accessibilityDisplayShouldReduceMotion");
+        let table = NodeId::next();
+        let root = super::common::a11y_text_mock::make_thousand_row_table(table);
+        let theme = Theme::light()
+            .with_text_scale(1.7)
+            .with_reduced_motion(!reduced);
+        let mut app = App::new(Box::new(root), theme);
+        let _ = app.set_focus(Some(table));
+        let mut host = HeadlessA11y::new_with_workspace_motion(app);
+        assert_eq!(host.with_app(|a| a.theme().reduced_motion), reduced);
+        let (element, row) = select_row(&host, table);
+        host.with_app(|a| a.set_theme(theme));
+        post_display_options(workspace);
+        host.with_app(|a| {
+            assert_eq!(a.focus(), Some(table));
+            assert_eq!(*a.theme(), theme.with_reduced_motion(reduced));
+        });
+        assert_eq!(
+            read_array(msg_id(element, c"accessibilitySelectedRows")),
+            vec![row]
+        );
+        host.teardown();
+        host.with_app(|a| a.set_theme(theme));
+        post_display_options(workspace);
+        assert_eq!(host.with_app(|a| *a.theme()), theme);
+    }
+
     pub fn run() {
-        run_main_thread_tests(&[(
-            "rail_reports_the_open_page_separately_from_the_highlight",
-            rail_reports_the_open_page_separately_from_the_highlight,
-        )]);
+        run_main_thread_tests(&[
+            (
+                "text_commands_preserve_focus_and_selection_and_save_changes",
+                text_commands_preserve_focus_and_selection_and_save_changes,
+            ),
+            (
+                "workspace_motion_is_read_at_start_and_on_display_changes",
+                workspace_motion_is_read_at_start_and_on_display_changes,
+            ),
+            (
+                "rail_reports_the_open_page_separately_from_the_highlight",
+                rail_reports_the_open_page_separately_from_the_highlight,
+            ),
+        ]);
     }
 }
 

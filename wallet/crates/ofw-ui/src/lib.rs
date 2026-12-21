@@ -75,8 +75,8 @@ pub use ofw_font::{Font, GlyphCache};
 pub use ofw_raster::{Canvas, Color, Path};
 pub use render::{Fonts, PaintCx};
 pub use theme::{
-    contrast_ratio, relative_luminance, FocusRingStyle, TextStyle, Theme, CORNER_RADIUS,
-    DEFAULT_TARGET_SIZE, FOCUS_RING_WIDTH, FOCUS_SEPARATION_WIDTH, MIN_TARGET_SIZE,
+    contrast_ratio, relative_luminance, FocusRingStyle, TextSizeAction, TextStyle, Theme,
+    CORNER_RADIUS, DEFAULT_TARGET_SIZE, FOCUS_RING_WIDTH, FOCUS_SEPARATION_WIDTH, MIN_TARGET_SIZE,
     MIN_TEXT_CONTRAST, MIN_UI_CONTRAST,
 };
 pub use widget::{EventCx, LayoutCx, Widget};

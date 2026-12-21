@@ -32,6 +32,20 @@ pub struct HeadlessA11y {
 impl HeadlessA11y {
     /// `new` mounts `app` on an offscreen `OFWView` and runs an initial accessibility bridge sync.
     pub fn new(app: App) -> HeadlessA11y {
+        Self::mount(app, false)
+    }
+
+    /// Follow the same workspace motion preference and notifications as a live window.
+    pub fn new_with_workspace_motion(app: App) -> HeadlessA11y {
+        Self::mount(app, true)
+    }
+
+    /// Register the same text size persistence callback as [`crate::run_with_text_scale`].
+    pub fn on_text_scale_changed(&mut self, save: impl Fn(f32) + 'static) {
+        crate::preferences::on_text_scale_changed(save);
+    }
+
+    fn mount(app: App, follow_motion: bool) -> HeadlessA11y {
         assert_main_thread("HeadlessA11y::new");
         assert!(
             !has_state(),
@@ -45,7 +59,7 @@ impl HeadlessA11y {
         let pool = AutoreleasePool::new();
         let owned_view = view::create_view(app.size());
         let view_ptr = owned_view.as_ptr();
-        install_headless_state(app, owned_view);
+        install_headless_state(app, owned_view, follow_motion);
         HeadlessA11y {
             view: view_ptr,
             _pool: pool,

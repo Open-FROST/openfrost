@@ -86,6 +86,19 @@ pub enum FocusRingStyle {
     OnRail,
 }
 
+/// Wallet reading sizes run from 100% to 200% in ten percentage point steps.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TextSizeAction {
+    /// Increase reading size by one step.
+    Bigger,
+    /// Decrease reading size by one step.
+    Smaller,
+    /// Use the default 100% size.
+    ActualSize,
+    /// Load the scale factor saved by the caller.
+    Restore(f32),
+}
+
 /// `Theme` holds the wallet palette, text scale and motion preference.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Theme {
@@ -145,6 +158,21 @@ impl Theme {
             1.0
         };
         self
+    }
+
+    /// Apply a wallet reading size command without changing the palette or motion preference.
+    pub fn with_text_size_action(self, action: TextSizeAction) -> Theme {
+        use TextSizeAction::*;
+        const BASE: f32 = 10.0;
+        const MAX: f32 = BASE * 2.0;
+        let current = (self.with_text_scale(self.text_scale).text_scale * BASE).round();
+        let steps = match action {
+            Bigger => current + 1.0,
+            Smaller => current - 1.0,
+            ActualSize => BASE,
+            Restore(scale) => (self.with_text_scale(scale).text_scale * BASE).round(),
+        };
+        self.with_text_scale(steps.clamp(BASE, MAX) / BASE)
     }
 
     /// `with_reduced_motion` returns a copy of the theme with `reduced_motion` updated.

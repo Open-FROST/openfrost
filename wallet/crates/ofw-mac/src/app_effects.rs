@@ -61,6 +61,9 @@ pub fn handle_menu_bar_command(id: u32) {
     if try_with_state(|s| s.window_open && !s.app.is_locked()) != Some(true) {
         return;
     }
+    if crate::preferences::text_command(id) {
+        return;
+    }
     let clip = if id == CMD_PASTE {
         let Some(text) = read_paste_guarded(paste_token, clipboard::read_text) else {
             return;
