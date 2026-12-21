@@ -385,6 +385,12 @@ arrays, `[u8; 38]` for WIF, `[u8; 43]` for BIP-38, and `[u8; 82]` for extended k
 use stack `[u8; 32]` SHA-256d buffers. Before it returns, the checker wipes the decoded array and
 both digest outputs with `ofw_secret::wipe`.
 
+Use `screen_input` to check bounded text before storing a watch-only edit.
+It runs the same key check on the input and, for escaped text, on an ASCII copy
+that decodes percent escapes and JSON `\u00XX` characters. The copy lives in
+`ofw_secret::Secret`. The caller sets the length cap and wipes its own buffer on
+refusal. Format parsers still check their decoded fields.
+
 The BIP-21 scan decodes each query name and value into an `ofw_secret::Secret` buffer, which wipes
 its bytes on drop. This crate borrows caller inputs as `&str` and does not wipe caller buffers or
 internal `Sha256::digest` register state. The JSON decoder copies each string before the scan, and

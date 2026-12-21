@@ -13,13 +13,25 @@ cargo run --offline --locked -p ofw-app --example demo
 
 ## Input and lifetime
 
+Use fake data only. Before an edit reaches a field, the app screens the incoming text
+and the assembled edit with [the wallet's key check](ofw-wallet.md#secrets-in-memory).
+This covers typing, paste, text composition and accessibility edits. A refusal wipes
+the incoming buffer, announces `Private key refused.` and leaves the prior field intact.
+A refused key cannot become a draft, label, note or clipboard selection in the window.
+The check cannot erase earlier partial input, another app's clipboard or OS buffers.
+
 `wallet(snapshot)` returns an `ofw_ui::App`. The snapshot owns the wallet name, threshold,
 network, confirmed and unconfirmed satoshis, scan progress, settings, signers,
 transactions, coins and issuance history.
-Each signer carries a stable demo device ID and its one-based wallet slot. The window sorts signers by slot and
-keeps the first record for a repeated slot. Transaction times are fixed-width UTC strings.
-The header marks a balance above the supply cap as invalid, even if addition overflows.
-A simulated debit checks for underflow. An invalid balance stays invalid after a debit.
+Each signer has a stable device ID and a one-based slot. The window sorts by slot.
+A repeated slot, repeated device or slot zero blocks signer selection and card export.
+The remaining distinct entries stay available for inspection. Card IDs follow devices
+across slot changes. Transaction times are fixed-width UTC strings.
+
+The header checks the confirmed and unconfirmed amounts separately against the coins.
+A mismatch, overflow or total above the supply cap makes the balance invalid.
+The simulation checks the resulting coins against the expected debit. A balance that
+was invalid stays invalid after a debit.
 The header shows a network badge on test networks. The status bar reports the backend, height
 while connected or syncing, each signer's presence and the snapshot's `nostr_waiting`
 count. Snapshot records redact their fields in debug output.
@@ -104,7 +116,8 @@ The inspectors use the same escaped text, code points and paging controls as **N
   port, date and SHA-256 certificate fingerprint. Editing the fields never moves the pin.
   **Check settings** accepts a DNS name in ASCII or a literal IP address and a decimal
   port from 1 to 65535. Enter IPv6 addresses without brackets. The form asks for no
-  credentials. No host lookup or connection occurs. Leaving Backend discards the edits.
+  credentials. Protocol, authentication and TLS changes keep any active field error.
+  No host lookup or connection occurs. Leaving Backend discards the edits.
 - **Wallet** shows the name, threshold, network and birthday height. Both **Export
   wallet card** and **Export descriptor** first warn that anyone with the file can see
   every address and payment. Cancel has focus. **Show text** opens a read-only preview.
@@ -114,14 +127,15 @@ The inspectors use the same escaped text, code points and paging controls as **N
   every factor listed under it. The sample has OS keychain, Touch ID, and a password
   paired with a security key. Signers retain the shares. Add, Replace and Remove
   explain the phase 2 rules and leave the keychain alone.
-- **Display** follows the live text size and motion settings and points to the View menu.
+- **Display** shows the current text size and motion settings. Both are read-only.
 - **About** opens the version, MIT license and Inter's SIL Open Font License 1.1.
   The license text is built into the app.
 
 A snapshot refresh keeps focus and the active section. It preserves edits and marked
 text in unchanged forms. Changing an endpoint resets that form. Changing the network
 discards a pending label preview. A changed export source closes the old inspector
-or warning. A signer's presence alone leaves the public card unchanged.
+or warning. When that removes the opener, the window can focus its replacement.
+A signer's presence alone leaves the public card unchanged.
 
 ### Preview labels
 
@@ -135,24 +149,30 @@ Spendability flags alone do not count. Oversize batches are refused in full.
 **Edit text** returns to the paste. **Back to wallet** discards it. Nothing changes
 in the label store, issuance history or coins. **Export labels** shows the current
 transaction, address and output labels and output spendability as escaped JSON Lines.
+If a label cannot be represented, the window reports how many were skipped.
+**Skipped labels** lists their transaction or coin positions or address indexes.
+**Show valid labels** opens the remaining export. Neither choice edits the wallet.
 All exports stay in read-only inspectors. The demo writes no files.
 
 ## Send and simulated signing
 
 Use the normal signet fixture. Open **Send**, choose **Fill example**, then **Review**.
-**Payment details** opens exact amounts, recipient and change addresses, input identifiers
+Review starts on the heading. Tab to **Payment details** to open exact amounts, recipient and change addresses, input identifiers
 and available labels. Choose an address and **Read as character groups** to hear groups
 of four. The full address supports character navigation. The diagram shows the inputs,
 fee, outputs and change. Page Up and Page Down move half a page so a clipped amount
-can appear in full. Accessibility actions can scroll to an individual output. Enter a private transaction label of up to 80 characters.
+can appear in full. In VoiceOver, use **Scroll to visible** on a diagram section
+or individual output. Enter a private transaction label of up to 80 characters.
 Each recipient takes this label. Change takes `Change: <label>`. A missing input label
 gets an optional field. Leave it empty or give it a visible label of up to 80 characters
 before saving or choosing signers. A newer coin label takes precedence over a saved note.
 
 Press **Choose signers**. Up and Down move by slot. Use Space to select two cards. The cards use
-the slots from Signers. **Start demo** needs exactly the wallet threshold. Press
-**Sign as 1** and **Sign as 3** if you picked Desk and Phone. Each step records a simulated response
-from the chosen slot. The steps for USB, QR, files and Nostr are simulations. The cards and
+the slots from Signers. A held key cannot toggle a check box repeatedly.
+**Start demo** needs exactly the wallet threshold. If you picked Desk and Phone,
+choose **Sign as 1**, then Tab to **Sign as 3**. Each response is announced.
+Focus stays on the signed slot. Tab to the next action, including **Broadcast**.
+The steps for USB, QR, files and Nostr are simulations. The cards and
 the status bar say `Demo: no signer was asked`. Click the status bar for sync details.
 
 At **Ready to broadcast**, choose **Broadcast**. A failed final check returns to editing
@@ -174,7 +194,8 @@ transport or network access take part. The VoiceOver walkthrough remains a manua
 - [Coin selection](ofw-select.md) calculates the fee and change. Automatic selection
   uses confirmed, unfrozen coins. **Coin control** also permits unconfirmed inputs.
   **Unfreeze and pick** explicitly unfreezes a coin. **Automatic** drops manual picks.
-  Fix an invalid rate, dust output, unavailable input or funding shortfall before review.
+  If a picked input freezes again, choose **Unfreeze** to keep the pick or **Remove**
+  to drop it. A funding shortfall appears beside **Fill example** and is announced.
 - Review reserves change once for the draft. A refresh checks the existing reservation
   without allocating change. After a conflict, the next explicit review can reserve a
   replacement. **Save draft** keeps the unsigned payment
@@ -190,7 +211,9 @@ transport or network access take part. The VoiceOver walkthrough remains a manua
   Fixtures can supply prior destinations through `Issuance::record_payee`.
   The demo offers no replacements or child fee bumps.
 - A command during text composition waits for the edit to commit. Cancelling composition
-  cancels the command. Leaving the page or losing a review keeps committed fields in an
+  cancels the command. Committing identical text still runs a waiting command.
+  A queued **Use a new address** applies only to the original refused recipient.
+  Leaving the page or losing a review keeps committed fields in an
   unsigned draft. A payment or refresh that invalidates an inspector closes it.
 - An ordinary refresh on Send preserves the active field, composing text, inspection
   and signer progress. A changed review or a change of signing participants invalidates
@@ -198,7 +221,7 @@ transport or network access take part. The VoiceOver walkthrough remains a manua
   snapshot supplies the transaction and coin lists again. The window retains issued
   indexes and paid destinations even when that snapshot predates the simulation.
   Synthetic transaction IDs keep moving down across refreshes and skip retained IDs
-  and outpoints.
+  and outpoints, including those in saved drafts.
 
 ## Signers
 

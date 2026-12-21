@@ -25,7 +25,8 @@ in place.
 ## Next
 
 1. **Wallet phase 1, the toolkit.** The side-rail demo covers transactions, coins, payment
-   requests, address lookup, signer status, simulated sending and settings on fake data. Dan still
+   requests, address lookup, signer status, simulated sending and settings on fake data.
+   VoiceOver can scroll to individual transaction outputs. Dan still
    needs to walk through signing with VoiceOver. The macOS bridge still needs
    to track text size and reduced motion preferences, expose the current rail selection
    and expand control tokens for speech. Phase 2 brings real signet data.

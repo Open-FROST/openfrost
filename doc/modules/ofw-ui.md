@@ -34,9 +34,14 @@ and draw nothing.
   `Space`, the four arrow keys, `Home`, `End`, `PageUp`, `PageDown`, `Backspace`, `Delete`, `Menu`
   and `F1` through `F12`. A widget that handles `Key::Char` gets no `Text` for that key press.
 - `App::with_single_press_buttons()` consumes repeated Enter or Space key-downs on
-  focused buttons until key-up or window focus loss. Hosts using it must send both
+  focused buttons and check boxes until key-up or window focus loss. Hosts must send both
   key directions and window focus events. Text entry and accessibility presses stay
   independent of this check.
+- `App::with_input_screen()` accepts an optional check for incoming text and
+  assembled `TextField` edits. A refusal wipes event or accessibility input and
+  announces a static reason. Native hosts can check `App::input_refusal` before
+  buffering an edit. `TextField::committed_preedit` distinguishes an explicit
+  commit of unchanged text from a cancelled composition.
 - `Event::Paste` carries pasted text separately from typed `Event::Text`, so widgets distinguish a
   paste from individual keystrokes.
 - `Event::MenuCommand` carries the chosen item identifier from a context menu opened through

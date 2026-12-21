@@ -108,6 +108,8 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
 
 - `text_input.rs`, `text_input_batch.rs`, `text_input_sync.rs`, `text_input_drive.rs` and
   `text_input_pair.rs` hold the platform-free `ImeState` machine and batch delivery.
+  The native host checks incoming text against the app's input screen before
+  `ImeState` stores marked text or buffers an insertion. It wipes refused text.
   `text_input_key_down.rs`, `text_input_query.rs`, `text_input_widths.rs` and `text_input_utf16.rs`
   hold the `keyDown:` bracket, UTF-16 offset tracking and snapshot queries.
 - `text_input_mac.rs`, `text_input_mac_query.rs` and `text_input_ns.rs` attach the
@@ -402,8 +404,10 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   items, cells, row headers, menu items and radio buttons answer `isAccessibilitySelected`.
 - `a11y/custom_action.rs` registers `OFWCustomAction` to dispatch custom actions by stable token
   and `item.id` instead of localized name, and adds a toggle-selection action on press-and-toggle
-  rows. `a11y/action_tokens.rs` keys tokens by node and action kind, so a widget action id never
-  collides with the toggle item. A bridge sync ends a token when its node stops offering the action
+  rows. Nodes that offer `scroll_to` also get **Scroll to visible**. It dispatches
+  `A11yAction::ScrollTo` for the current target. `a11y/action_tokens.rs` keys tokens
+  by node and action kind to distinguish these actions from widget actions.
+  A bridge sync ends a token when its node stops offering the action
   or no longer passes the check that gates `accessibilityCustomActions` (effective tree, enabled,
   modal scope), so an old `OFWCustomAction` stays inert after the action or its hidden container
   comes back, once a sync saw it gone. A token survives a hide and a return between two syncs, and
