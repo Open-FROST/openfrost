@@ -147,12 +147,24 @@ fn retaining_a_payment_reader_keeps_header_and_status_actions_connected() {
 #[test]
 fn fields_never_submit_a_truncated_payment_link() {
     let mut app = start(2.);
-    let uri = format!(
-        "bitcoin:{DEST}?amount=0.001&message={}&req-unknown=1",
-        "x".repeat(5000)
-    );
+    use ofw_wallet::{Bip21Uri, WalletNetwork, MAX_BIP21_LEN};
+    let mut prefix = format!("bitcoin:{DEST}?amount=0.001&message=");
+    prefix.push_str(&"x".repeat(MAX_BIP21_LEN - prefix.len()));
+    assert_eq!(prefix.len(), MAX_BIP21_LEN);
+    assert!(Bip21Uri::parse(&prefix, WalletNetwork::Signet).is_ok());
+    let uri = format!("{prefix}&req-unknown=1");
+    assert!(uri.len() > ofw_wallet::MAX_BIP21_LEN);
     fill(&mut app, "Address 1", &uri);
+    assert!(
+        node(&app, Role::TextField, "Address 1")
+            .text
+            .unwrap()
+            .value
+            .len()
+            > MAX_BIP21_LEN
+    );
     open(&mut app, "Review");
+    assert!(!present(&app, "Choose signers"));
     assert!(node(&app, Role::TextField, "Address 1")
         .states
         .contains(States::INVALID));
