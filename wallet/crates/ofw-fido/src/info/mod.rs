@@ -1,6 +1,7 @@
 //! `authenticatorGetInfo`: design 24's profile check, the key's token paths, and the requests
 //! that come before a key agreement.
 
+mod profile;
 mod retries;
 #[cfg(test)]
 mod tests;
@@ -9,22 +10,15 @@ pub use retries::PinRetries;
 
 use ofw_keyslot::{FidoUv, SecurityKeyParams, MAX_FIDO_CRED_ID_LEN, MIN_FIDO_CRED_ID_LEN};
 
-use crate::cbor::{Encoder, Map, Value};
+use crate::cbor::{Encoder, Map};
 use crate::cose::credential_key;
 use crate::ctap::{self, Request, RpId, CMD_CLIENT_PIN, CMD_GET_INFO, DEFAULT_MAX_MSG_SIZE};
 use crate::error::FidoError;
 use crate::proto::PROTOCOL_TWO;
 
-const VERSION_FIDO_2_1: &str = "FIDO_2_1";
-const EXT_HMAC_SECRET: &str = "hmac-secret";
-const EXT_CRED_PROTECT: &str = "credProtect";
-
-const KEY_VERSIONS: i64 = 0x01;
-const KEY_EXTENSIONS: i64 = 0x02;
 const KEY_AAGUID: i64 = 0x03;
 const KEY_OPTIONS: i64 = 0x04;
 const KEY_MAX_MSG_SIZE: i64 = 0x05;
-const KEY_PROTOCOLS: i64 = 0x06;
 const KEY_FORCE_PIN_CHANGE: i64 = 0x0C;
 
 const PIN_KEY_PROTOCOL: i64 = 0x01;
@@ -86,7 +80,7 @@ impl Info {
     pub fn parse(response: &[u8]) -> Result<Self, FidoError> {
         let body = ctap::response_map(response)?;
         let map = ctap::top(&body);
-        check_profile(map)?;
+        profile::check(map)?;
         let force_pin_change = match map.int(KEY_FORCE_PIN_CHANGE) {
             None => false,
             Some(value) => value
@@ -127,9 +121,17 @@ impl Info {
 
     /// Returns whether the PIN path can grant `mc` and `ga` tokens.
     pub fn pin_path_usable(&self) -> bool {
+        self.permits_pin_tokens() && !self.force_pin_change
+    }
+
+    /// A PIN change only helps if the key would otherwise grant both permissions.
+    pub(crate) fn pin_change_blocks_path(&self) -> bool {
+        self.force_pin_change && self.permits_pin_tokens()
+    }
+
+    fn permits_pin_tokens(&self) -> bool {
         let o = self.options;
-        !self.force_pin_change
-            && o.pin_uv_auth_token == Some(true)
+        o.pin_uv_auth_token == Some(true)
             && o.client_pin == Some(true)
             && o.no_mc_ga_permissions_with_client_pin != Some(true)
     }
@@ -166,7 +168,7 @@ impl Info {
         if self.builtin_path_usable() {
             return Ok(Some(UvPath::BuiltIn));
         }
-        if self.force_pin_change {
+        if self.pin_change_blocks_path() {
             return Err(FidoError::PinChangeRequired);
         }
         let o = self.options;
@@ -198,7 +200,7 @@ impl Info {
             FidoUv::Pin => self.pin_path_usable(),
             FidoUv::BuiltIn => self.offers_uv_on(),
         };
-        if !usable && self.force_pin_change {
+        if !usable && self.pin_change_blocks_path() {
             return Err(FidoError::PinChangeRequired);
         }
         if !usable {
@@ -234,50 +236,6 @@ fn client_pin_request(subcommand: u64) -> Request {
     enc.int(PIN_KEY_PROTOCOL).uint(PROTOCOL_TWO);
     enc.int(PIN_KEY_SUBCOMMAND).uint(subcommand);
     Request::new(enc.finish())
-}
-
-fn texts<'a>(value: &Value<'a>, name: &'static str) -> Result<Vec<&'a str>, FidoError> {
-    ctap::array(value, name)?
-        .iter()
-        .map(|item| item.as_text().ok_or(FidoError::Malformed(name)))
-        .collect()
-}
-
-fn check_profile(map: Map<'_, '_>) -> Result<(), FidoError> {
-    if !texts(ctap::field(map, KEY_VERSIONS, "versions")?, "versions")?.contains(&VERSION_FIDO_2_1)
-    {
-        return Err(FidoError::NotFido21);
-    }
-    check_protocols(map)?;
-    check_extensions(map)
-}
-
-fn check_protocols(map: Map<'_, '_>) -> Result<(), FidoError> {
-    let Some(value) = map.int(KEY_PROTOCOLS) else {
-        return Err(FidoError::NoProtocolTwo);
-    };
-    let protocols = ctap::array(value, "pinUvAuthProtocols")?
-        .iter()
-        .map(|item| ctap::uint(item, "pinUvAuthProtocols"))
-        .collect::<Result<Vec<_>, _>>()?;
-    if !protocols.contains(&PROTOCOL_TWO) {
-        return Err(FidoError::NoProtocolTwo);
-    }
-    Ok(())
-}
-
-fn check_extensions(map: Map<'_, '_>) -> Result<(), FidoError> {
-    let listed = match map.int(KEY_EXTENSIONS) {
-        None => Vec::new(),
-        Some(value) => texts(value, "extensions")?,
-    };
-    if !listed.contains(&EXT_HMAC_SECRET) {
-        return Err(FidoError::NoHmacSecret);
-    }
-    if !listed.contains(&EXT_CRED_PROTECT) {
-        return Err(FidoError::NoCredProtect);
-    }
-    Ok(())
 }
 
 fn parse_options(map: Map<'_, '_>) -> Result<Options, FidoError> {

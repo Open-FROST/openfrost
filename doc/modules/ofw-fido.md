@@ -57,12 +57,14 @@ must report the chosen UV state.
 - `aaguid` must hold 16 bytes. Each option needs a text key, and each option that the crate reads
   must be a boolean. The parser skips any other option, whatever its value.
 
-The PIN path needs `pinUvAuthToken` and `clientPin` true. Either
-`noMcGaPermissionsWithClientPin` or `forcePINChange` true rules it out. The optional
-`forcePINChange` field must be boolean and defaults to false. When it is true, a PIN entry
-or a PIN token request returns `PinChangeRequired`. Enrollment uses built-in UV if available
-and otherwise returns the same error. A key that reports status `0x37` returns
-`Status::PinPolicyViolation`.
+The PIN path needs `pinUvAuthToken` and `clientPin` true and
+`noMcGaPermissionsWithClientPin` absent or false. If any of these checks fails, a PIN
+entry or PIN token request returns `NoUvPath`. The usual enrollment rules still apply.
+
+The optional `forcePINChange` field must be boolean and defaults to false. When a PIN
+change is the only obstacle to the PIN path, a PIN entry or PIN token request returns
+`PinChangeRequired`. Enrollment uses built-in UV if available and otherwise returns
+the same error. Status `0x37` maps to `Status::PinPolicyViolation`.
 
 The built-in path needs `pinUvAuthToken` and `uv` true. The request limit is `maxMsgSize` or
 1,024 bytes when the key gives none. Every request counts its command byte toward that limit.

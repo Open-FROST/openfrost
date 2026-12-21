@@ -74,3 +74,41 @@ fn names_the_pin_policy_status() {
         Err(FidoError::Status(Status::PinPolicyViolation))
     );
 }
+
+#[test]
+fn independent_pin_restrictions_take_precedence_over_a_pin_change() {
+    for spec in [
+        needs_change().option("noMcGaPermissionsWithClientPin", Some(true)),
+        needs_change().option("pinUvAuthToken", None),
+        needs_change().option("clientPin", Some(false)),
+    ] {
+        let info = parse(&spec).unwrap();
+        assert!(info.force_pin_change());
+        for uv in [FidoUv::Pin, FidoUv::BuiltIn] {
+            assert_eq!(info.check_entry(&entry(uv), RP), Err(FidoError::NoUvPath));
+        }
+        let mut run = Run::new(spec);
+        let exchange = run.exchange(&info).unwrap();
+        let pin = FidoPin::from_bytes(PIN).unwrap();
+        let error = exchange
+            .pin_token_request(&pin, Permission::GetAssertion, RP, &mut run.rng)
+            .unwrap_err();
+        assert_eq!(error, FidoError::NoUvPath);
+    }
+}
+
+#[test]
+fn independent_pin_restrictions_preserve_the_creation_policy() {
+    let spec = needs_change().option("noMcGaPermissionsWithClientPin", Some(true));
+    assert_eq!(parse(&spec).unwrap().creation_path(), Ok(None));
+    let required = spec.option("makeCredUvNotRqd", None);
+    assert_eq!(
+        parse(&required).unwrap().creation_path(),
+        Err(FidoError::CannotEnroll)
+    );
+    let bio = required.option("uv", Some(true));
+    assert_eq!(
+        parse(&bio).unwrap().creation_path(),
+        Ok(Some(UvPath::BuiltIn))
+    );
+}
