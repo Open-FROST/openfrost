@@ -245,8 +245,10 @@ impl Widget for TextField {
 
     fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
         let composing = self.has_preedit();
+        let before = self.edit_epoch;
         let handled = self.handle_event(cx, ev);
-        if self.end_composition(composing) {
+        // The form can replace an error with a longer privacy hint before paint.
+        if self.end_composition(composing) || (self.invalid && self.edit_epoch != before) {
             cx.request_layout(self);
         }
         handled
