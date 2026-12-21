@@ -56,6 +56,29 @@ pub enum MenuEntry {
         /// This text gives the submenu title.
         title: String,
         /// This specification describes the nested entries.
-        spec: MenuSpec,
+        spec: SubmenuSpec,
     },
+}
+
+/// A `SubmenuSpec` pairs a nested menu with the stable identity of its opener.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SubmenuSpec {
+    /// Sibling openers must have distinct IDs across the lifetime of the menu.
+    pub id: u32,
+    /// This specification holds the entries of the submenu.
+    pub menu: MenuSpec,
+}
+
+impl std::ops::Deref for SubmenuSpec {
+    type Target = MenuSpec;
+    fn deref(&self) -> &MenuSpec {
+        &self.menu
+    }
+}
+
+impl MenuSpec {
+    /// Give each submenu a persistent ID from the caller. Keep the ID across edits and reorders.
+    pub fn with_submenu_id(self, id: u32) -> SubmenuSpec {
+        SubmenuSpec { id, menu: self }
+    }
 }

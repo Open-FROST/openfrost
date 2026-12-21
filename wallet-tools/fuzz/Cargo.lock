@@ -479,6 +479,7 @@ dependencies = [
  "ofw-nostr",
  "ofw-qr",
  "ofw-secret",
+ "ofw-serial",
  "ofw-storage",
  "ofw-wallet",
  "ofw-ws",
@@ -554,6 +555,13 @@ name = "ofw-secret"
 version = "0.1.0"
 dependencies = [
  "ofw-os",
+]
+
+[[package]]
+name = "ofw-serial"
+version = "0.1.0"
+dependencies = [
+ "libc",
 ]
 
 [[package]]

@@ -15,6 +15,7 @@ use crate::widget::LayoutCx;
 const PANEL_PAD_Y: f32 = 4.0;
 const MIN_PANEL_W: f32 = 168.0;
 const MAX_PANEL_W: f32 = 340.0;
+const MAX_DIALOG_PANEL_HEIGHT: f32 = 480.0;
 const SEP_H: f32 = 9.0;
 
 #[derive(Clone, Debug, Default)]
@@ -72,7 +73,13 @@ impl Menu {
         max: Size,
     ) -> (PanelLayout, f32) {
         let (pw, content_h) = self.measure_panel(cx, spec, max);
-        let ph = content_h.min(max.h);
+        // A tall sheet can place a short popup far below the panel height limit.
+        let limit = if cx.is_dialog_content() && self.modal_popup.get() {
+            max.h.min(MAX_DIALOG_PANEL_HEIGHT)
+        } else {
+            max.h
+        };
+        let ph = content_h.min(limit);
         let (x, y) = self.panel_origin(depth, pw, ph, max);
         let rect = Rect::new(x, y, pw, ph);
         let scroll_y = self.resolve_panel_scroll(depth, spec, ph, content_h);

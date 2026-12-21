@@ -1,9 +1,10 @@
 //! This module paints focus marks, check marks, sort arrows and aligned text for [`super::Table`].
 
-use ofw_font::{ellipsize, layout_line};
+use ofw_font::layout_line;
 
 use super::Align;
 use crate::access::SortDirection;
+use crate::fonts::ellipsize;
 use crate::geometry::{Point, Rect};
 use crate::render::PaintCx;
 use crate::theme::{FocusRingStyle, TextStyle, FOCUS_RING_WIDTH, FOCUS_SEPARATION_WIDTH};

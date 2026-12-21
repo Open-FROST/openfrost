@@ -98,6 +98,70 @@ pair repeats.
 `FactorOutput`. Working memory lives in `GuardedBlocks`, which allocates `params.block_count()`
 blocks once and zeroizes every block on drop.
 
+## Desktop keychain (`keychain/`)
+
+A native keychain factor has kind `0x06`, a fresh 32-byte public salt and zero parameter bytes.
+Its output is the 32-byte secret itself. The slot combines it with the other factor outputs in
+canonical order. For example, the password output precedes the keychain secret even if the
+caller supplied the factors in the other order. A slot can hold one keychain factor. Phone
+keyrings reject this kind, and phone enrollment refuses it before any draw or platform call.
+
+- **Names.** Call `keychain_names(store, slot, salt)`. Its `account()` returns
+  `ks.<store>.<slot>.<salt8>`. Its `application_tag()` returns
+  `org.openfrost.wallet.ks.<store>.<slot>.<salt8>`. Each id uses all 16 bytes. The suffix uses
+  the first eight salt bytes. All three fields use lowercase hex. These fixed inputs give an
+  85-byte account and a 106-byte tag. The adapter looks up each item by name.
+- **Enrollment.** `enroll_keychain` returns the public `FactorEntry` and a separate
+  `ofw_secret::Secret`. It draws the salt and secret from the caller's fallible `Entropy`.
+  A draw error wipes any partial secret. An all-zero draw also fails with `EntropyError` to
+  catch a generator that reported success without writing anything.
+- **Slot changes.** Use `NewFactor::Keychain` with `Store::create`, `add` or `replace`.
+  Supply `DesktopKeystore(&mut adapter)` in `Env::keystore`. The first pass derives the slot
+  seed and passes the names, entry and a borrowed secret to `Keychain::deposit` once. The
+  adapter must insert a new item and leave existing items intact on a collision. A failed
+  deposit must leave no new item. The crate drops the secret immediately after the call.
+  Before committing, enrollment opens the parsed candidate using a fresh `Keychain::read`.
+  A failed read or wrap aborts enrollment. Only a successful deposit qualifies for guarded
+  rollback. If staging unwinds, the crate locks the interrupted session before guarded rollback.
+  A returned rollback error ends recovery. If rollback itself panics, the crate checks ownership again.
+  If that check passes, the crate makes one more attempt to delete a pending native item and verify its absence.
+  It never repeats file or alias cleanup. A failed or panicking retry leaves recovery to the adapter.
+  The crate resumes the original panic even if dropping a secondary panic payload also panics.
+  It drops that destructor's panic payload under a separate guard. If this second destructor
+  also panics, recovery leaves its payload undropped to end a potentially endless chain.
+  The crate disables rollback before rename. Only a failed rename with an unchanged keyring on read-back permits rollback again.
+- **Unlock.** The crate lends the adapter a fresh 32-byte `Secret` buffer. The adapter checks
+  the binary length before allocating or copying. It fills the buffer only for an exact match.
+  It returns the actual length or an error. The crate checks the length before passing the
+  buffer to `derive_keychain_output`, which consumes it without copying its bytes. A missing
+  adapter gives `OpenError::FactorKey(KeyError::Unavailable)`. A missing item gives
+  `KeyError::NotFound` and a wrong length gives `KeyError::InvalidSecretLength`, both inside
+  `OpenError::FactorKey`. A wrong 32-byte secret gives `OpenError::WrapFailed`. The wrap tag
+  checks all factors together. There is no check value for an individual factor.
+- **Removal and replacement.** The change takes the exact item name from the old authenticated
+  slot. A missing adapter stops the change before staging with
+  `NotCommitted(Keystore(Unavailable))`, even if a password slot authorized it. After commit
+  and state adoption, step 7 deletes that one item and calls `Keychain::contains` to check
+  that it is gone. Every copy that used the same item loses that unlock.
+- **Recovery.** Copies of a store share the service. An item absent from this copy may belong
+  to another copy or an enrollment in progress. Open, add and a standalone re-key never
+  sweep native accounts. A failed rollback that cannot confirm deletion returns
+  `ChangeError::KeychainRollback` with the public store id, slot id, salt and cleanup error.
+  The cause records the staging or write failure. At the final creation floor check,
+  `FloorExists` distinguishes an existing record from `FloorUnreadable`, which keeps the
+  original floor error.
+  A guard refusal or uncertain commit after deposit returns `ChangeError::KeychainPending`
+  with the new item's identity and a `KeychainPendingCause`. Its `Damaged` and `Cleanup`
+  cases instead name the old item when adoption failed or step 7 could not verify retirement.
+  Both errors expose the account and tag through `ChangeError::keychain_names()`.
+  Resolve the commit and check ownership across copies before deleting any item.
+  For crashes or panics, the adapter needs its own record. Reopening cannot recover names
+  from a keyring that omits the slot.
+- **Platform boundary.** The caller implements `Keychain` for the unlock service
+  `org.openfrost.wallet.unlock`. Only the new factor secret may cross outward at deposit.
+  The adapter releases any platform buffers promptly. The crate makes no OS keychain calls.
+  The desktop wallet still stores its keychain secret as a password slot's password.
+
 ## Changes (`store.rs`, `start.rs`, `open/`, `change/`, `commit.rs`)
 
 - **Start.** Design 21's erase record and erase state machine will run before `start`, outside this
@@ -114,10 +178,10 @@ blocks once and zeroizes every block on drop.
   generations with `OpenError::BelowFloor` and missing floors with `OpenError::FloorMissing` unless
   the caller passes `MissingFloor::Accept`. Callers must pass `MissingFloor::Accept` only after the
   user confirms opening with no floor. When `env.floor` is `None`, or on the phone, no floor check
-  runs. `Store::open` locates the requested slot, refuses kinds `0x04` to `0x06` with
+  runs. `Store::open` locates the requested slot, refuses kinds `0x04` and `0x05` with
   `OpenError::UnsupportedFactor`, checks that a slot with a password factor has `Inputs::password`
   and runs `Password::validate` before any keystore call (returning `OpenError::MissingPassword` or
-  `OpenError::Password` with zero platform calls). Before prompting any factor or querying the
+  `OpenError::Password` before querying a factor). Before prompting any factor or querying the
   binding key, `Store::open` reads `<root>/keyring` and compares the bytes against `keyring`,
   refusing mismatches with `OpenError::KeyringChanged` and read errors with `OpenError::Io`. It then
   collects factor outputs in canonical order and drops those outputs right after it derives
@@ -161,9 +225,9 @@ blocks once and zeroizes every block on drop.
   the user, and `validate_new_slot` validates both `typed` and `retyped` before creating any key or
   state directory. The change creates new hardware keys, collects first outputs, builds the
   candidate keyring and parses those bytes back. It then collects fresh second outputs through a
-  second keystore call or `retyped`, opens the new slot from the parsed bytes and compares the
-  recovered master key in constant time.
-- **Keystore answers.** Every factor and binding answer goes through `answer_checked`
+  second phone keystore call, a keychain read or `retyped`. It opens the new slot from the
+  parsed bytes and compares the recovered master key in constant time.
+- **Phone keystore answers.** Every phone hardware answer goes through `answer_checked`
   (`keystore_calls.rs`), which fills the buffer before the call and refuses an all-zero answer with
   `KeyError::BlankAnswer`, because HMAC-SHA256 gives one with probability 2^-256. Enrollment's first
   pass and the first binding query fill with `0x00`. The second binding query and every unlock,
@@ -200,18 +264,23 @@ blocks once and zeroizes every block on drop.
   `replace_keyring` and `sync_root`. `Store::create` records a new session right after step 5
   commits. Step 6 calls `States::adopt` for `create` and re-keys, drops `state_key` right after
   `adopt` returns and switches `Store` in memory. Step 7 of a re-key (`remove`, `replace`, `rekey`)
-  computes `CleanupPlan::from_listings` over fresh listings against the newly committed keyring. It
+  builds a `CleanupPlan` from fresh listings against the newly committed keyring. It
   re-reads the desktop floor and `<root>/keyring` before the first deletion. On a mismatch, floor
   refusal or read error, it deletes nothing, locks the session, skips the floor raise and returns
   `CleanupIssue::KeyringChanged`, `CleanupIssue::BelowFloor`, `CleanupIssue::Floor` or
   `CleanupIssue::Io`. Otherwise it deletes the plan's obsolete state directories, syncs the root and
   deletes obsolete binding and factor keys, and it treats `KeyError::NotFound` as already deleted.
-  It then re-lists to verify every deletion. Unless the re-read stopped it, step 7 then tries the
+  It verifies the plan by listing again. A removal or replacement then retires the exact native
+  item as described above. A failed state listing still permits this retirement after the
+  floor and keyring checks, since the old slot identifies the item. Step 7 keeps the listing
+  error. Unless the re-read stopped it, step 7 then tries the
   desktop floor raise, even when a listing, erase or key deletion failed, and a floor error takes
   precedence. `create` and `add` delete nothing in step 7 and only raise the desktop floor.
   Following design 21's rule that a failure after the rename locks the signer, every step-7 failure
-  locks the store session before returning `ChangeError::Cleanup`, and the next unlock's cleanup
-  tries again.
+  locks the store session before returning `ChangeError::Cleanup`. If an adapter panics during
+  state adoption or step 7, the crate locks the active session before resuming the panic.
+  Rollback stays disabled after commit. The next unlock retries
+  state, phone key and floor cleanup. Native recovery stays with the caller.
 - **Session and disk.** Only the newest session on a root stays live. Public `Store::open` (after
   the slot opens and before cleanup) and `Store::create` (after the commit) draw a session number
   from one counter for the whole process, record it with `Root::set_session`, and keep it in
@@ -245,31 +314,36 @@ blocks once and zeroizes every block on drop.
   same re-checks and deletes nothing if a keyring appeared (`ChangeError::StoreExists`) or can't be
   read. A `create` that fails with `ChangeError::Damaged` or `ChangeError::Cleanup` committed the
   new store although it returns no handle, so the caller opens the store instead of creating again.
-- **Errors and locking.** The crate deletes a state directory or hardware key by name only when the
+- **Errors and locking.** The errors below describe the underlying failures. When a native
+  item needs recovery, `KeychainPending` carries the same cause and locking rules.
+  The crate deletes state or a platform key by name only when the
   authenticated keyring this session holds still matches `<root>/keyring` byte for byte (still
   absent for `create`) and, for an open desktop store, the floor is readable and not above its
   generation. One guard, `verify_owner` (`commit.rs`), checks both before the leftover erase in
   `write_rekey_state`, before every `Created::rollback` and before the failed-rename rollback.
   `Created::rollback` runs the guard even when the change made nothing yet, so a keyring swap or a
   floor rise before a failed first draw still locks the session. When the guard passes, rollback
-  removes created hardware keys, `keyring.tmp` and the staged state directory (syncing the root best
-  effort after root erasures), returns `ChangeError::NotCommitted` and leaves any remaining
-  leftovers for the next unlock's cleanup. When the keyring on disk changed or the floor refuses,
-  the change deletes nothing, locks the session and returns `ChangeError::StaleStore` (`StoreExists`
-  for `create`), `ChangeError::BelowFloor` or `ChangeError::FloorUnreadable`. A floor above `g`
+  tries to remove newly created keys, the new keychain item, `keyring.tmp` and the staged state
+  directory. It tries to sync the root after erasures. A staging or write failure normally
+  returns `ChangeError::NotCommitted`. Failure to confirm native deletion takes precedence
+  and gives `ChangeError::KeychainRollback`. If the disk keyring changed or the
+  floor refuses, the change deletes nothing, locks the session and returns
+  `ChangeError::StaleStore` (`StoreExists` for `create`), `ChangeError::BelowFloor` or
+  `ChangeError::FloorUnreadable`. A floor above `g`
   means a newer keyring of this store exists and may own `state-<g+1>`. Every read of `keyring`
   before the commit (at a change's entry, in the guard and in `commit_bytes` before `write_temp`)
   maps a read error to `ChangeError::KeyringUnreadable`. The change then deletes nothing, leaves
-  what it made for the next unlock's cleanup and locks the session, because it can't tell whether
+  what it made in place and locks the session, because it can't tell whether
   the session still owns the store. The change didn't replace `keyring`, so the old keyring still
   counts, and `Uncertain` would misreport the commit state. When `replace_keyring` returns an error,
   the crate reads `keyring` back. If the disk bytes still equal this session's old keyring (or no
   keyring exists during `create`), the change rolls back under the same guard and returns
-  `ChangeError::NotCommitted(ChangeCause::Io(..))`. Otherwise, a failed read-back included,
-  `replace_keyring` or `sync_root` returns `ChangeError::Uncertain` and deletes nothing. Failures in
+  `ChangeError::NotCommitted(ChangeCause::Io(..))` if native rollback succeeds. If the read-back
+  fails or shows different bytes, the change returns `ChangeError::Uncertain` and deletes nothing.
+  The same rule applies if `sync_root` fails after a successful rename. Failures in
   step 6 return `ChangeError::Damaged` and skip step 7. Every failure in step 7 locks the store
-  session after switching `Store` to the new generation, returns `ChangeError::Cleanup` and leaves
-  pending deletions or floor raises for the next unlock's cleanup. `Store` locks itself immediately
+  session after switching `Store` to the new generation and returns `ChangeError::Cleanup`.
+  `Store` locks itself immediately
   on a superseded root session, `ChangeError::StaleStore`, `ChangeError::BelowFloor`,
   `ChangeError::FloorUnreadable`, `ChangeError::KeyringUnreadable`, `ChangeError::Uncertain`,
   `ChangeError::Damaged`, every step-7 `ChangeError::Cleanup`, `CleanupError::KeyringChanged`,
@@ -303,7 +377,8 @@ step 7).
    that state directory and binding key.
 4. Call `Root::sync_keyring` and `Root::sync_root`. Stop with `CleanupError::Sync` and delete
    nothing if either sync fails.
-5. List `state-*` directories and, on the phone, `openfrost.` keystore aliases.
+5. List `state-*` directories and, on the phone, `openfrost.` keystore aliases. Desktop
+   cleanup in this crate never lists keychain accounts. The wallet handles `pwslot` items.
 6. Build a pure `CleanupPlan` that erases only state directory names made of `state-` and exactly
    16 hex digits of either case whose value differs from `state_gen`. The plan compares values,
    never names, so every spelling of the live directory stays, while a re-cased old directory goes
@@ -318,7 +393,7 @@ step 7).
    `CleanupError::Io` (surfaced as `OpenError::Io` from `Store::open`), delete nothing and skip
    raising the floor.
 8. Erase the plan's obsolete `state-*` directories and sync the root, so a power loss can't bring
-   them back. Then delete obsolete binding aliases, and after them obsolete factor aliases, treating
+   them back. Then delete obsolete binding keys followed by obsolete factor items, treating
    `KeyError::NotFound` as already deleted. Re-list to confirm every deletion.
 9. On the desktop with a floor backend, always try raising the version floor even when a listing,
    erase or key deletion failed. A floor error takes precedence, locks the store and makes
@@ -349,7 +424,8 @@ Callers supply four traits bundled in `Env` plus an `Entropy` source.
   security level, algorithm, purpose and per-use authentication policy, replace any existing key
   when `create` receives an alias that already exists, copy each 32-byte answer directly into
   `out`, zero temporary platform arrays and return `Ok(())` when `delete` receives an absent alias.
-  This crate never creates an alias that a live keyring names. Desktop callers pass `NoKeystore`.
+  This crate never creates an alias that a live keyring names. Desktop callers pass
+  `DesktopKeystore` for native keychain items or `NoKeystore` when they need no adapter.
 - **`Root` and `DirRoot`.** `Root` manages `keyring`, `keyring.tmp`, `state-*` entries and the
   newest session number in memory (`set_session` and `session`). Every `Root` implementation holds
   the store root's exclusive lock for its whole life, and callers keep one `Root` for the whole
@@ -383,8 +459,8 @@ Callers supply four traits bundled in `Env` plus an `Entropy` source.
 
 Every random byte comes from the caller's fallible `Entropy::fill(draw, out)` method. The crate
 uses no OS RNG, no thread RNG and no `HashMap` or `HashSet`. An `EntropyError` stops the change
-before commit and rolls back every hardware key and state directory created so far, which isn't
-the same as writing nothing to storage or the keystore.
+before commit and triggers guarded rollback of new platform keys, keychain items and state.
+Earlier steps may already have written to the platform or disk.
 
 | Draw | Label | Bytes | Destination | Changes |
 | --- | --- | --- | --- | --- |
@@ -394,6 +470,7 @@ the same as writing nothing to storage or the keystore.
 | `BindingId` | `openfrost/keyslot/v1/draw/binding-id` | 16 | plain array | phone `create`, `remove`, `replace`, `rekey` (1) |
 | `SlotId` | `openfrost/keyslot/v1/draw/slot-id` | 16 | plain array | `create`, `add`, `replace` (1) |
 | `FactorSalt` | `openfrost/keyslot/v1/draw/factor-salt` | 32 | plain array | `create`, `add`, `replace` (1 per new factor) |
+| `KeychainSecret` | `openfrost/keyslot/v1/draw/keychain-secret` | 32 | `Secret` | desktop `create`, `add`, `replace` (1 per new keychain factor) |
 | `SlotSetR` | `openfrost/keyslot/v1/draw/slot-set-r` | 32 | plain array | every change (1) |
 | `WrapEphemeral` | `openfrost/keyslot/v1/draw/wrap-ephemeral` | 32 | `Secret` | every change (1 per slot in new keyring) |
 
@@ -434,6 +511,7 @@ This allocation audit covers `ofw-keyslot` and the exact dependency versions pin
 | `MasterKey`, `StateKey`, `FactorOutput`, `BindingAnswer` | 32-byte `ofw_secret::Secret` | `Drop` | `keys::tests` via `drop-hook` |
 | `SlotSeed`, `SlotSetKey`, `SenderSk`, `RecipientPk` | 32-byte or 65-byte `Secret` | `Drop` | `keys::tests` via `drop-hook` |
 | `Password` | fixed 64-byte `Secret` | `clear` and `Drop` | `password::tests` via `drop-hook` |
+| Native keychain secret | `Secret` moved into `FactorOutput` | `Drop` after deposit, derivation or error | `keychain::tests`, `keychain::round_trip` |
 | `EphemeralRng` | 32-byte `Secret` | `fill_bytes` and `Drop` | `entropy::tests` via `drop-hook` |
 | `SlotKeyPair.sk` | `p256::SecretKey` inside `hpke`'s `PrivateKey` | `Drop` via `zeroize` | upstream `ZeroizeOnDrop`, implements `Clone` upstream and is never cloned here |
 | `Wiped<Hkdf<Sha256>>` | `MaybeUninit<Hkdf<Sha256>>` | `Drop` via `zeroize` | `wipe::tests` and `derive::tests` |
@@ -556,10 +634,10 @@ Later phases extend this foundation without changing format 1.
   salt derivation (`L_fido`) and enable enrolling and opening kind `0x04` entries.
 - **Touch ID (`0x05`).** Derive the RFC 9380 peer point (`L_peer`) in Rust, perform Secure Enclave
   ECDH on macOS and enable kind `0x05` entries.
-- **Keychain (`0x06`).** Add macOS data-protection keychain and Linux Secret Service adapters for
-  factor secrets and the desktop version floor. Desktop factor-item cleanup (deleting removed
-  `ks.<store_id>.` keychain items and Secure Enclave keys during cleanup and step 7) lands with
-  these keychain and Enclave factors.
+- **Desktop adapters.** Connect native `0x06` to macOS data-protection keychain and Linux
+  Secret Service. Add wallet recovery and erase for native items before switching the wallet
+  from password slots. Add Secure Enclave cleanup
+  when Touch ID lands.
 - **Pre-unlock entropy.** Connect the phone's `Entropy` adapter to design 21's pre-unlock entropy
   session once `signer-mobile` wires Android Keystore and NFC.
 - **Upstream `hpke`.** Propose to rust-hpke that its manifest turn off the default features of
@@ -593,18 +671,31 @@ Later phases extend this foundation without changing format 1.
   buffer. They cover the queries for the remaining slots of a re-key, which come before
   `States::write`. They also cover missing and invalid password refusal before any keystore call,
   early `retyped` validation and enrollment mismatches.
+- Native keychain tests cover exact names, partial draws, buffer wipes, failed deposits and
+  rereads, combined password slots, add, replace and remove. They check that an uncertain
+  rename preserves the item. Two roots share an adapter and floor in the pending enrollment
+  test. Other tests check deletion by exact name, refusal without an adapter, failed rollback,
+  recovery names for both new and retired items, and guarded rollback during unwinding.
+  Tests interrupt rollback during root sync and native deletion. They check the new guard and preservation of the first panic.
+  A panic during rename or post-rename sync leaves both items intact.
 - Platform tests cover root syncs after `start` and rollback, failed renames and absent-alias
   deletion. They also cover `DirRoot` exclusive locking and non-file `keyring.tmp` removal
   (directories with files and Unix sockets).
 - Other tests cover single-bit flips across all 8 bits of every byte, using each mutated keyring's
-  slot identifier. They cover cross-add wrap replay. Baseline-driven tests cover entropy failures at
-  every draw site of every change on the phone and on the desktop. They run with and without a floor
-  backend. Other tests cover `Debug` redaction of secrets, `Inputs`, `NewFactor::Password`,
+  slot identifier. They cover cross-add wrap replay.
+- Entropy tests fail each draw of each change on phone stores and desktop password stores.
+  `src/keychain/round_trip/entropy.rs` also fails every draw of native keychain-only create,
+  add and replace. The desktop entropy tests run with and without a floor backend.
+- Other tests cover `Debug` redaction of secrets, `Inputs`, `NewFactor::Password`,
   `NewSlot` and errors. They also cover error-path refusals and timer boundary extremes.
 - The boundary canary tests in `src/change/tests_canary.rs` run on both phone and desktop (with a
-  version floor) and check that no secret, its SHA-256, or lowercase or uppercase hex of those
-  bytes reaches `Root`, `Keystore` or `VersionFloor`. Secrets checked include passwords, master
-  keys, state keys, sender keys and IKM, slot-set keys, recipient keys, factor outputs, binding
+  version floor). They check for secrets, their SHA-256 and the uppercase and lowercase hex of
+  both at `Root`, `Keystore`, `Keychain` and `VersionFloor`. The mixed desktop test checks one
+  deposit per enrollment across create and replace, then reopens the new slot. It scans the
+  serialized entries and all names passed to deposit, read, delete and the presence check.
+  SHA-256 and HMAC state stay in wiping guards and finalize directly into `Secret` buffers.
+  Secrets checked include passwords, master keys, state keys, sender keys and IKM, slot-set
+  keys, recipient keys, factor outputs, binding
   answers, slot seeds, slot private keys, wrap ephemeral IKM and derived HPKE ephemeral private
   keys. The state key crosses the `States` trait by design so the state sealer can read and write
   sealed state, so the canary leaves `States` arguments out while still checking that the state key
@@ -612,19 +703,23 @@ Later phases extend this foundation without changing format 1.
   `hpke`. The canary doesn't recompute them, so those intermediates lie outside its checks.
 - Crash sweeps in `src/cleanup/tests_crash.rs`, `src/cleanup/tests_desktop_crash.rs` and
   `src/cleanup/tests_open_crash.rs` crash `create`, `add`, `remove`, `replace`, `rekey` and
-  `Store::open`'s built-in cleanup at every numbered platform call on both phone and desktop under
-  both power loss and restart. Every sweep checks all recovery, cleanup, removed-slot
-  (`SlotNotFound` on the current keyring) and desktop floor invariants.
+  `Store::open`'s built-in cleanup at each numbered platform call on phone stores and desktop
+  password stores. They exercise power loss and restart. They check recovery, cleanup,
+  removed-slot refusal and the desktop floor where applicable.
 - Single-call fault sweeps in `src/cleanup/tests_faults.rs` and
-  `src/cleanup/tests_desktop_faults.rs` verify the `NotCommitted`, `KeyringUnreadable`,
+  `src/cleanup/tests_desktop_faults.rs` use phone stores and desktop password stores too.
+  The numbered crash and fault sweeps exclude native `Keychain` calls. The fault tests
+  verify the `NotCommitted`, `KeyringUnreadable`,
   `Uncertain`, `Damaged` and `Cleanup` error classes, floor raising and session locking, and check
   that no error or secret leaks canary bytes. `src/change/tests_unreadable.rs` fails the keyring
   read at a change's entry and at the rollback guard of an `add`, a re-key and a `create`.
 - External vectors in `tests/vectors/` (`messages.txt`, `argon2id.txt`, `derive_keypair.txt`,
   `derive.txt`, `hpke.txt`, `wrap.txt`, `slot_set.txt`, `keyrings.txt`, `rekey.txt`,
   `negative.txt`) verify exact byte-for-byte agreement and negative error rejections against an
-  independent Python generator.
+  independent Python generator. The mixed desktop case in `derive.txt` and `keyrings.txt`
+  checks both names, the complete serialized enrollment, and the master and recipient keys
+  after reopening with the password and keychain item.
 - For this crate the fuzz workspace defines only `keyring_parse`. The slot-set plaintext parser
   runs only after ChaCha20-Poly1305 authenticates the plaintext under the master key, and every
-  params parser runs inside `keyring_parse`. The exhaustive crash sweeps cover every call of every
-  change on both platforms in place of a change-sequence fuzzer.
+  params parser runs inside `keyring_parse`. The crash sweeps above exercise changes in place
+  of a change-sequence fuzzer.

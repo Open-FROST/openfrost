@@ -2,12 +2,12 @@
 
 use std::sync::OnceLock;
 
-use super::paint::measure_cells;
 use super::{TextField, PAD_X};
 use crate::access::{
     A11yAction, A11yBuilder, A11yNode, A11yResult, A11yValue, NodeId, Role, States,
     TextAttributeRun, TextInfo,
 };
+use crate::fonts::measure_cells;
 use crate::geometry::Rect;
 use crate::render::Fonts;
 use crate::theme::TextStyle;
@@ -20,8 +20,8 @@ impl TextField {
         let bounds = builder.bounds(self.size);
         let safe = self.buf.safe_display();
         let mut node = A11yNode::new(self.id, Role::TextField, &self.name, bounds);
-        if !self.placeholder.is_empty() {
-            node.description = Some(self.placeholder.clone());
+        if !self.hint.is_empty() {
+            node.description = Some(self.hint.clone());
         }
         node.value = Some(A11yValue::Text(safe.clone()));
         if let Some(desc_id) = self.described_by {
@@ -61,10 +61,14 @@ impl TextField {
         let text_y = bounds.y + (bounds.h - line_h).max(0.0) * HALF;
         let text_x = bounds.x + PAD_X - self.scroll_x;
         let (cells, _) = measure_cells(font, &safe, self.last_font_pt);
-        let char_bounds = cells
-            .into_iter()
-            .map(|(x, w)| Rect::new(text_x + x, text_y, w, line_h))
-            .collect();
+        let mut char_bounds = Vec::with_capacity(cells.len());
+        let mut base = Rect::ZERO;
+        for (x, w) in cells {
+            if w > 0.0 {
+                base = Rect::new(text_x + x, text_y, w, line_h);
+            }
+            char_bounds.push(base);
+        }
         let marked_range = self.buf.marked_range();
         let attributes = preedit_attributes(marked_range, self.invalid);
         TextInfo {

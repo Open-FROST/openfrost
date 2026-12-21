@@ -1,10 +1,10 @@
 //! This module paints transport icons, state shapes, checkboxes and clipped text lines for
 //! [`super::SignerTile`].
 
-use ofw_font::ellipsize;
 use ofw_raster::Color;
 
 use super::info::{SignerTileState, SignerTransport};
+use crate::fonts::ellipsize;
 use crate::geometry::{Point, Rect, Size};
 use crate::render::PaintCx;
 use crate::theme::{TextStyle, CORNER_RADIUS};

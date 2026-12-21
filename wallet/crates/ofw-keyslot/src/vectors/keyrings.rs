@@ -72,7 +72,10 @@ fn assert_unsupported_slot_refused(kr: &Keyring, slot_id: SlotId) {
     let Some(unsupported) = slot.entries.iter().find(|e| {
         !matches!(
             e.kind,
-            FactorKind::PhonePin | FactorKind::Fingerprint | FactorKind::Password
+            FactorKind::PhonePin
+                | FactorKind::Fingerprint
+                | FactorKind::Password
+                | FactorKind::Keychain
         )
     }) else {
         return;

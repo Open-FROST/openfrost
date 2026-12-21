@@ -105,3 +105,22 @@ def rekeyed(store, binding_name):
     return after
 
 
+def native_store():
+    """Keep the mixed case's consecutive bytes and the final zero in the keychain secret."""
+    store = make_store("desktop-password-keychain", DESKTOP, 1, 1)
+    store["store_id"] = bytes(range(16))
+    store["sender_ikm"] = bytes(range(32, 64))
+    store["sender_sk"], store["sender_pk"] = derive_key_pair(store["sender_ikm"])
+    password = b"desktop factor example"
+    salt = bytes(range(64, 96))
+    factors = [
+        {"kind": PASSWORD, "salt": salt, "password": password,
+         "output": argon2id(password, salt, *ARGON2_SET)},
+        {"kind": KEYCHAIN, "salt": bytes(range(160, 192)),
+         "output": bytes(range(255, 224, -1)) + b"\0"},
+    ]
+    store["slots"].append({
+        "id": bytes(range(16, 32)), "factors": factors,
+        "ikm_e": fixed(store["name"] + "/eph/1", 32),
+    })
+    return store

@@ -34,6 +34,7 @@ ofw-keyslot = { path = "../../wallet/crates/ofw-keyslot" }
 ofw-nostr = { path = "../../wallet/crates/ofw-nostr" }
 ofw-qr = { path = "../../wallet/crates/ofw-qr" }
 ofw-secret = { path = "../../wallet/crates/ofw-secret" }
+ofw-serial = { path = "../../wallet/crates/ofw-serial", features = ["fuzzing"] }
 ofw-storage = { path = "../../wallet/crates/ofw-storage", features = ["fuzzing"] }
 ofw-wallet = { path = "../../wallet/crates/ofw-wallet" }
 ofw-ws = { path = "../../wallet/crates/ofw-ws" }
@@ -202,6 +203,13 @@ bench = false
 [[bin]]
 name = "nostr_message"
 path = "fuzz_targets/nostr_message.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "serial_discovery"
+path = "fuzz_targets/serial_discovery.rs"
 test = false
 doc = false
 bench = false

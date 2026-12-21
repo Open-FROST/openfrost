@@ -1,12 +1,14 @@
 //! This module paints the sticky header row, sort indicator and virtualized body rows of [`Table`].
 
-use ofw_font::{display_safe, ellipsize, layout_line};
+use crate::access_escape::paint_label;
+use ofw_font::layout_line;
 
 use super::paint_marks::{
     draw_aligned_text, paint_check_mark, paint_focus_mark, paint_sort_arrow, CELL_PAD_X, HALF,
 };
 use super::{Align, Column, Table};
 use crate::access::SortDirection;
+use crate::fonts::ellipsize;
 use crate::geometry::{Point, Rect};
 use crate::render::PaintCx;
 use crate::theme::{FocusRingStyle, TextStyle};
@@ -192,7 +194,7 @@ fn paint_header_cell(cx: &mut PaintCx, rect: Rect, col: &Column, sort: Option<So
     let reserve = if sort.is_some() { ARROW_RESERVE } else { 0.0 };
     let text_w = (rect.w - CELL_PAD_X * 2.0 - reserve).max(0.0);
     let inner = Rect::new(rect.x + CELL_PAD_X, rect.y, text_w, rect.h);
-    let safe = display_safe(&col.title, MAX_CELL_CHARS);
+    let safe = paint_label(&col.title, MAX_CELL_CHARS);
     draw_aligned_text(cx, inner, col.align, TextStyle::Strong, &safe);
     if let Some(dir) = sort {
         paint_sort_arrow(cx, rect, dir);
@@ -209,7 +211,7 @@ fn paint_body_cell(cx: &mut PaintCx, rect: Rect, align: Align, extra_left: f32, 
     }
     // Every cell clips to its own device rectangle so hostile text never touches a neighbour.
     cx.push_clip(rect);
-    let safe = display_safe(raw, MAX_CELL_CHARS);
+    let safe = paint_label(raw, MAX_CELL_CHARS);
     let pad_left = CELL_PAD_X + extra_left;
     let inner_w = (rect.w - pad_left - CELL_PAD_X).max(0.0);
     draw_aligned_text(
@@ -227,7 +229,7 @@ fn paint_status(cx: &mut PaintCx, body_rect: Rect, status: &str) {
     if inner_w <= 0.0 || body_rect.h <= 0.0 {
         return;
     }
-    let safe = display_safe(status, MAX_CELL_CHARS);
+    let safe = paint_label(status, MAX_CELL_CHARS);
     let pt = cx.theme().font_size(TextStyle::Body);
     let font = cx.fonts().for_style(TextStyle::Body);
     let shown = ellipsize(font, &safe, pt, inner_w);

@@ -6,7 +6,7 @@ mod paint;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
-use ofw_font::display_safe;
+use crate::access_escape::paint_label;
 
 use crate::access::{
     A11yAction, A11yBuilder, A11yEvent, A11yNode, A11yResult, A11yValue, NodeId, Role, States,
@@ -33,18 +33,18 @@ pub(super) type SelectHandler = Box<dyn FnMut(&SideRail, usize, &mut EventCx)>;
 pub struct RailItem {
     /// This persistent identifier names the item's accessibility button node.
     pub id: NodeId,
-    /// This text gives the visible and accessible section label.
+    /// Paint and speech sanitize this source label separately.
     pub label: String,
     /// This flag controls whether the section accepts keyboard or pointer activation.
     pub enabled: bool,
 }
 
 impl RailItem {
-    /// `new` builds an enabled rail item with a sanitized label.
+    /// `new` builds an enabled rail item with the given label.
     pub fn new(label: impl Into<String>) -> RailItem {
         RailItem {
             id: NodeId::next(),
-            label: sanitize_text(&label.into(), FALLBACK_ITEM_LABEL),
+            label: label.into(),
             enabled: true,
         }
     }
@@ -111,7 +111,7 @@ impl SideRail {
 
     /// `with_name` sets the sanitized accessible landmark name.
     pub fn with_name(mut self, name: impl Into<String>) -> SideRail {
-        self.name = sanitize_text(&name.into(), DEFAULT_RAIL_NAME);
+        self.name = crate::access_escape::a11y_label(&name.into(), DEFAULT_RAIL_NAME);
         self
     }
 
@@ -177,7 +177,7 @@ impl Widget for SideRail {
         self.item_height = (non_neg(cx.line_height(TextStyle::Strong)) + ITEM_PAD_Y * 2.0)
             .ceil()
             .max(DEFAULT_TARGET_SIZE);
-        let h = if max_h >= 8_192.0 {
+        let h = if cx.is_dialog_content() {
             let count = self.items.len().max(1) as f32;
             let gaps = self.items.len().saturating_sub(1) as f32 * ITEM_GAP;
             (RAIL_PAD_Y * 2.0 + count * self.item_height + gaps).min(max_h)
@@ -255,7 +255,7 @@ impl Widget for SideRail {
 }
 
 pub(super) fn sanitize_text(raw: &str, fallback: &str) -> String {
-    let safe = display_safe(raw, MAX_LABEL_CHARS);
+    let safe = paint_label(raw, MAX_LABEL_CHARS);
     if safe.trim().is_empty() {
         fallback.to_string()
     } else {

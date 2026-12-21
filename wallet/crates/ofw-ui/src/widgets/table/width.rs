@@ -99,7 +99,7 @@ impl Table {
     }
 
     pub(super) fn active_status(&self) -> Option<&str> {
-        if let Some(status) = self.status.as_deref() {
+        if let Some((status, _)) = &self.status {
             Some(status)
         } else if self.model.rows() == 0 {
             Some(EMPTY_TABLE_STATUS)

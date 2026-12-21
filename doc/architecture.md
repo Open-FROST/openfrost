@@ -73,6 +73,7 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 | `ofw-http` | It speaks HTTP/1.1 over any stream, one request per connection. |
 | `ofw-core-rpc` | It speaks Bitcoin Core JSON-RPC over HTTP with wiped credentials, fixed-point amounts and watch-only checks. |
 | `ofw-os` | It holds the wallet's calls into the OS, declared by hand, and the volatile memory wipe. |
+| [`ofw-serial`](modules/ofw-serial.md) | It finds USB serial ports and transfers bytes with deadlines on macOS and Linux. |
 | `ofw-secret` | It holds secrets in fixed-capacity buffers that wipe memory on clear and drop. |
 | `ofw-ws` | It is a WebSocket client (RFC 6455) over any stream. |
 | [`ofw-nostr`](modules/ofw-nostr.md) | It derives channels, checks links and reads and writes signed, encrypted coordination events. |
@@ -84,6 +85,7 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 | `ofw-mac` | It runs `ofw-ui` inside a native macOS AppKit window with CoreGraphics blitting, IME, menus and clipboard. |
 | `ofw-keyslot` | It implements format 1 keyrings, HPKE wraps, slot changes, cleanup and the monthly re-key timer. |
 | `ofw-storage` | It seals the desktop wallet's state under a keyring and unlocks it through the macOS Keychain or a password. |
+| [`ofw-select`](modules/ofw-select.md) | It selects Taproot inputs, calculates fees and change, and reports payment warnings. |
 | `ofw-wallet` | It parses watch-only descriptors, derives addresses and verifies raw transactions and Proof-of-Work header chains. It also reads and writes BIP-21 URIs, BIP-329 labels and public wallet cards. |
 
 - **Codec.** The base64 decoder refuses whitespace, wrong padding and spare bits that aren't zero,
@@ -107,10 +109,13 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
   credentials and integer satoshi parsing. It drives watch-only descriptor wallets, checks
   confirmation and descriptor invariants, and redacts credentials, labels and descriptors in
   `Debug`.
-- **OS.** `ofw-os`, `ofw-mac`, `ofw-camera` and `ofw-storage` may use `unsafe` code. `ofw-os`
+- **OS.** `ofw-os`, `ofw-mac`, `ofw-camera`, `ofw-storage` and `ofw-serial` may use `unsafe` code. `ofw-os`
   reads random bytes through `getentropy(2)` on macOS and Linux, and provides the volatile wipe on
   every target with the standard library. On other targets it provides only `wipe`, so an app's
   own entropy path stays its one source of randomness.
+- **Serial.** `ofw-serial` uses `unsafe` for IOKit and CoreFoundation on macOS and for
+  `openat` and file descriptor ownership in Linux sysfs discovery. Both platforms use
+  termios, ioctl and poll. Tests use `openpty` to exercise the transport.
 - **Secrets.** `ofw-secret` builds on `ofw-os::wipe` with no unsafe code. Its `Secret` is a
   fixed-capacity byte buffer that never reallocates, prints `Secret(..)` under `Debug` and wipes its
   memory on clear and drop.
@@ -145,6 +150,10 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
   seals master keys through HPKE auth and auth-PSK wraps. It enforces enrollment round trips,
   seven-step atomic writes, post-unlock cleanup and the 30-day re-key timer. Every secret sits in a
   wiping buffer without unsafe code outside one test hook.
+- **Coin selection.** `ofw-select` supports manual picks, automatic selection and send max.
+  It checks frozen coins, dust limits and transaction weight. Automatic selection tries
+  branch-and-bound before choosing the largest coins first. Send max compares net payments
+  at each input count that fits the weight limit.
 - **Wallet engine.** `ofw-wallet` parses watch-only Taproot and P2WPKH descriptors and derives
   bounded BIP-32 addresses. It verifies raw transactions against CVE-2017-12842 and validates
   Proof-of-Work header chains. It reads and writes BIP-21 URIs, BIP-329 labels and public wallet
@@ -162,6 +171,7 @@ crate. An exemption records a gap in review. [modules/ofw-font.md](modules/ofw-f
 describe the HTTP client and the Bitcoin Core RPC client. [modules/ofw-qr.md](modules/ofw-qr.md),
 [modules/ofw-secret.md](modules/ofw-secret.md) and [modules/ofw-keyslot.md](modules/ofw-keyslot.md)
 describe the QR and UR crate, the secret buffer and the keyslot crate.
+[modules/ofw-serial.md](modules/ofw-serial.md) describes USB discovery and the serial port.
 [modules/ofw-camera.md](modules/ofw-camera.md) describes the camera and scanner.
 [modules/ofw-nostr.md](modules/ofw-nostr.md) describes the Nostr coordination wire format.
 [modules/ofw-wallet.md](modules/ofw-wallet.md) describes the watch-only wallet engine.

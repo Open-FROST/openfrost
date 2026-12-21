@@ -10,6 +10,7 @@ use crate::format::{
     FactorEntry, FactorKind, FactorParams, Keyring, PasswordParams, Platform, SlotRecord,
     MAX_FACTORS, MIN_FACTORS, STATIC_HEADER_LEN, WRAP_CT_LEN,
 };
+use crate::keychain::{enroll_keychain, keychain_names};
 use crate::keys::{FactorOutput, MasterKey, RecipientPk, Salt, SlotId, StoreId, POINT_LEN};
 use crate::keystore_calls::{answer_checked, FILL_LOW};
 use crate::open::{Inputs, OpenError};
@@ -35,40 +36,32 @@ pub(super) fn validate_new_slot(
     if !(MIN_FACTORS..=MAX_FACTORS).contains(&slot.factors.len()) {
         return Err(SlotConfigError::BadFactorCount);
     }
-    let (mut seen_pin, mut seen_fp, mut seen_pwd) = (false, false, false);
+    let mut seen = std::collections::BTreeSet::new();
     for factor in slot.factors {
-        match factor {
-            NewFactor::PhonePin => {
-                check_phone_only(platform)?;
-                mark_unique(&mut seen_pin)?;
-            }
-            NewFactor::Fingerprint => {
-                check_phone_only(platform)?;
-                mark_unique(&mut seen_fp)?;
-            }
-            NewFactor::Password { typed, retyped } => {
-                mark_unique(&mut seen_pwd)?;
-                typed.validate().map_err(SlotConfigError::Password)?;
-                retyped.validate().map_err(SlotConfigError::Password)?;
-            }
+        let kind = factor.kind();
+        if !kind.allowed_on(platform) {
+            return Err(SlotConfigError::DisallowedFactor);
+        }
+        if !seen.insert(kind) {
+            return Err(SlotConfigError::DuplicateFactorKind);
+        }
+        if let NewFactor::Password { typed, retyped } = factor {
+            typed.validate().map_err(SlotConfigError::Password)?;
+            retyped.validate().map_err(SlotConfigError::Password)?;
         }
     }
     Ok(())
 }
 
-fn check_phone_only(platform: Platform) -> Result<(), SlotConfigError> {
-    if platform != Platform::Phone {
-        return Err(SlotConfigError::DisallowedFactor);
+impl NewFactor<'_> {
+    fn kind(&self) -> FactorKind {
+        match self {
+            Self::PhonePin => FactorKind::PhonePin,
+            Self::Fingerprint => FactorKind::Fingerprint,
+            Self::Password { .. } => FactorKind::Password,
+            Self::Keychain => FactorKind::Keychain,
+        }
     }
-    Ok(())
-}
-
-fn mark_unique(flag: &mut bool) -> Result<(), SlotConfigError> {
-    if *flag {
-        return Err(SlotConfigError::DuplicateFactorKind);
-    }
-    *flag = true;
-    Ok(())
 }
 
 /// Draws ids and salts, creates hardware keys and runs enrollment's first factor pass.
@@ -83,23 +76,31 @@ pub(super) fn prepare_new_slot<'a>(
     created: &mut Created,
 ) -> Result<EnrolledSlot<'a>, ChangeCause> {
     let id = draw_unique_slot_id(rng, forbidden_ids)?;
-    let mut specs = draw_factor_salts(rng, slot.factors)?;
-    specs.sort_by_key(|(kind, salt, _)| (kind.code(), *salt));
+    let mut specs = draw_factors(rng, slot.factors)?;
+    specs.sort_by_key(|(entry, _)| (entry.kind.code(), entry.salt));
     create_factor_keys(env, id, &specs, created)?;
-    let entries = build_entries(&specs);
+    let (entries, outputs) = run_first_pass(env, store_id, id, specs)?;
     let transcript = slot_transcript(static_header, &slot_description_bytes(id, &entries));
-    let outputs = run_first_pass(env, store_id, id, &specs)?;
     let seed = slot_seed(&transcript, &outputs);
+    deposit_keychain(env, store_id, id, &entries, &outputs, created)?;
     drop(outputs);
     let recipient_pk = derive_slot_public_key(&seed);
     drop(seed);
+    let retyped_password = slot.factors.iter().find_map(retyped);
     Ok(EnrolledSlot {
         id,
         entries,
         transcript,
         recipient_pk,
-        retyped_password: find_retyped_password(&specs),
+        retyped_password,
     })
+}
+
+fn retyped<'a>(factor: &NewFactor<'a>) -> Option<&'a Password> {
+    match factor {
+        NewFactor::Password { retyped, .. } => Some(*retyped),
+        _ => None,
+    }
 }
 
 fn draw_unique_slot_id(
@@ -113,28 +114,37 @@ fn draw_unique_slot_id(
     Ok(id)
 }
 
-fn find_retyped_password<'a>(
-    specs: &[(FactorKind, Salt, &'a NewFactor<'a>)],
-) -> Option<&'a Password> {
-    specs.iter().find_map(|(_, _, factor)| match factor {
-        NewFactor::Password { retyped, .. } => Some(*retyped),
-        _ => None,
-    })
+enum Source<'a> {
+    Hardware,
+    Password(&'a Password),
+    Keychain(ofw_secret::Secret),
 }
 
-fn draw_factor_salts<'a>(
+fn draw_factors<'a>(
     rng: &mut dyn Entropy,
-    factors: &'a [NewFactor<'a>],
-) -> Result<Vec<(FactorKind, Salt, &'a NewFactor<'a>)>, ChangeCause> {
+    factors: &[NewFactor<'a>],
+) -> Result<Vec<(FactorEntry, Source<'a>)>, ChangeCause> {
     let mut specs = Vec::with_capacity(factors.len());
     for factor in factors {
-        let kind = match factor {
-            NewFactor::PhonePin => FactorKind::PhonePin,
-            NewFactor::Fingerprint => FactorKind::Fingerprint,
-            NewFactor::Password { .. } => FactorKind::Password,
+        let (params, source) = match factor {
+            NewFactor::Keychain => {
+                let (entry, secret) = enroll_keychain(rng).map_err(ChangeCause::Entropy)?;
+                specs.push((entry, Source::Keychain(secret)));
+                continue;
+            }
+            NewFactor::Password { typed, .. } => (
+                FactorParams::Password(PasswordParams::PINNED),
+                Source::Password(typed),
+            ),
+            NewFactor::PhonePin | NewFactor::Fingerprint => (FactorParams::None, Source::Hardware),
         };
         let salt = Salt::new(draw_array(rng, Draw::FactorSalt).map_err(ChangeCause::Entropy)?);
-        specs.push((kind, salt, factor));
+        let entry = FactorEntry {
+            kind: factor.kind(),
+            salt,
+            params,
+        };
+        specs.push((entry, source));
     }
     Ok(specs)
 }
@@ -142,16 +152,16 @@ fn draw_factor_salts<'a>(
 fn create_factor_keys(
     env: &mut Env<'_>,
     slot_id: SlotId,
-    specs: &[(FactorKind, Salt, &NewFactor<'_>)],
+    specs: &[(FactorEntry, Source<'_>)],
     created: &mut Created,
 ) -> Result<(), ChangeCause> {
-    for &(kind, salt, _) in specs {
-        let role = match kind {
+    for (entry, _) in specs {
+        let role = match entry.kind {
             FactorKind::PhonePin => KeyRole::PhonePin,
             FactorKind::Fingerprint => KeyRole::Fingerprint,
             _ => continue,
         };
-        let alias = factor_alias(slot_id, kind, salt);
+        let alias = factor_alias(slot_id, entry.kind, entry.salt);
         // An adapter can make the key and then fail a check, so the alias is recorded first and
         // a rollback deletes the key either way.
         created.new_factor_aliases.push(alias.clone());
@@ -162,18 +172,29 @@ fn create_factor_keys(
     Ok(())
 }
 
-fn build_entries(specs: &[(FactorKind, Salt, &NewFactor<'_>)]) -> Vec<FactorEntry> {
-    specs
-        .iter()
-        .map(|&(kind, salt, _)| FactorEntry {
-            kind,
-            salt,
-            params: match kind {
-                FactorKind::Password => FactorParams::Password(PasswordParams::PINNED),
-                _ => FactorParams::None,
-            },
-        })
-        .collect()
+fn deposit_keychain(
+    env: &mut Env<'_>,
+    store: StoreId,
+    slot: SlotId,
+    entries: &[FactorEntry],
+    outputs: &[FactorOutput],
+    created: &mut Created,
+) -> Result<(), ChangeCause> {
+    for (entry, output) in entries.iter().zip(outputs) {
+        if entry.kind == FactorKind::Keychain {
+            let names = keychain_names(store, slot, entry.salt);
+            let adapter = env
+                .keystore
+                .keychain()
+                .ok_or(ChangeCause::Keystore(crate::KeyError::Unavailable))?;
+            adapter
+                .deposit(&names, entry, output.secret())
+                .map_err(ChangeCause::Keystore)?;
+            // Only a successful insert belongs to this change. Never roll back a collision.
+            created.new_keychain = Some((store, slot, entry.salt));
+        }
+    }
+    Ok(())
 }
 
 fn slot_description_bytes(id: SlotId, entries: &[FactorEntry]) -> Vec<u8> {
@@ -190,27 +211,30 @@ fn run_first_pass(
     env: &mut Env<'_>,
     store_id: StoreId,
     slot_id: SlotId,
-    specs: &[(FactorKind, Salt, &NewFactor<'_>)],
-) -> Result<Vec<FactorOutput>, ChangeCause> {
+    specs: Vec<(FactorEntry, Source<'_>)>,
+) -> Result<(Vec<FactorEntry>, Vec<FactorOutput>), ChangeCause> {
+    let mut entries = Vec::with_capacity(specs.len());
     let mut outputs = Vec::with_capacity(specs.len());
-    for &(kind, salt, factor) in specs {
-        let output = match factor {
-            NewFactor::PhonePin | NewFactor::Fingerprint => {
-                let alias = factor_alias(slot_id, kind, salt);
-                let msg = factor_message(store_id, slot_id, kind, salt);
+    for (entry, source) in specs {
+        let output = match source {
+            Source::Hardware => {
+                let alias = factor_alias(slot_id, entry.kind, entry.salt);
+                let msg = factor_message(store_id, slot_id, entry.kind, entry.salt);
                 let mut out = FactorOutput::zeroed();
                 answer_checked(env.keystore, &alias, &msg, out.as_mut_bytes(), FILL_LOW)
                     .map_err(ChangeCause::Keystore)?;
                 out
             }
-            NewFactor::Password { typed, .. } => {
-                derive_password_output(typed, salt, PasswordParams::PINNED)
+            Source::Password(typed) => {
+                derive_password_output(typed, entry.salt, PasswordParams::PINNED)
                     .map_err(ChangeCause::Password)?
             }
+            Source::Keychain(secret) => FactorOutput::from_secret(secret),
         };
+        entries.push(entry);
         outputs.push(output);
     }
-    Ok(outputs)
+    Ok((entries, outputs))
 }
 
 /// Runs enrollment's second factor pass against the parsed keyring and checks the master key.

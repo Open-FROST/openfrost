@@ -19,7 +19,7 @@ mod width;
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 
-use ofw_font::display_safe;
+use crate::access_escape::paint_label;
 
 use self::a11y_actions::A11yTarget;
 use self::a11y_rows::A11yCellCache;
@@ -37,6 +37,7 @@ use crate::render::PaintCx;
 use crate::theme::{TextStyle, DEFAULT_TARGET_SIZE, MIN_TARGET_SIZE};
 use crate::widget::{EventCx, LayoutCx, Widget};
 
+const MAX_DIALOG_ROWS: usize = 12;
 const DEFAULT_TABLE_NAME: &str = "Table";
 const HEADER_VERTICAL_PAD: f32 = 14.0;
 const ROW_VERTICAL_PAD: f32 = 12.0;
@@ -51,7 +52,7 @@ pub struct Table {
     id: NodeId,
     header_row_id: NodeId,
     name: String,
-    status: Option<String>,
+    status: Option<(String, String)>,
     columns: Vec<Column>,
     active_header: usize,
     model: Box<dyn TableModel>,
@@ -115,7 +116,7 @@ impl Table {
 
     /// `with_name` sets the sanitized accessible name published on the table node.
     pub fn with_name(mut self, name: impl Into<String>) -> Table {
-        let safe = display_safe(&name.into(), MAX_A11Y_NAME_CHARS);
+        let safe = crate::access_escape::a11y_label(&name.into(), "");
         if !safe.trim().is_empty() {
             self.name = safe;
         }
@@ -130,9 +131,11 @@ impl Table {
 
     /// `set_status` replaces the optional status message shown in place of body rows.
     pub fn set_status(&mut self, status: Option<String>) {
-        self.status = status
-            .map(|text| display_safe(&text, MAX_A11Y_NAME_CHARS))
-            .filter(|text| !text.trim().is_empty());
+        self.status = status.and_then(|raw| {
+            let paint = paint_label(&raw, MAX_A11Y_NAME_CHARS);
+            let speech = crate::access_escape::a11y_label(&raw, "");
+            (!paint.trim().is_empty()).then_some((paint, speech))
+        });
     }
 
     /// `on_activate` registers the callback invoked when `Enter` activates a row.
@@ -164,8 +167,8 @@ impl Widget for Table {
             .ceil()
             .max(MIN_TARGET_SIZE);
         let max_h = non_neg(max.h);
-        let h = if max_h >= 8_192.0 {
-            let rows = self.model.rows().clamp(1, 12) as f32;
+        let h = if cx.is_dialog_content() {
+            let rows = self.model.rows().clamp(1, MAX_DIALOG_ROWS) as f32;
             (self.header_height + rows * self.row_height).min(max_h)
         } else {
             max_h

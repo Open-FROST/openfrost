@@ -7,6 +7,16 @@ pub const SATS_PER_BTC: u64 = 100_000_000;
 /// This constant caps valid Bitcoin amounts at 21,000,000 BTC in satoshis.
 pub const MAX_BTC_SATS: u64 = 2_100_000_000_000_000;
 
+const INVALID_AMOUNT: &str = "Amount invalid";
+
+pub(super) fn amount_text(sats: Option<u64>, missing: &str) -> String {
+    match sats {
+        Some(v) if v > MAX_BTC_SATS => INVALID_AMOUNT.into(),
+        Some(v) => format_btc_sats(v),
+        None => missing.into(),
+    }
+}
+
 /// `format_btc_sats` formats any `u64` satoshi count as an exact fixed-precision BTC string
 /// without floats. Supply-cap checks belong to [`checked_sum_sats`] and [`sats_a11y_value`].
 pub fn format_btc_sats(sats: u64) -> String {
@@ -30,9 +40,14 @@ pub fn format_grouped_u64(value: u64) -> String {
 }
 
 /// `sats_a11y_value` converts an optional satoshi amount into an exact [`A11yValue::Int`].
-/// Missing amounts and values above [`MAX_BTC_SATS`] become [`A11yValue::unknown_int`].
+/// Missing amounts stay unknown. A value above [`MAX_BTC_SATS`] reports the same error as paint
+/// and carries no number.
 pub fn sats_a11y_value(sats: Option<u64>) -> A11yValue {
-    match sats.filter(|&v| v <= MAX_BTC_SATS) {
+    match sats {
+        Some(v) if v > MAX_BTC_SATS => A11yValue::Int {
+            value: None,
+            text: INVALID_AMOUNT.into(),
+        },
         Some(v) => {
             let text = format!("{} ({} sats)", format_btc_sats(v), format_grouped_u64(v));
             A11yValue::int(v as i64, text)
@@ -88,7 +103,10 @@ mod tests {
         assert_eq!(sats_a11y_value(None), A11yValue::unknown_int());
         assert_eq!(
             sats_a11y_value(Some(MAX_BTC_SATS + 1)),
-            A11yValue::unknown_int()
+            A11yValue::Int {
+                value: None,
+                text: "Amount invalid".into()
+            }
         );
     }
 
@@ -119,5 +137,11 @@ mod tests {
             format_fee_rate_tenths(1_234, 568),
             Some("8.6 sat/vB".into())
         );
+    }
+
+    #[test]
+    fn over_cap_balance_paints_the_invalid_amount_message() {
+        let header = crate::Header::new("Test", (2, 3)).balance_sats(Some(MAX_BTC_SATS + 1));
+        assert_eq!(header.balance_text(), "Amount invalid");
     }
 }
