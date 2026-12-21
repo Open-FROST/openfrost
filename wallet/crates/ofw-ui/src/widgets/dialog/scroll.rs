@@ -103,6 +103,9 @@ pub(crate) fn scroll_dialogs_for_focus(
             moved = true;
         }
     }
+    if let Some(pane) = (widget as &mut dyn Any).downcast_mut::<super::ScrollPane>() {
+        moved |= pane.reveal(snap, id_map, focused, reveal);
+    }
     moved
 }
 

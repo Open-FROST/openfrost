@@ -100,6 +100,27 @@ pub(super) fn draw_aligned_text(
     }
 }
 
+pub(super) fn confirmation(cx: &mut PaintCx, cell: Rect, count: Option<u32>) -> f32 {
+    let Some(n) = count else { return 0.0 };
+    const SIDE: f32 = 12.0;
+    const GAP: f32 = 4.0;
+    let side = SIDE * cx.theme().text_scale;
+    let rect = Rect::new(
+        cell.x + CELL_PAD_X,
+        cell.y + (cell.h - side) * HALF,
+        side,
+        side,
+    );
+    if cell.w >= side + CELL_PAD_X * 2.0 && cx.shows_whole(rect) {
+        if n == 0 {
+            crate::widgets::icons::paint_clock(cx, rect, cx.theme().wait);
+        } else {
+            crate::widgets::icons::paint_check(cx, rect, cx.theme().ok);
+        }
+    }
+    side + GAP
+}
+
 pub(super) fn cell_ink(
     cx: &mut PaintCx,
     rect: Rect,

@@ -61,7 +61,14 @@ impl Widget for Symbol {
 
     fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
         let count = (self.code.size() + 2 * QUIET_ZONE) as f32;
-        let available = MAX_SIDE.min(max.w).min(max.h);
+        // At large text sizes the first action shares a short viewport with the code.
+        const COMPACT_SIDE: f32 = 140.0;
+        let side = if crate::receive::stack(cx.theme()) {
+            COMPACT_SIDE
+        } else {
+            MAX_SIDE
+        };
+        let available = side.min(max.w).min(max.h);
         // A whole number of physical pixels keeps the edges sharp at every scale.
         let pixels = (available * cx.scale() / count).floor();
         self.module = pixels / cx.scale();
@@ -70,7 +77,7 @@ impl Widget for Symbol {
     }
 
     fn paint(&self, cx: &mut PaintCx) {
-        if self.size.is_empty() {
+        if self.size.is_empty() || !cx.shows_whole(Rect::from_origin_size(Point::ZERO, self.size)) {
             return;
         }
         cx.fill_rect(Rect::from_origin_size(Point::ZERO, self.size), WHITE);

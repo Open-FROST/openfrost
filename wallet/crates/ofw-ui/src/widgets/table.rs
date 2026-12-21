@@ -5,6 +5,7 @@
 mod a11y;
 mod a11y_actions;
 mod a11y_rows;
+mod horizontal;
 mod input;
 mod model;
 mod nav;
@@ -55,6 +56,7 @@ pub struct Table {
     status: Option<(String, String)>,
     columns: Vec<Column>,
     active_header: usize,
+    horizontal: horizontal::Horizontal,
     model: Box<dyn TableModel>,
     sort: Option<(usize, SortDirection)>,
     last_layout_sort: Option<(usize, SortDirection)>,
@@ -79,7 +81,6 @@ impl Table {
     /// `new` constructs a table over `columns` and `model`.
     pub fn new(columns: Vec<Column>, model: Box<dyn TableModel>) -> Table {
         let (id, initial_rev) = (NodeId::next(), model.revision());
-        let selection = SelectionState::new(model.as_ref());
         Table {
             id,
             header_row_id: id.derived_part(),
@@ -87,12 +88,13 @@ impl Table {
             status: None,
             columns: columns.into_iter().map(Column::sanitized).collect(),
             active_header: 0,
+            horizontal: Default::default(),
+            selection: RefCell::new(SelectionState::new(model.as_ref())),
             model,
             sort: None,
             last_layout_sort: None,
             last_layout_rev: initial_rev,
             rev_active_in_view: Cell::new(None),
-            selection: RefCell::new(selection),
             scroll: ScrollPos::ZERO,
             size: Size::ZERO,
             header_height: DEFAULT_TARGET_SIZE,
@@ -183,7 +185,9 @@ impl Widget for Table {
             max_h
         };
         self.size = Size::new(non_neg(max.w), h);
-        if self.floors_fit() || prev_geom.0.w.to_bits() != self.size.w.to_bits() {
+        if self.horizontal.enabled {
+            self.measure_columns(cx);
+        } else if self.floors_fit() || prev_geom.0.w.to_bits() != self.size.w.to_bits() {
             self.shrink_columns_to_fit();
         }
         self.apply_layout_scroll(prev_geom, active_in_view, top_row);

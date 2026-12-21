@@ -12,6 +12,8 @@ mod receive;
 mod regressions;
 #[path = "window/reuse.rs"]
 mod reuse;
+#[path = "window/scale.rs"]
+mod scale;
 #[path = "window/tree.rs"]
 mod tree;
 

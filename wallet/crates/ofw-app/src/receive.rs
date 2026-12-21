@@ -1,4 +1,6 @@
 mod form;
+mod layout;
+pub(crate) use layout::stack;
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -32,6 +34,7 @@ pub(crate) struct Receive {
     pending: Rc<Cell<Option<Command>>>,
     shown: Option<u32>,
     dirty: bool,
+    stacked: bool,
     invalid_hint: Option<NodeId>,
     reopen: Option<NodeId>,
     selected: Option<u32>,
@@ -47,6 +50,7 @@ impl Receive {
             pending: Rc::default(),
             shown: None,
             dirty: false,
+            stacked: false,
             invalid_hint: None,
             reopen: None,
             selected: None,
@@ -88,7 +92,9 @@ impl Receive {
         if !self.signet {
             return None;
         }
-        if std::mem::take(&mut self.dirty) {
+        if std::mem::take(&mut self.dirty)
+            || (self.shown.is_some() && self.stacked != layout::stack(theme))
+        {
             self.pending.take();
             return self.refresh(view, theme);
         }
@@ -172,26 +178,24 @@ impl Receive {
         let mut body = page("Receive", summary, theme.muted_text)
             .push(Label::new(format!("Private label   /   {label}")));
         let new = self.button("New request", Command::New);
+        self.stacked = layout::stack(theme);
         self.shown = Some(index);
         self.reopen = None;
         self.invalid_hint = None;
         if let Some(uri) = self.book.payment_uri(entry.request_id?) {
             let copy = copy_button(entry.address);
             self.focus = Some(copy.id());
-            let buttons = Row::new()
-                .gap(GAP)
-                .push(copy)
-                .push(read_button(entry.address))
-                .push(new);
-            body = body.push(payment(entry, &uri)).push(buttons);
+            if self.stacked {
+                return Some(layout::stacked(body, entry, &uri, copy, new));
+            }
+            body = body
+                .push(payment(entry, &uri))
+                .push(buttons(copy, entry.address, new));
         } else {
             let text = receipt(entry.confirmed);
             self.announcement = Some(Announcement::polite(text));
             self.focus = Some(new.id());
-            body = body
-                .push(Label::new(text).style(TextStyle::Big).color(theme.ok))
-                .push(Label::new("Create a new request for the next payment.").muted())
-                .push(new.primary());
+            body = layout::paid(body, text, theme, new);
         }
         Some(body)
     }
@@ -253,4 +257,12 @@ fn find<T: Widget>(view: &mut dyn Widget, id: NodeId) -> Option<&mut T> {
     view.children_mut()
         .into_iter()
         .find_map(|child| find(child, id))
+}
+
+fn buttons(copy: Button, address: &'static str, new: Button) -> Row {
+    Row::new()
+        .gap(GAP)
+        .push(copy)
+        .push(read_button(address))
+        .push(new)
 }

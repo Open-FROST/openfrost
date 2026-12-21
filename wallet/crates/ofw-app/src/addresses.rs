@@ -14,7 +14,6 @@ use crate::receive::Receive;
 use crate::workspace::{child, page};
 use crate::{Address, AddressState, Issuance};
 
-pub(crate) const LABEL_COLUMN: usize = grid::LABEL_COLUMN;
 const COPY: u32 = 1;
 const READ: u32 = 2;
 const GAP: f32 = 12.0;

@@ -105,6 +105,7 @@ impl Receive {
         let fields = vec![column("Request", INDEX_WIDTH), column("Label", LABEL_WIDTH)];
         let pending = self.pending.clone();
         Table::new(fields, Box::new(list))
+            .scrollable_columns(1)
             .with_name("Open requests")
             .status(status)
             .relayout_on_input(true)

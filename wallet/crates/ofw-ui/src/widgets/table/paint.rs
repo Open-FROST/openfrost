@@ -113,7 +113,7 @@ impl Table {
         let row_rect = Rect::new(0.0, row_y, self.size.w, self.row_height);
         let selected = self.is_row_selected(row);
         paint_row_background(cx, row_rect, row, selected);
-        if selected {
+        if selected && self.horizontal.offset == 0.0 {
             self.paint_row_check_mark(cx, row_rect);
         }
         self.paint_row_cells(cx, row, row_y, body_rect, selected);
@@ -149,11 +149,13 @@ impl Table {
             let cell_rect = Rect::new(self.column_x(x), row_y, col.width, self.row_height);
             if cell_rect.intersect(body_rect).is_some() {
                 let raw = self.model.display_cell(row, col_idx);
-                let extra_left = if selected && col_idx == 0 {
-                    CHECK_TEXT_RESERVE
-                } else {
-                    0.0
-                };
+                let extra_left = f32::from(selected && col_idx == 0) * CHECK_TEXT_RESERVE;
+                let extra_left = extra_left
+                    + super::paint_marks::confirmation(
+                        cx,
+                        cell_rect,
+                        self.model.confirmations(row, col_idx),
+                    );
                 let integer = self.model.cell_integer(row, col_idx).is_some();
                 let warning = self.model.cell_warning(row, col_idx).is_some();
                 let ink = cell_ink(cx, cell_rect, extra_left, selected, warning);

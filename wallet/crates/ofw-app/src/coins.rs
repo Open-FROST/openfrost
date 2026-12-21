@@ -109,6 +109,10 @@ impl Record for Output {
         }
     }
 
+    fn confirmation_count(&self) -> u32 {
+        self.coin.confirmations
+    }
+
     fn sats(&self) -> Option<i64> {
         i64::try_from(self.coin.amount).ok().and_then(valid)
     }

@@ -126,3 +126,31 @@ fn lookup_warning() {
         .any(|n| n.role == Role::AlertDialog));
     assert_png(&mut app, "normal-narrow-copy-warning", MIN_SIZE);
 }
+
+#[test]
+fn double_text() {
+    let mut app = wallet(fixtures::normal());
+    app.set_theme(ofw_ui::Theme::light().with_text_scale(2.0));
+    for title in [
+        "Transactions",
+        "Coins, 1 needs a label",
+        "Addresses",
+        "Receive",
+    ] {
+        activate(&mut app, Role::Button, title);
+        assert_png(
+            &mut app,
+            &format!("large-{}", title.split(',').next().unwrap().to_lowercase()),
+            MIN_SIZE,
+        );
+    }
+    activate(&mut app, Role::Row, "Row 1");
+    assert_png(&mut app, "large-request", MIN_SIZE);
+}
+#[test]
+fn reduced_motion() {
+    let mut app = wallet(fixtures::hostile());
+    app.set_theme(ofw_ui::Theme::light().with_reduced_motion(true));
+    activate(&mut app, Role::Button, "Coins, 1 needs a label");
+    assert_png(&mut app, "reduced-coins", MIN_SIZE);
+}

@@ -63,6 +63,10 @@ impl Record for Transaction {
         }
     }
 
+    fn confirmation_count(&self) -> u32 {
+        self.confirmations
+    }
+
     fn sats(&self) -> Option<i64> {
         valid(self.net)
     }

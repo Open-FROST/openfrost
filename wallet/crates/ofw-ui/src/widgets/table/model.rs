@@ -108,6 +108,16 @@ pub trait TableModel {
         None
     }
 
+    /// Representative text to keep whole in scrollable columns.
+    fn column_sample(&self, _col: usize) -> String {
+        String::new()
+    }
+
+    /// A confirmation count adds a clock or check to the cell and a spoken explanation.
+    fn confirmations(&self, _row: usize, _col: usize) -> Option<u32> {
+        None
+    }
+
     /// `sort` reorders the model by `col` in ascending or descending order.
     fn sort(&mut self, col: usize, ascending: bool);
 }
@@ -124,7 +134,7 @@ impl Table {
     }
 
     pub(super) fn column_x(&self, raw_x: f64) -> f32 {
-        raw_x.clamp(0.0, MAX_COL_COORD) as f32
+        raw_x.clamp(0.0, MAX_COL_COORD) as f32 - self.horizontal.offset
     }
 
     fn column_min_width(&self, col: usize) -> f64 {
@@ -233,6 +243,9 @@ impl Table {
         // sideways yet, so it never snaps a column that sits outside its clamp range.
         if !candidate.is_finite() || candidate == f64::from(old) {
             return false;
+        }
+        if self.horizontal.enabled {
+            return self.resize_scrolling(col, candidate);
         }
         let clamped = self.clamp_column_width(col, candidate);
         // A grow never narrows and a shrink never widens, so a clamp against the request keeps

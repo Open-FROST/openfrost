@@ -8,8 +8,8 @@ use ofw_ui::widgets::table::{Align, Column, Table, TableModel};
 use ofw_ui::{format_btc_sats, format_grouped_u64, MAX_BTC_SATS};
 
 const DATE_WIDTH: f32 = 112.0;
-const LABEL_WIDTH: f32 = 104.0;
-const AMOUNT_WIDTH: f32 = 196.0;
+const LABEL_WIDTH: f32 = 54.0;
+const AMOUNT_WIDTH: f32 = 170.0;
 const CONFIRMATIONS_WIDTH: f32 = 132.0;
 const STATUS_WIDTH: f32 = 176.0;
 
@@ -28,7 +28,7 @@ impl Field {
             Self::Date => ("Date", DATE_WIDTH, Align::Left),
             Self::Label => ("Label", LABEL_WIDTH, Align::Left),
             Self::Amount => ("Amount", AMOUNT_WIDTH, Align::Right),
-            Self::Confirmations => ("Confirmations", CONFIRMATIONS_WIDTH, Align::Right),
+            Self::Confirmations => ("Confirmations", CONFIRMATIONS_WIDTH, Align::Left),
             Self::Status => ("Status", STATUS_WIDTH, Align::Left),
         };
         Column {
@@ -45,6 +45,7 @@ pub(crate) trait Record {
     fn identity(&self) -> &str;
     fn compare(&self, other: &Self, field: Field) -> Ordering;
     fn text(&self, field: Field) -> String;
+    fn confirmation_count(&self) -> u32;
     fn sats(&self) -> Option<i64>;
     fn warning(&self, field: Field) -> Option<&str>;
 }
@@ -103,6 +104,7 @@ impl<T: Record + 'static> Records<T> {
         };
         let columns = fields.into_iter().map(Field::column).collect();
         Table::new(columns, Box::new(data))
+            .scrollable_columns(usize::from(fields[0] == Field::Date))
             .with_name(title)
             .status(self.rows.is_empty().then(|| empty.to_owned()))
     }
@@ -134,6 +136,30 @@ impl<T: Record + 'static> TableModel for Grid<T> {
 
     fn cell(&self, row: usize, col: usize) -> String {
         self.source.rows[self.order[row]].text(self.fields[col])
+    }
+
+    fn confirmations(&self, row: usize, col: usize) -> Option<u32> {
+        (self.fields[col] == Field::Confirmations)
+            .then(|| self.source.rows[self.order[row]].confirmation_count())
+    }
+
+    fn column_sample(&self, col: usize) -> String {
+        match self.fields[col] {
+            Field::Amount => amount(Some(MAX_BTC_SATS as i64), true),
+            Field::Status => "Address reused (frozen)".into(),
+            Field::Confirmations => {
+                // Two wide glyphs leave room for the confirmation icon.
+                let max = self
+                    .source
+                    .rows
+                    .iter()
+                    .map(Record::confirmation_count)
+                    .max()
+                    .unwrap_or_default();
+                format!("MM{}", confirmations(max))
+            }
+            _ => String::new(),
+        }
     }
 
     fn cell_integer(&self, row: usize, col: usize) -> Option<i64> {
@@ -170,7 +196,7 @@ pub(crate) fn confirmations(n: u32) -> String {
     if n == 0 {
         "Waiting".into()
     } else {
-        format_grouped_u64(n.into())
+        format!("Confirmed {}", format_grouped_u64(n.into()))
     }
 }
 

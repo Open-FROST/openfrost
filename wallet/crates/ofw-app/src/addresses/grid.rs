@@ -55,6 +55,7 @@ pub(super) fn table(book: &Issuance) -> Table {
     };
     data.reindex();
     Table::new(columns, Box::new(data))
+        .scrollable_columns(LABEL_COLUMN)
         .with_name("Addresses")
         .status(status)
 }

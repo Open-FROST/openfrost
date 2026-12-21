@@ -205,6 +205,14 @@ impl Table {
     }
 
     fn warning_description(&self, row: usize, col: usize) -> Option<String> {
+        if let Some(n) = self.model.confirmations(row, col).filter(|n| *n > 0) {
+            let unit = if n == 1 {
+                "confirmation"
+            } else {
+                "confirmations"
+            };
+            return Some(format!("This payment has {n} {unit}."));
+        }
         let raw = self.model.cell_warning(row, col)?;
         Some(crate::access_escape::a11y_label(raw, "Warning"))
     }

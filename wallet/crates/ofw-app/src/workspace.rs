@@ -2,7 +2,6 @@ use std::any::Any;
 use std::cell::Cell;
 use std::rc::Rc;
 
-use ofw_ui::widgets::table::Table;
 use ofw_ui::{
     A11yAction, A11yBuilder, A11yNode, A11yResult, A11yValue, Color, Column, CrossAlign, Event,
     EventCx, Handled, Label, LayoutCx, MenuLayer, NodeId, Padding, PaintCx, Point, Rect, Role, Row,
@@ -18,15 +17,16 @@ use crate::window::Page;
 use crate::{transactions, Coin, Transaction};
 
 const MARGIN: f32 = 16.0;
-const GAP: f32 = 12.0;
+const GAP: f32 = 6.0;
 
 pub(crate) fn page(title: &str, summary: String, color: Color) -> Column {
     let top = Row::new()
         .align(CrossAlign::Center)
-        .push_flex(1.0, heading(title))
-        .push(Label::new(summary).color(color));
+        .gap(MARGIN)
+        .push(heading(title))
+        .push_flex(1.0, Label::new(summary).color(color));
     Column::new()
-        .padding(Padding::all(MARGIN))
+        .padding(Padding::xy(MARGIN, GAP))
         .gap(GAP)
         .push(top)
 }
@@ -92,7 +92,11 @@ impl Workspace {
             }
             Page::Transactions => transactions::view(&self.history, theme),
             Page::Coins => coins::view(&self.coins, &self.actions, theme),
-            Page::Receive => self.receive.start(theme),
+            Page::Receive => {
+                let view = self.receive.start(theme);
+                self.layer = self.receive.layer(view);
+                return;
+            }
             other => placeholder(other.title()),
         };
         self.layer = MenuLayer::new(view);
@@ -103,20 +107,6 @@ impl Workspace {
         if self.current == Some(Page::Addresses) {
             self.current = None;
         }
-    }
-
-    fn fit_label(&mut self, page: Page) {
-        let Some(table) = child::<Table>(self.layer.background_mut()) else {
-            return;
-        };
-        let label = match page {
-            Page::Addresses => crate::addresses::LABEL_COLUMN,
-            Page::Transactions | Page::Receive => 1,
-            _ => 0,
-        };
-        let widths = table.column_widths();
-        let remaining = self.size.w - 2.0 * MARGIN - widths.iter().sum::<f32>();
-        table.set_column_width_points(label, widths[label] + remaining);
     }
 
     fn bounds(&self) -> Rect {
@@ -140,13 +130,11 @@ impl Widget for Workspace {
 
     fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
         let page = self.requested.get();
-        let mut changed = self.current != Some(page);
-        if changed {
+        if self.current != Some(page) {
             self.show(page, cx.theme());
         } else if page == Page::Receive {
             if let Some(view) = self.receive.sync(self.layer.background_mut(), cx.theme()) {
-                self.layer = MenuLayer::new(view);
-                changed = true;
+                self.layer = self.receive.layer(view);
             }
         }
         if page == Page::Coins {
@@ -157,11 +145,7 @@ impl Widget for Workspace {
             self.lookup
                 .sync(&mut self.layer, &self.receive.book, self.origin.get());
         }
-        let resized = self.size.w != max.w;
         self.size = self.layer.layout(cx, max);
-        if changed || resized {
-            self.fit_label(page);
-        }
         self.size
     }
 
