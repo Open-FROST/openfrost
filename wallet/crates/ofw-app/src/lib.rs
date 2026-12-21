@@ -22,6 +22,7 @@ mod grid;
 mod payment_code;
 mod receive;
 mod redacted;
+mod shell;
 mod transactions;
 mod window;
 mod workspace;

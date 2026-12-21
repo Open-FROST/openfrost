@@ -1,0 +1,57 @@
+mod width;
+
+use ofw_ui::{
+    A11yAction, A11yBuilder, A11yResult, A11yValue, Column, Dialog, Event, EventCx, Handled,
+    LayoutCx, NodeId, PaintCx, Point, Rect, Size, Widget,
+};
+
+pub(crate) struct Shell {
+    id: NodeId,
+    dialog: Dialog,
+    size: Size,
+    widths: width::Widths,
+}
+
+impl Shell {
+    pub fn new(window: impl Widget + 'static) -> Self {
+        Self {
+            id: NodeId::next(),
+            dialog: Dialog::new(window, Column::new()),
+            size: Size::ZERO,
+            widths: Default::default(),
+        }
+    }
+    fn bounds(&self) -> Rect {
+        Rect::from_origin_size(Point::ZERO, self.size)
+    }
+}
+
+impl Widget for Shell {
+    fn id(&self) -> NodeId {
+        self.id
+    }
+    fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
+        self.widths.run(&mut self.dialog);
+        self.size = self.dialog.layout(cx, max);
+        self.widths.bind(self.dialog.background_mut());
+        self.size
+    }
+    fn paint(&self, cx: &mut PaintCx) {
+        cx.paint_child(self.bounds(), &self.dialog);
+    }
+    fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
+        cx.dispatch_child(self.bounds(), &mut self.dialog, ev)
+    }
+    fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
+        b.build_child(&self.dialog)
+    }
+    fn perform_a11y(&mut self, _: NodeId, _: A11yAction, _: Option<A11yValue>) -> A11yResult {
+        A11yResult::Unsupported
+    }
+    fn children(&self) -> Vec<&dyn Widget> {
+        vec![&self.dialog]
+    }
+    fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
+        vec![&mut self.dialog]
+    }
+}

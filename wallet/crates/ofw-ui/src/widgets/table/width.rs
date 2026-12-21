@@ -28,6 +28,16 @@ impl Table {
         self
     }
 
+    /// Install a width editor on a table already mounted in a window.
+    pub fn set_header_width_request(&mut self, callback: impl FnMut(usize, f32) + 'static) {
+        self.on_header_width_request = Some(Box::new(callback));
+    }
+
+    /// The measured column, including the current width and resize floor.
+    pub fn column(&self, col: usize) -> Option<&super::Column> {
+        self.columns.get(col)
+    }
+
     /// `active_header` returns the active column header index, or `0` when the table has no
     /// columns.
     pub fn active_header(&self) -> usize {
@@ -120,7 +130,7 @@ impl Table {
         }
         let col = self.active_header();
         self.invoke_header_width_request(col);
-        cx.request_redraw(self);
+        cx.request_layout(self);
         Handled::Yes
     }
 

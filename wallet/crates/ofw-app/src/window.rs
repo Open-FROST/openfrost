@@ -108,7 +108,11 @@ impl Page {
     }
 }
 
-fn window(w: WalletSnapshot) -> (Row, NodeId) {
+fn window(w: WalletSnapshot) -> (crate::shell::Shell, NodeId) {
+    let (content, rail) = content(w);
+    (crate::shell::Shell::new(content), rail)
+}
+fn content(w: WalletSnapshot) -> (Row, NodeId) {
     let current = Rc::new(Cell::new(Page::Transactions));
     let missing = w.coins.iter().filter(|coin| missing(coin)).count();
     let rail = navigation(current.clone(), missing);

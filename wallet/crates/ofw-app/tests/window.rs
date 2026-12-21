@@ -89,3 +89,6 @@ fn on_coins(w: WalletSnapshot) -> App {
     assert_eq!(app.focus(), Some(node(&app, Role::Table, "Coins").id));
     app
 }
+
+#[path = "window/width.rs"]
+mod width;
