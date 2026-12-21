@@ -140,7 +140,7 @@ impl Shell {
         // signer. A changed record must never leave old evidence on screen.
         let mut row = crate::window::content(w, &names, next, rail, crate::window::Page::Signers);
         child::<Workspace>(&mut row)?.carry_drafts(child::<Workspace>(root)?);
-        *child::<ofw_ui::Row>(root)? = row;
+        Workspace::install(root, row)?;
         self.names = names;
         if close {
             self.dialog.close();
@@ -189,7 +189,7 @@ impl Shell {
         let previous = child::<Workspace>(root)?;
         let retained = child::<Workspace>(&mut row)?.adopt_send(previous, opener.or(focus));
         let close = opener.is_some() && !(status || retained && reading);
-        *child::<ofw_ui::Row>(root)? = row;
+        Workspace::install(root, row)?;
         self.names = names;
         if close {
             self.dialog.close();
@@ -218,7 +218,7 @@ impl Shell {
         if let Some(id) = opener.filter(|_| keep) {
             names.retain_reader(&self.names, id);
         }
-        *child::<ofw_ui::Row>(root)? = row;
+        Workspace::install(root, row)?;
         self.names = names;
         if opener.is_some() && !chrome && !keep {
             self.dialog.close();

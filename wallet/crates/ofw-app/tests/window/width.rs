@@ -145,3 +145,22 @@ fn pan_amount(app: &mut App, key: Key) {
         down: true,
     });
 }
+
+#[test]
+fn header_sort_and_unhandled_keys_preserve_the_pan_position() {
+    let mut app = wallet(fixtures::normal());
+    app.resize(ofw_app::MIN_SIZE, 1.);
+    widen(&mut app, "Amount");
+    widen(&mut app, "Confirmations");
+    let id = node(&app, Role::Row, "Column headers").id;
+    act(&mut app, id, A11yAction::Focus);
+    for key in [Key::Home, Key::Right, Key::Right] {
+        press(&mut app, key);
+    }
+    pan_amount(&mut app, Key::Left);
+    let before = node(&app, Role::ColumnHeader, "Amount").bounds;
+    for key in [Key::Down, Key::Enter, Key::Space, Key::PageDown] {
+        press(&mut app, key);
+        assert_eq!(node(&app, Role::ColumnHeader, "Amount").bounds, before);
+    }
+}

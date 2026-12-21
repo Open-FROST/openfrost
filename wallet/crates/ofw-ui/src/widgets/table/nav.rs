@@ -11,9 +11,7 @@ impl Table {
                 cx.request_redraw(self);
                 return Handled::Yes;
             }
-            let result = self.on_header_key_down(cx, key, mods);
-            self.reveal_column(self.active_header);
-            return result;
+            return self.on_header_key_down(cx, key, mods);
         }
         if !cx.is_focused(self, self.id) || self.active_status().is_some() {
             return Handled::No;
@@ -61,6 +59,7 @@ impl Table {
                 _ => return Handled::No,
             };
             if self.resize_column_by(self.active_header, delta) {
+                self.reveal_column(self.active_header);
                 cx.request_redraw(self);
             }
             return Handled::Yes;
@@ -81,6 +80,9 @@ impl Table {
                 let _ = self.toggle_sort(self.active_header);
             }
             _ => return Handled::No,
+        }
+        if matches!(key, Key::Left | Key::Right | Key::Home | Key::End) {
+            self.reveal_column(self.active_header);
         }
         cx.request_redraw(self);
         Handled::Yes

@@ -122,3 +122,6 @@ mod labels;
 
 #[path = "window/settings.rs"]
 mod settings;
+
+#[path = "window/position.rs"]
+mod position;
