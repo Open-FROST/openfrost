@@ -16,6 +16,13 @@ use crate::menu_mac::choose_item;
 use crate::objc::{AutoreleasePool, Id, NIL};
 use crate::view;
 
+fn initialize_application() {
+    use crate::objc::{class, sel, send_id_0};
+    // SAFETY: The caller runs on the main thread. AppKit needs NSApp for
+    // window creation and for menu key equivalents to send actions.
+    unsafe { send_id_0(class(c"NSApplication"), sel(c"sharedApplication")) };
+}
+
 static HEADLESS_LOCK: Mutex<()> = Mutex::new(());
 
 /// `HeadlessA11y` binds an `App` to an offscreen `OFWView` without opening any `NSWindow`.
@@ -65,6 +72,31 @@ impl HeadlessA11y {
             _pool: pool,
             _guard: guard,
         }
+    }
+
+    /// `with_native_menu` exposes a menu for inspection without starting menu tracking.
+    /// Its pointer and target stay live for the duration of the callback.
+    pub fn with_native_menu(items: &[crate::menu::MacMenuItem], inspect: impl FnOnce(Id)) {
+        assert_main_thread("HeadlessA11y::with_native_menu");
+        let _pool = AutoreleasePool::new();
+        initialize_application();
+        let target = crate::menu_target::create_menu_target();
+        let menu = crate::menu_mac::build_ns_menu("", items, target.as_ptr());
+        inspect(menu.as_ptr());
+    }
+
+    /// `with_native_window` exposes an unordered window for inspection during the callback.
+    pub fn with_native_window(title: &str, size: ofw_ui::Size, inspect: impl FnOnce(Id)) {
+        assert_main_thread("HeadlessA11y::with_native_window");
+        let _pool = AutoreleasePool::new();
+        initialize_application();
+        let view = view::create_view(size);
+        let delegate = crate::window::create_window_delegate();
+        // SAFETY: Both retained objects outlive the unshown window.
+        let window = unsafe {
+            crate::window::create_window(title, size, size, view.as_ptr(), delegate.as_ptr())
+        };
+        inspect(window.as_ptr());
     }
 
     /// `view` returns the raw Objective-C pointer to the offscreen `OFWView`.

@@ -237,10 +237,14 @@ fn speak_hint() {
 
 mod reading;
 mod speech;
+mod titles;
 mod unwind;
 
 pub fn run() {
     run_main_thread_tests(&[
+        ("bigger_keys", titles::bigger_keys),
+        ("menu_titles", titles::menu_titles),
+        ("window_title", titles::window_title),
         ("posts_after_frame", reading::posts_after_frame),
         ("spoken_diff", speech::spoken_diff),
         ("custom_names", speech::custom_names),

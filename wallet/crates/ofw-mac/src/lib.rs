@@ -52,6 +52,8 @@ mod menu_mac;
 #[cfg(target_os = "macos")]
 mod menu_target;
 #[cfg(target_os = "macos")]
+mod native_title;
+#[cfg(target_os = "macos")]
 mod objc;
 #[cfg(target_os = "macos")]
 mod objc_msg;

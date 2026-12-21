@@ -40,6 +40,14 @@ pub(crate) fn paint_label(raw: &str, limit: usize) -> String {
     safe
 }
 
+/// `presentation_label` prepares matching paint and speech for a native control.
+pub fn presentation_label(raw: &str) -> (String, A11yText) {
+    (
+        paint_label(raw, MAX_NAME_CHARS),
+        a11y_name("", raw, MAX_NAME_CHARS),
+    )
+}
+
 /// Give a blank label the same fallback as paint.
 pub(crate) fn a11y_label(raw: &str, fallback: impl Into<A11yText>) -> A11yText {
     let text = a11y_name("", raw, MAX_NAME_CHARS);
