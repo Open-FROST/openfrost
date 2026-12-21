@@ -12,8 +12,8 @@ pub use issuance::{
 
 pub use ofw_ui::{NetworkKind, SignerPresence, SignerTransport};
 pub use snapshot::{
-    Balance, Coin, Reuse, Signer, SignerBadge, SignerState, SyncState, SyncStatus, Transaction,
-    WalletSnapshot,
+    BackupStatus, Balance, Coin, Reuse, Signer, SignerBadge, SignerState, SyncState, SyncStatus,
+    Transaction, WalletSnapshot,
 };
 
 mod actions;

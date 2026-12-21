@@ -48,8 +48,19 @@ fn lines(app: &App, slot: u16) -> Vec<String> {
 fn every_signer_has_one_card_with_an_independent_badge_step_and_backup() {
     let app = view(fixtures::normal(), 1.);
     assert_eq!(tile(&app, 1).name, "Signer 1, Desk");
-    assert_eq!(lines(&app, 1), ["Frostsnap Gen 1", "Checked", "Ready"]);
-    assert_eq!(lines(&app, 2), ["Acme S1", "Not checked", "Scan its code"]);
+    assert_eq!(
+        lines(&app, 1),
+        ["Frostsnap Gen 1", "Checked", "Ready", "Backup confirmed"]
+    );
+    assert_eq!(
+        lines(&app, 2),
+        [
+            "Acme S1",
+            "Not checked",
+            "Scan its code",
+            "Backup confirmed"
+        ]
+    );
     assert_eq!(
         lines(&app, 3),
         [
@@ -59,11 +70,15 @@ fn every_signer_has_one_card_with_an_independent_badge_step_and_backup() {
             "Backup not confirmed"
         ]
     );
+    check_dots(&app);
+}
+
+fn check_dots(app: &App) {
     let snap = app.a11y_snapshot();
     assert_eq!(snap.nodes.iter().filter(|n| n.name == "Details").count(), 3);
     assert!(!snap.nodes.iter().any(|n| n.role == Role::CheckBox));
     for (slot, state) in [(1, "Here"), (2, "Offline"), (3, "Waiting")] {
-        let card = tile(&app, slot);
+        let card = tile(app, slot);
         let dot = snap
             .nodes
             .iter()

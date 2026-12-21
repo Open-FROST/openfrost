@@ -1,6 +1,7 @@
 use super::*;
 impl Workspace {
     pub fn adopt_send(&mut self, old: &mut Self, focus: Option<NodeId>) -> bool {
+        self.signers.inherit(&old.signers);
         let threshold = self.flow.threshold;
         let balance = self.flow.balance;
         let participants = threshold == old.flow.threshold && self.same_signers(old);
@@ -109,6 +110,7 @@ pub(super) fn clear_hint(f: &mut Flow, root: &mut dyn Widget) {
 
 impl Workspace {
     pub fn carry_drafts(&mut self, old: &mut Self) {
+        self.signers.inherit(&old.signers);
         if self.receive.signet && old.receive.signet {
             self.flow.draft = std::mem::take(&mut old.flow.draft);
             self.flow.saved = std::mem::take(&mut old.flow.saved);

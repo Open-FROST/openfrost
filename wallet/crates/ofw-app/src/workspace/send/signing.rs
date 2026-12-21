@@ -110,8 +110,8 @@ impl Flow {
             .push(Label::new(s.kind.label()).muted().style(TextStyle::Small))
             .push(state)
             .push(Label::new(NOTICE).style(TextStyle::Small).muted());
-        if !s.backup_confirmed {
-            lines = lines.push(Label::new("Backup not confirmed").color(theme.wait));
+        if s.backup != crate::BackupStatus::Confirmed {
+            lines = lines.push(Label::new(s.backup.text()).color(theme.wait));
         }
         lines
     }

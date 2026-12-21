@@ -46,7 +46,8 @@ fn slots_transport_badges_and_presence_match_the_fixture() {
             phone_check: Some(_)
         }
     ));
-    assert!(desk.backup_confirmed && !phone.backup_confirmed);
+    assert_eq!(desk.backup, ofw_app::BackupStatus::Confirmed);
+    assert_eq!(phone.backup, ofw_app::BackupStatus::Unconfirmed);
     assert!(desk.last_health_check.is_some());
     for signer in &w.signers {
         assert!(!signer.manufacturer.is_empty() && !signer.model.is_empty());

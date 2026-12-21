@@ -1,4 +1,4 @@
-use crate::{Signer, SignerBadge, SignerState, SignerTransport};
+use crate::{BackupStatus, Signer, SignerBadge, SignerState, SignerTransport};
 
 pub(super) fn normal() -> Vec<Signer> {
     vec![desk(), vault(), phone()]
@@ -6,6 +6,7 @@ pub(super) fn normal() -> Vec<Signer> {
 
 fn desk() -> Signer {
     Signer {
+        device_id: 1,
         slot: 1,
         name: "Desk".into(),
         manufacturer: "Frostsnap".into(),
@@ -17,11 +18,12 @@ fn desk() -> Signer {
         kind: SignerTransport::Usb,
         state: SignerState::Ready,
         last_health_check: Some("12 Dec 2026".into()),
-        backup_confirmed: true,
+        backup: BackupStatus::Confirmed,
     }
 }
 fn vault() -> Signer {
     Signer {
+        device_id: 2,
         slot: 2,
         name: "Vault".into(),
         manufacturer: "Acme".into(),
@@ -30,11 +32,12 @@ fn vault() -> Signer {
         kind: SignerTransport::Qr,
         state: SignerState::Offline,
         last_health_check: Some("8 Dec 2026".into()),
-        backup_confirmed: true,
+        backup: BackupStatus::Confirmed,
     }
 }
 fn phone() -> Signer {
     Signer {
+        device_id: 3,
         slot: 3,
         name: "Phone".into(),
         manufacturer: "Google".into(),
@@ -45,7 +48,7 @@ fn phone() -> Signer {
         kind: SignerTransport::Nostr,
         state: SignerState::AskedOverNostr,
         last_health_check: None,
-        backup_confirmed: false,
+        backup: BackupStatus::Unconfirmed,
     }
 }
 
@@ -59,7 +62,7 @@ pub(super) fn hostile(long: &str) -> Vec<Signer> {
     second.manufacturer = "Acme\u{2066}[lab]".into();
     second.model = long.into();
     second.kind = SignerTransport::File;
-    second.backup_confirmed = false;
+    second.backup = BackupStatus::Unconfirmed;
     let mut third = phone();
     third.name = "[Work] #1".into();
     third.state = SignerState::Waiting;

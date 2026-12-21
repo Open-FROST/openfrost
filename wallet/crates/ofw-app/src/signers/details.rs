@@ -1,4 +1,4 @@
-use super::{name, Action, Directory, Sheet, GAP, WARNING};
+use super::{name, Action, Directory, Sheet, GAP};
 use crate::{Signer, SignerBadge};
 use ofw_ui::widgets::label::LabelPage;
 use ofw_ui::{Button, Column, CrossAlign, Label, Row, TextStyle};
@@ -134,11 +134,7 @@ impl<'a> Details<'a> {
     }
 
     fn checks(&self) -> Column {
-        let backup = if self.s.backup_confirmed {
-            "Backup confirmed"
-        } else {
-            WARNING
-        };
+        let backup = self.s.backup.text();
         let page = self
             .summary(self.button("Previous", Page::Identity))
             .push(Label::new(backup).style(TextStyle::Strong));

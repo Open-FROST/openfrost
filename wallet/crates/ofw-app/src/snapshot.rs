@@ -103,9 +103,34 @@ impl SignerState {
     }
 }
 
+/// Backup evidence for the current snapshot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BackupStatus {
+    /// The signer did not include a report.
+    NoReport,
+    /// The signer has yet to confirm a backup.
+    Unconfirmed,
+    /// The signer reported confirmation.
+    Confirmed,
+    /// A previously confirmed backup now reads as unconfirmed.
+    PossibleRollback,
+}
+impl BackupStatus {
+    pub(crate) fn text(self) -> &'static str {
+        match self {
+            Self::NoReport => "No backup report",
+            Self::Unconfirmed => "Backup not confirmed",
+            Self::Confirmed => "Backup confirmed",
+            Self::PossibleRollback => "Possible backup rollback",
+        }
+    }
+}
+
 /// One participant in the demo. All text comes from untrusted input.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Signer {
+    /// Stable demo device identity across renames and slot changes.
+    pub device_id: u64,
     /// Stable, one-based wallet slot, independent of display order.
     pub slot: u16,
     /// User-supplied name. Retain malformed input for inspection.
@@ -122,8 +147,8 @@ pub struct Signer {
     pub state: SignerState,
     /// Date of the last health check, if known.
     pub last_health_check: Option<String>,
-    /// Whether the user has confirmed the backup.
-    pub backup_confirmed: bool,
+    /// Most recent backup evidence.
+    pub backup: BackupStatus,
 }
 
 impl Signer {

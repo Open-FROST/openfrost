@@ -13,7 +13,6 @@ use std::{cell::Cell, collections::BTreeMap, rc::Rc};
 const GAP: f32 = 8.;
 const MARGIN: f32 = 16.;
 const LINE_GAP: f32 = 3.;
-const WARNING: &str = "Backup not confirmed";
 
 #[derive(Clone, Copy)]
 enum Demo {
@@ -65,6 +64,7 @@ impl Card {
 pub(crate) struct Directory {
     pub(crate) signers: Vec<Signer>,
     cards: BTreeMap<u16, Card>,
+    confirmed: std::collections::BTreeSet<u64>,
     add: NodeId,
     health: NodeId,
     address: NodeId,
@@ -75,6 +75,7 @@ impl Directory {
     pub fn new(signers: Vec<Signer>) -> Self {
         let cards = signers.iter().map(|s| (s.slot, Card::new())).collect();
         Self {
+            confirmed: Default::default(),
             signers,
             cards,
             add: NodeId::next(),
@@ -131,9 +132,12 @@ impl Directory {
             .gap(LINE_GAP)
             .push(model::Line::new(s, theme))
             .push(step(s, theme));
-        if !s.backup_confirmed {
-            lines = lines.push(Label::new(WARNING).color(theme.wait));
-        }
+        let status = Label::new(s.backup.text());
+        lines = lines.push(if s.backup == crate::BackupStatus::Confirmed {
+            status.muted()
+        } else {
+            status.color(theme.wait)
+        });
         SignerTile::overview(s.slot, name(s), lines, details).with_id(card.group)
     }
 

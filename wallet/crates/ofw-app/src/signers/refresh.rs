@@ -6,7 +6,9 @@ impl Directory {
     // A visit owns live controls. Once it ends, a stale press must not
     // address a new visit while the bridge still holds the old ids.
     pub fn leave(&mut self) {
+        let confirmed = std::mem::take(&mut self.confirmed);
         *self = Self::new(std::mem::take(&mut self.signers));
+        self.confirmed = confirmed;
     }
 
     pub fn refreshed(&self, signers: Vec<Signer>) -> Self {
@@ -18,7 +20,8 @@ impl Directory {
             })
             .collect();
         let keep_actions = !self.signers.is_empty() && !signers.is_empty();
-        Self {
+        let mut next = Self {
+            confirmed: Default::default(),
             cards,
             signers,
             add: self.add,
@@ -33,7 +36,9 @@ impl Directory {
                 NodeId::next()
             },
             pending: self.pending.clone(),
-        }
+        };
+        next.inherit(self);
+        next
     }
 
     fn contains(&self, id: NodeId) -> bool {
@@ -64,11 +69,29 @@ impl Directory {
 
 // Presence changes only the tile and the status bar.
 fn same_details(old: &Signer, new: &Signer) -> bool {
-    old.name == new.name
+    old.device_id == new.device_id
+        && old.name == new.name
         && old.manufacturer == new.manufacturer
         && old.model == new.model
         && old.kind == new.kind
         && old.badge == new.badge
         && old.last_health_check == new.last_health_check
-        && old.backup_confirmed == new.backup_confirmed
+        && old.backup == new.backup
+}
+
+impl Directory {
+    pub fn inherit(&mut self, old: &Self) {
+        use crate::BackupStatus::{Confirmed, PossibleRollback, Unconfirmed};
+        self.confirmed.clone_from(&old.confirmed);
+        for signer in &old.signers {
+            if matches!(signer.backup, Confirmed | PossibleRollback) {
+                self.confirmed.insert(signer.device_id);
+            }
+        }
+        for signer in &mut self.signers {
+            if signer.backup == Unconfirmed && self.confirmed.contains(&signer.device_id) {
+                signer.backup = PossibleRollback;
+            }
+        }
+    }
 }

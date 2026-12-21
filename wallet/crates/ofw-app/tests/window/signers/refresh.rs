@@ -94,7 +94,7 @@ fn changed_facts_close_the_old_dialog_and_return_to_the_same_slot() {
     act(&mut app, button, A11yAction::Press);
     open(&mut app, "Next");
     let old = node(&app, Role::Button, "Previous").id;
-    w.signers[2].backup_confirmed = true;
+    w.signers[2].backup = ofw_app::BackupStatus::Confirmed;
     let _ = replace_snapshot(&mut app, w);
     assert_origin(&app, 3, button);
     assert!(!app
@@ -242,4 +242,53 @@ fn a_status_inspector_keeps_the_slot_even_when_the_picker_index_changes() {
         app.perform_a11y(previous, A11yAction::Press, None).0,
         A11yResult::Handled
     );
+}
+
+#[test]
+fn backup_regression_follows_identity_across_pages_absence_and_slot_changes() {
+    for name in ["Transactions", "Send", "Settings", "Signers"] {
+        let mut w = fixtures::normal();
+        let mut app = view(w.clone(), 2.);
+        open(&mut app, name);
+        let _ = replace_snapshot(&mut app, fixtures::empty());
+        w.signers[0].backup = ofw_app::BackupStatus::Unconfirmed;
+        w.signers[0].slot = 9;
+        w.signers[0].name = "Renamed".into();
+        let _ = replace_snapshot(&mut app, w);
+        open(&mut app, "Signers");
+        assert_backup(&mut app, 9, "Possible backup rollback");
+    }
+}
+fn assert_backup(app: &mut App, slot: u16, status: &str) {
+    assert!(
+        lines(app, slot).contains(&status.to_string()),
+        "{:?}",
+        lines(app, slot)
+    );
+    let id = details(app, slot);
+    act(app, id, A11yAction::Press);
+    open(app, "Next");
+    assert!(text(app, status));
+    open(app, "Done");
+}
+#[test]
+fn confirmed_backup_shows_on_the_card_and_checks() {
+    let mut app = view(fixtures::normal(), 2.);
+    assert_backup(&mut app, 1, "Backup confirmed");
+}
+
+#[test]
+fn no_report_keeps_prior_evidence_without_implicating_a_replacement() {
+    use ofw_app::BackupStatus::*;
+    let mut w = fixtures::normal();
+    let mut app = view(w.clone(), 2.);
+    w.signers[0].backup = NoReport;
+    let _ = replace_snapshot(&mut app, w.clone());
+    assert_backup(&mut app, 1, "No backup report");
+    w.signers[0].backup = Unconfirmed;
+    let _ = replace_snapshot(&mut app, w.clone());
+    assert_backup(&mut app, 1, "Possible backup rollback");
+    w.signers[0].device_id = 100;
+    let _ = replace_snapshot(&mut app, w);
+    assert_backup(&mut app, 1, "Backup not confirmed");
 }
