@@ -77,12 +77,8 @@ impl Flow {
         };
         let fee = plan.selection().fee;
         let rate = &self.draft.rate;
-        page.push(
-            Label::new(format!("Fee {fee} sats"))
-                .whole()
-                .style(TextStyle::Strong),
-        )
-        .push(Label::new(format!("Target rate {rate} sat/vB")).whole())
+        page.push(Amount::new("Fee".into(), Some(fee), ""))
+            .push(Label::new(format!("Target rate {rate} sat/vB")).whole())
     }
 
     pub(super) fn validate(&mut self, signers: &[crate::Signer]) {

@@ -1,4 +1,6 @@
 mod actions;
+mod amount;
+use amount::Amount;
 mod broadcast;
 mod compose;
 mod details;

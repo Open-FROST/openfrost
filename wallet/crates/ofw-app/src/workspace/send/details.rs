@@ -23,16 +23,18 @@ impl Flow {
                 "Selected outpoint",
                 &input.outpoint,
             );
-            page = page
-                .push(heading(&format!("Input {n}")))
-                .push(Label::new(format!("{} sats", input.value_sats.unwrap_or_default())).whole())
-                .push(
-                    Row::new().gap(GAP).push(button).push(self.readers.button(
+            page =
+                page.push(heading(&format!("Input {n}")))
+                    .push(Amount::new(
+                        format!("Input {n} amount"),
+                        input.value_sats,
+                        "",
+                    ))
+                    .push(Row::new().gap(GAP).push(button).push(self.readers.button(
                         format!("Input {n} label"),
                         "Coin label",
                         label,
-                    )),
-                );
+                    )));
         }
         page
     }
@@ -44,9 +46,11 @@ impl Flow {
         } else {
             format!("Recipient {n}")
         };
-        page = page
-            .push(heading(&title))
-            .push(Label::new(format!("{} sats", out.value_sats)).whole());
+        page = page.push(heading(&title)).push(Amount::new(
+            format!("{title} amount"),
+            Some(out.value_sats),
+            "",
+        ));
         let mut row = Row::new().gap(GAP).push(self.readers.button(
             format!("Address {n}"),
             &title,

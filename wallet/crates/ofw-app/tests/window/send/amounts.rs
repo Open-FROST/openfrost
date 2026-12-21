@@ -30,3 +30,35 @@ fn broadcast_keeps_an_invalid_balance_invalid() {
         invalid(&app);
     }
 }
+
+#[test]
+fn coin_control_refuses_excess_supply_and_publishes_exact_values() {
+    let mut w = fixtures::normal();
+    w.coins[0].amount = ofw_ui::MAX_BTC_SATS + 1;
+    w.coins[1].amount = ofw_ui::MAX_BTC_SATS;
+    let mut app = wallet(w);
+    open(&mut app, "Send");
+    open(&mut app, "Coin control");
+    let snap = app.a11y_snapshot();
+    for amount in [ofw_ui::MAX_BTC_SATS + 1, ofw_ui::MAX_BTC_SATS] {
+        assert!(snap
+            .nodes
+            .iter()
+            .any(|n| n.value == Some(ofw_ui::sats_a11y_value(Some(amount)))));
+    }
+    assert!(!snap.to_json().contains("2100000000000001"));
+}
+#[test]
+fn details_expose_checked_input_output_change_and_fee_integers() {
+    let mut app = example();
+    open(&mut app, "Payment details");
+    for name in [
+        "Input 1 amount",
+        "Recipient 1 amount",
+        "Change amount",
+        "Fee",
+    ] {
+        let value = node(&app, Role::Text, name).value;
+        assert!(matches!(value, Some(A11yValue::Int { value: Some(_), .. })));
+    }
+}

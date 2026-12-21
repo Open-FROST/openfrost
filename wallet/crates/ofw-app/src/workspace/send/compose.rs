@@ -173,16 +173,11 @@ impl Flow {
             .gap(GAP)
             .push_flex(1., Label::new(title).preview())
             .push(button);
-        let state = if coin.confirmations == 0 {
-            "Unconfirmed"
-        } else {
-            "Confirmed"
-        };
         let mut body = Column::new()
             .gap(GAP)
             .with_a11y(Role::Group, format!("Coin {n}"))
             .push(line)
-            .push(Label::new(format!("{} sats · {state}", coin.amount)).whole())
+            .push(coin_amount(n, coin))
             .push(self.coin_details(n, coin));
         if coin.reuse.is_some() {
             body = body.push(Label::new("Address reused").color(theme.wait));
@@ -215,4 +210,13 @@ impl Flow {
         self.next
             .set(self.fields.get(&Field::Address(target)).copied());
     }
+}
+
+fn coin_amount(n: usize, coin: &Coin) -> Amount {
+    let state = if coin.confirmations == 0 {
+        "Unconfirmed"
+    } else {
+        "Confirmed"
+    };
+    Amount::new(format!("Coin {n} amount"), Some(coin.amount), state)
 }
