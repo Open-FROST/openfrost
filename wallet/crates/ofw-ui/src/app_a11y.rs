@@ -167,6 +167,9 @@ fn normalize_snapshot_nodes(
 ) -> BTreeSet<NodeId> {
     prune_relations(nodes);
     let secure_nodes = seal_secure_fields(nodes, sealed);
+    for node in &mut *nodes {
+        crate::access_text::filter_range_text(node);
+    }
     expose_focus_actions(nodes);
     apply_modal_isolation(nodes);
     strip_blocked_actions(nodes);

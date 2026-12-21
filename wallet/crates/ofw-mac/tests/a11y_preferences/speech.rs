@@ -108,6 +108,14 @@ pub(super) fn literal_values() {
     }
 }
 
+fn check_input_range(snapshot: &ofw_ui::A11ySnapshot) {
+    use ofw_mac::text_input::{substring_from_snapshot, Utf16Range};
+    let range = Utf16Range::new(0, 10);
+    let (text, actual) = substring_from_snapshot(snapshot, range).unwrap();
+    assert_eq!(text, "😀◊[LF]◊◊!");
+    assert_eq!(actual, range);
+}
+
 pub(super) fn marked_value() {
     let id = NodeId::next();
     let (mut mock, _) = crate::common::a11y_text_mock::TextMock::plain(
@@ -117,7 +125,10 @@ pub(super) fn marked_value() {
     );
     mock.info.marked_range = Some((1, 7));
     mock.info.selection = (1, 7);
-    let host = HeadlessA11y::new(App::new(Box::new(mock), Theme::light()));
+    let mut app = App::new(Box::new(mock), Theme::light());
+    let _ = app.set_focus(Some(id));
+    check_input_range(&app.a11y_snapshot());
+    let host = HeadlessA11y::new(app);
     let elem = host.element(id);
     assert_eq!(
         msg_str(elem, c"accessibilityValue").as_deref(),

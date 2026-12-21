@@ -173,6 +173,35 @@ impl TextInfo {
     }
 }
 
+/// Input methods also read the snapshot. Preserve one scalar per cell and the
+/// line breaks used for geometry, even when a custom widget supplies raw text.
+pub(crate) fn filter_range_text(node: &mut crate::A11yNode) {
+    use crate::A11yValue::{Int, Text};
+
+    let Some(info) = &mut node.text else { return };
+    let raw = &info.value;
+    if raw.bytes().all(|b| b.is_ascii_graphic() || b == b' ') {
+        return;
+    }
+    let mut safe = ofw_font::display_safe(raw, usize::MAX);
+    if safe == *raw {
+        return;
+    }
+    if raw.contains(['\r', '\n']) {
+        safe = raw
+            .chars()
+            .zip(safe.chars())
+            .map(|(c, shown)| if matches!(c, '\r' | '\n') { c } else { shown })
+            .collect();
+    }
+    if let Some(Text(text) | Int { text, .. }) = &mut node.value {
+        if text.as_str() == raw {
+            *text = safe.as_str().into();
+        }
+    }
+    info.value = safe;
+}
+
 fn scalar_to_byte(text: &str, scalar_index: usize) -> Option<usize> {
     if scalar_index == 0 {
         return Some(0);
