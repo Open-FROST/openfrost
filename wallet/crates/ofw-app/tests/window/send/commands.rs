@@ -18,6 +18,10 @@ fn signing_and_broadcast_each_need_a_new_press() {
             }
             assert!(present(&app, next), "{key:?} skipped {next}");
             key_event(&mut app, key, false);
+            if next != "New payment" {
+                press(&mut app, Key::Tab);
+                assert_eq!(app.focus(), Some(node(&app, Role::Button, next).id));
+            }
         }
     }
 }

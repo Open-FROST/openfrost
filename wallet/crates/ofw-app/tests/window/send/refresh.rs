@@ -27,6 +27,7 @@ fn same_wallet_refresh_preserves_preedit_and_caret() {
 fn presence_keeps_progress_but_changed_signer_identity_drops_authorization() {
     let mut app = prepared();
     open(&mut app, "Sign as 1");
+    press(&mut app, Key::Tab);
     let last = node(&app, Role::Button, "Sign as 3").id;
     let mut w = fixtures::normal();
     w.signers.reverse();
@@ -246,5 +247,7 @@ fn the_choice_group_and_remaining_action_follow_the_slot() {
     let last = node(&app, Role::Button, "Sign as 3").id;
     open(&mut app, "Sign as 1");
     assert_eq!(node(&app, Role::Button, "Sign as 3").id, last);
-    assert_eq!(app.focus(), Some(last));
+    let status = node(&app, Role::Text, "Signed by 1");
+    assert_eq!(status.parent, Some(slot));
+    assert_eq!(app.focus(), Some(status.id));
 }

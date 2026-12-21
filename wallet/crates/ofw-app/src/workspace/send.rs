@@ -5,6 +5,8 @@ mod broadcast;
 mod compose;
 mod details;
 mod input;
+mod marker;
+use marker::Marker;
 mod refresh;
 mod review;
 mod signing;
@@ -70,6 +72,7 @@ struct Slot {
     group: NodeId,
     check: NodeId,
     action: NodeId,
+    response: NodeId,
 }
 impl Slot {
     fn new() -> Self {
@@ -77,6 +80,7 @@ impl Slot {
             group: NodeId::next(),
             check: NodeId::next(),
             action: NodeId::next(),
+            response: NodeId::next(),
         }
     }
 }

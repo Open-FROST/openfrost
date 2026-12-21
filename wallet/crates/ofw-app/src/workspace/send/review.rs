@@ -22,8 +22,10 @@ impl Flow {
         let Some(plan) = self.plan.as_ref() else {
             return Column::new();
         };
-        let mut page = self
-            .page("Review payment")
+        let mut page = Column::new()
+            .gap(GAP)
+            .padding(Padding::xy(MARGIN, GAP))
+            .push(Marker::heading())
             .push(self.button("Payment details", Act::Details))
             .push(TxDiagram::new(plan.diagram().clone()));
         page = self.fees(page);
@@ -34,6 +36,9 @@ impl Flow {
         page = self.hint(page, Some(Field::Label), theme);
         page = self.notes(page, theme);
         page = self.hint(page, None, theme);
+        self.review_controls(page)
+    }
+    fn review_controls(&self, page: Column) -> Column {
         page.push(
             Row::new()
                 .gap(GAP)

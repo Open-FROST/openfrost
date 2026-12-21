@@ -39,7 +39,8 @@ impl SignerTile {
         Self::card(slot, nickname, lines, check)
     }
 
-    fn card(
+    /// Show a signer with a trailing action, selection control or read-only response.
+    pub fn card(
         slot: u16,
         nickname: &str,
         lines: Column,

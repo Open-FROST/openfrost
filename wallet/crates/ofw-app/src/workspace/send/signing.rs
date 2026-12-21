@@ -28,6 +28,7 @@ impl Flow {
             return;
         }
         self.signed.insert(slot);
+        self.next.set(self.checks.get(&slot).map(|s| s.response));
         if self.signed.len() == self.needed() {
             self.stage = Stage::Ready;
         }
@@ -38,15 +39,6 @@ impl Flow {
             return Column::new();
         };
         let mut page = self.page("Review and sign");
-        if self.stage == Stage::Ready {
-            page = page
-                .push(
-                    Label::new("Ready to broadcast")
-                        .style(TextStyle::Strong)
-                        .color(theme.ok),
-                )
-                .push(self.button("Broadcast", Act::Broadcast).primary());
-        }
         page = page.push(TxDiagram::new(model));
         page = self.fees(page);
         page = page.push(Label::new(format!("Label · {}", self.draft.label)).preview());
@@ -58,7 +50,15 @@ impl Flow {
                 page = page.push(self.simulation(s, theme));
             }
         }
-        if self.signed.is_empty() {
+        if self.stage == Stage::Ready {
+            page = page
+                .push(
+                    Label::new("Ready to broadcast")
+                        .style(TextStyle::Strong)
+                        .color(theme.ok),
+                )
+                .push(self.button("Broadcast", Act::Broadcast).primary());
+        } else if self.signed.is_empty() {
             page = page.push(self.button("Edit payment", Act::Edit));
         }
         page.push(self.button("Cancel draft", Act::Cancel))
@@ -100,7 +100,9 @@ impl Flow {
             SignerTransport::Nostr => "Asked over Nostr",
             SignerTransport::File => "Open a file",
         };
-        let state = if self.signed.contains(&s.slot) {
+        let state = if self.stage == Stage::Pick {
+            Label::new("Not asked")
+        } else if self.signed.contains(&s.slot) {
             Label::new("Signed").color(theme.ok)
         } else {
             Label::new(step)
@@ -118,21 +120,21 @@ impl Flow {
 
     fn simulation(&self, s: &Signer, theme: &Theme) -> impl Widget {
         let slot = s.slot;
-        let done = self.signed.contains(&slot);
-        let title = if done {
-            format!("Signed by {slot}")
+        let ids = &self.checks[&slot];
+        let lines = self.lines(s, theme);
+        let name = crate::signers::name(s);
+        let tile = if self.signed.contains(&slot) {
+            SignerTile::card(slot, name, lines, Marker::response(ids.response, slot))
         } else {
-            format!("Sign as {slot}")
+            let button = self
+                .button(format!("Sign as {slot}"), Act::Sign(slot))
+                .with_id(ids.action);
+            if self.next.get().is_none() {
+                self.next.set(Some(ids.action));
+            }
+            SignerTile::overview(slot, name, lines, button)
         };
-        let button = self
-            .button(title, Act::Sign(slot))
-            .with_id(self.checks[&slot].action)
-            .disabled(done);
-        if !done && self.next.get().is_none() {
-            self.next.set(Some(button.id()));
-        }
-        SignerTile::overview(slot, crate::signers::name(s), self.lines(s, theme), button)
-            .with_id(self.checks[&slot].group)
+        tile.with_id(ids.group)
     }
 }
 
