@@ -19,7 +19,10 @@ const FIELDS: [Field; 4] = [
 const TITLE: &str = "Coins";
 
 pub(crate) fn missing(coin: &Coin) -> bool {
-    label(&coin.label).is_none()
+    !coin
+        .label
+        .as_deref()
+        .is_some_and(crate::issuance::has_label)
 }
 
 pub(crate) struct Output {
@@ -72,6 +75,7 @@ impl Output {
 impl Record for Output {
     fn warning(&self, field: Field) -> Option<&str> {
         match field {
+            Field::Label if missing(&self.coin) => label(&self.coin.label),
             Field::Status if self.reused() => Some("This address received more than one payment."),
             Field::Confirmations if self.coin.confirmations == 0 => {
                 Some("This payment is unconfirmed.")
@@ -93,7 +97,8 @@ impl Record for Output {
 
     fn text(&self, field: Field) -> String {
         match field {
-            Field::Label => label(&self.coin.label).unwrap_or("Needs a label").into(),
+            Field::Label if missing(&self.coin) => "Needs a label".into(),
+            Field::Label => self.coin.label.clone().unwrap_or_default(),
             Field::Amount => amount(self.sats(), false),
             Field::Confirmations => confirmations(self.coin.confirmations),
             Field::Status => self.status().into(),

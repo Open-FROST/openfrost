@@ -14,6 +14,8 @@ pub struct WalletSnapshot {
     pub balance: Balance,
     /// Last backend update.
     pub sync: SyncStatus,
+    /// Pending Nostr requests, independent of signer presence.
+    pub nostr_waiting: usize,
     /// Signers in slot order.
     pub signers: Vec<Signer>,
     /// Issued addresses and payment history, independent of unspent outputs.

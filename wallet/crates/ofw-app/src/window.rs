@@ -2,8 +2,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use ofw_ui::{
-    checked_sum_sats, App, AppEffect, BackendStatus, Column, Header, NodeId, RailItem, Row,
-    SideRail, SignerStatusDot, Size, StatusBar, Theme, Widget,
+    App, AppEffect, BackendStatus, Column, Header, NodeId, RailItem, Row, SideRail,
+    SignerStatusDot, Size, StatusBar, Theme, Widget,
 };
 
 use crate::coins::missing;
@@ -113,10 +113,10 @@ fn window(w: WalletSnapshot) -> (Row, NodeId) {
     let missing = w.coins.iter().filter(|coin| missing(coin)).count();
     let rail = navigation(current.clone(), missing);
     let rail_id = rail.id();
-    let balance = checked_sum_sats([w.balance.confirmed, w.balance.unconfirmed]);
+    let balance = w.balance.confirmed.saturating_add(w.balance.unconfirmed);
     let header = Header::new(w.name, w.threshold)
-        .network(w.network, true)
-        .balance_sats(balance);
+        .network(w.network, false)
+        .balance_sats(Some(balance));
     let dots = w
         .signers
         .into_iter()
@@ -127,7 +127,9 @@ fn window(w: WalletSnapshot) -> (Row, NodeId) {
             presence: signer.state,
         })
         .collect();
-    let status = StatusBar::new(backend(w.sync)).signers(dots);
+    let status = StatusBar::new(backend(w.sync))
+        .signers(dots)
+        .nostr_waiting(w.nostr_waiting);
     let receive = Receive::new(w.issuance, w.network);
     let body = Workspace::new(current, w.transactions, w.coins, receive);
     let main = Column::new().push(header).push_flex(1.0, body).push(status);

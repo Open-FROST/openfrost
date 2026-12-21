@@ -17,9 +17,18 @@ fn landmarks_expose_threshold_network_balance_backend_and_all_signers() {
     assert!(text(&app, "2 of 3 signers") && text(&app, "Signet network"));
     let balance = node(&app, Role::Text, "Wallet balance");
     assert_eq!(balance.value, Some(sats_a11y_value(Some(total))));
-    let status = node(&app, Role::StatusBar, "Wallet status");
-    assert_eq!(status.children.len(), 4);
-    let backend = node(&app, Role::Text, "Backend status");
+    signer_and_queue_status(&app);
+}
+
+fn signer_and_queue_status(app: &App) {
+    let status = node(app, Role::StatusBar, "Wallet status");
+    assert_eq!(status.children.len(), 5);
+    let requests = node(app, Role::Text, "Nostr requests");
+    assert_eq!(
+        requests.value,
+        Some(A11yValue::int(1, "1 waiting on Nostr"))
+    );
+    let backend = node(app, Role::Text, "Backend status");
     assert_eq!(
         backend.value,
         Some(A11yValue::int(
@@ -27,7 +36,7 @@ fn landmarks_expose_threshold_network_balance_backend_and_all_signers() {
             "Bitcoin Core connected, block 275,041"
         ))
     );
-    assert!(["Here", "Waiting", "Offline"].iter().all(|s| text(&app, s)));
+    assert!(["Here", "Waiting", "Offline"].iter().all(|s| text(app, s)));
 }
 
 fn table(app: &App, name: &str, headers: &[&str], count: usize) {
@@ -159,8 +168,9 @@ fn a_label_made_of_controls_is_escaped_instead_of_silently_dropped() {
     w.coins[0].label = Some("\u{2028}".into());
     let mut app = wallet(w);
     assert!(row_has(&app, "Row 1", "[LF][U+0009]"));
-    open(&mut app, COINS);
-    assert!(!row_has(&app, "Row 1", "Needs a label"));
+    open(&mut app, "Coins, 2 need a label");
+    assert!(row_has(&app, "Row 1", "Needs a label"));
+    assert!(app.a11y_snapshot().to_json().contains("[U+2028 LS]"));
 }
 
 #[test]
@@ -172,7 +182,7 @@ fn invalid_amounts_cannot_wrap_or_publish_a_valid_integer() {
     let mut app = wallet(w);
     assert_eq!(
         node(&app, Role::Text, "Wallet balance").value,
-        Some(sats_a11y_value(None))
+        Some(sats_a11y_value(Some(u64::MAX)))
     );
     assert!(row_has(&app, "Row 1", "Amount invalid"));
     open(&mut app, COINS);

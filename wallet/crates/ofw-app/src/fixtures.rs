@@ -26,6 +26,7 @@ pub fn empty() -> WalletSnapshot {
             state: SyncState::Syncing { target: TIP },
         },
         signers: signers(),
+        nostr_waiting: 0,
         issuance: crate::Issuance::default(),
         transactions: Vec::new(),
         coins: Vec::new(),
@@ -53,6 +54,7 @@ fn signers() -> Vec<Signer> {
 pub fn normal() -> WalletSnapshot {
     let mut wallet = empty();
     wallet.name = "North Shore".into();
+    wallet.nostr_waiting = 1;
     wallet.sync.height = TIP;
     wallet.sync.state = SyncState::Current;
     wallet.transactions = history();

@@ -211,6 +211,12 @@ fn merge_rows(rows: &mut Vec<Address>, previous: &[Address]) {
 }
 
 pub(crate) fn valid_label(text: &str) -> bool {
+    text.chars().nth(MAX_REQUEST_LABEL).is_none() && has_label(text)
+}
+
+// Folding runs of line breaks and tabs to a space, as BIP-329 does,
+// cannot add a visible scalar. Preserve the original for escaped display.
+pub(crate) fn has_label(text: &str) -> bool {
     let visible = |c: char| {
         !c.is_whitespace()
             && !c.is_control()
@@ -218,7 +224,7 @@ pub(crate) fn valid_label(text: &str) -> bool {
         '\u{061c}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' |
         '\u{2060}'..='\u{206f}' | '\u{feff}')
     };
-    text.chars().nth(MAX_REQUEST_LABEL).is_none() && text.chars().any(visible)
+    text.chars().any(visible)
 }
 
 // These synthetic witness programs have no signing keys. The first four
