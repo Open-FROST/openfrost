@@ -10,3 +10,5 @@ repository.workspace = true
 # SHA-256 seeds the fountain code's part chooser (BCR-2024-001). RustCrypto's sha2 is in the
 # frostsnap closure, and decision 27 keeps hashing out of our own code.
 sha2 = { version = "0.10.9", default-features = false }
+# The QR reader's full-frame scratch buffers can contain private camera images.
+zeroize = { version = "1.9.2", default-features = false, features = ["alloc"] }

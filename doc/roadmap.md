@@ -115,6 +115,9 @@ and the tree schema.
   keygen, the Signers view and a restore from devices. [`ofw-serial`](modules/ofw-serial.md)
   finds USB serial ports, filters candidates by Frostsnap's USB ids and carries bytes on macOS
   and Linux. The wallet still needs Frostsnap framing and the signer protocol.
+  [`ofw-camera`](modules/ofw-camera.md) captures frames on macOS and scans animated UR replies
+  with `ofw-qr`. The wallet still needs to connect the scanner to the phone flows. Linux camera
+  capture comes later.
 - **4, send.** Phase 4 builds, signs and broadcasts transactions, with coin control, PSBTs,
   labels, RBF and CPFP. [`ofw-select`](modules/ofw-select.md) handles manual and automatic coin
   selection, send max and change for Taproot key-path spends. It accounts for signature

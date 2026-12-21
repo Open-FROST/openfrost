@@ -81,6 +81,7 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 | `ofw-font` | It reads the bundled TrueType font, draws glyphs and lays out text. |
 | `ofw-ui` | It is the headless retained-mode core of the GUI toolkit, above `ofw-raster` and `ofw-font`. |
 | `ofw-qr` | It encodes and decodes UR codes with fountain parts, encodes QR codes and reads QR codes from grayscale camera frames. |
+| `ofw-camera` | It captures grayscale frames on macOS and scans animated QR replies from offline signers. |
 | `ofw-mac` | It runs `ofw-ui` inside a native macOS AppKit window with CoreGraphics blitting, IME, menus and clipboard. |
 | `ofw-keyslot` | It implements format 1 keyrings, HPKE wraps, slot changes, cleanup and the monthly re-key timer. |
 | `ofw-storage` | It seals the desktop wallet's state under a keyring and unlocks it through the macOS Keychain or a password. |
@@ -108,7 +109,7 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
   credentials and integer satoshi parsing. It drives watch-only descriptor wallets, checks
   confirmation and descriptor invariants, and redacts credentials, labels and descriptors in
   `Debug`.
-- **OS.** `ofw-os`, `ofw-mac`, `ofw-storage` and `ofw-serial` may use `unsafe` code. `ofw-os`
+- **OS.** `ofw-os`, `ofw-mac`, `ofw-camera`, `ofw-storage` and `ofw-serial` may use `unsafe` code. `ofw-os`
   reads random bytes through `getentropy(2)` on macOS and Linux, and provides the volatile wipe on
   every target with the standard library. On other targets it provides only `wipe`, so an app's
   own entropy path stays its one source of randomness.
@@ -136,8 +137,12 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 - **QR.** `ofw-qr` encodes and decodes single-part and fountain-coded UR codes for
   `ur:frost-envelope`, `ur:psbt` and `ur:crypto-psbt`. It encodes QR Code Model 2 symbols for
   `ofw-raster` to draw and reads QR codes from borrowed grayscale camera frames within fixed caps.
-  It takes SHA-256 from RustCrypto's `sha2` for the deterministic fountain part chooser and forbids
-  unsafe code.
+  It uses RustCrypto's `sha2` for fountain part selection and reply fingerprints. It wipes frame
+  copies with `zeroize` and forbids unsafe code.
+- **Camera.** `ofw-camera` uses unsafe Rust at the AVFoundation boundary for device discovery,
+  permission checks and capture. A serial callback checks the luma plane bounds and copies only
+  visible pixels into one reusable `Secret`. The scanner feeds the newest frame to `ofw-qr` and
+  wipes it after reading. Shutdown drains the queue before releasing the callback context.
 - **macOS.** `ofw-mac` declares the Objective-C runtime and macOS frameworks by hand. It blits the
   `Canvas` through CoreGraphics, translates pointer and keyboard events, implements
   `NSTextInputClient` for IME, builds `NSMenu` menus and reaches `NSPasteboard`.
@@ -167,6 +172,7 @@ describe the HTTP client and the Bitcoin Core RPC client. [modules/ofw-qr.md](mo
 [modules/ofw-secret.md](modules/ofw-secret.md) and [modules/ofw-keyslot.md](modules/ofw-keyslot.md)
 describe the QR and UR crate, the secret buffer and the keyslot crate.
 [modules/ofw-serial.md](modules/ofw-serial.md) describes USB discovery and the serial port.
+[modules/ofw-camera.md](modules/ofw-camera.md) describes the camera and scanner.
 [modules/ofw-nostr.md](modules/ofw-nostr.md) describes the Nostr coordination wire format.
 [modules/ofw-wallet.md](modules/ofw-wallet.md) describes the watch-only wallet engine.
 [modules/ofw-mac.md](modules/ofw-mac.md) describes the macOS platform layer, and
