@@ -152,7 +152,11 @@ fn navigation(current: Rc<Cell<Page>>, missing: usize) -> SideRail {
         }
         items.push(RailItem::new(section.title()));
     }
-    let rail = SideRail::new(items).on_select(move |_, index, _| current.set(SECTIONS[index]));
+    // Keep Transactions legible and the first coin amount in view at double text.
+    const RAIL_LIMIT: f32 = 232.0;
+    let rail = SideRail::new(items)
+        .max_width(RAIL_LIMIT)
+        .on_select(move |_, index, _| current.set(SECTIONS[index]));
     match missing {
         0 => rail,
         1 => rail.with_badge(coins, "1 needs a label"),

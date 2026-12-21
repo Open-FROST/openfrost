@@ -143,3 +143,31 @@ fn check_payment_buttons(mut app: App, area: ofw_ui::Rect) {
         press(&mut app, Key::Tab);
     }
 }
+
+#[test]
+fn at_double_text_coins_open_with_amounts_visible_and_pan_to_the_full_status() {
+    let mut app = wallet(fixtures::normal());
+    app.set_theme(Theme::light().with_text_scale(2.0));
+    app.resize(MIN_SIZE, 1.0);
+    open(&mut app, COINS);
+    let viewport = node(&app, Role::Table, "Coins").bounds;
+    let amount = node(&app, Role::ColumnHeader, "Amount").bounds;
+    assert!(
+        amount.right() <= viewport.right(),
+        "{amount:?} {viewport:?}"
+    );
+    let at = ofw_ui::Point::new(viewport.x + 1.0, viewport.y + 1.0);
+    app.handle(Event::Scroll {
+        at,
+        dx: 2000.0,
+        dy: 0.0,
+    });
+    let last = node(&app, Role::ColumnHeader, "Status").bounds;
+    assert!(last.x >= viewport.x && last.right() <= viewport.right());
+    app.handle(Event::Scroll {
+        at,
+        dx: -2000.0,
+        dy: 0.0,
+    });
+    assert_eq!(node(&app, Role::ColumnHeader, "Amount").bounds, amount);
+}

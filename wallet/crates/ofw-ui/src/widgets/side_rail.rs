@@ -67,6 +67,7 @@ impl RailItem {
 /// `SideRail` renders the dark navy section rail with single-stop Tab focus and `active_descendant`
 /// tracking.
 pub struct SideRail {
+    max_width: f32,
     pub(super) id: NodeId,
     pub(super) name: String,
     pub(super) items: Vec<RailItem>,
@@ -90,6 +91,7 @@ impl SideRail {
         let first_enabled = items.iter().position(|item| item.enabled).unwrap_or(0);
         SideRail {
             id: NodeId::next(),
+            max_width: f32::MAX,
             name: DEFAULT_RAIL_NAME.to_string(),
             items,
             badges: BTreeMap::new(),
@@ -105,6 +107,12 @@ impl SideRail {
             pending_a11y: Vec::new(),
             pending_focus: None,
         }
+    }
+
+    /// Cap the scaled rail width to leave room for the main content.
+    pub fn max_width(mut self, points: f32) -> Self {
+        self.max_width = non_neg(points);
+        self
     }
 
     /// `with_id` assigns an explicit [`NodeId`] to this navigation rail.
@@ -191,7 +199,9 @@ impl Widget for SideRail {
 
     fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
         self.last_theme = *cx.theme();
-        let w = (BASE_RAIL_WIDTH * cx.theme().text_scale).min(non_neg(max.w));
+        let w = (BASE_RAIL_WIDTH * cx.theme().text_scale)
+            .min(self.max_width)
+            .min(non_neg(max.w));
         let max_h = non_neg(max.h);
         self.item_height = (non_neg(cx.line_height(TextStyle::Strong)) + ITEM_PAD_Y * 2.0)
             .ceil()
