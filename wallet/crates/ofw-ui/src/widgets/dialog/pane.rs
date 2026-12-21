@@ -14,6 +14,7 @@ pub struct ScrollPane {
     id: NodeId,
     page: Box<dyn Widget>,
     minimum: Option<f32>,
+    groups: bool,
     viewport: Size,
     content: Size,
     offset: f32,
@@ -31,6 +32,7 @@ impl ScrollPane {
             content: Size::ZERO,
             offset: 0.0,
             seen: None,
+            groups: false,
         }
     }
 
@@ -41,6 +43,13 @@ impl ScrollPane {
             minimum: None,
             ..Self::new(page, 0.0)
         }
+    }
+
+    /// On focus, also reveal the immediate parent group if it fits.
+    /// Use this for cards with a single action and important context.
+    pub fn reveal_groups(mut self) -> Self {
+        self.groups = true;
+        self
     }
 
     fn limit(&self) -> f32 {
@@ -72,7 +81,13 @@ impl ScrollPane {
         let (Some(node), Some(page)) = (snap.node(target), snap.node(pane)) else {
             return false;
         };
-        let rect = node
+        let context = node
+            .parent
+            .filter(|&p| self.groups && p != pane)
+            .and_then(|p| snap.node(p))
+            .filter(|p| p.role == Role::Group && p.bounds.h <= self.viewport.h);
+        let rect = context
+            .unwrap_or(node)
             .bounds
             .translate(Point::new(0.0, self.offset - page.bounds.y));
         self.scroll_to(target, rect, reveal)
