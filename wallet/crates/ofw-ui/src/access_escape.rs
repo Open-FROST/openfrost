@@ -3,6 +3,8 @@
 //! Speech gets a token per character instead, such as `[U+202E RLO]`, so a listener can tell them
 //! apart. `doc/design/wallet-accessibility.md` sets the tokens and the truncation notice.
 
+mod marks;
+
 use ofw_font::display_safe;
 
 pub(crate) const MAX_NAME_CHARS: usize = 160;
@@ -130,7 +132,11 @@ fn bounded(prefix: &str, raw: &str, bytes: usize, chars: usize, notice: &str) ->
         }
         count += push_piece(&mut text, c, s);
         let fits = count <= room && text.len() <= bytes - notice.len();
-        if fits && pieces.peek().is_none_or(|&(_, next)| !needs_base(next)) {
+        if fits
+            && pieces
+                .peek()
+                .is_none_or(|&(_, next)| !continues_label(next))
+        {
             cut = text.len();
         } else if count > chars || text.len() > bytes {
             text.truncate(cut);
@@ -170,6 +176,12 @@ pub(crate) fn escaped_widths<'a>(raw: &'a str, shown: &'a str) -> impl Iterator<
     })
 }
 
+/// A spacing mark may have its own advance even though it belongs to the
+/// preceding base. Keep the display filter's own restrictions as well.
+pub(crate) fn continues_label(c: char) -> bool {
+    !c.is_ascii() && !c.is_whitespace() && (marks::contains(c) || needs_base(c))
+}
+
 /// A sanitized character that changes when shown alone needs its preceding base.
 pub(crate) fn needs_base(c: char) -> bool {
     let mut bytes = [0; 4];
@@ -177,18 +189,19 @@ pub(crate) fn needs_base(c: char) -> bool {
     !c.is_ascii() && display_safe(single, 1) != single
 }
 
-/// The sanitizer keeps at most one combining mark per base.
+/// If the cut lands inside a run of marks, omit the base and the whole run.
+/// The display filter passes some marks through without limiting their count.
 pub(crate) fn complete_prefix(safe: &str, max: usize) -> &str {
     let Some((end, next)) = safe.char_indices().nth(max) else {
         return safe;
     };
     let prefix = &safe[..end];
-    if needs_base(next) {
-        prefix
-            .chars()
-            .next_back()
-            .map_or("", |base| &prefix[..end - base.len_utf8()])
-    } else {
-        prefix
+    if !continues_label(next) {
+        return prefix;
     }
+    prefix
+        .char_indices()
+        .rev()
+        .find(|&(_, c)| !continues_label(c))
+        .map_or("", |(base, _)| &prefix[..base])
 }

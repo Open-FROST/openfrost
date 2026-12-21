@@ -40,6 +40,14 @@ fn split(raw: &str) -> (Vec<String>, usize) {
     let mut parts = Vec::new();
     while !rest.is_empty() && parts.len() < MAX_IDENTIFIER_PARTS {
         let part = complete_prefix(rest, MAX_SCRIPT_CHARS);
+        if part.is_empty() {
+            // No node can hold this sequence. The last node reports the
+            // omitted suffix, even when the very first sequence is too long.
+            if parts.is_empty() {
+                parts.push(String::new());
+            }
+            break;
+        }
         parts.push(part.to_string());
         rest = &rest[part.len()..];
     }
@@ -67,7 +75,7 @@ pub(super) fn emit_identifier(
         let left_out = if i + 1 == count { hidden } else { 0 };
         let name = part_name(id, i + 1, count, left_out);
         let limit = id.paint_limit.filter(|_| i == 0);
-        let (bounds, char_bounds) = part_bounds(item, line, limit, &text, count);
+        let (bounds, char_bounds) = part_bounds(item, line, limit, &text, count > 1 || hidden > 0);
         let node_id = b.id_for_key(key.clone().part(id.name).part(i.to_string()));
         let mut node = A11yNode::new(node_id, Role::Text, name, bounds);
         node.states.insert(States::READ_ONLY);
@@ -86,14 +94,14 @@ fn part_bounds(
     line: Rect,
     limit: Option<usize>,
     text: &str,
-    count: usize,
+    has_more: bool,
 ) -> (Rect, Vec<Rect>) {
     let empty = Rect::new(line.x, line.y, 0.0, 0.0);
     let Some(cap) = limit.filter(|&cap| cap > 0) else {
         return (empty, Vec::new());
     };
     let len = text.chars().count();
-    let shown = if len > cap || count > 1 {
+    let shown = if len > cap || has_more {
         complete_prefix(text, cap - 1).chars().count()
     } else {
         len
@@ -136,11 +144,11 @@ mod tests {
         lines.primary = "ab".into();
         let item = SideBox::new(&cx, rect, lines);
         let line = item.rows(Point::ZERO).primary;
-        for count in [1, 2] {
-            let (bounds, cells) = part_bounds(&item, line, Some(0), "ab", count);
+        for has_more in [false, true] {
+            let (bounds, cells) = part_bounds(&item, line, Some(0), "ab", has_more);
             assert!(bounds.is_empty() && cells.is_empty());
         }
-        let (bounds, cells) = part_bounds(&item, line, Some(2), "ab", 1);
+        let (bounds, cells) = part_bounds(&item, line, Some(2), "ab", false);
         assert_eq!(bounds, line);
         assert_eq!(cells.len(), 2);
     }

@@ -158,3 +158,56 @@ fn visible_range_includes_the_final_painted_accent() {
     assert_eq!(last, Some(1));
     assert_eq!(text.range_bounds((0, 2)), text.range_bounds((0, 1)));
 }
+
+#[test]
+fn identifier_parts_back_up_over_all_marks_outside_the_display_filter() {
+    for (group, kept) in [
+        ("か\u{3099}", 1),
+        ("ב\u{05b0}", 1),
+        ("क\u{093e}", 1),
+        ("e\u{301}\u{05b0}", 2),
+    ] {
+        let mut tx = model("5120aa");
+        let prefix = "a".repeat(PART_CHARS - kept);
+        tx.inputs[0].address_or_script = format!("{prefix}{group}x");
+        let snap = linear(tx, 760.0).a11y_snapshot();
+        let first = node(&snap, "Address or script, part 1 of 2");
+        let second = node(&snap, "Address or script, part 2 of 2");
+        assert_eq!(second.text.as_ref().unwrap().value, format!("{group}x"));
+        assert_eq!(first.text.as_ref().unwrap().value, prefix);
+    }
+}
+
+#[test]
+fn a_capped_outpoint_has_no_cell_for_an_unvoiced_base() {
+    let mut tx = model("5120aa");
+    tx.inputs[0].outpoint = format!("{}か\u{3099}z", "a".repeat(158));
+    let snap = linear(tx, 760.0).a11y_snapshot();
+    let cells = &node(&snap, "Outpoint").text.as_ref().unwrap().char_bounds;
+    assert!(!cells[157].is_empty());
+    assert!(cells[158..].iter().all(|cell| cell.is_empty()));
+}
+
+#[test]
+fn a_mark_sequence_larger_than_one_part_reports_the_omitted_suffix_once() {
+    for prefix in ["", "x"] {
+        let mut tx = model("5120aa");
+        let marks = "\u{3099}".repeat(PART_CHARS);
+        tx.inputs[0].address_or_script = format!("{prefix}か{marks}z");
+        let snap = linear(tx, 760.0).a11y_snapshot();
+        let mut parts = snap
+            .nodes
+            .iter()
+            .filter(|n| n.name.starts_with("Address or script"));
+        let part = parts.next().unwrap();
+        assert!(parts.next().is_none());
+        assert_eq!(
+            part.name,
+            format!(
+                "Address or script, {} more characters not shown",
+                PART_CHARS + 2
+            )
+        );
+        assert_eq!(part.text.as_ref().unwrap().value, prefix);
+    }
+}

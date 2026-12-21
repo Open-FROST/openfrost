@@ -227,8 +227,15 @@ shorter than the notice cuts without one. The trusted prefix holds no `[`, which
 checks, because the label could close it into a token the name never held.
 
 Paint and speech keep a combining accent with its base at each label cap.
+Painted labels, accessible names, table cells and identifier parts keep a whole run of
+marks with the base. This includes the Japanese voicing mark U+3099 and the Devanagari
+vowel sign U+093E. If the run cannot fit, the cut moves before its base.
+`access_escape/marks.rs` covers Unicode 17 marks and the `Extend` and `SpacingMark`
+grapheme break classes. These checks apply to the sanitized text.
 When a line needs an ellipsis, `fonts::ellipsize` also keeps the pair together.
 It checks the width again because an accent can change the kerning before the ellipsis.
+Transaction identifiers use the same rule on both sides of a middle ellipsis,
+even when a fallback glyph gives an accent its own width.
 The same rule covers live announcements and the full signer title, including its prefix.
 Paint and speech test blank labels before truncation. A run of spaces of any length takes
 the empty fallback. Controls and line separators still have a visible replacement. A blank
@@ -734,8 +741,10 @@ chrome widgets.
   read-only text for navigation up to 65,536 escaped scalars.
   Each escape token shares the cell of its painted character. Spaces that wrapping removes,
   hidden suffixes and the truncation notice have empty cells.
-  Paint and warning cells share the card's inner width. With no room between
-  the side padding, the warning keeps its text with empty bounds and cells.
+  Paint and warning cells share the card's inner width. The warning and pagers use
+  the same window position and pixel rounding as the painted clip. The warning and
+  each character also intersect the active viewport before rounding. A strip that covers
+  no device pixels gets empty bounds. Scrolling keeps the full navigable text.
   Input boxes keep outpoints visible alongside separate wallet labels. Output boxes middle-ellipsize
   long addresses or raw scripts and mark inferred change as `Believed change`. `compute_fee`
   enforces order-independent precedence where invalid sums override missing inputs, then returns
@@ -755,9 +764,12 @@ chrome widgets.
   paints line by line, so a pager an edge cuts still shows the lines in view. A layout with no room
   keeps the page and scroll for when the room returns. `Linear details` holds the fee, then the
   warnings, inputs and outputs of the current page, each at its painted rect, and an `Additional
-  entries` button at each pager, whose `A11yAction::Press` turns the same page. Each button is keyed
-  by its pager's purpose, inputs, outputs or warnings, so it keeps its node while other pagers come
-  and go. A page holds at most 70 detail entries, under `MAX_A11Y_DETAIL_NODES` (128). Each input
+  entries` button at each pager, whose `A11yAction::Press` turns the same page. Each pager
+  needs at least `MIN_TARGET_SIZE` (24 points) in both dimensions. Layout omits a side
+  pager or warning pager when its row is too narrow. A side pager clips its label to
+  the box. Keyboard paging still works when no pager fits.
+  Each button uses its pager's purpose as a key. Inputs, outputs and warnings keep their
+  own nodes while other pagers come and go. A page holds at most 70 detail entries, under `MAX_A11Y_DETAIL_NODES` (128). Each input
   and output entry is a `Group`, `Input N` or `Output N`, whose description holds only what its
   nodes leave out: an input's sequence, sighash type and wallet label, and an output's believed
   change and wallet label. The group holds an `Amount` text node with the exact amount, then the
@@ -779,7 +791,9 @@ chrome widgets.
   65,536 rectangles (1 MiB) if its first published part fills the text limit.
   An identifier of up to 65,536 characters is one node. A
   longer one splits into parts of up to 65,536 characters, such as `Script, part 1 of 2`.
-  Paint and part boundaries move back when a cut would separate a mark from its base.
+  If a base and its marks exceed one whole part, the last node counts that sequence and
+  the rest of the identifier as omitted. If even the first sequence cannot fit, one node
+  reports the count with an empty value.
   A hex script splits between bytes. An identifier takes at most four parts, 131,072 bytes of script, more than
   the 100,000-byte data-carrier outputs Bitcoin Core 30 relays. Past that, its last part says how
   many bytes it leaves out for a script. The mixed input field counts characters because it
@@ -825,6 +839,8 @@ chrome widgets.
   Give sibling openers distinct IDs. The key stays with the opener across edits and reorders,
   even when two openers have identical titles and command trees.
   A panel and its children refer to the opener by ID to keep the keys small.
+  The row fits the title first. It shows a shortcut only when the entire hint fits beside
+  the title. The binding and its accessible description stay available in a narrow panel.
   Paint and speech escape the key before adding modifiers. A combining mark cannot attach to the separator.
   A key the sanitizer leaves intact but the shortcut font cannot show alone gets a code
   point label such as `U+3099` in both paths. Key matching still uses the original character.

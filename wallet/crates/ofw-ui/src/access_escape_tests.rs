@@ -197,3 +197,74 @@ fn signer_prefix_cuts_reserve_the_ellipsis_and_keep_accents_whole() {
     assert_eq!(join("ab", "cd", 1), "…");
     assert_eq!(join("ab", "cd", 0), "");
 }
+
+#[test]
+fn a_spoken_cut_keeps_marks_outside_the_display_filter_with_their_base() {
+    for letter in ["\u{304b}\u{3099}", "\u{05d1}\u{05b0}", "e\u{301}\u{05b0}"] {
+        let text = format!("x{letter}{}", "y".repeat(160));
+        let full = 1 + letter.chars().count();
+        for cut in 2..full {
+            let name = a11y_name("", &text, TRUNCATED.len() + cut);
+            assert_eq!(name, format!("x{TRUNCATED}"), "{letter:?} at {cut}");
+            assert_eq!(super::a11y_cell(&text, 160, cut + 1), "x…");
+        }
+        let name = a11y_name("", &text, TRUNCATED.len() + full);
+        assert_eq!(name, format!("x{letter}{TRUNCATED}"));
+        assert_eq!(
+            super::a11y_cell(&text, 160, full + 1),
+            format!("x{letter}…")
+        );
+    }
+}
+
+#[test]
+fn a_byte_cap_cannot_leave_an_unaccented_kana_in_a_table_cell() {
+    let label = "x\u{304b}\u{3099}xxxxxxxx";
+    let after_base = "x\u{304b}…".len();
+    assert_eq!(super::a11y_cell(label, after_base, 160), "x…");
+    assert_eq!(
+        super::a11y_cell(label, "x\u{304b}\u{3099}…".len(), 160),
+        "x\u{304b}\u{3099}…"
+    );
+}
+
+#[test]
+fn painted_caps_keep_the_entire_mark_sequence_with_the_base() {
+    use crate::widgets::join_bounded_name as join;
+    for group in ["か\u{3099}", "ב\u{05b0}", "e\u{301}\u{05b0}\u{3099}"] {
+        let raw = format!("x{group}yz");
+        let full = 1 + group.chars().count();
+        for limit in 3..=full {
+            assert_eq!(super::paint_label(&raw, limit), "x…");
+            assert_eq!(join("x", &raw[1..], limit), "x…");
+        }
+        assert_eq!(super::paint_label(&raw, full + 1), format!("x{group}…"));
+    }
+}
+
+#[test]
+fn spacing_vowels_stay_attached_at_character_and_byte_limits() {
+    let text = format!("xक\u{093e}{}", "x".repeat(160));
+    assert_eq!(super::a11y_cell(&text, 100, 3), "x…");
+    assert_eq!(super::a11y_cell(&text, "xक…".len(), 160), "x…");
+    assert_eq!(super::paint_label(&text, 3), "x…");
+    assert_eq!(
+        a11y_name("", &text, TRUNCATED.len() + 2),
+        format!("x{TRUNCATED}")
+    );
+    assert_eq!(
+        super::a11y_cell(&text, "xक\u{093e}…".len(), 160),
+        "xक\u{093e}…"
+    );
+}
+
+#[test]
+fn mark_classes_and_grapheme_extensions_continue_the_label() {
+    // Nonspacing, enclosing and spacing marks, a spacing vowel letter and a skin tone.
+    for mark in ['\u{05b0}', '\u{20dd}', '\u{102b}', '\u{0e33}', '\u{1f3ff}'] {
+        assert!(super::continues_label(mark), "U+{:04X}", mark as u32);
+    }
+    for base in ['a', 'か', 'क', ' ', '…'] {
+        assert!(!super::continues_label(base));
+    }
+}
