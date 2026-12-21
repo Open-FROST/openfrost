@@ -7,6 +7,9 @@ pub(super) fn merge_rows(rows: &mut Vec<Address>, previous: &[Address]) {
         if matches!((current.request_id,old.request_id),(Some(a),Some(b)) if a!=b) {
             current.state = AddressState::Disputed;
         }
+        if current.owner != old.owner && (current.owner.is_some() || old.owner.is_some()) {
+            current.state = AddressState::Disputed;
+        }
         if current.state == AddressState::Disputed {
             current.request_id = None;
             current.label = None;

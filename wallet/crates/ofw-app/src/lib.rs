@@ -24,6 +24,7 @@ mod outpoint;
 mod payment_code;
 mod receive;
 mod redacted;
+pub mod send;
 mod shell;
 mod signers;
 mod transactions;

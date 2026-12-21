@@ -7,6 +7,8 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+ofw-select = { path = "../ofw-select" }
+ofw-wallet = { path = "../ofw-wallet" }
 ofw-qr = { path = "../ofw-qr" }
 ofw-ui = { path = "../ofw-ui" }
 

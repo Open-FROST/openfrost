@@ -133,6 +133,7 @@ pub(super) fn index(a: &Address) -> String {
 
 fn state(a: &Address) -> &'static str {
     match a.state {
+        AddressState::Reserved => "Reserved",
         AddressState::Open => "Open request",
         AddressState::Used => "Used",
         AddressState::Reused => "Address reused",

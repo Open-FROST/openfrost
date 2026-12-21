@@ -1,0 +1,171 @@
+//! Unsigned signet drafts for the in-memory demo. There are no keys or network calls.
+mod fund;
+mod plan;
+use crate::{Chain, Coin, Issuance, RequestId};
+use ofw_wallet::{Bip21Uri, WalletNetwork};
+pub use plan::Plan;
+use std::collections::BTreeSet;
+
+/// One editable recipient. A BIP-21 amount must agree with any typed amount.
+#[derive(Default)]
+pub struct Payee {
+    /// Signet address or bitcoin URI.
+    pub address: String,
+    /// Whole satoshis, blank for a URI amount, or max for a single recipient.
+    pub amount: String,
+    owner: Option<RequestId>,
+}
+
+impl Payee {
+    /// Begin with no right to spend to an issued wallet address.
+    pub fn new(address: &str, amount: &str) -> Self {
+        Self {
+            address: address.into(),
+            amount: amount.into(),
+            owner: None,
+        }
+    }
+
+    fn target(&self, index: usize, book: &Issuance) -> Result<Bip21Uri, Problem> {
+        let uri = parse(&self.address, index)?;
+        let dest = uri.address().to_string();
+        // The canonical signet encoding identifies one script. Include
+        // unissued pool entries so a guessed future index cannot collide.
+        if own(&dest)
+            && self.owner.and_then(|id| book.held(Chain::Receive, id)) != Some(dest.as_str())
+        {
+            return Err(Problem::Own(index));
+        }
+        Ok(uri)
+    }
+}
+
+fn own(dest: &str) -> bool {
+    use std::sync::OnceLock;
+    static POOL: OnceLock<BTreeSet<&str>> = OnceLock::new();
+    POOL.get_or_init(|| {
+        include_str!("signet.txt")
+            .split_ascii_whitespace()
+            .collect()
+    })
+    .contains(dest)
+}
+
+pub(crate) fn parse(text: &str, i: usize) -> Result<Bip21Uri, Problem> {
+    let wrapped;
+    let uri = if text.contains(':') {
+        text
+    } else {
+        if text.contains('?') {
+            return Err(Problem::Address(i));
+        }
+        wrapped = format!("bitcoin:{text}");
+        &wrapped
+    };
+    Bip21Uri::parse(uri, WalletNetwork::Signet).map_err(|_| Problem::Address(i))
+}
+
+/// A separate draft owns each fresh change reservation. Dropping it burns the index.
+pub struct Draft {
+    /// Payment destinations in output order.
+    pub payees: Vec<Payee>,
+    /// Whole satoshis per virtual byte.
+    pub rate: String,
+    /// Outpoints picked by hand, or automatic selection when absent.
+    pub picks: Option<BTreeSet<String>>,
+    change: Option<RequestId>,
+}
+
+impl Default for Draft {
+    fn default() -> Self {
+        const DEFAULT_RATE: &str = "2";
+        Self {
+            payees: vec![Payee::default()],
+            rate: DEFAULT_RATE.into(),
+            picks: None,
+            change: None,
+        }
+    }
+}
+
+impl Draft {
+    /// Replace a recipient with a new, exclusively reserved receive index.
+    pub fn fresh(&mut self, index: usize, book: &mut Issuance) -> Result<(), Problem> {
+        let p = self.payees.get_mut(index).ok_or(Problem::Address(index))?;
+        if let Ok(uri) = parse(&p.address, index) {
+            if p.amount.is_empty() {
+                if let Some(sats) = uri.amount_sats() {
+                    p.amount = sats.to_string();
+                }
+            }
+        }
+        let (owner, address) = book.reserve(Chain::Receive)?;
+        p.address = address.into();
+        p.owner = Some(owner);
+        Ok(())
+    }
+
+    /// Validate every output and reserve change only after successful selection.
+    /// Supply the other open drafts in this window for the payee reuse warning.
+    pub fn review(
+        &mut self,
+        book: &mut Issuance,
+        coins: &[Coin],
+        others: &[Self],
+    ) -> Result<Plan, Problem> {
+        let targets = self
+            .payees
+            .iter()
+            .enumerate()
+            .map(|(i, p)| p.target(i, book))
+            .collect::<Result<Vec<_>, _>>()?;
+        let reuse = repeated(&targets, book, others);
+        let selection = fund::select(self, coins, &targets)?;
+        let change = if selection.change().is_some() {
+            Some(self.reserve_change(book)?)
+        } else {
+            None
+        };
+        Plan::build(book, coins, targets, selection, change, reuse)
+    }
+
+    fn reserve_change(&mut self, book: &mut Issuance) -> Result<&'static str, Problem> {
+        if let Some(id) = self.change {
+            return book.held(Chain::Change, id).ok_or(Problem::Exhausted);
+        }
+        let (id, address) = book.reserve(Chain::Change)?;
+        self.change = Some(id);
+        Ok(address)
+    }
+}
+
+fn repeated(targets: &[Bip21Uri], book: &Issuance, others: &[Draft]) -> bool {
+    let mut seen = book.paid.clone();
+    for p in others.iter().flat_map(|d| &d.payees) {
+        if let Ok(uri) = parse(&p.address, 0) {
+            seen.insert(uri.address().script_pubkey().into_bytes());
+        }
+    }
+    targets
+        .iter()
+        .any(|p| !seen.insert(p.address().script_pubkey().into_bytes()))
+}
+
+/// A recoverable draft error. Recipient indexes start at zero.
+#[derive(PartialEq, Eq)]
+pub enum Problem {
+    /// Invalid destination or unsupported payment URI.
+    Address(usize),
+    /// The destination belongs to this wallet without this recipient's reservation.
+    Own(usize),
+    /// Invalid or conflicting payment amounts.
+    Amount(usize),
+    /// The selector rejected the payment.
+    Select(ofw_select::Error),
+    /// A picked coin disappeared or has an invalid outpoint.
+    Coin,
+    /// A visible transaction label is required.
+    Label,
+    /// The fixture pool cannot provide fresh change or a new payment address.
+    Exhausted,
+}
