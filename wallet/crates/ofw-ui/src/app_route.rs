@@ -2,6 +2,7 @@
 //! node reaches the widget that owns it there and no other.
 
 use crate::access::{A11yAction, A11yResult, A11yValue, NodeId};
+use crate::access_action::ActionInput;
 use crate::access_record::Records;
 use crate::widget::{EventCx, Widget};
 
@@ -54,7 +55,7 @@ pub(crate) fn perform_along(
     records: &Records,
     path: &[usize],
     target: NodeId,
-    action: (A11yAction, Option<A11yValue>),
+    mut action: ActionInput,
 ) -> A11yResult {
     let Some((&index, rest)) = path.split_first() else {
         return A11yResult::Unsupported;
@@ -63,7 +64,15 @@ pub(crate) fn perform_along(
         return A11yResult::Unsupported;
     }
     let Some(&next) = rest.first() else {
-        return widget.perform_a11y(target, action.0, action.1);
+        // Only SetText accepts a text value. Keep stray text under the wipe guard.
+        let value =
+            if action.0 != A11yAction::SetText && matches!(action.1, Some(A11yValue::Text(_))) {
+                None
+            } else {
+                action.1.take()
+            };
+        let command = std::mem::replace(&mut action.0, A11yAction::Focus);
+        return widget.perform_a11y(target, command, value);
     };
     let child = child_of(widget, records, index, next);
     child.map_or(A11yResult::Unsupported, |child| {

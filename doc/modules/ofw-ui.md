@@ -94,9 +94,9 @@ and draw nothing.
   those stores are plain, and the compiler may remove them. `ofw-mac` overwrites the same fields
   with volatile stores in its event guards. Named keys stay as they are.
   `app_wipe.rs` and `app_menu.rs` provide `App::handle_event_mut`, `App::deliver_to_mut` and
-  `App::deliver_to_opener_mut`. All three wipe the event buffer on return or unwind for secure
-  targets, locked windows and wipe requests. They also wipe unhandled text events on screens with
-  secure fields. A secure widget that leaves the tree still counts as a secure target until
+  `App::deliver_to_opener_mut`. All three wipe text, paste and IME buffers on return or
+  unwind, even for ignored events. They also wipe typed keys for secure targets, locked
+  windows, wipe requests and unhandled events on screens with secure fields. A secure widget that leaves the tree still counts as a secure target until
   `App::release_destroyed_a11y` releases its node, so late text to it is wiped and the set of
   retired ids stays bounded. This holds even when a plain widget now publishes on the retired id, as
   when a `TextField` replaces a `SecureTextField` on its id: `App::deliver_to_mut` refuses text sent
@@ -558,7 +558,9 @@ implement the basic controls alongside `widgets/table.rs`.
 
   Typing, paste, cut, deletion, IME edits, accessibility actions and `set_value` check
   the proposed value before changing the field. A replacement uses the same scalar range
-  as the edit. If the field would truncate an insertion, it also checks the full insertion.
+  as the edit. If the field would truncate an insertion,
+  it checks the insertion, the entire proposed edit and the value that fits.
+  A refused limit change preserves the old value. The new cap still applies to later edits.
   A refusal keeps the committed text and selection. It wipes owned input and clears
   marked text without reporting a commit, invoking the change handler or writing to
   the clipboard. The field draws the message below the input, marks the node invalid

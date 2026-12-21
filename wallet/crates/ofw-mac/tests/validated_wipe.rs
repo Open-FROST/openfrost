@@ -62,3 +62,46 @@ fn direct_accessibility_refusals_also_wipe_on_early_returns() {
     });
     assert!(!leaked);
 }
+
+#[test]
+fn truncating_or_replacing_a_prefill_wipes_its_old_storage() {
+    assert!(!frees_unwiped_secret(|| {
+        let _short = TextField::new().with_value(secret_string()).max_chars(3);
+        let mut full = TextField::new().with_value(secret_string());
+        full.set_value("replacement");
+        let _unchanged = TextField::new().with_value(secret_string()).max_chars(100);
+    }));
+}
+
+#[test]
+fn ignored_text_and_paste_are_wiped_at_dispatch() {
+    let targets: [Box<dyn Widget>; 3] = [
+        Box::new(field().read_only(true)),
+        Box::new(field().disabled(true)),
+        Box::new(ofw_ui::Button::new("Focus")),
+    ];
+    for target in targets {
+        let id = target.id();
+        let mut app = App::new(target, Theme::light());
+        let _ = app.set_focus(Some(id));
+        assert!(!frees_unwiped_secret(|| {
+            app.handle(Event::Text(secret_string()));
+            app.deliver_to(id, Event::Paste(secret_string()));
+            app.handle(Event::ImeCommit(secret_string()));
+        }));
+    }
+}
+
+#[test]
+fn irrelevant_accessibility_payloads_are_wiped() {
+    let button = ofw_ui::Button::new("Focus");
+    let id = button.id();
+    let mut app = App::new(Box::new(button), Theme::light());
+    assert!(!frees_unwiped_secret(|| {
+        app.perform_a11y(
+            id,
+            A11yAction::Focus,
+            Some(A11yValue::Text(secret_string())),
+        );
+    }));
+}
