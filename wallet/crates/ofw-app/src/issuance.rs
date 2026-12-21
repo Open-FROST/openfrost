@@ -73,7 +73,27 @@ pub struct Issuance {
     change: Vec<Address>,
 }
 
+const CHANGE_BIT: u64 = 1 << u32::BITS;
+impl Address {
+    pub(crate) fn key(&self) -> u64 {
+        let chain = if self.chain == Chain::Change {
+            CHANGE_BIT
+        } else {
+            0
+        };
+        chain | u64::from(self.index)
+    }
+}
+
 impl Issuance {
+    pub(crate) fn by_key(&self, key: u64) -> Option<&Address> {
+        let chain = if key & CHANGE_BIT == 0 {
+            Chain::Receive
+        } else {
+            Chain::Change
+        };
+        self.get(chain, u32::try_from(key & !CHANGE_BIT).ok()?)
+    }
     /// All issued addresses, receive first and then change.
     pub fn addresses(&self) -> impl Iterator<Item = &Address> {
         self.receive.iter().chain(&self.change)

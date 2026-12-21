@@ -74,8 +74,8 @@ pub struct Signer {
 /// One change to the wallet balance.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Transaction {
-    /// Abbreviated identifier for display only.
-    pub short_txid: String,
+    /// Full transaction identifier, independent of list order.
+    pub txid: String,
     /// UTC time in fixed-width ISO 8601 form.
     pub time: String,
     /// Zero until mined.

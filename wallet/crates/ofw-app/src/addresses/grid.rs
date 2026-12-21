@@ -38,20 +38,36 @@ fn column(field: Field) -> Column {
     }
 }
 
-// Insertion order is stable for the life of the table. Sorting moves a
-// record together with its key, even for identical labels on both chains.
 struct Addresses {
-    rows: Vec<(usize, Address)>,
+    rows: Vec<Address>,
+    positions: std::collections::BTreeMap<u64, usize>,
     revision: u64,
 }
 
 pub(super) fn table(book: &Issuance) -> Table {
-    let rows: Vec<_> = book.addresses().cloned().enumerate().collect();
+    let rows: Vec<_> = book.addresses().cloned().collect();
     let status = rows.is_empty().then(|| EMPTY.to_owned());
     let columns = FIELDS.into_iter().map(column).collect();
-    Table::new(columns, Box::new(Addresses { rows, revision: 0 }))
+    let mut data = Addresses {
+        rows,
+        positions: Default::default(),
+        revision: 0,
+    };
+    data.reindex();
+    Table::new(columns, Box::new(data))
         .with_name("Addresses")
         .status(status)
+}
+
+impl Addresses {
+    fn reindex(&mut self) {
+        self.positions = self
+            .rows
+            .iter()
+            .enumerate()
+            .map(|(i, a)| (a.key(), i))
+            .collect();
+    }
 }
 
 impl TableModel for Addresses {
@@ -62,11 +78,14 @@ impl TableModel for Addresses {
         self.revision
     }
     fn row_key(&self, row: usize) -> u64 {
-        self.rows[row].0 as u64
+        self.rows[row].key()
+    }
+    fn row_for_key(&self, key: u64) -> Option<usize> {
+        self.positions.get(&key).copied()
     }
 
     fn cell(&self, row: usize, col: usize) -> String {
-        let a = &self.rows[row].1;
+        let a = &self.rows[row];
         match FIELDS[col] {
             Field::Index => index(a),
             Field::Address => a.address.into(),
@@ -77,7 +96,7 @@ impl TableModel for Addresses {
 
     fn display_cell(&self, row: usize, col: usize) -> String {
         match FIELDS[col] {
-            Field::Address => short(self.rows[row].1.address),
+            Field::Address => short(self.rows[row].address),
             _ => self.cell(row, col),
         }
     }
@@ -86,11 +105,11 @@ impl TableModel for Addresses {
         if FIELDS[col] != Field::State {
             return None;
         }
-        self.rows[row].1.reuse.map(crate::Reuse::description)
+        self.rows[row].reuse.map(crate::Reuse::description)
     }
 
     fn sort(&mut self, col: usize, ascending: bool) {
-        self.rows.sort_by(|(_, a), (_, b)| {
+        self.rows.sort_by(|a, b| {
             let order = compare(a, b, FIELDS[col]);
             if ascending {
                 order
@@ -98,6 +117,7 @@ impl TableModel for Addresses {
                 order.reverse()
             }
         });
+        self.reindex();
         self.revision = self.revision.wrapping_add(1);
     }
 }

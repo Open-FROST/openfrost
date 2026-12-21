@@ -134,6 +134,11 @@ impl TableModel for OpenList {
     fn row_key(&self, row: usize) -> u64 {
         self.0[row].index.into()
     }
+    fn row_for_key(&self, key: u64) -> Option<usize> {
+        self.0
+            .binary_search_by(|a| key.cmp(&u64::from(a.index)))
+            .ok()
+    }
     fn cell(&self, row: usize, col: usize) -> String {
         let entry = &self.0[row];
         if col == 0 {

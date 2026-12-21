@@ -73,6 +73,9 @@ impl Output {
 }
 
 impl Record for Output {
+    fn identity(&self) -> &str {
+        &self.coin.outpoint
+    }
     fn warning(&self, field: Field) -> Option<&str> {
         match field {
             Field::Label if missing(&self.coin) => label(&self.coin.label),

@@ -242,8 +242,7 @@ fn read_button(address: &'static str) -> Button {
 }
 
 fn selection(view: &mut dyn Widget) -> Option<u32> {
-    let keys = child::<Table>(view)?.selected_keys();
-    let [key] = *keys.as_slice() else { return None };
+    let key = child::<Table>(view)?.single_selected_key()?;
     u32::try_from(key).ok()
 }
 

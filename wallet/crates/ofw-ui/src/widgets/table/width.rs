@@ -15,6 +15,12 @@ pub const SET_COLUMN_WIDTH_ACTION: &str = "set_column_width";
 const EMPTY_TABLE_STATUS: &str = "No rows";
 
 impl Table {
+    /// Return the live selection size without allocating a list of keys.
+    pub fn selection_count(&self) -> usize {
+        self.reconcile_model();
+        self.selection.borrow().selected_len()
+    }
+
     /// `on_header_width_request` registers a callback receiving column index and width in logical
     /// points when `Menu`, `Shift+F10` or `set_column_width` requests resizing.
     pub fn on_header_width_request(mut self, callback: impl FnMut(usize, f32) + 'static) -> Table {

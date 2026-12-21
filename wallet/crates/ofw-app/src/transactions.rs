@@ -31,6 +31,9 @@ pub(crate) fn view(history: &std::rc::Rc<Records<Transaction>>, theme: &Theme) -
 }
 
 impl Record for Transaction {
+    fn identity(&self) -> &str {
+        &self.txid
+    }
     fn warning(&self, field: Field) -> Option<&str> {
         (field == Field::Confirmations && self.confirmations == 0)
             .then_some("This transaction is unconfirmed.")

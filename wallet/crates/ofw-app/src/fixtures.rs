@@ -89,7 +89,7 @@ fn history() -> Vec<Transaction> {
 
 fn tx(day: usize, confirmations: u32, net: i64, label: Option<&str>) -> Transaction {
     Transaction {
-        short_txid: format!("{day:012x}"),
+        txid: format!("{day:064x}"),
         time: format!("{NOVEMBER}-{day:02}T12:00:00Z"),
         confirmations,
         net,
@@ -144,7 +144,7 @@ pub fn hostile() -> WalletSnapshot {
         };
         let sign = if i % 2 == 0 { 1 } else { -1 };
         let mut row = tx(1, u32::MAX, sign * MAX_BTC_SATS as i64, label);
-        row.short_txid = format!("{i:012x}");
+        row.txid = format!("{i:064x}");
         wallet.transactions.push(row);
         let amount = if i == 0 { MAX_BTC_SATS } else { 0 };
         wallet.coins.push(coin(i, u32::MAX, amount, label));

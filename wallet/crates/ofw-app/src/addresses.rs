@@ -28,10 +28,10 @@ const WARNING: &str = concat!(
 #[derive(Default)]
 pub(crate) struct Lookup {
     popup: Rc<Cell<Option<(usize, Point)>>>,
-    target: Option<usize>,
+    target: Option<u64>,
     dismiss: Rc<Cell<bool>>,
-    warning: Option<usize>,
-    confirm: Rc<Cell<Option<usize>>>,
+    warning: Option<u64>,
+    confirm: Rc<Cell<Option<u64>>>,
     pub announcement: Option<Announcement>,
 }
 
@@ -78,8 +78,8 @@ impl Lookup {
                 self.warn(dialog, opener, a, key);
             }
         } else if let Some((row, at)) = self.popup.take() {
-            let key = table.model().row_key(row) as usize;
-            let Some(a) = book.addresses().nth(key) else {
+            let key = table.model().row_key(row);
+            let Some(a) = book.by_key(key) else {
                 return;
             };
             self.target = Some(key);
@@ -98,7 +98,7 @@ impl Lookup {
         if command.opener != Some(table.id()) || !single(table, key) {
             return None;
         }
-        let a = book.addresses().nth(key)?;
+        let a = book.by_key(key)?;
         match command.command_id {
             READ => return Some(Announcement::polite(groups(a.address))),
             COPY if a.state != AddressState::Open => self.warning = Some(key),
@@ -123,7 +123,7 @@ impl Lookup {
         Some(ofw_ui::AppEffect::Clipboard(address.into()))
     }
 
-    fn warn(&self, dialog: &mut Dialog, opener: NodeId, a: &Address, key: usize) {
+    fn warn(&self, dialog: &mut Dialog, opener: NodeId, a: &Address, key: u64) {
         let label = format!("{}   /   {}", grid::index(a), short(a.address));
         let content = ofw_ui::Column::new()
             .gap(GAP)
@@ -133,7 +133,7 @@ impl Lookup {
         dialog.open_from(Some(opener));
     }
 
-    fn buttons(&self, key: usize) -> Row {
+    fn buttons(&self, key: u64) -> Row {
         let selected = self.confirm.clone();
         let cancel = self.dismiss.clone();
         let confirm = self.dismiss.clone();
@@ -151,15 +151,12 @@ impl Lookup {
 }
 
 // Keyboard focus can be on the first row before any explicit selection.
-fn single(table: &Table, key: usize) -> bool {
-    let keys = table.selected_keys();
-    keys.is_empty() || keys == [key as u64]
+fn single(table: &Table, key: u64) -> bool {
+    table.selection_count() == 0 || table.single_selected_key() == Some(key)
 }
 
-fn retired(book: &Issuance, key: usize) -> Option<&Address> {
-    book.addresses()
-        .nth(key)
-        .filter(|a| a.state != AddressState::Open)
+fn retired(book: &Issuance, key: u64) -> Option<&Address> {
+    book.by_key(key).filter(|a| a.state != AddressState::Open)
 }
 
 fn menu(a: &Address, single: bool) -> MenuSpec {

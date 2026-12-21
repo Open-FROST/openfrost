@@ -84,7 +84,7 @@ impl Actions {
         }
         if let Some((row, at)) = self.popup.take() {
             let key = table.model().row_key(row);
-            self.menu_target = target.filter(|t| t.key as u64 == key);
+            self.menu_target = target.filter(|t| Some(t.key) == coins.slot(key));
             let anchor = at.offset(-origin.x, -origin.y);
             self.open(layer, opener, anchor);
         }
@@ -130,9 +130,7 @@ impl Actions {
 }
 
 fn selected(table: &Table, coins: &Records<Output>) -> Option<Target> {
-    let keys = table.selected_keys();
-    let [key] = *keys.as_slice() else { return None };
-    let key = usize::try_from(key).ok()?;
+    let key = coins.slot(table.single_selected_key()?)?;
     let frozen = coins.rows.get(key)?.frozen.get();
     Some(Target { key, frozen })
 }

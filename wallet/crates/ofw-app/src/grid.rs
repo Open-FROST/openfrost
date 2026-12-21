@@ -1,5 +1,7 @@
 use std::cell::Cell;
 use std::cmp::Ordering;
+use std::collections::BTreeMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 
 use ofw_ui::widgets::table::{Align, Column, Table, TableModel};
@@ -40,6 +42,7 @@ impl Field {
 }
 
 pub(crate) trait Record {
+    fn identity(&self) -> &str;
     fn compare(&self, other: &Self, field: Field) -> Ordering;
     fn text(&self, field: Field) -> String;
     fn sats(&self) -> Option<i64>;
@@ -48,15 +51,43 @@ pub(crate) trait Record {
 
 pub(crate) struct Records<T> {
     pub rows: Vec<T>,
+    keys: Vec<u64>,
+    slots: BTreeMap<u64, usize>,
     revision: Cell<u64>,
 }
 
 impl<T: Record + 'static> Records<T> {
     pub fn new(rows: Vec<T>) -> Rc<Self> {
+        // Table keys are narrower than txids. Resolve collisions in identifier
+        // order so reordering the snapshot cannot move a key to another row.
+        let mut keys = vec![0; rows.len()];
+        let mut slots = BTreeMap::new();
+        let mut ids: Vec<_> = rows
+            .iter()
+            .enumerate()
+            .map(|(i, r)| (r.identity(), i))
+            .collect();
+        ids.sort_unstable();
+        for (id, slot) in ids {
+            let mut hash = DefaultHasher::new();
+            id.hash(&mut hash);
+            let mut key = hash.finish();
+            while slots.contains_key(&key) {
+                key = key.wrapping_add(1);
+            }
+            keys[slot] = key;
+            slots.insert(key, slot);
+        }
         Rc::new(Self {
+            keys,
+            slots,
             rows,
             revision: Cell::new(0),
         })
+    }
+
+    pub fn slot(&self, key: u64) -> Option<usize> {
+        self.slots.get(&key).copied()
     }
 
     pub fn changed(&self) {
@@ -67,6 +98,7 @@ impl<T: Record + 'static> Records<T> {
         let data = Grid {
             source: self.clone(),
             order: (0..self.rows.len()).collect(),
+            positions: (0..self.rows.len()).collect(),
             fields,
         };
         let columns = fields.into_iter().map(Field::column).collect();
@@ -76,11 +108,11 @@ impl<T: Record + 'static> Records<T> {
     }
 }
 
-// Sort only the display order. Each original slot names one record for the
-// lifetime of this snapshot, even when two labels or short txids are equal.
+// The inverse permutation avoids scanning the table for each selected key.
 struct Grid<T> {
     source: Rc<Records<T>>,
     order: Vec<usize>,
+    positions: Vec<usize>,
     fields: [Field; 4],
 }
 
@@ -90,7 +122,10 @@ impl<T: Record + 'static> TableModel for Grid<T> {
     }
 
     fn row_key(&self, row: usize) -> u64 {
-        self.order[row] as u64
+        self.source.keys[self.order[row]]
+    }
+    fn row_for_key(&self, key: u64) -> Option<usize> {
+        self.positions.get(self.source.slot(key)?).copied()
     }
 
     fn revision(&self) -> u64 {
@@ -124,6 +159,9 @@ impl<T: Record + 'static> TableModel for Grid<T> {
                 order.reverse()
             }
         });
+        for (row, &slot) in self.order.iter().enumerate() {
+            self.positions[slot] = row;
+        }
         self.source.changed();
     }
 }

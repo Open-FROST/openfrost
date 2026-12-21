@@ -4,6 +4,8 @@
 mod addresses;
 #[path = "window/keyboard.rs"]
 mod keyboard;
+#[path = "window/keys.rs"]
+mod keys;
 #[path = "window/receive.rs"]
 mod receive;
 #[path = "window/regressions.rs"]
