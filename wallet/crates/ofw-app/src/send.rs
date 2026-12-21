@@ -63,17 +63,22 @@ pub(crate) fn own(dest: &str) -> bool {
 }
 
 pub(crate) fn parse(text: &str, i: usize) -> Result<Bip21Uri, Problem> {
+    const SCHEME: &str = "bitcoin:";
+    if text.len() > ofw_wallet::MAX_BIP21_LEN {
+        return Err(Problem::Address(i));
+    }
+    let bare = !text.contains(':');
+    if bare && (text.len() > ofw_wallet::MAX_BIP21_LEN - SCHEME.len() || text.contains('?')) {
+        return Err(Problem::Address(i));
+    }
+    crate::screen(text).map_err(|_| Problem::PrivateKeyRefused)?;
     let wrapped;
-    let uri = if text.contains(':') {
-        text
-    } else {
-        if text.contains('?') {
-            return Err(Problem::Address(i));
-        }
-        wrapped = format!("bitcoin:{text}");
+    let uri = if bare {
+        wrapped = format!("{SCHEME}{text}");
         &wrapped
+    } else {
+        text
     };
-    crate::screen(uri).map_err(|_| Problem::PrivateKeyRefused)?;
     Bip21Uri::parse(uri, WalletNetwork::Signet).map_err(|e| match e {
         ofw_wallet::WalletError::PrivateKeyRefused => Problem::PrivateKeyRefused,
         _ => Problem::Address(i),

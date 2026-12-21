@@ -211,3 +211,25 @@ fn backend_prefill_cannot_bypass_the_input_screen() {
         .value
         .is_empty());
 }
+
+#[test]
+fn borrowed_payees_are_bounded_before_wrapping_or_screening() {
+    use ofw_app::send::Problem;
+    let mut book = fixtures::normal().issuance;
+    let max = ofw_wallet::MAX_BIP21_LEN - "bitcoin:".len();
+    let bare = format!("{}{}", " ".repeat(max - WIF.len()), WIF);
+    assert!(matches!(
+        book.record_payee(&bare),
+        Err(Problem::PrivateKeyRefused)
+    ));
+    for input in [
+        format!("{bare} "),
+        format!("bitcoin:{bare} "),
+        "x".repeat(max * 20),
+    ] {
+        assert!(matches!(
+            book.record_payee(&input),
+            Err(Problem::Address(0))
+        ));
+    }
+}
