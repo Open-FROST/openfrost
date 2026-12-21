@@ -61,12 +61,22 @@ impl SideRail {
         active_live
     }
 
+    fn item_name(&self, idx: usize, item: &super::RailItem) -> String {
+        let Some(reason) = self.badges.get(&idx) else {
+            return crate::access_escape::a11y_label(&item.label, FALLBACK_ITEM_LABEL);
+        };
+        let budget = super::BADGED_LIMIT - reason.chars().count();
+        let name = crate::access_escape::a11y_name("", &item.label, budget);
+        let label = if name.trim().is_empty() {
+            FALLBACK_ITEM_LABEL
+        } else {
+            &name
+        };
+        format!("{label}{}{reason}", super::SEPARATOR)
+    }
+
     fn emit_item_a11y(&self, b: &mut A11yBuilder, idx: usize, item: &super::RailItem) -> NodeId {
-        let mut label = crate::access_escape::a11y_label(&item.label, FALLBACK_ITEM_LABEL);
-        if let Some(reason) = self.badges.get(&idx) {
-            label.push_str(", ");
-            label.push_str(reason);
-        }
+        let label = self.item_name(idx, item);
         let bounds = self.item_rect(idx).translate(b.origin());
         let mut node = A11yNode::new(item.id, Role::Button, label, bounds);
         node.set_info = Some(SetInfo {
@@ -111,18 +121,18 @@ impl SideRail {
 
     fn paint_item(&self, cx: &mut PaintCx, rect: Rect, label: &str, index: usize, enabled: bool) {
         let theme = *cx.theme();
-        let (style, text_color) = if index == self.current && enabled {
+        let (style, text_color, badge_ink) = if index == self.current && enabled {
             paint_current_pill(cx, rect, theme.accent, theme.ink);
-            (TextStyle::Strong, theme.ink)
+            (TextStyle::Strong, theme.ink, theme.accent)
         } else if !enabled {
             cx.stroke_dashed_rect(rect, 1.0, DASH_LEN, DASH_GAP, theme.rail_text);
-            (TextStyle::Body, theme.rail_text)
+            (TextStyle::Body, theme.rail_text, theme.rail)
         } else {
-            (TextStyle::Body, theme.rail_text)
+            (TextStyle::Body, theme.rail_text, theme.rail)
         };
         let mut text_rect = rect;
         if self.badges.contains_key(&index) {
-            text_rect.w -= paint_badge(cx, rect, text_color);
+            text_rect.w -= paint_badge(cx, rect, text_color, badge_ink);
         }
         paint_item_label(cx, text_rect, label, style, text_color);
     }
@@ -146,7 +156,8 @@ impl SideRail {
     }
 }
 
-fn paint_badge(cx: &mut PaintCx, rect: Rect, color: Color) -> f32 {
+fn paint_badge(cx: &mut PaintCx, rect: Rect, color: Color, ink: Color) -> f32 {
+    const LABEL_GAP: f32 = 4.0;
     const BADGE_SIZE: f32 = 18.0;
     let side = BADGE_SIZE * cx.theme().text_scale;
     if rect.w < side + ITEM_TEXT_PAD_X * 2.0 {
@@ -160,13 +171,8 @@ fn paint_badge(cx: &mut PaintCx, rect: Rect, color: Color) -> f32 {
     let pt = cx.theme().font_size(style);
     let dx = (side - ofw_font::layout_line(font, "!", pt).width) / 2.0;
     let dy = (side - font.line_metrics(pt).height()) / 2.0;
-    let ink = if color == cx.theme().ink {
-        cx.theme().accent
-    } else {
-        cx.theme().ink
-    };
     cx.draw_text("!", Point::new(x + dx, y + dy), style, ink);
-    side
+    side + LABEL_GAP
 }
 
 fn edge_focus_rect(rect: Rect, safe: Rect) -> Rect {
