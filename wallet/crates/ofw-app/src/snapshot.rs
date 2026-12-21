@@ -16,6 +16,8 @@ pub struct WalletSnapshot {
     pub sync: SyncStatus,
     /// Signers in slot order.
     pub signers: Vec<Signer>,
+    /// Issued addresses and payment history, independent of unspent outputs.
+    pub issuance: crate::Issuance,
     /// History in initial display order.
     pub transactions: Vec<Transaction>,
     /// Unspent outputs in initial display order.

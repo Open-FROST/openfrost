@@ -26,6 +26,7 @@ pub fn empty() -> WalletSnapshot {
             state: SyncState::Syncing { target: TIP },
         },
         signers: signers(),
+        issuance: crate::Issuance::default(),
         transactions: Vec::new(),
         coins: Vec::new(),
     }
@@ -56,6 +57,7 @@ pub fn normal() -> WalletSnapshot {
     wallet.sync.state = SyncState::Current;
     wallet.transactions = history();
     wallet.coins = outputs();
+    seed_addresses(&mut wallet, "Project deposit");
     for coin in &wallet.coins {
         if coin.confirmations == 0 {
             wallet.balance.unconfirmed += coin.amount;
@@ -145,5 +147,22 @@ pub fn hostile() -> WalletSnapshot {
         let amount = if i == 0 { MAX_BTC_SATS } else { 0 };
         wallet.coins.push(coin(i, u32::MAX, amount, label));
     }
+    seed_addresses(&mut wallet, "Workshop\u{202e}99\n[deposit]");
     wallet
+}
+
+fn seed_addresses(wallet: &mut WalletSnapshot, recent: &str) {
+    const CHANGE_OUTPUTS: usize = 3;
+    let change_start = wallet.coins.len().saturating_sub(CHANGE_OUTPUTS);
+    for (i, coin) in wallet.coins.iter().enumerate() {
+        let chain = if i < change_start {
+            crate::Chain::Receive
+        } else {
+            crate::Chain::Change
+        };
+        let _ = wallet.issuance.seed(chain, coin);
+    }
+    for label in ["Studio rent", recent] {
+        let _ = wallet.issuance.open(label);
+    }
 }
