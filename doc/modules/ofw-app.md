@@ -223,7 +223,9 @@ transport or network access take part. The VoiceOver walkthrough remains a manua
   Fixtures can supply prior destinations through `Issuance::record_payee`.
   The demo offers no replacements or child fee bumps.
 - A command during text composition waits for the edit to commit. Cancelling composition
-  cancels the command. Committing identical text still runs a waiting command.
+  cancels the command. A refused commit restores the earlier warning and
+  recovery action alongside the field’s refusal. Committing identical text,
+  including an explicit replacement, still runs a waiting command.
   A queued **Use a new address** applies only to the original refused recipient.
   Leaving the page or losing a review keeps committed fields in an
   unsigned draft. A payment or refresh that invalidates an inspector closes it.

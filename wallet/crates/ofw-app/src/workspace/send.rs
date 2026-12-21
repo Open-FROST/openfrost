@@ -101,6 +101,7 @@ pub(super) struct Flow {
     pending: Rc<Cell<Option<Act>>>,
     waiting: Option<(Field, Act, String)>,
     marked: Option<(Field, TextField)>,
+    restore: Option<(Field, NodeId)>,
     fields: BTreeMap<Field, NodeId>,
     stage: Stage,
     error: Option<(Option<Field>, String)>,
@@ -140,6 +141,7 @@ impl Flow {
         self.own = None;
         self.previous_error = None;
         self.marked = None;
+        self.restore = None;
         self.detail = false;
         self.fields.clear();
         self.plan = None;
@@ -222,6 +224,13 @@ impl Workspace {
 
     pub(super) fn sync_send(&mut self, theme: &Theme) {
         if self.flow.dirty {
+            // Move the field only after its queued refusal has been delivered.
+            if let Some((key, id)) = self.flow.restore.take() {
+                let root = self.layer.background_mut();
+                if let Some(field) = crate::receive::find::<TextField>(root, id) {
+                    self.flow.marked = Some((key, std::mem::take(field)));
+                }
+            }
             let focus = !std::mem::take(&mut self.flow.keep_landmark);
             self.render_send(theme, focus);
         }

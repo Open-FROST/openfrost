@@ -55,9 +55,11 @@ impl Flow {
         })
     }
     pub(super) fn submission(&mut self, root: &mut dyn Widget) -> Option<Act> {
-        let pending = self.pending.take();
-        let action = pending.or_else(|| self.committed_action(root))?;
-        self.waiting = None;
+        let action = self
+            .pending
+            .take()
+            .or_else(|| self.committed_action(root))?;
+        let already_waiting = self.waiting.take().is_some();
         if matches!(action, Act::Cancel) {
             return Some(action);
         }
@@ -68,10 +70,7 @@ impl Flow {
                 self.fields.remove(&key);
                 return None;
             }
-            self.previous_error = self.error.take();
-            self.waiting = Some((key, action, field.value().into()));
-            self.marked = Some((key, std::mem::take(field)));
-            self.error = Some((Some(key), "Finish editing the field first.".into()));
+            self.queue_action(key, action, field, already_waiting);
         } else if let Some(key) = self
             .invalid_note()
             .filter(|_| matches!(action, Act::Choose | Act::Save))
@@ -83,6 +82,15 @@ impl Flow {
         self.dirty = true;
         None
     }
+    fn queue_action(&mut self, key: Field, action: Act, field: &mut TextField, waiting: bool) {
+        if !waiting {
+            self.previous_error = self.error.take();
+        }
+        self.waiting = Some((key, action, field.value().into()));
+        self.marked = Some((key, std::mem::take(field)));
+        self.error = Some((Some(key), "Finish editing the field first.".into()));
+    }
+
     fn committed_action(&mut self, root: &mut dyn Widget) -> Option<Act> {
         let (key, _, _) = self.waiting.as_ref()?;
         let id = *self.fields.get(key)?;
@@ -90,16 +98,13 @@ impl Flow {
         if field.has_preedit() {
             return None;
         }
-        let (_, action, before) = self.waiting.take()?;
+        let (key, action, before) = self.waiting.take()?;
         let commit = field.committed_preedit() || field.value() != before;
         if !commit {
             field.set_invalid(false);
             field.set_described_by(None);
-            // The field still owns its refusal and queued speech. Leave it mounted.
             if field.validation_error().is_some() {
-                self.previous_error = None;
-                refresh::clear_hint(self, root);
-                return None;
+                self.restore = Some((key, id));
             }
             self.error = self.previous_error.take();
             self.next.set(Some(id));

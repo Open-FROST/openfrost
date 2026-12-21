@@ -32,7 +32,7 @@ impl Workspace {
     }
 
     fn announce_send_error(&mut self) {
-        if self.flow.dirty {
+        if self.flow.dirty && self.flow.restore.is_none() {
             if let Some((_, message)) = &self.flow.error {
                 self.receive.announcement = Some(Announcement::assertive(message.clone()));
             }

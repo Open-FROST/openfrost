@@ -263,3 +263,36 @@ fn committing_identical_text_still_runs_the_queued_review() {
     app.handle(Event::ImeCommit("5000".into()));
     assert!(present(&app, "Choose signers"));
 }
+
+#[test]
+fn validator_cancellation_restores_warning_and_recovery() {
+    let mut app = refused_payment();
+    open(&mut app, "Review");
+    let prior = node(&app, Role::TextField, "Address 1");
+    const OVERSIZED: usize = 70_000;
+    let effects = app.handle(Event::ImeCommit("x".repeat(OVERSIZED)));
+    assert!(text(&app, "This wallet address is unavailable."));
+    let field = node(&app, Role::TextField, "Address 1");
+    assert_eq!(field.id, prior.id);
+    assert_eq!(field.description.as_deref(), Some("Text too long."));
+    assert!(effects
+        .iter()
+        .any(|e| matches!(e, ofw_ui::AppEffect::Announce(a) if a.text == "Text too long.")));
+    open(&mut app, "Use a new address");
+    assert!(!present(&app, "Use a new address"));
+}
+
+#[test]
+fn identical_replacement_runs_the_queued_command() {
+    let mut app = start(2.);
+    open(&mut app, "Fill example");
+    let id = node(&app, Role::TextField, "Address 1").id;
+    act(&mut app, id, A11yAction::SetSelection(0, DEST.len()));
+    compose(&mut app, "Address 1", DEST);
+    open(&mut app, "Review");
+    app.handle(Event::ImeReplace {
+        range: (0, DEST.len()),
+        text: DEST.into(),
+    });
+    assert!(present(&app, "Choose signers"));
+}
