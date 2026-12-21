@@ -1,6 +1,8 @@
 use crate::ctap;
 use crate::error::FidoError;
 
+// CTAP 2.1 section 6.5.2.2 caps the counter even on a fresh PIN.
+const MAX_PIN_RETRIES: u64 = 8;
 const RESPONSE_PIN_RETRIES: i64 = 0x03;
 const RESPONSE_POWER_CYCLE: i64 = 0x04;
 
@@ -23,6 +25,9 @@ impl PinRetries {
             ctap::field(map, RESPONSE_PIN_RETRIES, "pinRetries")?,
             "pinRetries",
         )?;
+        if retries > MAX_PIN_RETRIES {
+            return Err(FidoError::Malformed("pinRetries"));
+        }
         let power_cycle = map
             .int(RESPONSE_POWER_CYCLE)
             .map(|value| {
@@ -80,5 +85,18 @@ mod tests {
             PinRetries::parse(&ok(hex("a2 03 01 04 01"))),
             Err(FidoError::Malformed("powerCycleState"))
         );
+    }
+
+    #[test]
+    fn pin_retries_range_from_zero_through_eight() {
+        for (wire, retries) in [("a1 03 00", 0), ("a1 03 08", 8)] {
+            assert_eq!(PinRetries::parse(&ok(hex(wire))).unwrap().retries, retries);
+        }
+        for wire in ["a1 03 09", "a1 03 1b ffffffffffffffff"] {
+            assert_eq!(
+                PinRetries::parse(&ok(hex(wire))),
+                Err(FidoError::Malformed("pinRetries"))
+            );
+        }
     }
 }
