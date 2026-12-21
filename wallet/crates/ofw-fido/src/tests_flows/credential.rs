@@ -268,3 +268,12 @@ fn making_the_auth_param_wipes_the_token_before_encoding() {
     let snapshot = hook.lock().unwrap().take().expect("wipe before encoding");
     assert_eq!(snapshot.bytes, vec![0; crate::proto::KEY_LEN]);
 }
+
+#[test]
+fn tokenless_enrollment_cannot_discard_a_request_for_uv() {
+    let bare = InfoSpec::pin_key().option("clientPin", Some(false));
+    let mut run = Run::new(bare);
+    assert_eq!(run.enroll(UvSetting::On), Err(FidoError::NoUvPath));
+    assert_eq!(run.log.len(), 1, "only getInfo");
+    assert!(run.rng.log().is_empty());
+}

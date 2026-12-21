@@ -99,6 +99,7 @@ impl Run {
                 let exchange = self.token(&info, path, Permission::MakeCredential)?;
                 exchange.credential(setting, RP, slot, &mut self.rng)?
             }
+            None if setting == UvSetting::On => return Err(FidoError::NoUvPath),
             None => crate::Creation::tokenless(&info, RP, slot, &mut self.rng)?,
         };
         let answer = self.send(&request);

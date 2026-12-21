@@ -78,16 +78,17 @@ fn enroll(case: &Case) {
     let info = Info::parse(&case.hex("info")).unwrap();
     let mut rng = ScriptedEntropy::new();
     let slot = SlotId::new(case.arr("slot_id"));
-    let setting = if case.raw("setting") == "on" {
-        UvSetting::On
-    } else {
-        UvSetting::Off
+    let setting = match case.raw("setting") {
+        "on" => UvSetting::On,
+        "off" => UvSetting::Off,
+        other => panic!("unknown UV setting {other}"),
     };
     let (request, pending) = if case.has("platform_sk") {
         let exchange = exchange(case, &info, &mut rng, Permission::MakeCredential);
         rng.queue(Draw::FidoClientDataHash, case.hex("client_data_hash"));
         exchange.credential(setting, RP, slot, &mut rng).unwrap()
     } else {
+        assert_eq!(setting, UvSetting::Off, "tokenless enrollment needs UV off");
         rng.queue(Draw::FidoClientDataHash, case.hex("client_data_hash"));
         Creation::tokenless(&info, RP, slot, &mut rng).unwrap()
     };
@@ -134,4 +135,15 @@ fn every_request_and_answer_matches_the_independent_script() {
         ran += 1;
     }
     assert_eq!(ran, 8);
+}
+
+#[test]
+#[should_panic(expected = "tokenless enrollment needs UV off")]
+fn tokenless_enrollment_rejects_a_vector_requesting_uv() {
+    let mut case = cases(FLOWS)
+        .into_iter()
+        .find(|case| case.name == "enroll-tokenless")
+        .unwrap();
+    case.fields.insert("setting".into(), "on".into());
+    enroll(&case);
 }
