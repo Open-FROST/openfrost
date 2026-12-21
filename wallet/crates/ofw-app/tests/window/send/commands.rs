@@ -43,3 +43,17 @@ fn fresh_refuses_a_conflict_and_focuses_the_amount() {
         Some(node(&app, Role::TextField, "Amount 1 in sats").id)
     );
 }
+
+#[test]
+fn one_device_never_counts_twice() {
+    let mut w = fixtures::normal();
+    w.signers[1].device_id = w.signers[0].device_id;
+    let mut app = wallet(w);
+    for step in ["Send", "Fill example", "Review"] {
+        open(&mut app, step);
+    }
+    fill(&mut app, "Transaction label", "Lunch");
+    open(&mut app, "Choose signers");
+    assert!(!present(&app, "Start demo"));
+    assert!(text(&app, "Check the wallet signer threshold."));
+}

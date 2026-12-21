@@ -41,9 +41,11 @@ impl Workspace {
         // Only the public card fields matter. A presence change updates the status bar.
         let signers = &self.signers.signers;
         let before = &old.signers.signers;
-        signers.len() == before.len()
+        self.signers.consistent == old.signers.consistent
+            && signers.len() == before.len()
             && signers.iter().zip(before).all(|(a, b)| {
-                a.slot == b.slot
+                a.device_id == b.device_id
+                    && a.slot == b.slot
                     && a.name == b.name
                     && a.kind == b.kind
                     && a.manufacturer == b.manufacturer

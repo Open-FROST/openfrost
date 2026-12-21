@@ -193,3 +193,54 @@ fn all_five_destinations_fit_together_at_double_text() {
         assert!(dest.description.is_some());
     }
 }
+
+#[test]
+fn device_identity_controls_card_text_and_refresh() {
+    for show in [false, true] {
+        let mut app = section(fixtures::normal(), "Wallet");
+        click(&mut app, "Export wallet card");
+        if show {
+            click(&mut app, "Show text");
+        }
+        let mut w = fixtures::normal();
+        w.signers[0].device_id = 100;
+        let _ = replace_snapshot(&mut app, w.clone());
+        assert!(!app
+            .a11y_snapshot()
+            .nodes
+            .iter()
+            .any(|n| matches!(n.role, Role::Dialog | Role::AlertDialog)));
+        w.signers[0].slot = 8;
+        let _ = replace_snapshot(&mut app, w);
+        click(&mut app, "Export wallet card");
+        click(&mut app, "Show text");
+        assert!(read(&app).contains("demo-100"));
+    }
+}
+#[test]
+fn invalid_rosters_cannot_sign_or_export() {
+    for duplicate in [true, false] {
+        let mut w = fixtures::normal();
+        if duplicate {
+            w.signers[1].device_id = w.signers[0].device_id;
+        } else {
+            w.signers[1].slot = 0;
+        }
+        let mut app = section(w, "Wallet");
+        click(&mut app, "Export wallet card");
+        click(&mut app, "Show text");
+        assert_eq!(read(&app), "Cannot export this demo wallet.");
+        click(&mut app, "Done");
+        for step in ["Send", "Fill example", "Review"] {
+            click(&mut app, step);
+        }
+        set(&mut app, "Transaction label", "Lunch");
+        click(&mut app, "Choose signers");
+        assert!(text(&app, "Check the wallet signer threshold."));
+        assert!(!app
+            .a11y_snapshot()
+            .nodes
+            .iter()
+            .any(|n| n.role == Role::CheckBox));
+    }
+}

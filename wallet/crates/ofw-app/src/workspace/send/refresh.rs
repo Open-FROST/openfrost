@@ -31,7 +31,9 @@ impl Workspace {
         let after = &self.signers.signers;
         // Presence changes update the status dots. A different device,
         // transport or backup warning requires a new decision.
-        before.len() == after.len()
+        self.signers.consistent
+            && old.signers.consistent
+            && before.len() == after.len()
             && before.iter().zip(after).all(|(a, b)| {
                 let mut signer = a.clone();
                 signer.state = b.state;

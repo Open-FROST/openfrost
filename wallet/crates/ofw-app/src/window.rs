@@ -172,9 +172,7 @@ fn prepare(w: &mut WalletSnapshot) {
     if crate::screen(host).is_err() {
         ofw_ui::wipe_string(host);
     }
-    // Match the status bar rule for a repeated slot in a snapshot.
     w.signers.sort_by_key(|signer| signer.slot);
-    w.signers.dedup_by_key(|signer| signer.slot);
 }
 
 fn window(

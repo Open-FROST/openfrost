@@ -63,6 +63,7 @@ impl Card {
 
 pub(crate) struct Directory {
     pub(crate) signers: Vec<Signer>,
+    pub(crate) consistent: bool,
     cards: BTreeMap<u16, Card>,
     confirmed: std::collections::BTreeSet<u64>,
     add: NodeId,
@@ -72,11 +73,13 @@ pub(crate) struct Directory {
 }
 
 impl Directory {
-    pub fn new(signers: Vec<Signer>) -> Self {
+    pub fn new(mut signers: Vec<Signer>) -> Self {
+        let consistent = filter_roster(&mut signers);
         let cards = signers.iter().map(|s| (s.slot, Card::new())).collect();
         Self {
             confirmed: Default::default(),
             signers,
+            consistent,
             cards,
             add: NodeId::next(),
             health: NodeId::next(),
@@ -227,6 +230,27 @@ impl Sheet {
                 host.set_content(body);
                 host.open_from(Some(opener));
             }
+        }
+    }
+}
+
+pub(crate) fn unique_device() -> impl FnMut(&Signer) -> bool {
+    use std::collections::BTreeSet;
+    let (mut slots, mut devices) = (BTreeSet::new(), BTreeSet::new());
+    move |s| s.slot != 0 && slots.insert(s.slot) && devices.insert(s.device_id)
+}
+fn filter_roster(signers: &mut Vec<Signer>) -> bool {
+    let count = signers.len();
+    signers.retain(unique_device());
+    count == signers.len()
+}
+impl Directory {
+    // Keep valid cards inspectable, but never authorize a filtered roster.
+    pub fn participants(&self) -> &[Signer] {
+        if self.consistent {
+            &self.signers
+        } else {
+            &[]
         }
     }
 }

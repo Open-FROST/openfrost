@@ -238,7 +238,8 @@ fn items(w: &crate::WalletSnapshot) -> Vec<Item> {
             presence: "",
         },
     ];
-    for signer in &w.signers {
+    let mut unique = crate::signers::unique_device();
+    for signer in w.signers.iter().filter(|s| unique(s)) {
         let slot = signer.slot;
         list.push(Item {
             title: format!("Signer {slot}"),

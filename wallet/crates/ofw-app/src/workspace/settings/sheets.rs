@@ -112,6 +112,9 @@ impl Workspace {
         let info = &self.panel.info;
         match doc {
             Document::Name => Ok(info.name.clone()),
+            Document::Card if !self.signers.consistent => {
+                Err(ofw_wallet::WalletError::InvalidWalletCard)
+            }
             Document::Card => info.card(&self.signers.signers),
             Document::Descriptor => info.descriptor().map(|d| d.to_canonical_string()),
             Document::Labels => preferences::labels(

@@ -36,7 +36,7 @@ fn public_signer(s: &Signer) -> CardSigner {
         name: s.name.clone(),
         kind: s.kind.label().into(),
         manufacturer: s.manufacturer.clone(),
-        id: format!("demo-{}", s.slot),
+        id: format!("demo-{}", s.device_id),
         fingerprint: None,
     }
 }

@@ -6,12 +6,15 @@ impl Directory {
     // A visit owns live controls. Once it ends, a stale press must not
     // address a new visit while the bridge still holds the old ids.
     pub fn leave(&mut self) {
+        let consistent = self.consistent;
         let confirmed = std::mem::take(&mut self.confirmed);
         *self = Self::new(std::mem::take(&mut self.signers));
         self.confirmed = confirmed;
+        self.consistent = consistent;
     }
 
-    pub fn refreshed(&self, signers: Vec<Signer>) -> Self {
+    pub fn refreshed(&self, mut signers: Vec<Signer>) -> Self {
+        let consistent = super::filter_roster(&mut signers);
         let cards = signers
             .iter()
             .map(|s| {
@@ -20,21 +23,15 @@ impl Directory {
             })
             .collect();
         let keep_actions = !self.signers.is_empty() && !signers.is_empty();
+        let retain = |id| if keep_actions { id } else { NodeId::next() };
         let mut next = Self {
             confirmed: Default::default(),
             cards,
+            consistent,
             signers,
             add: self.add,
-            health: if keep_actions {
-                self.health
-            } else {
-                NodeId::next()
-            },
-            address: if keep_actions {
-                self.address
-            } else {
-                NodeId::next()
-            },
+            health: retain(self.health),
+            address: retain(self.address),
             pending: self.pending.clone(),
         };
         next.inherit(self);

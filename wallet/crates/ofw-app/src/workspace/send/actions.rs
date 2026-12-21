@@ -24,7 +24,7 @@ impl Workspace {
                 }
             }
             Act::Broadcast => self.post(),
-            other => self.flow.apply(other, &self.signers.signers),
+            other => self.flow.apply(other, self.signers.participants()),
         }
         self.receive.announcement = self.flow.speech(action);
     }
