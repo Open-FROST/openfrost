@@ -165,10 +165,10 @@ impl Theme {
         use TextSizeAction::*;
         const BASE: f32 = 10.0;
         const MAX: f32 = BASE * 2.0;
-        let current = (self.with_text_scale(self.text_scale).text_scale * BASE).round();
+        let current = (self.with_text_scale(self.text_scale).text_scale * BASE).clamp(BASE, MAX);
         let steps = match action {
-            Bigger => current + 1.0,
-            Smaller => current - 1.0,
+            Bigger => current.floor() + 1.0,
+            Smaller => current.ceil() - 1.0,
             ActualSize => BASE,
             Restore(scale) => (self.with_text_scale(scale).text_scale * BASE).round(),
         };

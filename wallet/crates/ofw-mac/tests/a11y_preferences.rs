@@ -244,8 +244,27 @@ mod mac {
         );
     }
 
+    fn mount_limits_scale_before_the_first_command() {
+        for (scale, limit, command) in [(2.5, 2.0, CMD_BIGGER), (0.8, 1.0, CMD_SMALLER)] {
+            let theme = Theme::light().with_text_scale(scale);
+            let app = App::new(Box::new(Button::new("OK")), theme);
+            let mut host = HeadlessA11y::new(app);
+            let saved = std::rc::Rc::new(std::cell::Cell::new(false));
+            let flag = saved.clone();
+            host.on_text_scale_changed(move |_| flag.set(true));
+            assert_eq!(host.with_app(|a| a.theme().text_scale), limit);
+            choose(&mut host, command);
+            assert!(!saved.get());
+            assert_eq!(host.with_app(|a| a.theme().text_scale), limit);
+        }
+    }
+
     pub fn run() {
         run_main_thread_tests(&[
+            (
+                "mount_limits_scale",
+                mount_limits_scale_before_the_first_command,
+            ),
             ("speak_button_name_and_title", speak_button_name_and_title),
             ("speak_table_cell_value", speak_table_cell_value),
             (

@@ -81,6 +81,7 @@ impl App {
     /// `with_id_map` builds an application reusing pre-allocated persistent identifiers in
     /// `id_map`.
     pub fn with_id_map(mut root: Box<dyn Widget>, theme: Theme, mut id_map: NodeIdMap) -> App {
+        let theme = theme.with_text_scale(theme.text_scale);
         let size = Size::new(DEFAULT_WIDTH, DEFAULT_HEIGHT);
         let fonts = Fonts::bundled();
         let (focus, snapshot, build) =

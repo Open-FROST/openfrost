@@ -166,14 +166,16 @@ fn append_action_item(menu: Id, entry: &MacMenuItem, target: Id) {
     };
     let (action_sel, item_target, tag) = resolve_action(*action, target);
     let item = alloc_menu_item(title, action_sel, key_equivalent);
-    configure_action_item(
-        item.as_ptr(),
-        tag,
-        *modifier_mask,
-        *enabled,
-        *checked,
-        item_target,
-    );
+    let ptr = item.as_ptr();
+    configure_action_item(ptr, tag, *modifier_mask, *enabled, *checked, item_target);
+    // Keep one visible Bigger entry while accepting the unshifted US key as well.
+    if *action == MenuAction::MenuBar(crate::menu::CMD_BIGGER) && key_equivalent == "=" {
+        // SAFETY: Both selectors set BOOL properties on the live NSMenuItem.
+        unsafe {
+            send_void_1_bool(ptr, sel(c"setHidden:"), YES);
+            send_void_1_bool(ptr, sel(c"setAllowsKeyEquivalentWhenHidden:"), YES);
+        }
+    }
     // SAFETY: `menu` retains `item` when added.
     unsafe { send_void_1_id(menu, sel(c"addItem:"), item.as_ptr()) };
 }

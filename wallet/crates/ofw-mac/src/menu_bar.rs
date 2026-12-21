@@ -86,6 +86,7 @@ fn edit_menu_items() -> Vec<MacMenuItem> {
 fn view_menu_items() -> Vec<MacMenuItem> {
     vec![
         bar_item("Bigger", Some((Key::Char('+'), CMD)), CMD_BIGGER),
+        bar_item("Bigger", Some((Key::Char('='), CMD)), CMD_BIGGER),
         bar_item("Smaller", Some((Key::Char('-'), CMD)), CMD_SMALLER),
         bar_item("Actual Size", Some((Key::Char('0'), CMD)), CMD_ACTUAL_SIZE),
         MacMenuItem::Separator,

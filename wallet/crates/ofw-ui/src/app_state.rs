@@ -215,7 +215,7 @@ impl App {
 
     /// `set_theme` replaces the active [`Theme`] and re-lays out the widget tree.
     pub fn set_theme(&mut self, theme: Theme) {
-        self.theme = theme;
+        self.theme = theme.with_text_scale(theme.text_scale);
         self.layout_tree();
         self.publish_a11y(Vec::new(), true);
     }

@@ -100,8 +100,13 @@ fn alloc_window_parts(title: &str, size: Size, min_size: Size) -> (OwnedObj, Own
 }
 
 // `handles.view` and `handles.window` borrow live objects owned inside `handles.owned`.
-fn store_app_state(app: App, handles: NativeHandles, headless: bool) {
+fn store_app_state(mut app: App, handles: NativeHandles, headless: bool) {
     let _ = crate::a11y::enable_protected_content();
+    let theme = *app.theme();
+    let reading = theme.with_text_size_action(ofw_ui::TextSizeAction::Restore(theme.text_scale));
+    if reading != theme {
+        app.set_theme(reading);
+    }
     let state = AppState::new(app, handles, headless);
     crate::app_state::install_state(state);
     crate::workspace::observe_motion();
