@@ -58,6 +58,9 @@ impl TableModel for Values {
     fn cell_integer(&self, row: usize, _: usize) -> Option<i64> {
         (row == 0).then_some(-1)
     }
+    fn cell_warning(&self, row: usize, _: usize) -> Option<&str> {
+        (row == 1).then_some("Payment\u{202e} pending")
+    }
     fn sort(&mut self, _: usize, _: bool) {}
 }
 
@@ -155,4 +158,24 @@ fn narrow_integer_cells_never_leave_a_misleading_prefix() {
     };
     assert!(pixels("-0.00000001 BTC") == pixels("-1.23456789 BTC"));
     assert!(pixels("-1") != pixels("-1.23456789 BTC"));
+}
+
+#[test]
+fn warnings_keep_their_explanation_and_amber_text_when_selected() {
+    const AMBER: u32 = 0xFF8A5200;
+    const SPOKEN: &str = "Payment[U+202E RLO] pending";
+    let mut app = App::new(Box::new(table()), Theme::light());
+    app.resize(VIEW, 2.0);
+    let snap = app.a11y_snapshot();
+    let cells: Vec<_> = snap.nodes.iter().filter(|n| n.role == Role::Cell).collect();
+    assert!(cells[0].description.is_none());
+    assert_eq!(cells[1].description.as_deref(), Some(SPOKEN));
+    assert!(app.render().pixels().contains(&AMBER));
+    let row = cells[1].parent.unwrap();
+    assert_eq!(
+        app.perform_a11y(row, A11yAction::Select, None).0,
+        A11yResult::Handled
+    );
+    assert!(app.render().pixels().contains(&AMBER));
+    app.a11y_snapshot().validate().unwrap();
 }

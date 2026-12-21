@@ -4,7 +4,8 @@ use crate::access_escape::paint_label;
 use ofw_font::layout_line;
 
 use super::paint_marks::{
-    draw_aligned_text, paint_check_mark, paint_focus_mark, paint_sort_arrow, CELL_PAD_X, HALF,
+    cell_ink, draw_aligned_text, paint_check_mark, paint_focus_mark, paint_sort_arrow, CELL_PAD_X,
+    HALF,
 };
 use super::{Align, Column, Table};
 use crate::access::SortDirection;
@@ -154,7 +155,9 @@ impl Table {
                     0.0
                 };
                 let integer = self.model.cell_integer(row, col_idx).is_some();
-                paint_body_cell(cx, cell_rect, col.align, extra_left, &raw, integer);
+                let warning = self.model.cell_warning(row, col_idx).is_some();
+                let ink = cell_ink(cx, cell_rect, extra_left, selected, warning);
+                paint_body_cell(cx, cell_rect, col.align, extra_left, &raw, integer, ink);
             }
             x += f64::from(col.width);
         }
@@ -196,7 +199,14 @@ fn paint_header_cell(cx: &mut PaintCx, rect: Rect, col: &Column, sort: Option<So
     let text_w = (rect.w - CELL_PAD_X * 2.0 - reserve).max(0.0);
     let inner = Rect::new(rect.x + CELL_PAD_X, rect.y, text_w, rect.h);
     let safe = paint_label(&col.title, MAX_CELL_CHARS);
-    draw_aligned_text(cx, inner, col.align, TextStyle::Strong, &safe);
+    draw_aligned_text(
+        cx,
+        inner,
+        col.align,
+        TextStyle::Strong,
+        &safe,
+        cx.theme().ink,
+    );
     if let Some(dir) = sort {
         paint_sort_arrow(cx, rect, dir);
     }
@@ -213,6 +223,7 @@ fn paint_body_cell(
     extra_left: f32,
     raw: &str,
     integer: bool,
+    ink: ofw_raster::Color,
 ) {
     if rect.is_empty() {
         return;
@@ -229,6 +240,7 @@ fn paint_body_cell(
         align,
         TextStyle::Body,
         text,
+        ink,
     );
     cx.pop_clip();
 }

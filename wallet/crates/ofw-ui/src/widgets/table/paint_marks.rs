@@ -75,6 +75,7 @@ pub(super) fn draw_aligned_text(
     align: Align,
     style: TextStyle,
     safe_text: &str,
+    ink: ofw_raster::Color,
 ) {
     if inner.is_empty() {
         return;
@@ -93,5 +94,28 @@ pub(super) fn draw_aligned_text(
         Align::Right => inner.x + (inner.w - line_w).max(0.0),
     };
     let y = inner.y + (inner.h - line_h).max(0.0) * HALF;
-    cx.draw_text(&shown, Point::new(x, y), style, cx.theme().ink);
+    cx.draw_text(&shown, Point::new(x, y), style, ink);
+}
+
+pub(super) fn cell_ink(
+    cx: &mut PaintCx,
+    rect: Rect,
+    extra: f32,
+    selected: bool,
+    warning: bool,
+) -> ofw_raster::Color {
+    if !warning {
+        return cx.theme().ink;
+    }
+    if selected {
+        // Amber needs a light surface to keep text contrast on a glacier row.
+        const INSET: f32 = 4.0;
+        let mut background = rect.inset(INSET);
+        background.x += extra;
+        background.w -= extra;
+        if !background.is_empty() {
+            cx.fill_rect(background, cx.theme().surface);
+        }
+    }
+    cx.theme().wait
 }

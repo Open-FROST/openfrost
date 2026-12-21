@@ -570,6 +570,8 @@ implement the basic controls alongside `widgets/table.rs`.
   wallet's parser limits. A `usize::MAX`-row model is supported for scrolling and painting only.
 - **Dependent controls.** `Table::relayout_on_input(true)` requests layout after a handled
   key or pointer press. This lets a view update actions for the selected row. The default is off.
+- **Warnings.** `TableModel::cell_warning` gives a cell amber text and an escaped
+  accessibility description. A selected warning keeps a light background behind its text.
 - **Integer cells.** `TableModel::cell_integer` optionally supplies a signed value such as satoshis.
   The sanitized cell text stays the readable value. An integer that exceeds the column width
   shows an ellipsis alone so a prefix cannot pass for the amount.

@@ -195,12 +195,18 @@ impl Table {
                 Some(value) => A11yValue::int(value, text),
                 None => A11yValue::Text(text),
             });
+            cell.description = self.warning_description(row, col_idx);
             cell.clip = Some(bounds);
             cell.relations.headers = vec![header_ids[col_idx]];
             cell.table_info = Some(make_table_info(rows, cols, Some(row), Some(col_idx), None));
             b.add_leaf(cell);
             x += f64::from(col.width);
         }
+    }
+
+    fn warning_description(&self, row: usize, col: usize) -> Option<String> {
+        let raw = self.model.cell_warning(row, col)?;
+        Some(crate::access_escape::a11y_label(raw, "Warning"))
     }
 
     fn emit_proxy_row(&self, b: &mut A11yBuilder, row: usize, key: u64) -> NodeId {

@@ -95,6 +95,12 @@ pub trait TableModel {
         None
     }
 
+    /// Return the reason to highlight this cell in amber. The accessible
+    /// description escapes the reason. Change the revision when it changes.
+    fn cell_warning(&self, _row: usize, _col: usize) -> Option<&str> {
+        None
+    }
+
     /// `sort` reorders the model by `col` in ascending or descending order.
     fn sort(&mut self, col: usize, ascending: bool);
 }
