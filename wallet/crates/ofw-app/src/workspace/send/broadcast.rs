@@ -9,14 +9,14 @@ impl Workspace {
         }
     }
 
-    fn valid_review(&mut self) -> bool {
+    fn valid_review(&self) -> bool {
         let coins = self.current_coins();
-        let f = &mut self.flow;
+        let f = &self.flow;
         let Some(review) = &f.plan else {
             return false;
         };
         f.draft
-            .review(&mut self.receive.book, &coins, &f.saved)
+            .recheck(&self.receive.book, &coins, &f.saved)
             .is_ok_and(|now| now.diagram() == review.diagram())
     }
 
@@ -31,7 +31,10 @@ impl Workspace {
             return;
         };
         let fee = plan.selection().fee;
-        let txid = self.next_id();
+        let Some(txid) = self.next_id() else {
+            self.invalidate_review();
+            return;
+        };
         let spent: BTreeSet<_> = model.inputs.iter().map(|i| &i.outpoint).collect();
         let mut coins = self.current_coins();
         coins.retain(|coin| !spent.contains(&coin.outpoint));
@@ -63,25 +66,34 @@ impl Workspace {
         self.flow.posted = true;
     }
 
-    fn next_id(&self) -> String {
-        let mut n = u64::MAX;
+    fn next_id(&mut self) -> Option<String> {
+        let mut n = match self.receive.book.last_demo {
+            None => u64::MAX,
+            Some(id) => id.checked_sub(1)?,
+        };
         loop {
             let id = format!("{n:064x}");
-            if !self
+            let matches = |point: &str| {
+                point
+                    .split_once(':')
+                    .is_some_and(|(tx, _)| tx.eq_ignore_ascii_case(&id))
+            };
+            let taken = self
                 .history
                 .rows
                 .iter()
                 .any(|t| t.txid.eq_ignore_ascii_case(&id))
-                && !self.coins.rows.iter().any(|c| {
-                    c.coin
-                        .outpoint
-                        .split_once(':')
-                        .is_some_and(|(t, _)| t.eq_ignore_ascii_case(&id))
-                })
-            {
-                return id;
+                || self.coins.rows.iter().any(|c| matches(&c.coin.outpoint))
+                || self
+                    .receive
+                    .book
+                    .addresses()
+                    .any(|a| a.outpoint.as_deref().is_some_and(matches));
+            if !taken {
+                self.receive.book.last_demo = Some(n);
+                return Some(id);
             }
-            n -= 1;
+            n = n.checked_sub(1)?;
         }
     }
 }

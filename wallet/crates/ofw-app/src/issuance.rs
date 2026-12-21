@@ -95,6 +95,8 @@ pub enum IssueError {
 pub struct Issuance {
     receive: Vec<Address>,
     change: Vec<Address>,
+    retired: std::collections::BTreeSet<String>,
+    pub(crate) last_demo: Option<u64>,
     pub(crate) paid: std::collections::BTreeSet<Vec<u8>>,
 }
 
@@ -146,6 +148,7 @@ impl Issuance {
         if !valid_label(label) {
             return Err(IssueError::Label);
         }
+        self.skip_paid(Chain::Receive)?;
         self.append(
             Chain::Receive,
             Some(label.to_owned()),
@@ -160,14 +163,6 @@ impl Issuance {
             .iter()
             .rev()
             .filter_map(|a| Some((a.index + 1, a.label.as_deref()?)))
-    }
-
-    // A refresh can know about new payments but lag behind local issuance.
-    // Keep the original request identities and the most advanced state.
-    pub(crate) fn retain_history(&mut self, previous: &Self) {
-        self.paid.extend(previous.paid.iter().cloned());
-        merge_rows(&mut self.receive, &previous.receive);
-        merge_rows(&mut self.change, &previous.change);
     }
 
     /// Open requests in reverse issuance order.
@@ -224,7 +219,8 @@ impl Issuance {
         let index = u32::try_from(rows.len()).map_err(|_| IssueError::Exhausted)?;
         let address = fixture_text(chain, rows.len()).ok_or(IssueError::Exhausted)?;
         let reserved = state == AddressState::Reserved;
-        let requested = chain == Chain::Receive && label.is_some();
+        // A labelled chain observation does not create a payment request.
+        let requested = state == AddressState::Open;
         rows.push(Address {
             chain,
             index,
@@ -261,7 +257,7 @@ impl Issuance {
 }
 
 mod merge;
-use merge::merge_rows;
+
 pub(crate) fn valid_label(text: &str) -> bool {
     text.chars().nth(MAX_REQUEST_LABEL).is_none() && has_label(text)
 }

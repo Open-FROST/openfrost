@@ -3,6 +3,7 @@ use crate::send::{parse, Problem};
 
 impl Issuance {
     pub(crate) fn reserve(&mut self, chain: Chain) -> Result<(RequestId, &'static str), Problem> {
+        self.skip_paid(chain).map_err(|_| Problem::Exhausted)?;
         let row = self
             .append(chain, None, AddressState::Reserved, None, false)
             .map_err(|_| Problem::Exhausted)?;
@@ -15,7 +16,13 @@ impl Issuance {
     }
     /// Remember a signet destination already paid by this wallet. Ignore URI metadata.
     pub fn record_payee(&mut self, address: &str) -> Result<(), Problem> {
-        let script = parse(address, 0)?.address().script_pubkey();
+        let uri = parse(address, 0)?;
+        let dest = uri.address().to_string();
+        if crate::send::own(&dest) {
+            self.retired.insert(dest);
+            self.retire_owned();
+        }
+        let script = uri.address().script_pubkey();
         self.paid.insert(script.into_bytes());
         Ok(())
     }
@@ -65,6 +72,9 @@ impl Issuance {
             .filter_map(|c| Some((&c.outpoint, c.label.as_ref()?)))
             .collect();
         for row in self.receive.iter_mut().chain(&mut self.change) {
+            if row.state == AddressState::Disputed {
+                continue;
+            }
             if let Some(label) = row.outpoint.as_ref().and_then(|p| labels.get(p)) {
                 row.label = Some((*label).clone());
             }
@@ -80,5 +90,26 @@ fn incoming(outpoint: String, out: &ofw_ui::TxOutput) -> crate::Coin {
         confirmations: 0,
         frozen: false,
         reuse: None,
+    }
+}
+
+impl Issuance {
+    pub(super) fn retire_owned(&mut self) {
+        for a in self.receive.iter_mut().chain(&mut self.change) {
+            if self.retired.contains(a.address) {
+                a.state = a.state.max(AddressState::Used);
+            }
+        }
+    }
+    // A prior payment can name a future fixture address. Skip that index
+    // only when reached, without discarding the unpaid addresses before it.
+    pub(super) fn skip_paid(&mut self, chain: Chain) -> Result<(), super::IssueError> {
+        while let Some(address) = super::fixture_text(chain, self.rows(chain).len()) {
+            if !self.retired.contains(address) {
+                break;
+            }
+            self.append(chain, None, AddressState::Used, None, false)?;
+        }
+        Ok(())
     }
 }

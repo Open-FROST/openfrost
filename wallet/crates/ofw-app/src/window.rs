@@ -260,3 +260,6 @@ pub(crate) fn settings(rail: &mut SideRail) {
 #[cfg(test)]
 #[path = "window/settings_test.rs"]
 mod settings_test;
+
+#[cfg(test)]
+mod send_test;

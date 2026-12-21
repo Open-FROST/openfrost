@@ -40,7 +40,7 @@ impl Payee {
     }
 }
 
-fn own(dest: &str) -> bool {
+pub(crate) fn own(dest: &str) -> bool {
     use std::sync::OnceLock;
     static POOL: OnceLock<BTreeSet<&str>> = OnceLock::new();
     POOL.get_or_init(|| {
@@ -117,6 +117,39 @@ impl Draft {
         coins: &[Coin],
         others: &[Self],
     ) -> Result<Plan, Problem> {
+        let (targets, selection, reuse) = self.funding(book, coins, others)?;
+        let change = if selection.change().is_some() {
+            Some(self.reserve_change(book)?)
+        } else {
+            None
+        };
+        Plan::build(book, coins, targets, selection, change, reuse)
+    }
+    // A refresh can invalidate approval but must never issue an address.
+    pub(crate) fn recheck(
+        &self,
+        book: &Issuance,
+        coins: &[Coin],
+        others: &[Self],
+    ) -> Result<Plan, Problem> {
+        let (targets, selection, reuse) = self.funding(book, coins, others)?;
+        let change = if selection.change().is_some() {
+            Some(
+                self.change
+                    .and_then(|id| book.held(Chain::Change, id))
+                    .ok_or(Problem::Exhausted)?,
+            )
+        } else {
+            None
+        };
+        Plan::build(book, coins, targets, selection, change, reuse)
+    }
+    fn funding(
+        &self,
+        book: &Issuance,
+        coins: &[Coin],
+        others: &[Self],
+    ) -> Result<(Vec<Bip21Uri>, ofw_select::Selection, bool), Problem> {
         let targets = self
             .payees
             .iter()
@@ -125,17 +158,12 @@ impl Draft {
             .collect::<Result<Vec<_>, _>>()?;
         let reuse = repeated(&targets, book, others);
         let selection = fund::select(self, coins, &targets)?;
-        let change = if selection.change().is_some() {
-            Some(self.reserve_change(book)?)
-        } else {
-            None
-        };
-        Plan::build(book, coins, targets, selection, change, reuse)
+        Ok((targets, selection, reuse))
     }
 
     fn reserve_change(&mut self, book: &mut Issuance) -> Result<&'static str, Problem> {
-        if let Some(id) = self.change {
-            return book.held(Chain::Change, id).ok_or(Problem::Exhausted);
+        if let Some(address) = self.change.and_then(|id| book.held(Chain::Change, id)) {
+            return Ok(address);
         }
         let (id, address) = book.reserve(Chain::Change)?;
         self.change = Some(id);
