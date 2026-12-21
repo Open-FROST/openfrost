@@ -1,0 +1,16 @@
+[package]
+name = "ofw-app"
+description = "Presents a wallet snapshot in the side-rail window"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+ofw-ui = { path = "../ofw-ui" }
+
+[dev-dependencies]
+ofw-raster = { path = "../ofw-raster" }
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+ofw-mac = { path = "../ofw-mac" }
