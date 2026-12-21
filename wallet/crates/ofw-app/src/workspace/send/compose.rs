@@ -68,7 +68,9 @@ impl Flow {
             .push(address);
         let mut page = self.hint(page, Some(Field::Address(i)), theme);
         if self.own == Some(i) {
-            page = page.push(self.button("Use a new address", Act::Fresh(i)));
+            let button = self.button("Use a new address", Act::Fresh(i));
+            self.fresh_button = Some(button.id());
+            page = page.push(button);
         }
         self.amount(page, i, theme)
     }

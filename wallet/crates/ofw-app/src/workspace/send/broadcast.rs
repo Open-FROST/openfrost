@@ -5,12 +5,7 @@ const DEMO_TIME: &str = "2026-12-21T12:00:00Z";
 impl Workspace {
     pub(in crate::workspace) fn check_send(&mut self) {
         if self.flow.plan.is_some() && !self.valid_review() {
-            let _ = self.flow.read(self.layer.background_mut());
-            self.flow.edit();
-            self.flow.dirty = true;
-            let reason = "Payment changed. Review it again.";
-            self.flow.error = Some((None, reason.into()));
-            self.receive.announcement = Some(Announcement::assertive(reason));
+            self.invalidate_review();
         }
     }
 
@@ -58,7 +53,7 @@ impl Workspace {
                 confirmations: 0,
                 net: -(debit as i64),
                 fee,
-                label: Some(self.flow.label.clone()),
+                label: Some(self.flow.draft.label.clone()),
             },
         );
         self.history = Records::new(rows);

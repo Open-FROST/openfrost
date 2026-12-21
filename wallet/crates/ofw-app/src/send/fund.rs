@@ -83,7 +83,20 @@ fn pool(d: &Draft, coins: &[crate::Coin]) -> Result<Vec<Coin>, Problem> {
     {
         return Err(Problem::Coin);
     }
-    Ok(result)
+    checked_pool(result, d.picks.is_some())
+}
+fn checked_pool(pool: Vec<Coin>, manual: bool) -> Result<Vec<Coin>, Problem> {
+    if manual {
+        let frozen: Vec<_> = pool
+            .iter()
+            .filter(|c| c.frozen)
+            .map(|c| c.outpoint)
+            .collect();
+        if !frozen.is_empty() {
+            return Err(Problem::Select(Error::Frozen(frozen)));
+        }
+    }
+    Ok(pool)
 }
 
 pub(super) fn point(text: &str) -> Result<OutPoint, Problem> {

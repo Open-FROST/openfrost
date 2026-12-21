@@ -2,6 +2,7 @@ use super::*;
 
 impl Workspace {
     pub(in crate::workspace) fn send_command(&mut self) {
+        self.clear_send_error();
         let Some(action) = self.flow.pending.take() else {
             return;
         };
@@ -105,7 +106,11 @@ impl Flow {
     }
     fn resume(&mut self, i: usize) {
         let draft = self.saved.remove(i);
-        self.reset();
+        if self.draft.has_content() {
+            self.save();
+        } else {
+            self.reset();
+        }
         self.draft = draft;
     }
     fn speech(&self, action: Act) -> Option<Announcement> {

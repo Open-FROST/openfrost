@@ -31,7 +31,8 @@ pub fn wallet(mut snapshot: WalletSnapshot) -> App {
 }
 
 /// Refresh this demo wallet. The window retains its issued indexes and
-/// retirements. Signers keeps focus by slot. Other pages return to
+/// retirements. Signers keeps focus by slot. Send keeps the current signet
+/// form and rechecks any review. Other pages return to
 /// Transactions. Selection and local freezes reset. Use a separate window
 /// for a different wallet. Apply the returned effects.
 #[must_use]
@@ -40,7 +41,13 @@ pub fn replace_snapshot(app: &mut App, mut snapshot: WalletSnapshot) -> Vec<AppE
     if let Some(previous) = workspace(app.root()) {
         snapshot.issuance.retain_history(&previous.receive.book);
         if previous.current == Some(Page::Signers) {
-            return refresh_signers(app, snapshot);
+            return refresh_page(app, snapshot, false);
+        }
+        if previous.current == Some(Page::Send)
+            && previous.receive.signet
+            && snapshot.network == crate::NetworkKind::Signet
+        {
+            return refresh_page(app, snapshot, true);
         }
     }
     let prior = (app.root() as &dyn std::any::Any).downcast_ref::<crate::shell::Shell>();
@@ -50,12 +57,16 @@ pub fn replace_snapshot(app: &mut App, mut snapshot: WalletSnapshot) -> Vec<AppE
     effects
 }
 
-fn refresh_signers(app: &mut App, snapshot: WalletSnapshot) -> Vec<AppEffect> {
+fn refresh_page(app: &mut App, snapshot: WalletSnapshot, send: bool) -> Vec<AppEffect> {
     let focus = app.focus();
     let mut fallback = None;
     let mut effects = app.update_root(|root, _| {
         if let Some(shell) = child::<crate::shell::Shell>(root) {
-            fallback = shell.refresh_signers(snapshot, focus);
+            fallback = if send {
+                shell.refresh_send(snapshot, focus)
+            } else {
+                shell.refresh_signers(snapshot, focus)
+            };
         }
     });
     if let Some(id) = fallback {

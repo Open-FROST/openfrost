@@ -165,3 +165,30 @@ impl Shell {
             || posted.is_some()
     }
 }
+
+impl Shell {
+    pub fn refresh_send(
+        &mut self,
+        mut w: crate::WalletSnapshot,
+        focus: Option<NodeId>,
+    ) -> Option<NodeId> {
+        use crate::workspace::{child, Workspace};
+        let opener = self.dialog.opener();
+        let root = self.dialog.background_mut();
+        let rail = child::<ofw_ui::SideRail>(root)?.id();
+        let mut names = Names::new(&w, Some(&self.names));
+        let status = opener.is_some_and(|id| names.retain_dialog(&self.names, id));
+        let reading = opener.is_some_and(|id| names.retain_reader(&self.names, id));
+        let signers = crate::signers::Directory::new(std::mem::take(&mut w.signers));
+        let mut row = crate::window::content(w, &names, signers, rail, crate::window::Page::Send);
+        let previous = child::<Workspace>(root)?;
+        let retained = child::<Workspace>(&mut row)?.adopt_send(previous, opener.or(focus));
+        let close = opener.is_some() && !(status || retained && reading);
+        *child::<ofw_ui::Row>(root)? = row;
+        self.names = names;
+        if close {
+            self.dialog.close();
+        }
+        None
+    }
+}

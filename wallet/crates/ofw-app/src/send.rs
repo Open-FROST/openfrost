@@ -74,6 +74,8 @@ pub struct Draft {
     /// Outpoints picked by hand, or automatic selection when absent.
     pub picks: Option<BTreeSet<String>>,
     change: Option<RequestId>,
+    pub(crate) label: String,
+    pub(crate) notes: std::collections::BTreeMap<String, String>,
 }
 
 impl Default for Draft {
@@ -84,6 +86,8 @@ impl Default for Draft {
             rate: DEFAULT_RATE.into(),
             picks: None,
             change: None,
+            label: String::new(),
+            notes: Default::default(),
         }
     }
 }
@@ -168,4 +172,16 @@ pub enum Problem {
     Label,
     /// The fixture pool cannot provide fresh change or a new payment address.
     Exhausted,
+}
+
+impl Draft {
+    pub(crate) fn has_content(&self) -> bool {
+        self.payees
+            .iter()
+            .any(|p| !p.address.is_empty() || !p.amount.is_empty())
+            || self.change.is_some()
+            || self.picks.is_some()
+            || !self.label.is_empty()
+            || self.rate != Self::default().rate
+    }
 }

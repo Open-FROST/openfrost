@@ -2,6 +2,7 @@ mod actions;
 mod broadcast;
 mod compose;
 mod details;
+mod refresh;
 mod review;
 mod signing;
 use super::*;
@@ -12,6 +13,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) const NOTICE: &str = "Demo: no signer was asked";
 const EXAMPLE: &str = "tb1pqqqqp399et2xygdj5xreqhjjvcmzhxw4aywxecjdzew6hylgvsesf3hn0c";
+// Keep one extra scalar so an oversized pasted URI always reaches the parser as invalid.
+const FIELD_LIMIT: usize = ofw_wallet::MAX_BIP21_LEN + 1;
 const EXAMPLE_SATS: &str = "30000";
 
 #[derive(Default, Copy, Clone, PartialEq, Eq)]
@@ -67,8 +70,7 @@ pub(super) struct Flow {
     draft: Draft,
     saved: Vec<Draft>,
     plan: Option<Plan>,
-    label: String,
-    notes: BTreeMap<String, String>,
+    keep_landmark: bool,
     picked: Option<usize>,
     choices: BTreeSet<u16>,
     signed: BTreeSet<u16>,
@@ -81,6 +83,7 @@ pub(super) struct Flow {
     dirty: bool,
     next: Cell<Option<NodeId>>,
     hint: Option<NodeId>,
+    fresh_button: Option<NodeId>,
     pub(super) threshold: (u16, u16),
     pub(super) balance: Option<u64>,
     pub(super) posted: bool,
@@ -107,6 +110,7 @@ impl Flow {
         let field = TextField::new()
             .with_name(title)
             .fill_width()
+            .max_chars(FIELD_LIMIT)
             .with_value(value)
             .required(required);
         self.fields.insert(key, field.id());
@@ -124,11 +128,11 @@ impl Flow {
                 Field::Address(i) => self.draft.payees[i].address = text,
                 Field::Amount(i) => self.draft.payees[i].amount = text,
                 Field::Rate => self.draft.rate = text,
-                Field::Label => self.label = text,
+                Field::Label => self.draft.label = text,
                 Field::Note(i) => {
                     if let Some(input) = self.plan.as_ref().and_then(|p| p.diagram().inputs.get(i))
                     {
-                        self.notes.insert(input.outpoint.clone(), text);
+                        self.draft.notes.insert(input.outpoint.clone(), text);
                     }
                 }
             }
@@ -138,8 +142,7 @@ impl Flow {
 
     fn reset(&mut self) {
         self.draft = Draft::default();
-        self.label.clear();
-        self.notes.clear();
+
         self.edit();
     }
     fn edit(&mut self) {
@@ -175,6 +178,8 @@ impl Workspace {
     fn render_send(&mut self, theme: &Theme, focus: bool) {
         let f = &mut self.flow;
         f.fields.clear();
+        f.hint = None;
+        f.fresh_button = None;
         let page = match f.stage {
             _ if f.detail => f.details(),
             Stage::Compose => f.compose(theme),
@@ -218,7 +223,8 @@ impl Workspace {
 
     pub(super) fn sync_send(&mut self, theme: &Theme) {
         if self.flow.dirty {
-            self.render_send(theme, true);
+            let focus = !std::mem::take(&mut self.flow.keep_landmark);
+            self.render_send(theme, focus);
         }
     }
 
@@ -227,7 +233,11 @@ impl Workspace {
         self.flow.fields.clear();
         self.flow.error = None;
         self.flow.own = None;
-        self.flow.edit();
+        if self.flow.signed.is_empty() {
+            self.flow.edit();
+        } else {
+            self.flow.reset();
+        }
     }
 
     pub fn take_post(&mut self) -> Option<(Option<u64>, usize)> {

@@ -27,7 +27,7 @@ impl Flow {
             .push(self.button("Payment details", Act::Details))
             .push(TxDiagram::new(plan.diagram().clone()));
         page = self.fees(page);
-        let label = self.field(Field::Label, "Transaction label", self.label.clone());
+        let label = self.field(Field::Label, "Transaction label", self.draft.label.clone());
         page = page
             .push(Label::new("Transaction label · Required").style(TextStyle::Strong))
             .push(label.placeholder("Private to this wallet"));
@@ -62,7 +62,7 @@ impl Flow {
             .collect();
         for (i, point) in missing {
             let title = format!("Input {} label", i + 1);
-            let value = self.notes.get(&point).cloned().unwrap_or_default();
+            let value = self.draft.notes.get(&point).cloned().unwrap_or_default();
             let field = self.field(Field::Note(i), &title, value);
             page = page
                 .push(Label::new(format!("{title} · Optional")))
@@ -89,7 +89,7 @@ impl Flow {
         let Some(plan) = &self.plan else {
             return;
         };
-        if plan.labelled(&self.label).is_err() {
+        if plan.labelled(&self.draft.label).is_err() {
             return self.refuse(Problem::Label);
         }
         let (need, total) = self.threshold;
@@ -102,9 +102,10 @@ impl Flow {
     }
 
     pub(super) fn labelled(&self) -> Option<ofw_ui::TxModel> {
-        let mut model = self.plan.as_ref()?.labelled(&self.label).ok()?;
+        let mut model = self.plan.as_ref()?.labelled(&self.draft.label).ok()?;
         for c in &mut model.inputs {
             if let Some(note) = self
+                .draft
                 .notes
                 .get(&c.outpoint)
                 .filter(|n| crate::issuance::valid_label(n))

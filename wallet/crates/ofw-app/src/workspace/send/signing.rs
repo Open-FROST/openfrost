@@ -49,7 +49,7 @@ impl Flow {
         }
         page = page.push(TxDiagram::new(model));
         page = self.fees(page);
-        page = page.push(Label::new(format!("Label · {}", self.label)).preview());
+        page = page.push(Label::new(format!("Label · {}", self.draft.label)).preview());
         page = page.push(self.button("Payment details", Act::Details));
         if self.stage == Stage::Pick {
             page = self.choose(page, signers, theme);

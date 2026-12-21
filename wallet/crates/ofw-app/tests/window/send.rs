@@ -232,3 +232,6 @@ fn keyboard_only_walkthrough_works_at_both_text_sizes() {
         assert!(text(&app, "Demo only. Nothing was broadcast."));
     }
 }
+
+#[path = "send/refresh.rs"]
+mod refresh;

@@ -11,7 +11,7 @@ enum Action {
     Close,
 }
 
-#[derive(PartialEq)]
+#[derive(Clone, PartialEq)]
 struct Item {
     title: String,
     raw: String,
@@ -78,6 +78,16 @@ impl Names {
         true
     }
 
+    pub fn retain_reader(&mut self, old: &Self, id: NodeId) -> bool {
+        if old.source != id || old.selected != Some(old.items.len()) {
+            return false;
+        }
+        self.source = id;
+        self.selected = Some(self.items.len());
+        self.outpoint = old.outpoint.clone();
+        self.pending = old.pending.clone();
+        true
+    }
     pub fn opener(&self) -> Button {
         self.button("Name", Action::Select(WALLET))
             .with_id(self.opener)
