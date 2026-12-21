@@ -63,6 +63,7 @@ pub use access::{
     LiveRelevant, NodeId, NodeIdMap, Politeness, Priority, Relations, Role, SetInfo, SortDirection,
     States, TableInfo, TextAttributeRun, TextInfo, MAX_LIVE_ARG_CHARS,
 };
+pub use access_escape::spoken_text;
 pub use app::App;
 pub use event::{
     wipe_string, AppEffect, Cursor, Event, Handled, Key, MenuEntry, MenuSpec, Mods, MouseButton,

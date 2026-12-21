@@ -4,6 +4,8 @@
 //! apart. `doc/design/wallet-accessibility.md` sets the tokens and the truncation notice.
 
 mod marks;
+mod speech;
+pub use speech::spoken_text;
 
 use ofw_font::display_safe;
 
@@ -55,31 +57,6 @@ const LOZENGE: char = '\u{25CA}';
 /// `TOKEN_OPEN` starts every token. A label's own `[` becomes the token `[U+005B]`, so each `[` in
 /// a name starts a token the escaper made, and no label text can pass for one.
 const TOKEN_OPEN: char = '[';
-
-/// These characters get a name in their token. Every other escaped character gets its code point.
-const NAMED: &[(char, &str)] = &[
-    ('\n', "LF"),
-    ('\r', "CR"),
-    ('\u{061C}', "U+061C ALM"),
-    ('\u{200B}', "U+200B ZWSP"),
-    ('\u{200C}', "U+200C ZWNJ"),
-    ('\u{200D}', "U+200D ZWJ"),
-    ('\u{200E}', "U+200E LRM"),
-    ('\u{200F}', "U+200F RLM"),
-    ('\u{2028}', "U+2028 LS"),
-    ('\u{2029}', "U+2029 PS"),
-    ('\u{202A}', "U+202A LRE"),
-    ('\u{202B}', "U+202B RLE"),
-    ('\u{202C}', "U+202C PDF"),
-    ('\u{202D}', "U+202D LRO"),
-    ('\u{202E}', "U+202E RLO"),
-    ('\u{2060}', "U+2060 WJ"),
-    ('\u{2066}', "U+2066 LRI"),
-    ('\u{2067}', "U+2067 RLI"),
-    ('\u{2068}', "U+2068 FSI"),
-    ('\u{2069}', "U+2069 PDI"),
-    ('\u{FEFF}', "U+FEFF BOM"),
-];
 
 /// `a11y_name` joins the trusted `prefix` and the untrusted `label` into an accessible name of at
 /// most `max_chars` Unicode scalars. Each character that paint shows as `◊` becomes a token such as
@@ -155,8 +132,8 @@ fn push_piece(text: &mut String, c: char, shown: char) -> usize {
         return 1;
     }
     let start = text.len();
-    match NAMED.iter().find(|(named, _)| *named == c) {
-        Some((_, name)) => write!(text, "[{name}]"),
+    match speech::named(c) {
+        Some(name) => write!(text, "[{name}]"),
         None => write!(text, "[U+{:04X}]", u32::from(c)),
     }
     .expect("writing to a String cannot fail");

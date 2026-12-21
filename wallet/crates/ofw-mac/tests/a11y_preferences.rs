@@ -169,8 +169,89 @@ mod mac {
         assert_eq!(host.with_app(|a| *a.theme()), theme);
     }
 
+    use super::common::a11y_objc::msg_str;
+    use ofw_ui::widgets::table::{Align, Column, Table, TableModel};
+    use ofw_ui::{Button, Role, TextField};
+
+    const RAW: &str = "A\u{202e}B [LF] \n";
+    const SPEECH: &str = "A right-to-left override B left square bracket LF] line feed";
+
+    fn speak_button_name_and_title() {
+        let id = NodeId::next();
+        let button = Button::new(RAW).with_id(id);
+        let host = HeadlessA11y::new(App::new(Box::new(button), Theme::light()));
+        for selector in [c"accessibilityLabel", c"accessibilityTitle"] {
+            assert_eq!(msg_str(host.element(id), selector).as_deref(), Some(SPEECH));
+        }
+    }
+
+    struct Fixture;
+    impl TableModel for Fixture {
+        fn rows(&self) -> usize {
+            1
+        }
+        fn revision(&self) -> u64 {
+            1
+        }
+        fn row_key(&self, _: usize) -> u64 {
+            1
+        }
+        fn cell(&self, _: usize, _: usize) -> String {
+            RAW.into()
+        }
+        fn sort(&mut self, _: usize, _: bool) {}
+    }
+
+    fn speak_table_cell_value() {
+        let col = Column {
+            title: "Memo".into(),
+            width: 180.0,
+            min_width: 60.0,
+            align: Align::Left,
+            sortable: false,
+        };
+        let table = Table::new(vec![col], Box::new(Fixture));
+        let app = App::new(Box::new(table), Theme::light());
+        let cell = app
+            .a11y_snapshot()
+            .nodes
+            .iter()
+            .find(|n| n.role == Role::Cell)
+            .unwrap()
+            .id;
+        let host = HeadlessA11y::new(app);
+        assert_eq!(
+            msg_str(host.element(cell), c"accessibilityValue").as_deref(),
+            Some(SPEECH)
+        );
+    }
+
+    fn speak_field_hint_but_keep_literal_editable_text() {
+        let id = NodeId::next();
+        let field = TextField::new()
+            .with_id(id)
+            .placeholder(RAW)
+            .with_value("[LF]");
+        let host = HeadlessA11y::new(App::new(Box::new(field), Theme::light()));
+        let element = host.element(id);
+        assert_eq!(
+            msg_str(element, c"accessibilityValue").as_deref(),
+            Some("[LF]")
+        );
+        assert_eq!(
+            msg_str(element, c"accessibilityHelp").as_deref(),
+            Some(SPEECH)
+        );
+    }
+
     pub fn run() {
         run_main_thread_tests(&[
+            ("speak_button_name_and_title", speak_button_name_and_title),
+            ("speak_table_cell_value", speak_table_cell_value),
+            (
+                "speak_field_hint_but_keep_literal_editable_text",
+                speak_field_hint_but_keep_literal_editable_text,
+            ),
             (
                 "text_commands_preserve_focus_and_selection_and_save_changes",
                 text_commands_preserve_focus_and_selection_and_save_changes,
