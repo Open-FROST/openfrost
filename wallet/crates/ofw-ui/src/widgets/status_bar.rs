@@ -89,6 +89,7 @@ pub struct StatusBar {
     tab_stop: bool,
     details: Option<Box<dyn Fn()>>,
     reserve: f32,
+    notice: Option<&'static str>,
     pub(super) id: NodeId,
     pub(super) backend: BackendStatus,
     pub(super) signers: Vec<SignerStatusDot>,
@@ -109,6 +110,7 @@ impl StatusBar {
             tab_stop: false,
             details: None,
             reserve: 0.0,
+            notice: None,
             signers: Vec::new(),
             nostr_waiting: 0,
             size: Size::ZERO,
@@ -170,7 +172,11 @@ impl StatusBar {
         let mut bnode = A11yNode::new(
             bid,
             Role::Text,
-            "Backend status",
+            if self.notice.is_some() {
+                "Notice"
+            } else {
+                "Backend status"
+            },
             self.backend_rect.translate(b.origin()),
         );
         bnode.value = Some(val);

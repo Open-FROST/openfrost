@@ -32,6 +32,8 @@ pub struct Label {
     style: TextStyle,
     color: LabelColor,
     decorative: bool,
+    whole: bool,
+    fits: bool,
     budget: usize,
     size: Size,
 }
@@ -45,6 +47,8 @@ impl Label {
             style: TextStyle::Body,
             color: LabelColor::Primary,
             decorative: false,
+            whole: false,
+            fits: false,
             budget: MAX_A11Y_CHARS,
             size: Size::ZERO,
         }
@@ -78,6 +82,12 @@ impl Label {
     /// The caller must provide the inspector when using this shorter limit.
     pub fn preview(mut self) -> Self {
         self.budget = crate::access_escape::MAX_NAME_CHARS;
+        self
+    }
+
+    /// Paint a short amount only if the complete line fits and is visible.
+    pub fn whole(mut self) -> Self {
+        self.whole = true;
         self
     }
 
@@ -126,12 +136,18 @@ impl Widget for Label {
         let measured = cx.measure_line(&safe, self.style);
         let w = non_neg(measured.w).min(non_neg(max.w));
         let h = non_neg(measured.h).min(non_neg(max.h));
+        self.fits = w >= measured.w
+            && h >= measured.h
+            && (!self.whole || self.raw.chars().count() <= MAX_PAINT_CHARS);
         self.size = Size::new(w, h);
         self.size
     }
 
     fn paint(&self, cx: &mut PaintCx) {
-        if self.size.is_empty() {
+        if self.size.is_empty()
+            || (self.whole
+                && (!self.fits || !cx.shows_whole(Rect::from_origin_size(Point::ZERO, self.size))))
+        {
             return;
         }
         let safe = paint_label(&self.raw, MAX_PAINT_CHARS);

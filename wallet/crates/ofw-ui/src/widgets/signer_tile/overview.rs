@@ -9,7 +9,7 @@ const INSET: f32 = 12.;
 const VERTICAL: f32 = 8.;
 const LEADING: f32 = 3.;
 
-/// A signer card with a Details action and no signing controls.
+/// A signer card with a single button or selection control.
 pub struct SignerOverview {
     id: NodeId,
     name: String,
@@ -21,6 +21,30 @@ impl SignerTile {
     /// Display the signer's name and status lines outside a signing session.
     /// The caller supplies the model, badge and next steps in `lines`.
     pub fn overview(slot: u16, nickname: &str, lines: Column, details: Button) -> SignerOverview {
+        Self::card(slot, nickname, lines, details)
+    }
+
+    /// Pick a signer without claiming a hardware assurance level or a response.
+    pub fn choice(
+        slot: u16,
+        nickname: &str,
+        lines: Column,
+        id: NodeId,
+        checked: bool,
+        change: impl FnMut(&dyn Widget, bool, &mut EventCx) + 'static,
+    ) -> SignerOverview {
+        let check = super::check::SignerCheckBox::new(format!("Select Signer {slot}"), checked)
+            .with_id(id)
+            .on_toggle(change);
+        Self::card(slot, nickname, lines, check)
+    }
+
+    fn card(
+        slot: u16,
+        nickname: &str,
+        lines: Column,
+        details: impl Widget + 'static,
+    ) -> SignerOverview {
         let title = Label::new(nickname)
             .style(TextStyle::Strong)
             .decorative(true);

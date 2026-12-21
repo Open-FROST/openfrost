@@ -2,6 +2,14 @@ use super::StatusBar;
 use crate::{Event, EventCx, Handled, Key, MouseButton, Point, Rect, Widget};
 
 impl StatusBar {
+    /// Temporarily show a fixed application notice in the backend slot.
+    /// Returns true if the caller must refresh layout. Details still opens.
+    pub fn set_notice(&mut self, notice: Option<&'static str>) -> bool {
+        let changed = self.notice != notice;
+        self.notice = notice;
+        changed
+    }
+
     /// Make the status landmark actionable and leave at least `reserve`
     /// logical points for the workspace above it. Enter, Space, a click
     /// or an accessibility press invokes the same action.
