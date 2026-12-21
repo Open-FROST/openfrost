@@ -137,7 +137,7 @@ fn selector_allowed_for(snap: &A11ySnapshot, node: &A11yNode, selector: Sel) -> 
     let in_scope = in_modal_scope(snap, node.id);
     action_selector_allowed(node, in_scope, selector)
         .or_else(|| text_selector_allowed(node, in_scope, selector))
-        .or_else(|| table_selector_allowed(node, selector))
+        .or_else(|| table_selector_allowed(snap, node, selector))
         .or_else(|| value_selector_allowed(node, in_scope, selector))
         .unwrap_or_else(|| misc_selector_allowed(node, selector))
 }
@@ -185,7 +185,16 @@ fn text_selector_allowed(node: &A11yNode, in_scope: bool, selector: Sel) -> Opti
     None
 }
 
-fn table_selector_allowed(node: &A11yNode, selector: Sel) -> Option<bool> {
+fn table_selector_allowed(snap: &A11ySnapshot, node: &A11yNode, selector: Sel) -> Option<bool> {
+    // Ordinary push buttons have no selection. Both the current rail item
+    // and its siblings must answer so the highlight can move independently.
+    if node.role == Role::Button && selector == sel(c"isAccessibilitySelected") {
+        return Some(
+            node.parent
+                .and_then(|p| snap.node(p))
+                .is_some_and(|p| p.role == Role::Navigation),
+        );
+    }
     if TABLE_SELECTORS.iter().any(|name| selector == sel(name)) {
         return Some(node.role == Role::Table);
     }
@@ -195,7 +204,7 @@ fn table_selector_allowed(node: &A11yNode, selector: Sel) -> Option<bool> {
     if selector == sel(c"accessibilitySelectedChildren") {
         return Some(matches!(
             node.role,
-            Role::List | Role::Table | Role::Menu | Role::Group
+            Role::List | Role::Table | Role::Menu | Role::Group | Role::Navigation
         ));
     }
     row_cell_selector_allowed(node, selector)

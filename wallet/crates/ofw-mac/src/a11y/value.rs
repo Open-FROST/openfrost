@@ -139,7 +139,10 @@ pub(crate) fn selection_target(
     let anc = |roles, name| Some((find_ancestor_role(snapshot, tree, node.id, roles)?.0, name));
     let pair = match node.role {
         Role::Table => (node.id, AX_SELECTED_ROWS_CHANGED),
-        Role::List | Role::Menu | Role::Group => (node.id, AX_SELECTED_CHILDREN_CHANGED),
+        Role::List | Role::Menu | Role::Group | Role::Navigation => {
+            (node.id, AX_SELECTED_CHILDREN_CHANGED)
+        }
+        Role::Button => anc(&[Role::Navigation], AX_SELECTED_CHILDREN_CHANGED)?,
         Role::Row => row_selection_target(snapshot, tree, node.id)?,
         Role::ListItem => anc(&[Role::List], AX_SELECTED_CHILDREN_CHANGED)?,
         Role::MenuItem | Role::CheckMenuItem | Role::RadioMenuItem => {

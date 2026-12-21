@@ -147,3 +147,28 @@ fn a_queued_selection_outside_the_data_rows_names_no_table() {
         on_table(&posts, "AXSelectedCellsChanged") && on_table(&posts, "AXSelectedRowsChanged")
     );
 }
+
+#[test]
+fn a_rail_change_posts_on_navigation_even_without_queued_events() {
+    let [root, rail, coins, signers] = [(); 4].map(|()| NodeId::next());
+    let state = |current| {
+        let mut first = node_with(coins, Role::Button, "Coins", vec![]);
+        let mut second = node_with(signers, Role::Button, "Signers", vec![]);
+        let on = if current == coins {
+            &mut first
+        } else {
+            &mut second
+        };
+        on.states.insert(States::CURRENT | States::SELECTED);
+        let nav = node_with(rail, Role::Navigation, "Sections", vec![coins, signers]);
+        let window = node_with(root, Role::Window, "Wallet", vec![rail]);
+        snap_with(root, vec![window, nav, first, second], None)
+    };
+    let mut prev = PrevA11yState::default();
+    let _ = prev.plan_posts(&[], &state(coins), false, false);
+    let posts = prev.plan_posts(&[], &state(signers), false, false);
+    let on_rail = |p: &&PlannedPost| {
+        p.name == "AXSelectedChildrenChanged" && p.target == PostTarget::Node(rail)
+    };
+    assert_eq!(posts.iter().filter(on_rail).count(), 1);
+}
