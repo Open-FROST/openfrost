@@ -59,7 +59,10 @@ impl Workspace {
             },
         );
         self.history = Records::new(rows);
-        self.flow.balance = self.flow.balance.and_then(|n| n.checked_sub(debit));
+        // A simulated payment cannot repair an inconsistent source snapshot.
+        let coins = ofw_ui::checked_sum_sats(self.coins.rows.iter().map(|c| c.coin.amount));
+        self.flow.balance = coins
+            .filter(|&total| self.flow.balance.and_then(|n| n.checked_sub(debit)) == Some(total));
         self.flow.reset();
         self.flow.stage = Stage::Done;
         self.flow.posted = true;

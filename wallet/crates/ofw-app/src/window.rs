@@ -199,7 +199,7 @@ pub(crate) fn content(
     let current = Rc::new(Cell::new(page));
     let missing = w.coins.iter().filter(|coin| missing(coin)).count();
     let rail = navigation(current.clone(), missing).with_id(rail_id);
-    let balance = ofw_ui::checked_sum_sats([w.balance.confirmed, w.balance.unconfirmed]);
+    let balance = w.balance.reconciled(&w.coins);
     let header = Header::new(w.name, w.threshold)
         .with_action(names.opener())
         .network(w.network, false)

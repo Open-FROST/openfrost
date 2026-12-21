@@ -62,3 +62,42 @@ fn details_expose_checked_input_output_change_and_fee_integers() {
         assert!(matches!(value, Some(A11yValue::Int { value: Some(_), .. })));
     }
 }
+
+#[test]
+fn adoption_reconciles_both_categories_and_payment_keeps_mismatch_invalid() {
+    let mut w = fixtures::normal();
+    w.balance.confirmed += 1;
+    w.balance.unconfirmed -= 1;
+    let mut app = wallet(w);
+    invalid(&app);
+    let mut w = fixtures::normal();
+    w.balance = ofw_app::Balance {
+        confirmed: 30308,
+        unconfirmed: 0,
+    };
+    let _ = ofw_app::replace_snapshot(&mut app, w);
+    invalid(&app);
+    pay(&mut app);
+    invalid(&app);
+    let w = fixtures::normal();
+    let total = w.coins.iter().map(|c| c.amount).sum::<u64>();
+    let mut app = wallet(w);
+    pay(&mut app);
+    assert_eq!(
+        node(&app, Role::Text, "Wallet balance").value,
+        Some(ofw_ui::sats_a11y_value(Some(total - 30308)))
+    );
+}
+fn pay(app: &mut App) {
+    for step in ["Send", "Fill example", "Review"] {
+        open(app, step);
+    }
+    fill(app, "Transaction label", "Test");
+    open(app, "Choose signers");
+    choose(app, 1);
+    choose(app, 3);
+    for step in ["Start demo", "Sign as 1", "Sign as 3", "Broadcast"] {
+        open(app, step);
+    }
+    assert!(text(app, "Demo only. Nothing was broadcast."));
+}

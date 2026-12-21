@@ -212,3 +212,20 @@ impl Reuse {
         }
     }
 }
+
+impl Balance {
+    pub(crate) fn reconciled(&self, coins: &[Coin]) -> Option<u64> {
+        let subtotal = |confirmed| {
+            ofw_ui::checked_sum_sats(
+                coins
+                    .iter()
+                    .filter(|coin| (coin.confirmations > 0) == confirmed)
+                    .map(|coin| coin.amount),
+            )
+        };
+        if subtotal(true)? != self.confirmed || subtotal(false)? != self.unconfirmed {
+            return None;
+        }
+        ofw_ui::checked_sum_sats([self.confirmed, self.unconfirmed])
+    }
+}
