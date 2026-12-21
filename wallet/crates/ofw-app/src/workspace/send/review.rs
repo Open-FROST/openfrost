@@ -32,7 +32,7 @@ impl Flow {
             .push(Label::new("Transaction label · Required").style(TextStyle::Strong))
             .push(label.placeholder("Private to this wallet"));
         page = self.hint(page, Some(Field::Label), theme);
-        page = self.notes(page);
+        page = self.notes(page, theme);
         page = self.hint(page, None, theme);
         page.push(
             Row::new()
@@ -48,7 +48,7 @@ impl Flow {
         )
     }
 
-    fn notes(&mut self, mut page: Column) -> Column {
+    fn notes(&mut self, mut page: Column, theme: &Theme) -> Column {
         let Some(plan) = self.plan.as_ref() else {
             return page;
         };
@@ -67,6 +67,7 @@ impl Flow {
             page = page
                 .push(Label::new(format!("{title} · Optional")))
                 .push(field);
+            page = self.hint(page, Some(Field::Note(i)), theme);
         }
         page
     }

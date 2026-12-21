@@ -4,6 +4,7 @@ use amount::Amount;
 mod broadcast;
 mod compose;
 mod details;
+mod input;
 mod refresh;
 mod review;
 mod signing;
@@ -93,6 +94,8 @@ pub(super) struct Flow {
     signed: BTreeSet<u16>,
     checks: BTreeMap<u16, Slot>,
     pending: Rc<Cell<Option<Act>>>,
+    waiting: Option<(Field, Act, String)>,
+    marked: Option<(Field, TextField)>,
     fields: BTreeMap<Field, NodeId>,
     stage: Stage,
     error: Option<(Option<Field>, String)>,
@@ -122,46 +125,13 @@ impl Flow {
         })
     }
 
-    fn field(&mut self, key: Field, title: &str, value: String) -> TextField {
-        let required = !matches!(key, Field::Note(_) | Field::Amount(_));
-        let id = *self.fields.entry(key).or_insert_with(NodeId::next);
-        TextField::new()
-            .with_id(id)
-            .with_name(title)
-            .fill_width()
-            .max_chars(FIELD_LIMIT)
-            .with_value(value)
-            .required(required)
-    }
-
-    fn read(&mut self, view: &mut dyn Widget) -> Result<(), Field> {
-        for (&key, &id) in &self.fields {
-            let field = crate::receive::find::<TextField>(view, id).ok_or(key)?;
-            if field.has_preedit() {
-                return Err(key);
-            }
-            let text = field.value().to_owned();
-            match key {
-                Field::Address(i) => self.draft.payees[i].address = text,
-                Field::Amount(i) => self.draft.payees[i].amount = text,
-                Field::Rate => self.draft.rate = text,
-                Field::Label => self.draft.label = text,
-                Field::Note(i) => {
-                    if let Some(input) = self.plan.as_ref().and_then(|p| p.diagram().inputs.get(i))
-                    {
-                        self.draft.notes.insert(input.outpoint.clone(), text);
-                    }
-                }
-            }
-        }
-        Ok(())
-    }
-
     fn reset(&mut self) {
         self.draft = Draft::default();
         self.edit();
     }
     fn edit(&mut self) {
+        self.waiting = None;
+        self.marked = None;
         self.detail = false;
         self.fields.clear();
         self.plan = None;
@@ -194,7 +164,7 @@ impl Workspace {
 
     fn render_send(&mut self, theme: &Theme, focus: bool) {
         let f = &mut self.flow;
-        if f.stage != Stage::Compose {
+        if f.stage != Stage::Compose && f.marked.is_none() {
             f.fields.clear();
         }
         f.hint = None;

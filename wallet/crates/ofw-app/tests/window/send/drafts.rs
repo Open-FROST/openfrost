@@ -119,3 +119,80 @@ fn stale_coin_reader_closes_and_focus_survives() {
         .any(|n| n.role == Role::Dialog));
     assert!(app.focus().is_some());
 }
+
+fn compose(app: &mut App, name: &str, marked: &str) {
+    let id = node(app, Role::TextField, name).id;
+    act(app, id, A11yAction::Focus);
+    app.handle(Event::ImePreedit {
+        text: marked.into(),
+        caret: marked.len(),
+    });
+}
+#[test]
+fn keep_committed_edits_after_composition_on_leave_and_invalidation() {
+    let mut app = start(2.);
+    fill(&mut app, "Address 1", DEST);
+    fill(&mut app, "Amount 1 in sats", "5000");
+    compose(&mut app, "Address 1", "a");
+    open(&mut app, COINS);
+    open(&mut app, "Send");
+    assert!(text(&app, DEST) && text(&app, "5000"));
+    let mut app = manual();
+    compose(&mut app, "Transaction label", "x");
+    let mut w = fixtures::normal();
+    w.coins[3].frozen = true;
+    let _ = replace_snapshot(&mut app, w);
+    assert!(text(&app, "Payment changed. Review it again."));
+    let _ = replace_snapshot(&mut app, fixtures::normal());
+    open(&mut app, "Review");
+    assert!(text(&app, "Lunch") && text(&app, "Old"));
+}
+#[test]
+fn review_waits_for_commit_once_and_links_the_composition_error() {
+    let mut app = start(2.);
+    fill(&mut app, "Address 1", DEST);
+    fill(&mut app, "Amount 1 in sats", "500");
+    compose(&mut app, "Amount 1 in sats", "0");
+    open(&mut app, "Review");
+    let n = node(&app, Role::TextField, "Amount 1 in sats");
+    assert!(n.states.contains(States::INVALID));
+    assert_eq!(n.relations.described_by.len(), 1);
+    assert!(n.text.unwrap().marked_range.is_some());
+    assert!(text(&app, "Finish editing the field first."));
+    app.handle(Event::ImeCommit("0".into()));
+    check(&app);
+    assert!(present(&app, "Choose signers"));
+}
+#[test]
+fn cancelling_a_composition_cancels_its_queued_command() {
+    let mut app = start(2.);
+    compose(&mut app, "Address 1", "x");
+    open(&mut app, "Add recipient");
+    app.handle(Event::ImePreedit {
+        text: String::new(),
+        caret: 0,
+    });
+    app.handle(Event::Text("y".into()));
+    assert!(!present(&app, "Address 2"));
+    assert!(!text(&app, "Finish editing the field first."));
+}
+#[test]
+fn invalid_optional_note_blocks_signer_choice_and_save_until_fixed() {
+    for button in ["Save draft", "Choose signers"] {
+        let mut app = manual();
+        let id = node(&app, Role::TextField, "Input 1 label").id;
+        let _ = app.perform_a11y(
+            id,
+            A11yAction::SetText,
+            Some(A11yValue::Text("\u{200b}".into())),
+        );
+        open(&mut app, button);
+        let n = node(&app, Role::TextField, "Input 1 label");
+        assert_eq!(app.focus(), Some(n.id));
+        assert!(n.states.contains(States::INVALID));
+        assert_eq!(n.relations.described_by.len(), 1);
+        let _ = app.perform_a11y(n.id, A11yAction::SetText, Some(A11yValue::Text("".into())));
+        open(&mut app, button);
+        assert!(!present(&app, "Input 1 label"));
+    }
+}

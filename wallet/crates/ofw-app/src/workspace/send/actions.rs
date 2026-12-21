@@ -3,17 +3,14 @@ use super::*;
 impl Workspace {
     pub(in crate::workspace) fn send_command(&mut self) {
         self.clear_send_error();
-        let Some(action) = self.flow.pending.take() else {
+        let Some(action) = self.flow.submission(self.layer.background_mut()) else {
+            if self.flow.dirty {
+                if let Some((_, message)) = &self.flow.error {
+                    self.receive.announcement = Some(Announcement::assertive(message.clone()));
+                }
+            }
             return;
         };
-        if !matches!(action, Act::Cancel) {
-            if let Err(key) = self.flow.read(self.layer.background_mut()) {
-                self.receive.focus = self.flow.fields.get(&key).copied();
-                self.receive.announcement =
-                    Some(Announcement::assertive("Finish editing the field first."));
-                return;
-            }
-        }
         self.flow.error = None;
         self.flow.own = None;
         self.flow.dirty = true;

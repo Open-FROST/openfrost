@@ -63,6 +63,7 @@ impl Workspace {
 impl Workspace {
     pub(super) fn clear_send_error(&mut self) {
         let f = &mut self.flow;
+
         let Some((Some(key), _)) = &f.error else {
             return;
         };
@@ -80,9 +81,9 @@ impl Workspace {
             Field::Address(i) => value != f.draft.payees[i].address,
             Field::Amount(i) => value != f.draft.payees[i].amount,
             Field::Rate => value != f.draft.rate,
-            Field::Note(_) => false,
+            Field::Note(_) => value.is_empty() || crate::issuance::valid_label(value),
         };
-        if field.has_preedit() || !changed {
+        if f.waiting.is_some() || field.has_preedit() || !changed {
             return;
         }
         field.set_invalid(false);
@@ -90,7 +91,7 @@ impl Workspace {
         clear_hint(f, root);
     }
 }
-fn clear_hint(f: &mut Flow, root: &mut dyn Widget) {
+pub(super) fn clear_hint(f: &mut Flow, root: &mut dyn Widget) {
     f.error = None;
     if let Some(hint) = f
         .hint
