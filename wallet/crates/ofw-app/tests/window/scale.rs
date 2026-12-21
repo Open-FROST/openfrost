@@ -184,3 +184,18 @@ fn normal_history_shows_the_last_digit_without_panning_at_double_text() {
     };
     assert!(frame(1) != frame(2));
 }
+
+#[test]
+fn a_clipped_confirmation_count_never_reads_as_a_smaller_number() {
+    let frame = |count| {
+        let mut w = fixtures::normal();
+        w.coins[1].confirmations = count;
+        let mut app = wallet(w);
+        app.set_theme(Theme::light().with_text_scale(2.0));
+        app.resize(MIN_SIZE, 1.0);
+        open(&mut app, COINS);
+        assert!(row_has(&app, "Row 2", &format!("Confirmed {count}")));
+        app.render().pixels().to_vec()
+    };
+    assert!(frame(271) == frame(371));
+}

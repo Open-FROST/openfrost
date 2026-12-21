@@ -150,13 +150,10 @@ impl Table {
             if cell_rect.intersect(body_rect).is_some() {
                 let raw = self.model.display_cell(row, col_idx);
                 let extra_left = f32::from(selected && col_idx == 0) * CHECK_TEXT_RESERVE;
-                let extra_left = extra_left
-                    + super::paint_marks::confirmation(
-                        cx,
-                        cell_rect,
-                        self.model.confirmations(row, col_idx),
-                    );
-                let integer = self.model.cell_integer(row, col_idx).is_some();
+                let count = self.model.confirmations(row, col_idx);
+                let extra_left =
+                    extra_left + super::paint_marks::confirmation(cx, cell_rect, count);
+                let integer = count.is_some() || self.model.cell_integer(row, col_idx).is_some();
                 let warning = self.model.cell_warning(row, col_idx).is_some();
                 let ink = cell_ink(cx, cell_rect, extra_left, selected, warning);
                 paint_body_cell(cx, cell_rect, col.align, extra_left, &raw, integer, ink);
