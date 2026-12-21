@@ -236,17 +236,16 @@ fn speak_field_hint_but_keep_literal_editable_text() {
 }
 
 mod reading;
+mod unwind;
 
 pub fn run() {
     run_main_thread_tests(&[
+        ("initial_refresh_unwind", unwind::initial_refresh_unwind),
         (
             "rail_leaves_selected_table_visible",
             reading::rail_leaves_selected_table_visible,
         ),
-        (
-            "mount_limits_scale",
-            reading::mount_limits_scale_before_the_first_command,
-        ),
+        ("mount_limits_scale", reading::mount_limits_scale),
         ("speak_button_name_and_title", speak_button_name_and_title),
         ("speak_table_cell_value", speak_table_cell_value),
         (

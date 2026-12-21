@@ -1,7 +1,7 @@
 use super::*;
 use ofw_ui::{Row, Size};
 
-pub(super) fn mount_limits_scale_before_the_first_command() {
+pub(super) fn mount_limits_scale() {
     for (scale, limit, command) in [(2.5, 2.0, CMD_BIGGER), (0.8, 1.0, CMD_SMALLER)] {
         let theme = Theme::light().with_text_scale(scale);
         let app = App::new(Box::new(Button::new("OK")), theme);

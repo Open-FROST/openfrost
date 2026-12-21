@@ -162,12 +162,23 @@ pub(crate) fn is_headless() -> bool {
     try_with_state(|s| s.headless).unwrap_or(false)
 }
 
-pub(crate) fn install_state(state: AppState) {
+/// Until the first refresh and bridge sync finish, no host owns the installed state.
+pub(crate) struct Installing;
+
+impl Drop for Installing {
+    fn drop(&mut self) {
+        crate::app::mark_window_closed();
+        clear_state();
+    }
+}
+
+pub(crate) fn install_state(state: AppState) -> Installing {
     STATE.with(|slot| {
         let mut guard = slot.borrow_mut();
         assert!(guard.is_none(), "AppState slot is already occupied");
         *guard = Some(state);
     });
+    Installing
 }
 
 pub(crate) fn clear_state() {

@@ -108,9 +108,10 @@ fn store_app_state(mut app: App, handles: NativeHandles, headless: bool) {
         app.set_theme(reading);
     }
     let state = AppState::new(app, handles, headless);
-    crate::app_state::install_state(state);
+    let installing = crate::app_state::install_state(state);
     crate::workspace::observe_motion();
     crate::a11y::sync_live_state();
+    std::mem::forget(installing);
 }
 
 pub(crate) fn install_headless_state(app: App, owned_view: OwnedObj, follow_motion: bool) {
