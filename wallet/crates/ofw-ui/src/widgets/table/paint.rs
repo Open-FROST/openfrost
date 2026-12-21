@@ -16,7 +16,7 @@ use crate::theme::{FocusRingStyle, TextStyle};
 
 pub(super) const MAX_CELL_CHARS: usize = 512;
 const DIVIDER_WIDTH: f32 = 1.0;
-const SELECTION_BORDER_WIDTH: f32 = 2.0;
+pub(super) const SELECTION_BORDER_WIDTH: f32 = 2.0;
 const ARROW_RESERVE: f32 = 14.0;
 const CHECK_TEXT_RESERVE: f32 = 10.0;
 const CLIPPED_HEADER_MARK_WIDTH: f32 = 6.0;
@@ -116,7 +116,9 @@ impl Table {
         if selected && self.horizontal.offset == 0.0 {
             self.paint_row_check_mark(cx, row_rect);
         }
+        super::paint_marks::clip_content(cx, row_rect, focused, selected);
         self.paint_row_cells(cx, row, row_y, body_rect, selected);
+        cx.pop_clip();
         if focused {
             paint_focus_mark(cx, row_rect);
         }

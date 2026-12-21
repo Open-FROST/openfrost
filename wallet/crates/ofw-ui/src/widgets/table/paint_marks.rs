@@ -143,3 +143,16 @@ pub(super) fn cell_ink(
     }
     cx.theme().wait
 }
+
+// The focus mark is drawn last. Include its separation stroke in the clip
+// used to decide whether an exact amount fits.
+pub(super) fn clip_content(cx: &mut PaintCx, row: Rect, focused: bool, selected: bool) {
+    let margin = if focused {
+        FOCUS_RING_WIDTH + FOCUS_SEPARATION_WIDTH
+    } else if selected {
+        super::paint::SELECTION_BORDER_WIDTH
+    } else {
+        0.
+    };
+    cx.push_clip(row.inset(margin));
+}
