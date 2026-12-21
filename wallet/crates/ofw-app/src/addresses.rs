@@ -100,7 +100,9 @@ impl Lookup {
         let a = book.by_key(key)?;
         match command.command_id {
             READ => return Some(Announcement::polite(groups(a.address))),
-            COPY if a.state != AddressState::Open => self.warning = Some(key),
+            COPY if matches!(a.state, AddressState::Used | AddressState::Reused) => {
+                self.warning = Some(key)
+            }
             _ => {}
         }
         None
@@ -155,7 +157,8 @@ fn single(table: &Table, key: u64) -> bool {
 }
 
 fn retired(book: &Issuance, key: u64) -> Option<&Address> {
-    book.by_key(key).filter(|a| a.state != AddressState::Open)
+    book.by_key(key)
+        .filter(|a| matches!(a.state, AddressState::Used | AddressState::Reused))
 }
 
 fn menu(a: &Address, single: bool) -> MenuSpec {
@@ -166,7 +169,7 @@ fn menu(a: &Address, single: bool) -> MenuSpec {
         enabled: single,
     };
     let mut items = Vec::new();
-    if a.state != AddressState::Open {
+    if matches!(a.state, AddressState::Used | AddressState::Reused) {
         items.push(item(COPY, LOOKUP));
     }
     items.push(item(READ, "Read as character groups"));

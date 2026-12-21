@@ -115,3 +115,26 @@ fn exhaustion_fails_visibly_without_a_code() {
     absent(&app);
     assert!(text(&app, "No fresh demo addresses remain."));
 }
+
+#[test]
+fn divergent_refresh_permanently_blocks_both_payment_requests() {
+    let mut snapshot = fixtures::empty();
+    let mut app = receive(snapshot.clone());
+    enter(&mut app, "Alice");
+    open(&mut app, "Create request");
+    snapshot.issuance.open("Bob").unwrap();
+    for _ in 0..2 {
+        let _ = ofw_app::replace_snapshot(&mut app, snapshot.clone());
+        open(&mut app, "Receive");
+        assert!(!text(&app, "Request 1"));
+        assert!(!app
+            .a11y_snapshot()
+            .nodes
+            .iter()
+            .any(|n| n.role == Role::Row && n.name == "Row 1"));
+        absent(&app);
+    }
+    enter(&mut app, "next");
+    open(&mut app, "Create request");
+    assert!(text(&app, "Request 2"));
+}

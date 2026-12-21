@@ -109,3 +109,20 @@ fn only_an_open_request_can_make_a_payment_link() {
     assert!(!book.mark_paid(entry.index));
     assert!(book.payment_uri(id).is_none());
 }
+
+#[test]
+fn a_request_id_belongs_only_to_its_original_issuance() {
+    let mut book = Issuance::default();
+    let id = book.open("Alice").unwrap().request_id.unwrap();
+    let mut fork = book.clone();
+    assert!(fork.reopen(id).is_some());
+    let other = book.open("same").unwrap().request_id.unwrap();
+    let branch = fork.open("same").unwrap().request_id.unwrap();
+    assert!(fork.payment_uri(other).is_none());
+    assert!(book.payment_uri(branch).is_none());
+    book.mark_paid(0);
+    let mut foreign = Issuance::default();
+    foreign.open("Bob").unwrap();
+    assert!(foreign.reopen(id).is_none());
+    assert!(foreign.payment_uri(id).is_none());
+}

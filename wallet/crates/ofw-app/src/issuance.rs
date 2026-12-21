@@ -22,7 +22,23 @@ pub enum Chain {
 
 /// A payment request owns exactly one receive index for its entire lifetime.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct RequestId(u32);
+pub struct RequestId {
+    index: u32,
+    serial: u64,
+}
+
+impl RequestId {
+    // Clones retain existing ids, but two writers on divergent copies must
+    // never allocate the same identity. This demo lives in one process.
+    fn fresh(index: u32) -> Result<Self, IssueError> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let serial = NEXT
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| n.checked_add(1))
+            .map_err(|_| IssueError::Exhausted)?;
+        Ok(Self { index, serial })
+    }
+}
 
 /// Each index can move only toward retirement.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -33,6 +49,8 @@ pub enum AddressState {
     Used,
     /// The wallet observed multiple payments.
     Reused,
+    /// Conflicting request owners permanently prevent payment presentation.
+    Disputed,
 }
 
 /// One record in the demo issuance history.
@@ -151,7 +169,7 @@ impl Issuance {
 
     /// Only the original request can expose an unpaid address for payment.
     pub fn reopen(&self, id: RequestId) -> Option<&Address> {
-        self.get(Chain::Receive, id.0)
+        self.get(Chain::Receive, id.index)
             .filter(|a| a.request_id == Some(id) && a.state == AddressState::Open)
     }
 
@@ -206,7 +224,7 @@ impl Issuance {
             reuse,
             confirmed,
             label,
-            request_id: requested.then_some(RequestId(index)),
+            request_id: requested.then(|| RequestId::fresh(index)).transpose()?,
         });
         rows.last().ok_or(IssueError::Exhausted)
     }
@@ -228,19 +246,8 @@ impl Issuance {
     }
 }
 
-fn merge_rows(rows: &mut Vec<Address>, previous: &[Address]) {
-    for (current, old) in rows.iter_mut().zip(previous) {
-        current.state = current.state.max(old.state);
-        current.confirmed |= old.confirmed;
-        current.reuse = current.reuse.or(old.reuse);
-        current.request_id = old.request_id;
-        current.label.clone_from(&old.label);
-    }
-    if rows.len() < previous.len() {
-        rows.extend_from_slice(&previous[rows.len()..]);
-    }
-}
-
+mod merge;
+use merge::merge_rows;
 pub(crate) fn valid_label(text: &str) -> bool {
     text.chars().nth(MAX_REQUEST_LABEL).is_none() && has_label(text)
 }
@@ -273,3 +280,7 @@ fn fixture_text(chain: Chain, index: usize) -> Option<&'static str> {
     };
     addresses.get(index).copied()
 }
+
+#[cfg(test)]
+#[path = "issuance_tests.rs"]
+mod tests;

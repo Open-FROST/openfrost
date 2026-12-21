@@ -52,6 +52,12 @@ fn signers() -> Vec<Signer> {
 
 /// A signet wallet with a pending receipt, a frozen coin, a missing label and a reused address.
 pub fn normal() -> WalletSnapshot {
+    // Repeated loads describe one issuance history, including its request ids.
+    static SNAPSHOT: std::sync::OnceLock<WalletSnapshot> = std::sync::OnceLock::new();
+    SNAPSHOT.get_or_init(build_normal).clone()
+}
+
+fn build_normal() -> WalletSnapshot {
     let mut wallet = empty();
     wallet.name = "North Shore".into();
     wallet.nostr_waiting = 1;
@@ -126,6 +132,12 @@ fn coin(id: usize, confirmations: u32, amount: u64, label: Option<&str>) -> Coin
 
 /// Stress both tables with long, deceptive labels, the supply limit and many rows.
 pub fn hostile() -> WalletSnapshot {
+    // Repeated loads describe one issuance history, including its request ids.
+    static SNAPSHOT: std::sync::OnceLock<WalletSnapshot> = std::sync::OnceLock::new();
+    SNAPSHOT.get_or_init(build_hostile).clone()
+}
+
+fn build_hostile() -> WalletSnapshot {
     let long = format!(
         "Office\u{202e}99\n\u{2066}[vault]\u{200b} {}",
         "a".repeat(LONG_LABEL_RUN)

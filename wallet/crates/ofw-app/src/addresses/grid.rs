@@ -136,6 +136,7 @@ fn state(a: &Address) -> &'static str {
         AddressState::Open => "Open request",
         AddressState::Used => "Used",
         AddressState::Reused => "Address reused",
+        AddressState::Disputed => "Disputed",
     }
 }
 

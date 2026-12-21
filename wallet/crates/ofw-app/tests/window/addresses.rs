@@ -70,6 +70,7 @@ fn both_chains_expose_complete_addresses_and_an_explained_reuse_warning() {
         let expected = match a.state {
             AddressState::Used => "Used",
             AddressState::Reused => "Address reused",
+            AddressState::Disputed => "Disputed",
             AddressState::Open => "Open request",
         };
         assert!(row_has(&app, &row, expected));
