@@ -7,6 +7,10 @@ use crate::widget::EventCx;
 impl Table {
     pub(super) fn on_key_down(&mut self, cx: &mut EventCx, key: Key, mods: Mods) -> Handled {
         if cx.is_focused(self, self.header_row_id) {
+            if self.pan_header(key, mods) {
+                cx.request_redraw(self);
+                return Handled::Yes;
+            }
             let result = self.on_header_key_down(cx, key, mods);
             self.reveal_column(self.active_header);
             return result;
@@ -27,6 +31,18 @@ impl Table {
             return self.space_select_row(cx, mods.cmd);
         }
         self.navigate_by_key(cx, key, mods)
+    }
+
+    fn pan_header(&mut self, key: Key, mods: Mods) -> bool {
+        if !mods.shift || mods.alt || mods.cmd || mods.ctrl {
+            return false;
+        }
+        let direction = match key {
+            Key::Left => -1.,
+            Key::Right => 1.,
+            _ => return false,
+        };
+        self.pan_column(direction)
     }
 
     fn on_header_key_down(&mut self, cx: &mut EventCx, key: Key, mods: Mods) -> Handled {

@@ -90,3 +90,58 @@ fn fractional_index_width_opens_valid() {
         .any(|n| n.role == Role::Dialog));
     assert!(node(&app, Role::ColumnHeader, "Index").bounds.w >= 124.0);
 }
+
+fn widen(app: &mut App, name: &str) {
+    let head = node(app, Role::ColumnHeader, name).id;
+    act(
+        app,
+        head,
+        A11yAction::Custom(SET_COLUMN_WIDTH_ACTION.into()),
+    );
+    let id = app.focus().unwrap();
+    let value = Some(A11yValue::Text("1200".into()));
+    assert_eq!(
+        app.perform_a11y(id, A11yAction::SetText, value).0,
+        A11yResult::Handled
+    );
+    open(app, "Apply");
+}
+
+#[test]
+fn oversized_right_aligned_column_starts_at_digits_and_pans_by_keyboard() {
+    for scale in [1., 2.] {
+        let mut app = wallet(fixtures::normal());
+        app.set_theme(ofw_ui::Theme::light().with_text_scale(scale));
+        app.resize(ofw_app::MIN_SIZE, 1.);
+        widen(&mut app, "Amount");
+        widen(&mut app, "Confirmations");
+        let id = node(&app, Role::Row, "Column headers").id;
+        act(&mut app, id, A11yAction::Focus);
+        for key in [Key::Home, Key::Right, Key::Right] {
+            press(&mut app, key);
+        }
+        let amount = || node(&app, Role::ColumnHeader, "Amount").bounds;
+        let right = amount().right();
+        assert!(
+            (right - node(&app, Role::Table, "Transactions").bounds.right()).abs() < 0.01,
+            "{right}"
+        );
+        pan_amount(&mut app, Key::Left);
+        assert!(node(&app, Role::ColumnHeader, "Amount").bounds.right() > right);
+        pan_amount(&mut app, Key::Right);
+        assert!((node(&app, Role::ColumnHeader, "Amount").bounds.right() - right).abs() < 0.01);
+        assert_eq!(app.focus(), Some(id));
+        check(&app);
+    }
+}
+
+fn pan_amount(app: &mut App, key: Key) {
+    app.handle(Event::Key {
+        key,
+        mods: Mods {
+            shift: true,
+            ..Mods::NONE
+        },
+        down: true,
+    });
+}
