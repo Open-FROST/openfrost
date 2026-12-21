@@ -79,6 +79,7 @@ impl Output {
 }
 
 impl Record for Output {
+    const IS_OUTPUT: bool = true;
     fn identity(&self) -> &str {
         &self.coin.outpoint
     }
@@ -87,7 +88,7 @@ impl Record for Output {
             Field::Label if missing(&self.coin) => label(&self.coin.label),
             Field::Status => self.coin.reuse.map(crate::Reuse::description),
             Field::Confirmations if self.coin.confirmations == 0 => {
-                Some("This payment is unconfirmed.")
+                Some("This output is unconfirmed.")
             }
             _ => None,
         }

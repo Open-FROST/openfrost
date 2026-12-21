@@ -182,3 +182,25 @@ fn status_speaks_grouped_heights_only_when_online() {
         assert!(!snap.to_json().contains("Offline at block"));
     }
 }
+
+#[test]
+fn change_and_waiting_coins_announce_outputs() {
+    let mut app = wallet(fixtures::normal());
+    open(&mut app, COINS);
+    for (name, expected) in [
+        ("Row 6", "This output has 1570 confirmations."),
+        ("Row 1", "This output is unconfirmed."),
+    ] {
+        let row = node(&app, Role::Row, name);
+        let snap = app.a11y_snapshot();
+        assert!(row
+            .children
+            .iter()
+            .any(|&id| snap.node(id).unwrap().description.as_deref() == Some(expected)));
+    }
+    open(&mut app, "Transactions");
+    assert!(app
+        .a11y_snapshot()
+        .to_json()
+        .contains("This payment has 132 confirmations."));
+}
