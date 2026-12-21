@@ -167,3 +167,18 @@ fn privacy_hint_recovers_its_full_width_on_typing_or_commit() {
         }
     }
 }
+
+#[test]
+fn status_speaks_grouped_heights_only_when_online() {
+    for (w, expected) in [
+        (fixtures::hostile(), "Offline."),
+        (fixtures::normal(), "Connected at block 275,041."),
+    ] {
+        let mut app = wallet(w);
+        let id = node(&app, Role::StatusBar, "Wallet status").id;
+        act(&mut app, id, A11yAction::Press);
+        let snap = app.a11y_snapshot();
+        assert!(snap.to_json().contains(expected));
+        assert!(!snap.to_json().contains("Offline at block"));
+    }
+}

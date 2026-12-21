@@ -221,11 +221,14 @@ fn items(w: &crate::WalletSnapshot) -> Vec<Item> {
     list
 }
 fn summary(w: &crate::WalletSnapshot) -> String {
-    let height = w.sync.height;
+    let height = ofw_ui::format_grouped_u64(w.sync.height);
     let state = match w.sync.state {
-        crate::SyncState::Offline => format!("Offline at block {height}"),
+        crate::SyncState::Offline => "Offline".into(),
         crate::SyncState::Current => format!("Connected at block {height}"),
-        crate::SyncState::Syncing { target } => format!("Syncing block {height} of {target}"),
+        crate::SyncState::Syncing { target } => format!(
+            "Syncing block {height} of {}",
+            ofw_ui::format_grouped_u64(target)
+        ),
     };
     format!("{state}. {} waiting on Nostr.", w.nostr_waiting)
 }
