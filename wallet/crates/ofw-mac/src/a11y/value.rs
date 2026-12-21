@@ -61,10 +61,8 @@ pub(crate) fn extract_exposed_value(node: &A11yNode) -> Option<ExposedValue> {
     if matches!(node.role, Role::SecureTextField | Role::ColumnHeader) {
         return None;
     }
-    let numeric = matches!(
-        node.role,
-        Role::Slider | Role::SpinButton | Role::ProgressBar
-    );
+    use Role::{ProgressBar, Slider, SpinButton};
+    let numeric = matches!(node.role, Slider | SpinButton | ProgressBar);
     match &node.value {
         Some(A11yValue::Text(text)) => Some(ExposedValue::Text(text.clone())),
         Some(A11yValue::Int { value, .. }) if numeric => value.map(ExposedValue::I64),
@@ -136,19 +134,16 @@ pub(crate) fn selection_target(
     tree: &EffectiveTree,
     node: &A11yNode,
 ) -> Option<(NodeId, &'static str)> {
+    use AX_SELECTED_CHILDREN_CHANGED as CHILDREN;
     let anc = |roles, name| Some((find_ancestor_role(snapshot, tree, node.id, roles)?.0, name));
     let pair = match node.role {
         Role::Table => (node.id, AX_SELECTED_ROWS_CHANGED),
-        Role::List | Role::Menu | Role::Group | Role::Navigation => {
-            (node.id, AX_SELECTED_CHILDREN_CHANGED)
-        }
-        Role::Button => anc(&[Role::Navigation], AX_SELECTED_CHILDREN_CHANGED)?,
+        Role::List | Role::Menu | Role::Group | Role::Navigation => (node.id, CHILDREN),
+        Role::Button => (tree.rail_parent(snapshot, node.id)?, CHILDREN),
         Role::Row => row_selection_target(snapshot, tree, node.id)?,
-        Role::ListItem => anc(&[Role::List], AX_SELECTED_CHILDREN_CHANGED)?,
-        Role::MenuItem | Role::CheckMenuItem | Role::RadioMenuItem => {
-            anc(&[Role::Menu], AX_SELECTED_CHILDREN_CHANGED)?
-        }
-        Role::RadioButton => anc(&[Role::Group], AX_SELECTED_CHILDREN_CHANGED)?,
+        Role::ListItem => anc(&[Role::List], CHILDREN)?,
+        Role::MenuItem | Role::CheckMenuItem | Role::RadioMenuItem => anc(&[Role::Menu], CHILDREN)?,
+        Role::RadioButton => anc(&[Role::Group], CHILDREN)?,
         Role::Cell | Role::RowHeader => cell_selection_target(snapshot, tree, node.id)?,
         _ => return None,
     };

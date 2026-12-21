@@ -172,3 +172,25 @@ fn a_rail_change_posts_on_navigation_even_without_queued_events() {
     };
     assert_eq!(posts.iter().filter(on_rail).count(), 1);
 }
+
+#[test]
+fn a_nested_button_does_not_post_on_an_outer_rail() {
+    let [root, rail, group, button] = [(); 4].map(|()| NodeId::next());
+    let nodes = vec![
+        node_with(root, Role::Window, "Wallet", vec![rail]),
+        node_with(rail, Role::Navigation, "Sections", vec![group]),
+        node_with(group, Role::Group, "Other", vec![button]),
+        node_with(button, Role::Button, "Coins", vec![]),
+    ];
+    let snap = snap_with(root, nodes, None);
+    let mut prev = PrevA11yState::default();
+    let _ = prev.plan_posts(&[], &snap, false, false);
+    let queued = [A11yEvent::SelectionChanged(button)];
+    let posts = prev.plan_posts(&queued, &snap, false, false);
+    assert!(
+        !posts
+            .iter()
+            .any(|p| p.target == PostTarget::Node(rail) && p.name == "AXSelectedChildrenChanged"),
+        "{posts:?}"
+    );
+}

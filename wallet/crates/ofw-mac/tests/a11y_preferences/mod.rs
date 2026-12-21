@@ -19,7 +19,11 @@ fn rail_reports_the_open_page_separately_from_the_highlight() {
         RailItem::new("Coins").with_id(coins),
         RailItem::new("Signers").with_id(signers),
     ];
-    let mut app = App::new(Box::new(SideRail::new(items).with_id(rail)), Theme::light());
+    let sections = SideRail::new(items).with_id(rail);
+    let root = ofw_ui::Row::new()
+        .with_a11y(Role::Group, "Shell")
+        .push(sections);
+    let mut app = App::new(Box::new(root), Theme::light());
     let _ = app.set_focus(Some(rail));
     let mut host = HeadlessA11y::new(app);
     let _ = host.take_posted_notifications();
@@ -34,13 +38,9 @@ fn rail_reports_the_open_page_separately_from_the_highlight() {
     selected(&host, rail, coins, signers);
     step(&mut host, Key::Enter);
     selected(&host, rail, signers, coins);
-    assert_eq!(
-        host.take_posted_notifications()
-            .iter()
-            .filter(|&&p| p == "AXSelectedChildrenChanged")
-            .count(),
-        1
-    );
+    let posts = host.take_posted_notifications();
+    let selected = posts.iter().filter(|&&p| p == "AXSelectedChildrenChanged");
+    assert_eq!(selected.count(), 1);
 }
 
 fn selected(host: &HeadlessA11y, rail: NodeId, current: NodeId, other: NodeId) {

@@ -8,7 +8,7 @@ use crate::a11y::element::{has_value_description, uses_title};
 use crate::a11y::map;
 use crate::a11y::objc_ext::ENC_BOOL_SEL;
 use crate::a11y::runtime::{add_methods, with_live_node};
-use crate::a11y::tree::in_modal_scope;
+use crate::a11y::tree::{in_modal_scope, EffectiveTree};
 use crate::a11y::value::is_checkable_role;
 use crate::objc::{catch_panic, from_ns_string, sel, Bool, Class, Id, Sel, ENC_BOOL_1, NO, YES};
 
@@ -190,9 +190,9 @@ fn table_selector_allowed(snap: &A11ySnapshot, node: &A11yNode, selector: Sel) -
     // and its siblings must answer so the highlight can move independently.
     if node.role == Role::Button && selector == sel(c"isAccessibilitySelected") {
         return Some(
-            node.parent
-                .and_then(|p| snap.node(p))
-                .is_some_and(|p| p.role == Role::Navigation),
+            EffectiveTree::build(snap)
+                .rail_parent(snap, node.id)
+                .is_some(),
         );
     }
     if TABLE_SELECTORS.iter().any(|name| selector == sel(name)) {
@@ -287,3 +287,7 @@ fn misc_selector_allowed(node: &A11yNode, selector: Sel) -> bool {
         .find_map(|&(name, ok)| (selector == sel(name)).then_some(ok))
         .unwrap_or_else(|| CORE_READ_SELECTORS.iter().any(|name| selector == sel(name)))
 }
+
+#[cfg(test)]
+#[path = "rail_tests.rs"]
+mod rail_tests;
