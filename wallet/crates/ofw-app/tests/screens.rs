@@ -63,11 +63,13 @@ fn compare(app: &mut App, file: &str, baseline: bool) {
 }
 
 fn key(app: &mut App, key: Key) {
-    app.handle(Event::Key {
-        key,
-        mods: Mods::NONE,
-        down: true,
-    });
+    for down in [true, false] {
+        app.handle(Event::Key {
+            key,
+            mods: Mods::NONE,
+            down,
+        });
+    }
 }
 
 fn screens(fixture: &str, snapshot: fn() -> WalletSnapshot) {

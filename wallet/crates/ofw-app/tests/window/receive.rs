@@ -121,6 +121,11 @@ pub(super) fn enter_key(app: &mut App) -> Vec<AppEffect> {
         mods: Mods::NONE,
         down: true,
     });
+    app.handle(Event::Key {
+        key: Key::Enter,
+        mods: Mods::NONE,
+        down: false,
+    });
     check(app);
     effects
 }

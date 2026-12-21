@@ -38,11 +38,13 @@ fn check(app: &App) {
 }
 
 fn press(app: &mut App, key: Key) {
-    app.handle(Event::Key {
-        key,
-        mods: Mods::NONE,
-        down: true,
-    });
+    for down in [true, false] {
+        app.handle(Event::Key {
+            key,
+            mods: Mods::NONE,
+            down,
+        });
+    }
     check(app);
 }
 

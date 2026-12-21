@@ -241,3 +241,6 @@ mod amounts;
 
 #[path = "send/drafts.rs"]
 mod drafts;
+
+#[path = "send/commands.rs"]
+mod commands;

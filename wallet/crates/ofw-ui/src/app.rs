@@ -1,6 +1,8 @@
 //! This module holds [`App`], the headless retained-mode core driving layout, focus, events,
 //! rendering and accessibility snapshots.
 
+#[path = "app_activation.rs"]
+mod activation;
 #[path = "app_capture.rs"]
 mod capture;
 #[path = "app_menu.rs"]
@@ -64,6 +66,7 @@ pub struct App {
     retired_secure: BTreeSet<NodeId>,
     pointer_capture: Option<PointerCapture>,
     held_buttons: Vec<MouseButton>,
+    held_activation: Option<Vec<crate::Key>>,
     cursor: Cursor,
     pending_cursor_reset: bool,
     /// This flag tells that the host may show another cursor than `cursor`. Only `republish`
@@ -103,6 +106,7 @@ impl App {
             speech: state::LiveSpeech::new(&build.records),
             build,
             pointer_capture: None,
+            held_activation: None,
             held_buttons: Vec::new(),
             cursor: Cursor::Default,
             pending_cursor_reset: false,
@@ -190,6 +194,9 @@ impl App {
     /// `dispatch_input` routes `ev` to the widgets. While the window is locked, no event reaches a
     /// widget. The app still handles a window event itself after this call.
     fn dispatch_input(&mut self, ev: &Event) -> (Handled, EventOutcome) {
+        if self.repeat_on_button(ev) {
+            return (Handled::Yes, EventOutcome::default());
+        }
         if self.is_locked() {
             return (Handled::No, EventOutcome::default());
         }
