@@ -140,16 +140,24 @@ impl Widget for ReceivingAddress {
     }
 
     fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
-        let cell = cx.measure_line("0", TextStyle::Mono);
+        let width = self
+            .value
+            .as_bytes()
+            .iter()
+            .map(|&c| {
+                cx.measure_line(&char::from(c).to_string(), TextStyle::Mono)
+                    .w
+            })
+            .fold(0.0, f32::max);
         let height = cx.line_height(TextStyle::Mono);
         self.cells.clear();
         for i in 0..self.value.len() {
             let col = i % LINE;
-            let x = (col + col / GROUP) as f32 * cell.w;
+            let x = (col + col / GROUP) as f32 * width;
             let y = (i / LINE) as f32 * height;
-            self.cells.push(Rect::new(x, y, cell.w, height));
+            self.cells.push(Rect::new(x, y, width, height));
         }
-        let w = (LINE + LINE / GROUP - 1) as f32 * cell.w;
+        let w = (LINE + LINE / GROUP - 1) as f32 * width;
         let h = self.value.len().div_ceil(LINE) as f32 * height;
         self.size = if w <= max.w && h <= max.h {
             Size::new(w, h)
@@ -183,6 +191,7 @@ impl Widget for ReceivingAddress {
             "Receiving address",
             b.bounds(self.size),
         );
+        node.states.insert(ofw_ui::States::READ_ONLY);
         node.value = Some(A11yValue::Text(self.value.into()));
         node.text = Some(TextInfo {
             value: self.value.into(),
@@ -205,3 +214,7 @@ impl Widget for ReceivingAddress {
         Vec::new()
     }
 }
+
+#[cfg(test)]
+#[path = "glyph_tests.rs"]
+mod glyph_tests;

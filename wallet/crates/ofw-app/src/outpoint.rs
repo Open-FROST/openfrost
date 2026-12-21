@@ -48,7 +48,10 @@ impl Widget for Outpoint {
         self.id
     }
     fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
-        let cell = cx.measure_line("0", STYLE);
+        let mut cell = cx.measure_line("…", STYLE);
+        for i in 0..self.value.len() {
+            cell.w = cell.w.max(cx.measure_line(&self.value[i..i + 1], STYLE).w);
+        }
         let slots = (max.w / cell.w).floor() as usize;
         let (first, last) = self.visible_ends(slots);
         self.size = Size::new(max.w, cell.h.min(max.h));
