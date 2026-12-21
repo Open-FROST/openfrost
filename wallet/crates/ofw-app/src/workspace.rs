@@ -1,4 +1,6 @@
+mod labels;
 mod send;
+pub(crate) use labels::Readers;
 use std::any::Any;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -116,8 +118,8 @@ impl Workspace {
                 self.layer = self.lookup.layer(&self.receive, theme);
                 return;
             }
-            Page::Transactions => transactions::view(&self.history, cx),
-            Page::Coins => coins::view(&self.coins, &self.actions, cx),
+            Page::Transactions => transactions::view(&self.history, cx, &self.receive.readers),
+            Page::Coins => coins::view(&self.coins, &self.actions, cx, &self.receive.readers),
             Page::Receive => {
                 let view = self.receive.start(theme);
                 self.layer = self.receive.layer(view);

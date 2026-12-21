@@ -55,7 +55,9 @@ impl Lookup {
             ));
         }
         let popup = self.popup.clone();
-        let table = grid::table(&receive.book)
+        let table = receive
+            .readers
+            .table(grid::table(&receive.book))
             .relayout_on_input(true)
             .on_context_menu(move |row, at| popup.set(Some((row, at))));
         let count = receive.book.addresses().count();

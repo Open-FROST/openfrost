@@ -114,3 +114,6 @@ mod send;
 
 #[path = "window/round3_focus.rs"]
 mod round3_focus;
+
+#[path = "window/labels.rs"]
+mod labels;

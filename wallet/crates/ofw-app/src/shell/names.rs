@@ -100,8 +100,16 @@ impl Names {
     }
 
     pub fn inspect(&mut self, opener: NodeId, raw: &str) {
+        self.inspect_text(
+            opener,
+            "Selected outpoint".into(),
+            crate::outpoint::validated(raw).into(),
+        );
+    }
+    pub fn inspect_text(&mut self, opener: NodeId, title: String, raw: String) {
         self.source = opener;
-        self.outpoint.raw = crate::outpoint::validated(raw).into();
+        self.outpoint.title = title;
+        self.outpoint.raw = raw;
         self.selected = Some(self.items.len());
         self.pending.set(Some(Action::Show(false, 0)));
     }

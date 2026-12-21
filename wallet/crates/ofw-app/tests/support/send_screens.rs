@@ -59,7 +59,7 @@ fn through_signing() {
     assert_png(&mut app, "send-compose", MIN_SIZE);
     hit(&mut app, "Coin control");
     assert_png(&mut app, "send-coins", MIN_SIZE);
-    hit(&mut app, "Done");
+    hit(&mut app, "Use coins");
     hit(&mut app, "Review");
     assert_png(&mut app, "send-review", MIN_SIZE);
     field(&mut app, "Transaction label", "Lunch");

@@ -104,6 +104,10 @@ impl Shell {
             sheet.apply(&mut self.dialog);
             return;
         }
+        if let Some((id, title, text)) = body.read_label() {
+            self.names.inspect_text(id, title, text);
+            return;
+        }
         let Some((opener, raw)) = body.inspection() else {
             return;
         };

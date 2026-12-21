@@ -110,30 +110,40 @@ impl Receive {
             .push(self.button("Create request", Command::Create).primary())
     }
 
+    pub(super) fn private_label(&self, label: &str) -> Row {
+        Row::new()
+            .align(CrossAlign::Center)
+            .gap(GAP)
+            .push_flex(
+                1.,
+                Label::new(format!("Private label   /   {label}")).preview(),
+            )
+            .push(
+                self.readers
+                    .button("Read label", "Payment label", label)
+                    .with_id(self.controls.label),
+            )
+    }
     fn recent(&self) -> Option<Row> {
-        let mut labels = Vec::new();
-        for label in self.book.recent_labels().filter(|s| valid_label(s)) {
-            if !labels.contains(&label) {
-                labels.push(label);
+        let mut seen = std::collections::BTreeSet::new();
+        let mut row = Row::new().gap(GAP).align(CrossAlign::Center);
+        for (n, label) in self.book.recent_labels().filter(|(_, s)| valid_label(s)) {
+            if !seen.insert(label) {
+                continue;
             }
-            if labels.len() == RECENTS {
+            let name = format!("Use {n} · {label}");
+            row = row
+                .push_flex(1., self.button(&name, Command::Fill(label.into())))
+                .push(
+                    self.readers
+                        .button(format!("Read {n}"), "Payment label", label),
+                );
+            if seen.len() == RECENTS {
                 break;
             }
         }
-        if labels.is_empty() {
-            return None;
-        }
-        let mut row = Row::new()
-            .gap(GAP)
-            .align(CrossAlign::Center)
-            .push(Label::new("Recent").muted());
-        for label in labels {
-            let name = format!("Use label “{label}”");
-            row = row.push_flex(1.0, self.button(&name, Command::Fill(label.into())));
-        }
-        Some(row)
+        (!seen.is_empty()).then_some(row)
     }
-
     fn list(&self) -> Table {
         let list = OpenList(self.book.open_requests().cloned().collect(), 0);
         let status = list.0.is_empty().then(|| EMPTY.to_owned());

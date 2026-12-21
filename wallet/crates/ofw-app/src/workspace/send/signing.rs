@@ -50,6 +50,7 @@ impl Flow {
         page = page.push(TxDiagram::new(model));
         page = self.fees(page);
         page = page.push(Label::new(format!("Label · {}", self.label)).preview());
+        page = page.push(self.button("Payment details", Act::Details));
         if self.stage == Stage::Pick {
             page = self.choose(page, signers, theme);
         } else {
@@ -66,6 +67,9 @@ impl Flow {
     fn choose(&self, mut page: Column, signers: &[Signer], theme: &Theme) -> Column {
         let (need, total) = self.threshold;
         page = page.push(Label::new(format!("Choose {need} of {total}")).style(TextStyle::Strong));
+        if self.next.get().is_none() {
+            self.next.set(self.checks.values().next().copied());
+        }
         for s in signers {
             let slot = s.slot;
             let pending = self.pending.clone();

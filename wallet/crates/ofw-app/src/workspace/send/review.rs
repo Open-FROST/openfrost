@@ -24,6 +24,7 @@ impl Flow {
         };
         let mut page = self
             .page("Review payment")
+            .push(self.button("Payment details", Act::Details))
             .push(TxDiagram::new(plan.diagram().clone()));
         page = self.fees(page);
         let label = self.field(Field::Label, "Transaction label", self.label.clone());

@@ -114,7 +114,7 @@ impl Flow {
             .push(
                 Row::new()
                     .gap(GAP)
-                    .push(self.button("Done", Act::Edit).primary())
+                    .push(self.button("Use coins", Act::Edit).primary())
                     .push(self.button("Automatic", Act::Auto)),
             );
         for (i, output) in coins.rows.iter().enumerate() {
@@ -143,6 +143,20 @@ impl Flow {
         }
         button
     }
+    fn coin_details(&self, n: usize, coin: &Coin) -> Row {
+        let label = coin.label.as_deref().unwrap_or("No label");
+        Row::new()
+            .gap(GAP)
+            .push(self.readers.button(
+                format!("ID {n}"),
+                "Selected outpoint",
+                crate::outpoint::validated(&coin.outpoint),
+            ))
+            .push(
+                self.readers
+                    .button(format!("Label {n}"), "Coin label", label),
+            )
+    }
     fn coin_row(&self, i: usize, output: &Output, theme: &Theme) -> Column {
         let n = i + 1;
         let coin = &output.coin;
@@ -166,7 +180,8 @@ impl Flow {
             .gap(GAP)
             .with_a11y(Role::Group, format!("Coin {n}"))
             .push(line)
-            .push(Label::new(format!("{} sats · {state}", coin.amount)).whole());
+            .push(Label::new(format!("{} sats · {state}", coin.amount)).whole())
+            .push(self.coin_details(n, coin));
         if coin.reuse.is_some() {
             body = body.push(Label::new("Address reused").color(theme.wait));
         }

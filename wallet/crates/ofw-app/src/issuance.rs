@@ -155,8 +155,11 @@ impl Issuance {
         )
     }
 
-    pub(crate) fn recent_labels(&self) -> impl Iterator<Item = &str> {
-        self.receive.iter().rev().filter_map(|a| a.label.as_deref())
+    pub(crate) fn recent_labels(&self) -> impl Iterator<Item = (u32, &str)> {
+        self.receive
+            .iter()
+            .rev()
+            .filter_map(|a| Some((a.index + 1, a.label.as_deref()?)))
     }
 
     // A refresh can know about new payments but lag behind local issuance.

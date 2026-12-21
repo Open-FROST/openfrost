@@ -93,6 +93,7 @@ impl Flow {
             Act::Choose => self.validate(signers),
             Act::Toggle(slot) => self.toggle(slot),
             Act::Start => self.start(),
+            Act::Details => self.detail = !self.detail,
             Act::Sign(slot) => self.sign(slot),
             _ => {}
         }

@@ -39,7 +39,12 @@ impl From<Coin> for Output {
     }
 }
 
-pub(crate) fn view(coins: &Rc<Records<Output>>, actions: &Actions, cx: &LayoutCx) -> Column {
+pub(crate) fn view(
+    coins: &Rc<Records<Output>>,
+    actions: &Actions,
+    cx: &LayoutCx,
+    readers: &crate::workspace::Readers,
+) -> Column {
     let theme = cx.theme();
     let count = coins.rows.len();
     let unlabeled = coins.rows.iter().filter(|c| missing(&c.coin)).count();
@@ -53,7 +58,7 @@ pub(crate) fn view(coins: &Rc<Records<Output>>, actions: &Actions, cx: &LayoutCx
     if count == 0 {
         body.push_flex(1.0, table)
     } else {
-        body.push_flex(1.0, actions.bind(table))
+        body.push_flex(1.0, readers.table(actions.bind(table)))
             .push(actions.footer())
     }
 }

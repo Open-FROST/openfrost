@@ -15,7 +15,11 @@ const FIELDS: [Field; 4] = [
 ];
 const TITLE: &str = "Transactions";
 
-pub(crate) fn view(history: &std::rc::Rc<Records<Transaction>>, cx: &LayoutCx) -> Column {
+pub(crate) fn view(
+    history: &std::rc::Rc<Records<Transaction>>,
+    cx: &LayoutCx,
+    readers: &crate::workspace::Readers,
+) -> Column {
     let theme = cx.theme();
     let count = history.rows.len();
     let pending = history
@@ -28,7 +32,7 @@ pub(crate) fn view(history: &std::rc::Rc<Records<Transaction>>, cx: &LayoutCx) -
     } else {
         (format!("{count} total"), theme.muted_text)
     };
-    page(TITLE, summary, ink).push_flex(1.0, history.table(TITLE, FIELDS, EMPTY, cx))
+    page(TITLE, summary, ink).push_flex(1.0, readers.table(history.table(TITLE, FIELDS, EMPTY, cx)))
 }
 
 impl Record for Transaction {

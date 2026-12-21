@@ -167,7 +167,7 @@ fn manual_coin_control_handles_missing_labels_and_explicit_unfreeze() {
     open(&mut app, "Coin control");
     open(&mut app, "Unfreeze and pick 3");
     open(&mut app, "Pick 4");
-    open(&mut app, "Done");
+    open(&mut app, "Use coins");
     open(&mut app, "Review");
     assert!(present(&app, "Input 2 label"));
     fill(&mut app, "Transaction label", "Lunch");

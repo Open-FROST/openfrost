@@ -1,6 +1,7 @@
 mod actions;
 mod broadcast;
 mod compose;
+mod details;
 mod review;
 mod signing;
 use super::*;
@@ -47,6 +48,7 @@ enum Act {
     Start,
     Sign(u16),
     Broadcast,
+    Details,
 }
 
 #[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -60,6 +62,8 @@ enum Field {
 
 #[derive(Default)]
 pub(super) struct Flow {
+    pub(super) readers: Readers,
+    detail: bool,
     draft: Draft,
     saved: Vec<Draft>,
     plan: Option<Plan>,
@@ -139,6 +143,7 @@ impl Flow {
         self.edit();
     }
     fn edit(&mut self) {
+        self.detail = false;
         self.plan = None;
         self.stage = Stage::Compose;
         self.signed.clear();
@@ -171,6 +176,7 @@ impl Workspace {
         let f = &mut self.flow;
         f.fields.clear();
         let page = match f.stage {
+            _ if f.detail => f.details(),
             Stage::Compose => f.compose(theme),
             Stage::Coins => f.coins(&self.coins, theme),
             Stage::Warning => f.warning(theme),

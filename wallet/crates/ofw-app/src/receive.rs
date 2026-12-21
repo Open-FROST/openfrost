@@ -30,6 +30,7 @@ enum Command {
 }
 
 pub(crate) struct Receive {
+    pub readers: crate::workspace::Readers,
     pub book: Issuance,
     pub signet: bool,
     pending: Rc<Cell<Option<Command>>>,
@@ -50,6 +51,7 @@ impl Receive {
     pub fn new(book: Issuance, network: NetworkKind) -> Self {
         Self {
             book,
+            readers: Default::default(),
             signet: network == NetworkKind::Signet,
             pending: Rc::default(),
             shown: None,
@@ -164,8 +166,7 @@ impl Receive {
         let entry = self.book.get(Chain::Receive, index)?;
         let summary = format!("Request {}", index + 1);
         let label = entry.label.as_deref()?;
-        let body = page("Receive", summary, theme.muted_text)
-            .push(Label::new(format!("Private label   /   {label}")));
+        let body = page("Receive", summary, theme.muted_text).push(self.private_label(label));
         let new = self
             .button("New request", Command::New)
             .with_id(self.controls.new);
