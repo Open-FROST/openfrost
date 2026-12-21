@@ -46,7 +46,7 @@ pub(crate) struct Token {
 
 impl Token {
     /// `authenticate(token, message)`, as a command's `pinUvAuthParam`.
-    pub(crate) fn authenticate(&self, message: &[u8]) -> [u8; MAC_LEN] {
+    pub(crate) fn authenticate(self, message: &[u8]) -> [u8; MAC_LEN] {
         proto::authenticate(self.key.as_bytes(), message)
     }
 

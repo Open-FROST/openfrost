@@ -254,3 +254,17 @@ fn refuses_transports_outside_nfc_and_usb() {
         );
     }
 }
+
+#[test]
+fn making_the_auth_param_wipes_the_token_before_encoding() {
+    let mut run = Run::new(InfoSpec::pin_key());
+    let info = run.info();
+    let exchange = run
+        .token(&info, UvPath::Pin, Permission::MakeCredential)
+        .unwrap();
+    let mut token = exchange.into_parts().unwrap().token.unwrap();
+    let hook = token.record_on_drop();
+    let _param = token.authenticate(&[0; crate::ctap::HASH_LEN]);
+    let snapshot = hook.lock().unwrap().take().expect("wipe before encoding");
+    assert_eq!(snapshot.bytes, vec![0; crate::proto::KEY_LEN]);
+}

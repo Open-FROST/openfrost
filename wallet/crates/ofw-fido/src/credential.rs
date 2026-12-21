@@ -82,7 +82,7 @@ impl Exchange {
             UvSetting::Off if parts.info.always_uv() => return Err(FidoError::AlwaysUv),
             UvSetting::Off => FidoUv::Off,
         };
-        Creation::start(&parts.info, Some(&token), uv, rp, slot_id, rng)
+        Creation::start(&parts.info, Some(token), uv, rp, slot_id, rng)
     }
 }
 
@@ -103,7 +103,7 @@ impl Creation {
 
     fn start(
         info: &Info,
-        token: Option<&Token>,
+        token: Option<Token>,
         uv: FidoUv,
         rp: RpId,
         slot_id: SlotId,
