@@ -256,6 +256,8 @@ in whole or in any 16-byte window, nor the SHA-256 of any such secret.
   CTAP 2.0's sample `getAssertion` answer. `wycheproof_ecdh.txt` runs Wycheproof's ECDH P-256
   cases through `Exchange::begin`, and `wycheproof_ecdsa.txt` runs its ECDSA P-256 SHA-256 cases
   through the assertion's signature check.
+- The [`fido_responses` target](../../wallet-tools/fuzz/fuzz_targets/fido_responses.rs)
+  covers the six answer parsers, including CBOR, COSE keys and authenticator data.
 
 ## Later
 

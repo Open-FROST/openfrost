@@ -8,6 +8,12 @@ resolver = "2"
 [patch.crates-io]
 hpke = { path = "../../wallet/patches/hpke-0.13.0" }
 
+# Use the wallet's copies of the four CTAP dependencies for offline builds.
+cbc = { path = "../../wallet/vendor/cbc" }
+ecdsa = { path = "../../wallet/vendor/ecdsa" }
+rfc6979 = { path = "../../wallet/vendor/rfc6979" }
+signature = { path = "../../wallet/vendor/signature" }
+
 [package]
 name = "ofw-fuzz"
 description = "Fuzz targets for the wallet's parsers"
@@ -27,6 +33,7 @@ bitcoin = { version = "0.32.8", default-features = false, features = ["std"] }
 libfuzzer-sys = "0.4"
 ofw-codec = { path = "../../wallet/crates/ofw-codec" }
 ofw-core-rpc = { path = "../../wallet/crates/ofw-core-rpc" }
+ofw-fido = { path = "../../wallet/crates/ofw-fido" }
 ofw-font = { path = "../../wallet/crates/ofw-font" }
 ofw-http = { path = "../../wallet/crates/ofw-http" }
 ofw-json = { path = "../../wallet/crates/ofw-json" }
@@ -210,6 +217,13 @@ bench = false
 [[bin]]
 name = "serial_discovery"
 path = "fuzz_targets/serial_discovery.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fido_responses"
+path = "fuzz_targets/fido_responses.rs"
 test = false
 doc = false
 bench = false
