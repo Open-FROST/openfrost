@@ -119,6 +119,10 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   and pending input and discards the native input context. A later `unmarkText`
   has nothing to commit. The native host clears its copies before announcing the
   error because AppKit can call back during delivery.
+  The driver tracks UTF-16 widths for committed text separately while a mark
+  overlays the selection. Cancellation restores those widths, including any
+  preceding explicit deletion. Display placeholders can be narrower than the
+  scalars they replace, so the displayed string cannot recover those offsets.
   `text_input_key_down.rs`, `text_input_query.rs`, `text_input_widths.rs` and `text_input_utf16.rs`
   hold the `keyDown:` bracket, UTF-16 offset tracking and snapshot queries.
 - `text_input_mac.rs`, `text_input_mac_query.rs` and `text_input_ns.rs` attach the

@@ -61,7 +61,11 @@ pub fn drive_ime_finish_key_down(host: &mut impl ImeDriverHost, key_event: Optio
     let batch = host.with_ime(|ime| {
         let origin = ime.key_down_origin_or(snap.focus);
         let _ = ime.sync_snapshot(&snap);
-        EventBatch::plain(origin, ime.finish_key_down(key_event.0.take()))
+        let events = ime.finish_key_down(key_event.0.take());
+        if let Some(Event::Text(text)) = events.last() {
+            ime.plain_widths.record_insert(&snap, None, text);
+        }
+        EventBatch::plain(origin, events)
     });
     drive_ime_batch(host, batch);
 }
@@ -91,6 +95,10 @@ fn flush_pending_step(host: &mut impl ImeDriverHost, origin: Option<NodeId>) -> 
     };
     let before = (host.focus_changes(), host.with_ime(|ime| ime.epoch));
     let had_marked = host.with_ime(|ime| ime.has_marked_text());
+    if let Event::Text(text) = ev {
+        let snap = host.snapshot();
+        host.with_ime(|ime| ime.plain_widths.record_insert(&snap, None, text));
+    }
     let _ = host.dispatch_mut(ev);
     drop(pending);
     let after_mark = (host.focus_changes(), host.with_ime(|ime| ime.epoch));
@@ -127,7 +135,6 @@ impl ImeState {
         self.abort_key_down();
         self.mark_handled();
         self.clear_composition();
-        self.plain_widths.clear();
     }
 
     fn plain_preview(&self, text: &str) -> Option<WipeString> {
