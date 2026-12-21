@@ -80,7 +80,7 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 | `ofw-raster` | It draws rectangles, paths and coverage masks into a pixel buffer on the CPU. |
 | `ofw-font` | It reads the bundled TrueType font, draws glyphs and lays out text. |
 | `ofw-ui` | It is the headless retained-mode core of the GUI toolkit, above `ofw-raster` and `ofw-font`. |
-| [`ofw-app`](modules/ofw-app.md) | It presents wallet snapshots in the side-rail window, with transaction history, local coin controls, payment requests, address lookup, signer details and simulated threshold signing on fixture coins. |
+| [`ofw-app`](modules/ofw-app.md) | It presents wallet snapshots in the side-rail window, with transaction history, local coin controls, payment requests, address lookup, signer details, simulated threshold signing on fixture coins and offline settings previews. |
 | `ofw-qr` | It encodes and decodes UR codes with fountain parts, encodes QR codes and reads QR codes from grayscale camera frames. |
 | `ofw-camera` | It captures grayscale frames on macOS and scans animated QR replies from offline signers. |
 | `ofw-mac` | It runs `ofw-ui` inside a native macOS AppKit window with CoreGraphics blitting, IME, menus and clipboard. |

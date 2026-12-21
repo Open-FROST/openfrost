@@ -25,7 +25,7 @@ in place.
 ## Next
 
 1. **Wallet phase 1, the toolkit.** The side-rail demo covers transactions, coins, payment
-   requests, address lookup, signer status and a simulated send on fake data. Dan still
+   requests, address lookup, signer status, simulated sending and settings on fake data. Dan still
    needs to walk through signing with VoiceOver. The macOS bridge still needs
    to track text size and reduced motion preferences, expose the current rail selection
    and expand control tokens for speech. Phase 2 brings real signet data.
@@ -114,7 +114,9 @@ and the tree schema.
   The Signers page shows each device, its next step, manufacturer check and backup status.
   The status bar uses the same slots and opens the full backend and signer names.
   Send uses fixture coins for payment review and simulated threshold signing.
-  Broadcast updates the fixture only. Dan's VoiceOver walkthrough still gates phase 1.
+  Broadcast updates the fixture only. Settings previews backend and unlock options,
+  wallet exports and BIP-329 labels. It shows display preferences and bundled licenses.
+  Dan's VoiceOver walkthrough still gates phase 1.
   A later phone-signer setting will let a widget withhold its nodes. Phone-signer design 21,
   "Accessible secret screens", describes it. The toolkit now places every widget's nodes itself,
   so the idea needs only a small addition.

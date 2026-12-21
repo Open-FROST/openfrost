@@ -14,8 +14,8 @@ cargo run --offline --locked -p ofw-app --example demo
 ## Input and lifetime
 
 `wallet(snapshot)` returns an `ofw_ui::App`. The snapshot owns the wallet name, threshold,
-network, confirmed and unconfirmed satoshis, scan progress, signers, transactions, coins
-and issuance history.
+network, confirmed and unconfirmed satoshis, scan progress, settings, signers,
+transactions, coins and issuance history.
 Each signer carries its one-based wallet slot. The window sorts signers by slot and
 keeps the first record for a repeated slot. Transaction times are fixed-width UTC strings.
 The header marks a balance above the supply cap as invalid, even if addition overflows.
@@ -30,10 +30,11 @@ Vault uses QR and Phone has a pending Nostr request.
 `fixtures::empty` shows the first scan with no paired signers.
 `fixtures::hostile` puts long labels, controls, bidirectional overrides, supply-limit amounts
 and 1,001 rows into Transactions and Coins. It adds two open requests, signer names at
-both length limits, a file signer and a long device model. All identifiers are synthetic.
+both length limits, a file signer and a long device model. Its Settings use a sample
+Electrum pin. The other fixtures use Bitcoin Core. All identifiers are synthetic.
 
 `replace_snapshot` refreshes the same demo wallet in its window. The host applies its returned
-effects. Signers and signet Send stay open. Other pages return to Transactions.
+effects. Settings, Signers and signet Send stay open. Other pages return to Transactions.
 Refresh recounts unlabeled coins and discards table selections and local freezes.
 The window merges the two histories, keeps retirements and fills missing request
 metadata from either copy. If distinct requests claim one index, the row stays disputed.
@@ -42,8 +43,7 @@ Open a separate window for a different wallet.
 ## Navigation and commands
 
 The rail takes one Tab stop. Up and Down choose an entry. Home and End jump to the ends.
-Enter or Space opens that page in the single main area. Settings shows a short note
-until its view arrives.
+Enter or Space opens that page in the single main area. Settings opens a list of five sections.
 
 F6 cycles through the rail, header, content and status bar. Shift+F6 reverses direction.
 The cycle skips hidden controls. Returning to the content restores the last focused stop
@@ -87,6 +87,51 @@ within an oversized column while the headers have focus.
   Changing the selection cancels a held button press, including on **Reopen request**.
   A freeze command also checks that the selected coin still has the expected freeze state.
   Local freezes survive page changes.
+
+## Settings
+
+Press Command-comma or choose **Settings** in the rail. Press F6 twice from the rail
+to reach **Backend**. Tab to a section and press Space. **All settings** returns focus
+to that section's button. Page Up and Page Down scroll long sections.
+The inspectors use the same escaped text, code points and paging controls as **Name**.
+
+- **Backend** starts with the fixture's endpoint. Bitcoin Core offers cookie or RPC
+  user authentication. Electrum offers TLS. **Saved pin** shows the original host,
+  port, date and SHA-256 certificate fingerprint. Editing the fields never moves the pin.
+  **Check settings** accepts a DNS name in ASCII or a literal IP address and a decimal
+  port from 1 to 65535. Enter IPv6 addresses without brackets. The form asks for no
+  credentials. No host lookup or connection occurs. Leaving Backend discards the edits.
+- **Wallet** shows the name, threshold, network and birthday height. Both **Export
+  wallet card** and **Export descriptor** first warn that anyone with the file can see
+  every address and payment. Cancel has focus. **Show text** opens a read-only preview.
+  The signet example uses a public BIP-86 test account. It cannot recover the demo's
+  synthetic addresses. Invalid card fields and other networks give an export error.
+- **Unlock** lists ways to unlock local data. Any one slot suffices. A slot needs
+  every factor listed under it. The sample has OS keychain, Touch ID, and a password
+  paired with a security key. Signers retain the shares. Add, Replace and Remove
+  explain the phase 2 rules and leave the keychain alone.
+- **Display** follows the live text size and motion settings and points to the View menu.
+- **About** opens the version, MIT license and Inter's SIL Open Font License 1.1.
+  The license text is built into the app.
+
+A snapshot refresh keeps focus and the active section. It preserves edits and marked
+text in unchanged forms. Changing an endpoint resets that form. Changing the network
+discards a pending label preview. A changed export source closes the old inspector
+or warning. A signer's presence alone leaves the public card unchanged.
+
+### Preview labels
+
+In Wallet choose **Import labels**. Paste only fake BIP-329 JSON Lines, up to 16,384
+characters and 128 lines. **Preview import** checks each nonblank line with
+[`ofw-wallet`](ofw-wallet.md) for the snapshot network. The preview lists refusals by
+line number, including unknown types. It merges accepted records into a temporary
+store in order. The count includes distinct labels left after replacements and clears.
+Spendability flags alone do not count. Oversize batches are refused in full.
+
+**Edit text** returns to the paste. **Back to wallet** discards it. Nothing changes
+in the label store, issuance history or coins. **Export labels** shows the current
+transaction, address and output labels and output spendability as escaped JSON Lines.
+All exports stay in read-only inspectors. The demo writes no files.
 
 ## Send and simulated signing
 
@@ -262,7 +307,9 @@ published tree. Every PNG in `tests/screens/` has a JSON tree. Tests number node
 publication order, retain their links, clear transient events and reset the revision.
 They cover every rail entry on all three fixtures at 960 by 600 and 840 by 460 logical
 points, at 1x and 2x. Every case runs at 100% and 200% text with both motion settings.
-Static screens share their PNG and tree across motion settings. The tests check focus
+Static screens share their PNG and tree across motion settings. Display has a separate
+pair for reduced motion. Settings covers each section, the saved Electrum pin, both
+export warnings and a label preview with refusals. The tests check focus
 and warning bounds, including the open request, receipt, copy warning, width editor and
 name inspectors. The Signers cases include the focused backup warning, both Details
 pages, a phone check, pairing and a device model in both inspector modes. Send covers
