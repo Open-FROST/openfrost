@@ -96,3 +96,6 @@ mod width;
 
 #[path = "window/details.rs"]
 mod details;
+
+#[path = "window/commands.rs"]
+mod commands;

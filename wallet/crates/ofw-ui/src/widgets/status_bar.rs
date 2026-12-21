@@ -85,6 +85,7 @@ pub struct SignerStatusDot {
 
 /// `StatusBar` renders a light-surface status landmark with shape-plus-word indicators.
 pub struct StatusBar {
+    tab_stop: bool,
     pub(super) id: NodeId,
     pub(super) backend: BackendStatus,
     pub(super) signers: Vec<SignerStatusDot>,
@@ -102,6 +103,7 @@ impl StatusBar {
         StatusBar {
             id: NodeId::next(),
             backend,
+            tab_stop: false,
             signers: Vec::new(),
             nostr_waiting: 0,
             size: Size::ZERO,
@@ -110,6 +112,12 @@ impl StatusBar {
             signer_rects: Vec::new(),
             nostr_rect: Rect::ZERO,
         }
+    }
+
+    /// Include the status landmark in keyboard traversal.
+    pub fn tab_stop(mut self) -> Self {
+        self.tab_stop = true;
+        self
     }
 
     /// `with_id` assigns an explicit [`NodeId`] to this status landmark.
@@ -215,6 +223,10 @@ impl Widget for StatusBar {
         Handled::No
     }
 
+    fn focusable(&self) -> bool {
+        self.tab_stop && !self.size.is_empty()
+    }
+
     fn build_a11y(&self, builder: &mut A11yBuilder) -> Option<NodeId> {
         let mut root = A11yNode::new(
             self.id,
@@ -222,6 +234,10 @@ impl Widget for StatusBar {
             STATUS_NAME,
             builder.bounds(self.size),
         );
+        if self.focusable() {
+            root.states.insert(crate::States::FOCUSABLE);
+            root.actions.focus = true;
+        }
         root.live = Some(LiveRegion {
             politeness: Politeness::Polite,
             atomic: false,
@@ -236,7 +252,10 @@ impl Widget for StatusBar {
         Some(live)
     }
 
-    fn perform_a11y(&mut self, _: NodeId, _: A11yAction, _: Option<A11yValue>) -> A11yResult {
+    fn perform_a11y(&mut self, id: NodeId, action: A11yAction, _: Option<A11yValue>) -> A11yResult {
+        if self.id == id && self.focusable() && action == A11yAction::Focus {
+            return A11yResult::Handled;
+        }
         A11yResult::Unsupported
     }
 

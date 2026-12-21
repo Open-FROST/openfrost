@@ -109,6 +109,21 @@ impl Workspace {
         }
     }
 
+    pub fn settings(&self) {
+        self.requested.set(Page::Settings);
+    }
+
+    pub fn dismiss(&mut self, at: Point) -> bool {
+        if !self.layer.is_open() || self.bounds().translate(self.origin.get()).contains(at) {
+            return false;
+        }
+        self.layer.close();
+        true
+    }
+    pub fn overlay(&mut self) -> bool {
+        self.layer.is_open()
+            || child::<ofw_ui::Dialog>(self.layer.background_mut()).is_some_and(|d| d.is_open())
+    }
     fn bounds(&self) -> Rect {
         Rect::from_origin_size(Point::ZERO, self.size)
     }
@@ -194,16 +209,27 @@ impl Widget for Workspace {
         cx.dispatch_child(self.bounds(), &mut self.layer, ev)
     }
 
+    fn focusable(&self) -> bool {
+        stops(self.layer.background()).is_empty()
+    }
+
     fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
         self.origin.set(b.origin());
         let title = self.current?.title();
-        let node = A11yNode::new(self.id, Role::Main, title, b.bounds(self.size));
+        let mut node = A11yNode::new(self.id, Role::Main, title, b.bounds(self.size));
+        if self.focusable() {
+            node.states.insert(ofw_ui::States::FOCUSABLE);
+            node.actions.focus = true;
+        }
         Some(b.with_node(node, |b| {
             b.build_child(&self.layer);
         }))
     }
 
-    fn perform_a11y(&mut self, _: NodeId, _: A11yAction, _: Option<A11yValue>) -> A11yResult {
+    fn perform_a11y(&mut self, id: NodeId, action: A11yAction, _: Option<A11yValue>) -> A11yResult {
+        if self.id == id && self.focusable() && action == A11yAction::Focus {
+            return A11yResult::Handled;
+        }
         A11yResult::Unsupported
     }
 
@@ -214,4 +240,12 @@ impl Widget for Workspace {
     fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
         vec![&mut self.layer]
     }
+}
+
+pub(crate) fn stops(widget: &dyn Widget) -> Vec<NodeId> {
+    let mut result = widget.focus_stops();
+    for child in widget.children() {
+        result.extend(stops(child));
+    }
+    result
 }

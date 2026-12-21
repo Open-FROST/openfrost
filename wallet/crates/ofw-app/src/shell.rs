@@ -1,3 +1,4 @@
+mod commands;
 mod names;
 pub(crate) use names::Names;
 mod width;
@@ -12,6 +13,7 @@ pub(crate) struct Shell {
     dialog: Dialog,
     size: Size,
     names: Names,
+    resume: Option<NodeId>,
     widths: width::Widths,
 }
 
@@ -22,6 +24,7 @@ impl Shell {
             names,
             dialog: Dialog::new(window, Column::new()),
             size: Size::ZERO,
+            resume: None,
             widths: Default::default(),
         }
     }
@@ -45,6 +48,9 @@ impl Widget for Shell {
         cx.paint_child(self.bounds(), &self.dialog);
     }
     fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
+        if self.command(cx, ev) {
+            return Handled::Yes;
+        }
         cx.dispatch_child(self.bounds(), &mut self.dialog, ev)
     }
     fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {

@@ -135,6 +135,7 @@ fn content(w: WalletSnapshot, names: &crate::shell::Names) -> (Row, NodeId) {
         .collect();
     let status = StatusBar::new(backend(w.sync))
         .signers(dots)
+        .tab_stop()
         .nostr_waiting(w.nostr_waiting);
     let receive = Receive::new(w.issuance, w.network);
     let body = Workspace::new(current, w.transactions, w.coins, receive);
@@ -172,5 +173,11 @@ fn backend(sync: SyncStatus) -> BackendStatus {
             target_height: target,
         },
         SyncState::Offline => BackendStatus::Offline { name },
+    }
+}
+
+pub(crate) fn settings(rail: &mut SideRail) {
+    if let Some(i) = SECTIONS.iter().position(|p| *p == Page::Settings) {
+        rail.set_current(i);
     }
 }
