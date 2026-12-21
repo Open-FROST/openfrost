@@ -44,3 +44,20 @@ pub(super) fn rail_leaves_table_visible() {
         );
     }
 }
+
+pub(super) fn posts_after_frame() {
+    let app = App::new(Box::new(Button::new("Confirm payment")), Theme::light());
+    let mut host = HeadlessA11y::new(app);
+    let _ = host.take_posted_notifications();
+    choose(&mut host, CMD_BIGGER);
+    choose(&mut host, CMD_ACTUAL_SIZE);
+    assert!(host.take_posted_notifications().is_empty());
+    choose(&mut host, CMD_BIGGER);
+    assert!(host.take_posted_notifications().is_empty());
+    host.with_app(|app| {
+        app.render();
+    });
+    host.sync();
+    let posts = host.take_posted_notifications();
+    assert_eq!(posts.iter().filter(|&&p| p == "AXLayoutChanged").count(), 1);
+}

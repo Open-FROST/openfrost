@@ -183,8 +183,11 @@ fn draw_view(view: Id) {
             return;
         }
         let cg_ctx: CGContextRef = send_id_0(gfx, sel(c"CGContext"));
-        blit_frame(cg_ctx, bounds, frame);
+        if !blit_frame(cg_ctx, bounds, frame) {
+            return;
+        }
     }
+    crate::a11y::sync_after_frame();
 }
 
 extern "C" fn on_backing_changed(this: Id, _cmd: Sel) {

@@ -241,6 +241,7 @@ mod unwind;
 
 pub fn run() {
     run_main_thread_tests(&[
+        ("posts_after_frame", reading::posts_after_frame),
         ("spoken_diff", speech::spoken_diff),
         ("custom_names", speech::custom_names),
         ("custom_actions", speech::custom_actions),
