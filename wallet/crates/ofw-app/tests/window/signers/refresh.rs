@@ -198,3 +198,48 @@ fn other_group(app: &App, group: NodeId) -> NodeId {
         .unwrap()
         .id
 }
+
+#[test]
+fn a_new_presence_keeps_focus_on_unchanged_check_details() {
+    let mut w = fixtures::normal();
+    let mut app = view(w.clone(), 2.);
+    let id = details(&app, 2);
+    act(&mut app, id, A11yAction::Press);
+    open(&mut app, "Next");
+    let health = node(&app, Role::Button, "Inspect last health check").id;
+    act(&mut app, health, A11yAction::Focus);
+    w.signers[1].state = SignerState::Ready;
+    let _ = replace_snapshot(&mut app, w);
+    assert_eq!(app.focus(), Some(health));
+    press(&mut app, Key::Enter);
+    assert!(text(&app, "8 Dec 2026"));
+    press(&mut app, Key::Escape);
+    assert_origin(&app, 2, id);
+    assert_eq!(lines(&app, 2)[2], "Ready");
+}
+
+#[test]
+fn a_status_inspector_keeps_the_slot_even_when_the_picker_index_changes() {
+    let mut w = fixtures::normal();
+    w.signers[2].name = format!("{}[phone]", "Z".repeat(1000));
+    let mut app = view(w.clone(), 2.);
+    let status = node(&app, Role::StatusBar, "Wallet status").id;
+    act(&mut app, status, A11yAction::Press);
+    open(&mut app, "Signer 3");
+    open(&mut app, "Next");
+    let previous = node(&app, Role::Button, "Previous").id;
+    act(&mut app, previous, A11yAction::Focus);
+    w.signers.remove(0);
+    let _ = replace_snapshot(&mut app, w.clone());
+    assert_eq!(app.focus(), Some(previous));
+    assert!(text(&app, "[U+005B]phone]"));
+    press(&mut app, Key::Enter);
+    assert!(text(&app, &"Z".repeat(1000)));
+    w.signers[1].name = "Changed".into();
+    let _ = replace_snapshot(&mut app, w);
+    assert_eq!(app.focus(), Some(status));
+    assert_ne!(
+        app.perform_a11y(previous, A11yAction::Press, None).0,
+        A11yResult::Handled
+    );
+}

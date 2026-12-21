@@ -11,6 +11,7 @@ enum Action {
     Close,
 }
 
+#[derive(PartialEq)]
 struct Item {
     title: String,
     raw: String,
@@ -22,7 +23,7 @@ const BACKEND: usize = 1;
 const PER_PAGE: usize = 4;
 pub(crate) struct Names {
     items: Vec<Item>,
-    selected: usize,
+    selected: Option<usize>,
     outpoint: Item,
     source: NodeId,
     status: NodeId,
@@ -38,7 +39,7 @@ impl Names {
         let summary = summary(w);
         Self {
             items,
-            selected: WALLET,
+            selected: None,
             summary,
             source: opener,
             opener,
@@ -51,6 +52,32 @@ impl Names {
             pending: Default::default(),
         }
     }
+    pub fn retain_dialog(&mut self, old: &Self, opener: NodeId) -> bool {
+        if opener != self.opener && opener != self.status {
+            return false;
+        }
+        if let Some(index) = old.selected {
+            let Some(previous) = old.items.get(index) else {
+                return false;
+            };
+            // Titles are fixed words or the wallet slot. Two different
+            // slots can have the same nickname.
+            self.selected = self
+                .items
+                .iter()
+                .position(|item| item.title == previous.title && item.raw == previous.raw);
+            if self.selected.is_none() {
+                return false;
+            }
+        } else if self.items != old.items || self.summary != old.summary {
+            // Picker buttons hold indexes into this exact list.
+            return false;
+        }
+        self.source = opener;
+        self.pending = old.pending.clone();
+        true
+    }
+
     pub fn opener(&self) -> Button {
         self.button("Name", Action::Select(WALLET))
             .with_id(self.opener)
@@ -75,7 +102,7 @@ impl Names {
     pub fn inspect(&mut self, opener: NodeId, raw: &str) {
         self.source = opener;
         self.outpoint.raw = crate::outpoint::validated(raw).into();
-        self.selected = self.items.len();
+        self.selected = Some(self.items.len());
         self.pending.set(Some(Action::Show(false, 0)));
     }
 
@@ -87,11 +114,14 @@ impl Names {
                 } else {
                     self.status
                 };
-                self.selected = index;
+                self.selected = Some(index);
                 self.show(host, false, 0);
             }
             Some(Action::Show(points, page)) => self.show(host, points, page),
-            Some(Action::Status(first)) => self.picker(host, first),
+            Some(Action::Status(first)) => {
+                self.selected = None;
+                self.picker(host, first);
+            }
             Some(Action::Close) => {
                 host.close();
             }
@@ -126,7 +156,10 @@ impl Names {
         host.open_from(Some(self.status));
     }
     fn show(&self, host: &mut Dialog, points: bool, index: usize) {
-        let item = self.items.get(self.selected).unwrap_or(&self.outpoint);
+        let item = self
+            .selected
+            .and_then(|i| self.items.get(i))
+            .unwrap_or(&self.outpoint);
         let page = LabelPage::new(&item.raw, points, index);
         let pages = page.pages();
         let nav = self.navigation(points, index, pages);

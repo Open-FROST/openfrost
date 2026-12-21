@@ -54,6 +54,21 @@ impl Directory {
         let Some((&slot, _)) = self.cards.iter().find(|(_, card)| card.details == opener) else {
             return true;
         };
-        self.signers.iter().find(|s| s.slot == slot) == next.signers.iter().find(|s| s.slot == slot)
+        self.signers
+            .iter()
+            .find(|s| s.slot == slot)
+            .zip(next.signers.iter().find(|s| s.slot == slot))
+            .is_some_and(|(old, new)| same_details(old, new))
     }
+}
+
+// Presence changes only the tile and the status bar.
+fn same_details(old: &Signer, new: &Signer) -> bool {
+    old.name == new.name
+        && old.manufacturer == new.manufacturer
+        && old.model == new.model
+        && old.kind == new.kind
+        && old.badge == new.badge
+        && old.last_health_check == new.last_health_check
+        && old.backup_confirmed == new.backup_confirmed
 }

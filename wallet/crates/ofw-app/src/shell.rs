@@ -118,10 +118,12 @@ impl Shell {
         let root = self.dialog.background_mut();
         let rail = child::<ofw_ui::SideRail>(root)?.id();
         let old = &child::<Workspace>(root)?.signers;
-        let names = Names::new(&w, Some(&self.names));
+        let mut names = Names::new(&w, Some(&self.names));
         let next = old.refreshed(std::mem::take(&mut w.signers));
         let fallback = old.fallback(&next, opener.or(focus));
-        let close = opener.is_some_and(|id| !old.keeps_dialog(&next, id));
+        let close = opener.is_some_and(|id| {
+            !old.keeps_dialog(&next, id) && !names.retain_dialog(&self.names, id)
+        });
         // Retain the actual modal controls, focus and scroll for an unchanged
         // signer. A changed record must never leave old evidence on screen.
         *child::<ofw_ui::Row>(root)? =
