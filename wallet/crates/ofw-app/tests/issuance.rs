@@ -84,7 +84,8 @@ fn fixtures_include_matching_retired_outputs_and_open_requests() {
         for coin in w.coins {
             let row = outputs.next().unwrap();
             assert_eq!(row.label, coin.label);
-            assert_eq!(row.state == AddressState::Reused, coin.address_payments > 1);
+            assert_eq!(row.reuse, coin.reuse);
+            assert_eq!(row.state == AddressState::Reused, coin.reuse.is_some());
             assert!(row.address.starts_with("tb1p"));
             assert_eq!(row.address.len(), 62);
         }

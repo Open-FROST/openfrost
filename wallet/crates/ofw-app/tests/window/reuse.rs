@@ -1,4 +1,5 @@
 use super::*;
+use ofw_app::Reuse;
 
 const AMBER: u32 = 0xFF8A5200;
 const WARNING: &str = "Address reused";
@@ -31,7 +32,7 @@ fn warning_count(app: &mut App, row: &str, size: ofw_ui::Size) -> usize {
 #[test]
 fn minimum_width_preserves_the_full_reuse_warning_and_the_freeze_state() {
     let mut w = fixtures::normal();
-    w.coins[0].address_payments = 2;
+    w.coins[0].reuse = Some(Reuse::RepeatPayments);
     let mut app = on_coins(w);
     press(&mut app, Key::Space);
     for _ in 0..2 {
@@ -51,7 +52,7 @@ fn exactly_one_normal_coin_warns_and_explains_why() {
         .coins
         .iter()
         .enumerate()
-        .filter(|(_, c)| c.address_payments > 1)
+        .filter(|(_, c)| c.reuse.is_some())
         .collect();
     assert_eq!(reused.len(), 1);
     let row = format!("Row {}", reused[0].0 + 1);
@@ -66,7 +67,7 @@ fn exactly_one_normal_coin_warns_and_explains_why() {
 fn the_second_payment_triggers_the_warning_even_on_an_unlabeled_coin() {
     let mut w = fixtures::normal();
     for (coin, n) in w.coins.iter_mut().zip([0, 1, 1, 2, u32::MAX]) {
-        coin.address_payments = n;
+        coin.reuse = (n > 1).then_some(Reuse::RepeatPayments);
     }
     let mut app = on_coins(w);
     for name in ["Row 1", "Row 2", "Row 3"] {
@@ -83,8 +84,20 @@ fn the_second_payment_triggers_the_warning_even_on_an_unlabeled_coin() {
 
 #[test]
 fn a_reuse_warning_survives_freezing_sorting_and_unfreezing() {
+    for (reason, expected) in [
+        (Reuse::RepeatPayments, REASON),
+        (
+            Reuse::MultipleOutputs,
+            "One transaction sent several outputs to this address.",
+        ),
+    ] {
+        sorted_reuse(reason, expected);
+    }
+}
+
+fn sorted_reuse(reason: Reuse, expected: &str) {
     let mut w = fixtures::normal();
-    w.coins[0].address_payments = 2;
+    w.coins[0].reuse = Some(reason);
     let mut app = on_coins(w);
     press(&mut app, Key::Space);
     let cell = status(&app, "Row 1");
@@ -93,7 +106,7 @@ fn a_reuse_warning_survives_freezing_sorting_and_unfreezing() {
     let head = node(&app, Role::ColumnHeader, "Status").id;
     act(&mut app, head, A11yAction::Press);
     let frozen = app.a11y_snapshot().node(cell.id).unwrap().clone();
-    assert_eq!(frozen.description.as_deref(), Some(REASON));
+    assert_eq!(frozen.description.as_deref(), Some(expected));
     assert!(
         matches!(&frozen.value, Some(A11yValue::Text(s)) if s.contains(WARNING) && s.contains("frozen"))
     );
@@ -102,6 +115,6 @@ fn a_reuse_warning_survives_freezing_sorting_and_unfreezing() {
     act(&mut app, button, A11yAction::Press);
     let snap = app.a11y_snapshot();
     let thawed = snap.node(cell.id).unwrap();
-    assert_eq!(thawed.description.as_deref(), Some(REASON));
+    assert_eq!(thawed.description.as_deref(), Some(expected));
     assert_eq!(thawed.value, Some(A11yValue::Text(WARNING.into())));
 }

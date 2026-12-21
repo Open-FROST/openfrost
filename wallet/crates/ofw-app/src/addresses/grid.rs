@@ -11,7 +11,6 @@ const ADDRESS_WIDTH: f32 = 198.0;
 const LABEL_WIDTH: f32 = 104.0;
 const STATE_WIDTH: f32 = 140.0;
 const EMPTY: &str = "Issued addresses will appear here.";
-const REASON: &str = "This address received more than one payment.";
 
 #[derive(Clone, Copy, PartialEq)]
 enum Field {
@@ -84,8 +83,10 @@ impl TableModel for Addresses {
     }
 
     fn cell_warning(&self, row: usize, col: usize) -> Option<&str> {
-        (FIELDS[col] == Field::State && self.rows[row].1.state == AddressState::Reused)
-            .then_some(REASON)
+        if FIELDS[col] != Field::State {
+            return None;
+        }
+        self.rows[row].1.reuse.map(crate::Reuse::description)
     }
 
     fn sort(&mut self, col: usize, ascending: bool) {

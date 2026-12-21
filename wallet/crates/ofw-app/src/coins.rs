@@ -59,7 +59,7 @@ pub(crate) fn view(coins: &Rc<Records<Output>>, actions: &Actions, theme: &Theme
 
 impl Output {
     fn reused(&self) -> bool {
-        self.coin.address_payments > 1
+        self.coin.reuse.is_some()
     }
 
     fn status(&self) -> &'static str {
@@ -76,7 +76,7 @@ impl Record for Output {
     fn warning(&self, field: Field) -> Option<&str> {
         match field {
             Field::Label if missing(&self.coin) => label(&self.coin.label),
-            Field::Status if self.reused() => Some("This address received more than one payment."),
+            Field::Status => self.coin.reuse.map(crate::Reuse::description),
             Field::Confirmations if self.coin.confirmations == 0 => {
                 Some("This payment is unconfirmed.")
             }

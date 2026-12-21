@@ -100,7 +100,7 @@ fn tx(day: usize, confirmations: u32, net: i64, label: Option<&str>) -> Transact
 
 fn outputs() -> Vec<Coin> {
     let mut reused = coin(29, 132, 810_000, Some("Workshop fund"));
-    reused.address_payments = 2;
+    reused.reuse = Some(crate::Reuse::RepeatPayments);
     vec![
         coin(30, 0, 2_150_000, Some("November invoice")),
         coin(28, 271, 4_000_000, Some("Client deposit")),
@@ -119,7 +119,7 @@ fn coin(id: usize, confirmations: u32, amount: u64, label: Option<&str>) -> Coin
         amount,
         label: label.map(str::to_owned),
         confirmations,
-        address_payments: 1,
+        reuse: None,
         frozen: label == Some(FROZEN),
     }
 }

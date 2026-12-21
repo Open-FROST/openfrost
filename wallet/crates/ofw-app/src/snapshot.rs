@@ -99,8 +99,26 @@ pub struct Coin {
     pub label: Option<String>,
     /// Zero until mined.
     pub confirmations: u32,
-    /// Number of payments received at this address, including spent outputs.
-    pub address_payments: u32,
+    /// Reason this address was reused, including payments since spent.
+    pub reuse: Option<Reuse>,
     /// Whether to exclude this coin from spending.
     pub frozen: bool,
+}
+
+/// How the wallet detected address reuse.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reuse {
+    /// More than one independent payment reached this address.
+    RepeatPayments,
+    /// Several outputs in one transaction pay the same address.
+    MultipleOutputs,
+}
+
+impl Reuse {
+    pub(crate) fn description(self) -> &'static str {
+        match self {
+            Self::RepeatPayments => "This address received more than one payment.",
+            Self::MultipleOutputs => "One transaction sent several outputs to this address.",
+        }
+    }
 }

@@ -10,7 +10,6 @@ use crate::Coin;
 /// Longest label accepted by the demo's request form, in Unicode scalars.
 pub const MAX_REQUEST_LABEL: usize = 80;
 const CHANGE_SLOTS: usize = 4;
-const SINGLE_PAYMENT: u32 = 1;
 
 /// The two chains have independent index spaces.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -47,6 +46,8 @@ pub struct Address {
     pub address: &'static str,
     /// Current use of the address.
     pub state: AddressState,
+    /// Why the address was reused, if known.
+    pub reuse: Option<crate::Reuse>,
     /// Request identity, absent for change and unsolicited receipts.
     pub request_id: Option<RequestId>,
     /// Private wallet label, if known.
@@ -104,6 +105,7 @@ impl Issuance {
             Chain::Receive,
             Some(label.to_owned()),
             AddressState::Open,
+            None,
             false,
         )
     }
@@ -166,6 +168,7 @@ impl Issuance {
         chain: Chain,
         label: Option<String>,
         state: AddressState,
+        reuse: Option<crate::Reuse>,
         confirmed: bool,
     ) -> Result<&Address, IssueError> {
         let rows = match chain {
@@ -180,6 +183,7 @@ impl Issuance {
             index,
             address,
             state,
+            reuse,
             confirmed,
             label,
             request_id: requested.then_some(RequestId(index)),
@@ -188,12 +192,18 @@ impl Issuance {
     }
 
     pub(crate) fn seed(&mut self, chain: Chain, coin: &Coin) -> Result<(), IssueError> {
-        let state = if coin.address_payments > SINGLE_PAYMENT {
+        let state = if coin.reuse.is_some() {
             AddressState::Reused
         } else {
             AddressState::Used
         };
-        self.append(chain, coin.label.clone(), state, coin.confirmations > 0)?;
+        self.append(
+            chain,
+            coin.label.clone(),
+            state,
+            coin.reuse,
+            coin.confirmations > 0,
+        )?;
         Ok(())
     }
 }
@@ -202,6 +212,7 @@ fn merge_rows(rows: &mut Vec<Address>, previous: &[Address]) {
     for (current, old) in rows.iter_mut().zip(previous) {
         current.state = current.state.max(old.state);
         current.confirmed |= old.confirmed;
+        current.reuse = current.reuse.or(old.reuse);
         current.request_id = old.request_id;
         current.label.clone_from(&old.label);
     }
