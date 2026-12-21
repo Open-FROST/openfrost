@@ -168,11 +168,11 @@ pub(crate) fn content(
     let current = Rc::new(Cell::new(page));
     let missing = w.coins.iter().filter(|coin| missing(coin)).count();
     let rail = navigation(current.clone(), missing).with_id(rail_id);
-    let balance = Some(w.balance.confirmed.saturating_add(w.balance.unconfirmed));
+    let balance = ofw_ui::checked_sum_sats([w.balance.confirmed, w.balance.unconfirmed]);
     let header = Header::new(w.name, w.threshold)
         .with_action(names.opener())
         .network(w.network, false)
-        .balance_sats(balance);
+        .balance_sats(Some(display_balance(balance)));
     let status = status_bar(names, w.sync, &signers, w.nostr_waiting);
     let receive = Receive::new(w.issuance, w.network);
     let body = Workspace::new(
@@ -186,6 +186,11 @@ pub(crate) fn content(
     );
     let main = Column::new().push(header).push_flex(1.0, body).push(status);
     Row::new().push(rail).push_flex(1.0, main)
+}
+// Header reserves None for an unknown balance. Keep its invalid marker out of arithmetic.
+pub(crate) fn display_balance(balance: Option<u64>) -> u64 {
+    const INVALID: u64 = ofw_ui::MAX_BTC_SATS + 1;
+    balance.unwrap_or(INVALID)
 }
 fn status_bar(
     names: &crate::shell::Names,

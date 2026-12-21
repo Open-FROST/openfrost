@@ -159,7 +159,7 @@ impl Shell {
         let posted = w.take_post();
         if let Some((balance, missing)) = posted {
             if let Some(header) = child::<ofw_ui::Header>(root) {
-                header.set_balance_sats(balance);
+                header.set_balance_sats(Some(crate::window::display_balance(balance)));
             }
             if let Some(rail) = child::<ofw_ui::SideRail>(root) {
                 crate::window::update_badge(rail, missing);

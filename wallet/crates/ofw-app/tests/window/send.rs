@@ -235,3 +235,6 @@ fn keyboard_only_walkthrough_works_at_both_text_sizes() {
 
 #[path = "send/refresh.rs"]
 mod refresh;
+
+#[path = "send/amounts.rs"]
+mod amounts;
