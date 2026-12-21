@@ -47,6 +47,14 @@ impl Widget for Shell {
         self.widths.bind(self.dialog.background_mut());
         self.size
     }
+    fn root_focus_changed(&mut self, focused: Option<NodeId>) {
+        use crate::workspace::{child, stops, Workspace};
+        if let Some(page) = child::<Workspace>(self.dialog.background_mut()) {
+            if let Some(id) = focused.filter(|id| stops(page).contains(id)) {
+                self.resume = Some(id);
+            }
+        }
+    }
     fn paint(&self, cx: &mut PaintCx) {
         cx.paint_child(self.bounds(), &self.dialog);
     }

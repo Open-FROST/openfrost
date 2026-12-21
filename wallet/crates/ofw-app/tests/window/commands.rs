@@ -127,3 +127,46 @@ fn clicks_outside_both_menus_only_dismiss_and_restore() {
         }
     }
 }
+
+fn back(app: &mut App) {
+    key(
+        app,
+        Key::F6,
+        Mods {
+            shift: true,
+            ..Mods::NONE
+        },
+    );
+}
+#[test]
+fn cycle_resumes_after_tab_or_direct_focus_moves() {
+    let mut app = on_coins(fixtures::normal());
+    let table = app.focus();
+    press(&mut app, Key::Space);
+    let details = node(&app, Role::Button, "ID").id;
+    act(&mut app, details, A11yAction::Focus);
+    press(&mut app, Key::Tab);
+    assert_eq!(
+        app.focus(),
+        Some(node(&app, Role::StatusBar, "Wallet status").id)
+    );
+    back(&mut app);
+    assert_eq!(app.focus(), Some(details));
+    act(&mut app, table.unwrap(), A11yAction::Focus);
+    let header = node(&app, Role::Button, "Name").id;
+    act(&mut app, header, A11yAction::Focus);
+    press(&mut app, Key::F6);
+    assert_eq!(app.focus(), table);
+}
+#[test]
+fn short_window_skips_a_hidden_name_in_both_directions() {
+    let mut app = wallet(fixtures::normal());
+    app.set_theme(ofw_ui::Theme::light().with_text_scale(2.0));
+    app.resize(ofw_ui::Size::new(840.0, 90.0), 1.0);
+    let rail = app.focus();
+    assert!(!app.a11y_snapshot().nodes.iter().any(|n| n.name == "Name"));
+    press(&mut app, Key::F6);
+    assert_ne!(app.focus(), rail);
+    back(&mut app);
+    assert_eq!(app.focus(), rail);
+}

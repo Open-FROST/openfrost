@@ -57,12 +57,12 @@ impl Shell {
         let Some(rail) = child::<SideRail>(root).map(|r| r.id()) else {
             return false;
         };
-        let Some(status) = child::<StatusBar>(root).map(|s| s.id()) else {
-            return false;
-        };
-        if let Some(&id) = content.iter().find(|&&id| cx.is_focused(self, id)) {
-            self.resume = Some(id);
-        }
+        let header = child::<ofw_ui::Header>(root)
+            .filter(|h| stops(*h).contains(&self.names.opener))
+            .map(|_| self.names.opener);
+        let status = child::<StatusBar>(root)
+            .filter(|s| s.focusable())
+            .map(|s| s.id());
         let Some(stop) = self
             .resume
             .filter(|id| content.contains(id))
@@ -70,7 +70,10 @@ impl Shell {
         else {
             return false;
         };
-        let zones = [rail, self.names.opener, stop, status];
+        let zones: Vec<_> = [Some(rail), header, Some(stop), status]
+            .into_iter()
+            .flatten()
+            .collect();
         let current = zones
             .iter()
             .position(|&id| cx.is_focused(self, id))
