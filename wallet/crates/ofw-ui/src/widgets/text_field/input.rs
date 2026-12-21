@@ -196,17 +196,27 @@ impl TextField {
         if self.disabled || self.read_only || !cx.is_focused(self, self.id) {
             return Handled::No;
         }
+        self.committed_preedit = false;
         self.buf.update_preedit(text, caret);
         self.refresh_scroll(cx);
         cx.request_redraw(self);
         Handled::Yes
     }
 
+    /// Whether the last marked edit ended with an explicit IME commit, even if its text was unchanged.
+    pub fn committed_preedit(&self) -> bool {
+        self.committed_preedit
+    }
+
     fn on_ime_commit(&mut self, cx: &mut EventCx, text: &str) -> Handled {
         if self.disabled || self.read_only || !cx.is_focused(self, self.id) {
             return Handled::No;
         }
+        self.committed_preedit = self.has_preedit();
         let changed = self.buf.commit_preedit(text);
+        if self.committed_preedit {
+            cx.request_layout(self);
+        }
         self.finish_edit(cx, changed);
         Handled::Yes
     }

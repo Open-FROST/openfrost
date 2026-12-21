@@ -68,6 +68,7 @@ impl Flow {
                 self.fields.remove(&key);
                 return None;
             }
+            self.previous_error = self.error.take();
             self.waiting = Some((key, action, field.value().into()));
             self.marked = Some((key, std::mem::take(field)));
             self.error = Some((Some(key), "Finish editing the field first.".into()));
@@ -79,7 +80,6 @@ impl Flow {
         } else {
             return Some(action);
         }
-        self.own = None;
         self.dirty = true;
         None
     }
@@ -91,11 +91,13 @@ impl Flow {
             return None;
         }
         let (_, action, before) = self.waiting.take()?;
-        let commit = field.value() != before;
+        let commit = field.committed_preedit() || field.value() != before;
         if !commit {
             field.set_invalid(false);
             field.set_described_by(None);
-            super::refresh::clear_hint(self, root);
+            self.error = self.previous_error.take();
+            self.next.set(Some(id));
+            self.dirty = true;
         }
         commit.then_some(action)
     }

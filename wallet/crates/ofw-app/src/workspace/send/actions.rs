@@ -4,21 +4,22 @@ impl Workspace {
     pub(in crate::workspace) fn send_command(&mut self) {
         self.clear_send_error();
         let Some(action) = self.flow.submission(self.layer.background_mut()) else {
-            if self.flow.dirty {
-                if let Some((_, message)) = &self.flow.error {
-                    self.receive.announcement = Some(Announcement::assertive(message.clone()));
-                }
-            }
+            self.announce_send_error();
             return;
         };
         self.flow.error = None;
-        self.flow.own = None;
+        let own = self.flow.own.take();
         self.flow.dirty = true;
         self.flow.next.set(None);
         match action {
             Act::Review => self.fund(),
             Act::Pick(index) => self.pick(index),
             Act::Fresh(i) => {
+                if !own.is_some_and(|(index, old)| {
+                    index == i && self.flow.draft.still_refused(i, &old, &self.receive.book)
+                }) {
+                    return;
+                }
                 if let Err(problem) = self.flow.draft.fresh(i, &mut self.receive.book) {
                     self.flow.refuse(problem);
                 }
@@ -29,6 +30,13 @@ impl Workspace {
         self.receive.announcement = self.flow.speech(action);
     }
 
+    fn announce_send_error(&mut self) {
+        if self.flow.dirty {
+            if let Some((_, message)) = &self.flow.error {
+                self.receive.announcement = Some(Announcement::assertive(message.clone()));
+            }
+        }
+    }
     fn pick(&mut self, i: usize) {
         let Some(coin) = self.coins.rows.get(i) else {
             return;
@@ -142,7 +150,7 @@ impl Flow {
         use ofw_select::Error;
         let (key, message) = match p {
             Problem::Own(i) => {
-                self.own = Some(i);
+                self.own = self.draft.payees.get(i).map(|p| (i, p.address.clone()));
                 (
                     Some(Field::Address(i)),
                     "This wallet address is unavailable.",

@@ -99,7 +99,8 @@ pub(super) struct Flow {
     fields: BTreeMap<Field, NodeId>,
     stage: Stage,
     error: Option<(Option<Field>, String)>,
-    own: Option<usize>,
+    own: Option<(usize, String)>,
+    previous_error: Option<(Option<Field>, String)>,
     dirty: bool,
     next: Cell<Option<NodeId>>,
     hint: Option<NodeId>,
@@ -131,6 +132,8 @@ impl Flow {
     }
     fn edit(&mut self) {
         self.waiting = None;
+        self.own = None;
+        self.previous_error = None;
         self.marked = None;
         self.detail = false;
         self.fields.clear();

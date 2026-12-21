@@ -108,6 +108,11 @@ impl Default for Draft {
 }
 
 impl Draft {
+    pub(crate) fn still_refused(&self, i: usize, old: &str, book: &Issuance) -> bool {
+        self.payees
+            .get(i)
+            .is_some_and(|p| p.address == old && matches!(p.target(i, book), Err(Problem::Own(_))))
+    }
     /// Replace a recipient with a new, exclusively reserved receive index.
     pub fn fresh(&mut self, index: usize, book: &mut Issuance) -> Result<(), Problem> {
         let p = self.payees.get_mut(index).ok_or(Problem::Address(index))?;

@@ -71,7 +71,7 @@ impl Flow {
             .push(Label::new(title).style(TextStyle::Strong))
             .push(address);
         let mut page = self.hint(page, Some(Field::Address(i)), theme);
-        if self.own == Some(i) {
+        if self.own.as_ref().is_some_and(|(index, _)| *index == i) && self.waiting.is_none() {
             let button = self.button("Use a new address", Act::Fresh(i));
             self.fresh_button = Some(button.id());
             page = page.push(button);

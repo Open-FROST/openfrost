@@ -50,6 +50,7 @@ pub struct TextField {
     dragging: bool,
     last_font_pt: f32,
     edit_epoch: u64,
+    committed_preedit: bool,
     on_change: Option<ChangeHandler>,
 }
 
@@ -75,6 +76,7 @@ impl TextField {
             dragging: false,
             last_font_pt: Theme::light().font_size(TextStyle::Body),
             edit_epoch: 0,
+            committed_preedit: false,
             on_change: None,
         }
     }

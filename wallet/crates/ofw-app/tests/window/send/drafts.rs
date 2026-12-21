@@ -214,3 +214,52 @@ fn visible_error(app: &App, message: &str) {
         n.bounds
     );
 }
+
+fn refused_payment() -> App {
+    let mut app = start(2.);
+    let old = fixtures::normal()
+        .issuance
+        .open_requests()
+        .next()
+        .unwrap()
+        .address;
+    fill(&mut app, "Address 1", old);
+    fill(&mut app, "Amount 1 in sats", "5000");
+    open(&mut app, "Review");
+    let id = node(&app, Role::TextField, "Address 1").id;
+    act(&mut app, id, A11yAction::SetSelection(0, old.len()));
+    compose(&mut app, "Address 1", DEST);
+    app
+}
+#[test]
+fn fresh_does_not_overwrite_the_composed_destination() {
+    let mut app = refused_payment();
+    open(&mut app, "Use a new address");
+    app.handle(Event::ImeCommit(DEST.into()));
+    assert!(text(&app, DEST));
+    assert!(!present(&app, "Use a new address"));
+}
+#[test]
+fn cancellation_restores_the_existing_refusal_and_its_action() {
+    let mut app = refused_payment();
+    open(&mut app, "Review");
+    app.handle(Event::ImePreedit {
+        text: String::new(),
+        caret: 0,
+    });
+    assert!(text(&app, "This wallet address is unavailable."));
+    open(&mut app, "Use a new address");
+    assert!(!present(&app, "Use a new address"));
+}
+#[test]
+fn committing_identical_text_still_runs_the_queued_review() {
+    let mut app = start(2.);
+    fill(&mut app, "Address 1", DEST);
+    fill(&mut app, "Amount 1 in sats", "5000");
+    let id = node(&app, Role::TextField, "Amount 1 in sats").id;
+    act(&mut app, id, A11yAction::SetSelection(0, 4));
+    compose(&mut app, "Amount 1 in sats", "5000");
+    open(&mut app, "Review");
+    app.handle(Event::ImeCommit("5000".into()));
+    assert!(present(&app, "Choose signers"));
+}
