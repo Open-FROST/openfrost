@@ -90,3 +90,86 @@ fn inspect(app: &mut App, raw: &str) {
     press(app, Key::Escape);
     assert_eq!(app.focus(), Some(id));
 }
+
+#[test]
+fn invalid_selected_outpoints_never_enter_the_inspector() {
+    let mut w = fixtures::normal();
+    w.coins[0].outpoint = "malformed".repeat(250);
+    let mut app = on_coins(w);
+    press(&mut app, Key::Space);
+    open(&mut app, "ID");
+    assert_eq!(page(&app, "Sanitized text"), "Invalid outpoint");
+    assert!(!app.a11y_snapshot().to_json().contains("malformed"));
+}
+#[test]
+fn output_details_offer_the_same_code_point_view() {
+    let mut app = on_coins(fixtures::normal());
+    press(&mut app, Key::Space);
+    open(&mut app, "ID");
+    open(&mut app, "Code points");
+    assert!(page(&app, "Code points").contains("U+003A"));
+}
+fn long_names() -> WalletSnapshot {
+    let mut w = fixtures::normal();
+    w.name = "W".repeat(300);
+    w.sync.backend = format!("{}\u{202e}end", "W".repeat(1200));
+    for (index, s) in w.signers.iter_mut().enumerate() {
+        s.name = format!("{}\u{202e} #{index}", "M".repeat(1200));
+    }
+    w
+}
+#[test]
+fn status_exposes_distinct_complete_names_from_keyboard_and_accessibility() {
+    let mut app = wallet(long_names());
+    app.set_theme(ofw_ui::Theme::light().with_text_scale(2.0));
+    app.resize(ofw_app::MIN_SIZE, 1.0);
+    let status = node(&app, Role::StatusBar, "Wallet status").id;
+    act(&mut app, status, A11yAction::Focus);
+    press(&mut app, Key::Enter);
+    node(&app, Role::Dialog, "Wallet status");
+    open(&mut app, "Backend");
+    open(&mut app, "Next");
+    assert!(page(&app, "Sanitized text").ends_with("[U+202E RLO]end"));
+    open(&mut app, "Code points");
+    assert!(page(&app, "Code points").starts_with("U+0057"));
+    press(&mut app, Key::Escape);
+    assert_eq!(app.focus(), Some(status));
+    for index in [0, 1] {
+        act(&mut app, status, A11yAction::Press);
+        open(&mut app, &format!("Signer {}", index + 1));
+        open(&mut app, "Next");
+        assert!(page(&app, "Sanitized text").ends_with(&format!("[U+202E RLO] #{index}")));
+        open(&mut app, "Done");
+        assert_eq!(app.focus(), Some(status));
+    }
+}
+#[test]
+fn long_backend_leaves_a_full_coin_row_and_the_payment_code() {
+    for scale in [1.0, 1.2, 1.25, 1.4, 1.5, 2.0] {
+        let mut app = wallet(long_names());
+        app.set_theme(ofw_ui::Theme::light().with_text_scale(scale));
+        app.resize(ofw_app::MIN_SIZE, 2.0);
+        open(&mut app, COINS);
+        let table = super::keys::table(app.root()).unwrap();
+        let bounds = node(&app, Role::Table, "Coins").bounds;
+        assert!(
+            bounds.h >= table.row_height() + table.header_height(),
+            "{scale} {bounds:?}"
+        );
+        open(&mut app, "Receive");
+        let id = node(&app, Role::Row, "Row 1").id;
+        act(&mut app, id, A11yAction::Press);
+        let area = node(&app, Role::Main, "Receive").bounds;
+        let code = app
+            .a11y_snapshot()
+            .nodes
+            .into_iter()
+            .find(|n| n.role == Role::Image)
+            .unwrap()
+            .bounds;
+        assert!(
+            code.y >= area.y && code.bottom() <= area.bottom(),
+            "{scale} {code:?} {area:?}"
+        );
+    }
+}

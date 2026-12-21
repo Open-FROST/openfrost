@@ -54,7 +54,11 @@ impl StatusBar {
         let inner_w = room.w;
         let mut cursor = WrapCursor::new(PAD_X, PAD_Y, inner_w, row_h);
         let fit = LineFit::new(cx, (inner_w - ICON_SIZE - ICON_GAP).max(1.0));
-        self.backend_lines = fit.wrap(&format!("{name} {state}"));
+        self.backend_lines = if self.details.is_some() {
+            fit.state_first_lines(&name, &format!("{state}   /   Details"))
+        } else {
+            fit.wrap(&format!("{name} {state}"))
+        };
         if PAD_Y * 2.0 + self.backend_lines.len() as f32 * line_h > room.h {
             self.backend_lines = fit.state_first_lines(&name, &state);
         }

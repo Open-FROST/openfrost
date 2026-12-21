@@ -10,18 +10,26 @@ pub(crate) struct Outpoint {
     id: NodeId,
     value: String,
     cells: Vec<Rect>,
-    ellipsis: Option<Point>,
+    ellipsis: Option<Rect>,
     size: Size,
+}
+
+pub(crate) fn validated(raw: &str) -> &str {
+    let valid = raw.split_once(':').is_some_and(|(txid, index)| {
+        txid.len() == TXID
+            && txid.bytes().all(|b| b.is_ascii_hexdigit())
+            && index.parse::<u32>().is_ok_and(|n| n.to_string() == index)
+    });
+    if valid {
+        raw
+    } else {
+        "Invalid outpoint"
+    }
 }
 
 impl Outpoint {
     pub fn new(raw: &str) -> Self {
-        let valid = raw.split_once(':').is_some_and(|(txid, index)| {
-            txid.len() == TXID
-                && txid.bytes().all(|b| b.is_ascii_hexdigit())
-                && index.parse::<u32>().is_ok_and(|n| n.to_string() == index)
-        });
-        let value = if valid { raw } else { "Invalid outpoint" };
+        let value = validated(raw);
         Self {
             id: NodeId::next(),
             value: value.into(),
@@ -62,7 +70,8 @@ impl Widget for Outpoint {
             if i >= first && i < self.value.len() - last {
                 let point = Point::new(first as f32 * cell.w, 0.0);
                 self.cells.push(Rect::from_origin_size(point, Size::ZERO));
-                self.ellipsis = Some(point);
+                self.ellipsis =
+                    (slots > 0 && max.h >= cell.h).then(|| Rect::from_origin_size(point, cell));
                 x = point.x + cell.w;
             } else {
                 self.cells.push(Rect::new(x, 0.0, cell.w, cell.h));
@@ -78,8 +87,8 @@ impl Widget for Outpoint {
                 cx.draw_text(&self.value[i..i + 1], cell.origin(), STYLE, cx.theme().ink);
             }
         }
-        if let Some(at) = self.ellipsis {
-            cx.draw_text("…", at, STYLE, cx.theme().muted_text);
+        if let Some(at) = self.ellipsis.filter(|r| cx.shows_whole(*r)) {
+            cx.draw_text("…", at.origin(), STYLE, cx.theme().muted_text);
         }
     }
     fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
@@ -110,4 +119,14 @@ impl Widget for Outpoint {
     fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
         vec![]
     }
+}
+
+#[test]
+fn elision_needs_a_whole_cell() {
+    let mut app = ofw_ui::App::new(Box::new(Outpoint::new("invalid")), ofw_ui::Theme::light());
+    app.resize(Size::new(1.0, 60.0), 1.0);
+    let item = (app.root() as &dyn std::any::Any)
+        .downcast_ref::<Outpoint>()
+        .unwrap();
+    assert!(item.ellipsis.is_none());
 }

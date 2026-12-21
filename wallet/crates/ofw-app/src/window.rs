@@ -109,7 +109,7 @@ impl Page {
 }
 
 fn window(w: WalletSnapshot) -> (crate::shell::Shell, NodeId) {
-    let names = crate::shell::Names::new(w.name.clone());
+    let names = crate::shell::Names::new(&w);
     let (content, rail) = content(w, &names);
     (crate::shell::Shell::new(content, names), rail)
 }
@@ -133,10 +133,11 @@ fn content(w: WalletSnapshot, names: &crate::shell::Names) -> (Row, NodeId) {
             presence: signer.state,
         })
         .collect();
-    let status = StatusBar::new(backend(w.sync))
-        .signers(dots)
-        .tab_stop()
-        .nostr_waiting(w.nostr_waiting);
+    let status = names.status(
+        StatusBar::new(backend(w.sync))
+            .signers(dots)
+            .nostr_waiting(w.nostr_waiting),
+    );
     let receive = Receive::new(w.issuance, w.network);
     let body = Workspace::new(current, w.transactions, w.coins, receive);
     let main = Column::new().push(header).push_flex(1.0, body).push(status);

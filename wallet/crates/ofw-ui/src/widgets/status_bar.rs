@@ -1,6 +1,7 @@
 //! This module implements [`StatusBar`], the bottom status landmark showing Bitcoin backend health,
 //! signer presence indicators and queued Nostr request counts.
 
+mod details;
 mod paint;
 mod summary;
 
@@ -86,6 +87,8 @@ pub struct SignerStatusDot {
 /// `StatusBar` renders a light-surface status landmark with shape-plus-word indicators.
 pub struct StatusBar {
     tab_stop: bool,
+    details: Option<Box<dyn Fn()>>,
+    reserve: f32,
     pub(super) id: NodeId,
     pub(super) backend: BackendStatus,
     pub(super) signers: Vec<SignerStatusDot>,
@@ -104,6 +107,8 @@ impl StatusBar {
             id: NodeId::next(),
             backend,
             tab_stop: false,
+            details: None,
+            reserve: 0.0,
             signers: Vec::new(),
             nostr_waiting: 0,
             size: Size::ZERO,
@@ -212,15 +217,15 @@ impl Widget for StatusBar {
 
     fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
         let (max_w, max_h) = (non_neg(max.w), non_neg(max.h));
-        self.layout_status(cx, max_w, max_h)
+        self.layout_status(cx, max_w, (max_h - self.reserve).max(0.0))
     }
 
     fn paint(&self, cx: &mut PaintCx) {
         self.paint_status(cx);
     }
 
-    fn event(&mut self, _cx: &mut EventCx, _ev: &Event) -> Handled {
-        Handled::No
+    fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
+        self.details_event(cx, ev)
     }
 
     fn focusable(&self) -> bool {
@@ -237,6 +242,10 @@ impl Widget for StatusBar {
         if self.focusable() {
             root.states.insert(crate::States::FOCUSABLE);
             root.actions.focus = true;
+            if self.details.is_some() {
+                root.actions.press = true;
+                root.description = Some("Open backend and signer details".into());
+            }
         }
         root.live = Some(LiveRegion {
             politeness: Politeness::Polite,
@@ -253,7 +262,10 @@ impl Widget for StatusBar {
     }
 
     fn perform_a11y(&mut self, id: NodeId, action: A11yAction, _: Option<A11yValue>) -> A11yResult {
-        if self.id == id && self.focusable() && action == A11yAction::Focus {
+        if self.id == id
+            && self.focusable()
+            && (action == A11yAction::Focus || (action == A11yAction::Press && self.open_details()))
+        {
             return A11yResult::Handled;
         }
         A11yResult::Unsupported
