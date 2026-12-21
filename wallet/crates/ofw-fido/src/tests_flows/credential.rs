@@ -146,7 +146,7 @@ fn a_key_whose_verification_the_app_cannot_use_enrolls_without_a_token() {
     assert!(map.int(8).is_none() && map.int(9).is_none(), "no token");
     let options = map.int(7).unwrap().as_map().unwrap();
     assert_eq!(options.text("rk").and_then(|v| v.as_bool()), Some(false));
-    let output = run.unlock(&entry, None, &super::salt1()).unwrap();
+    let output = run.unlocked(&entry, None, &super::salt1());
     let want = run.key.expected_output(&[0x3c; 32], false);
     assert_eq!(super::bytes(output), want);
 }

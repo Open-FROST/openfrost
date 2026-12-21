@@ -7,6 +7,7 @@ request = 04
 
 [pin-retries]
 request = 06a201020201
+response = 00a10308
 
 [key-agreement]
 request = 06a201020202

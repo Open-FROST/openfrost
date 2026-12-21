@@ -12,7 +12,7 @@ use p256::elliptic_curve::sec1::ToEncodedPoint;
 use p256::{PublicKey, SecretKey};
 
 use crate::cbor::{decode, Encoder, Map, Value};
-use crate::ctap::{ERR_PIN_INVALID, ERR_UV_INVALID};
+use crate::ctap::{ERR_PIN_BLOCKED, ERR_PIN_INVALID, ERR_UV_INVALID};
 use crate::testing::{ok, InfoSpec};
 pub(crate) use crypto::{hmac, sha256};
 
@@ -66,6 +66,7 @@ pub(crate) struct FakeKey {
 }
 
 const PUBLIC_KEY: &str = "public-key";
+const INITIAL_RETRIES: u64 = 8;
 
 impl FakeKey {
     pub(crate) fn new(info: InfoSpec, pin: Option<&[u8]>) -> Self {
@@ -76,7 +77,7 @@ impl FakeKey {
             builtin_uv: true,
             agreement: SecretKey::from_slice(&[0x61; 32]).unwrap(),
             pin_hash: pin.map(|pin| sha256(pin)[..16].try_into().unwrap()),
-            retries: 8,
+            retries: INITIAL_RETRIES,
             token: [0x7b; 32],
             grant: None,
             credential: SigningKey::from_slice(&[0x62; 32]).unwrap(),
@@ -161,13 +162,21 @@ impl FakeKey {
     }
 
     fn token_by_pin(&mut self, map: Map<'_, '_>) -> Vec<u8> {
+        if self.retries == 0 {
+            return vec![ERR_PIN_BLOCKED];
+        }
         let shared = self.decapsulate(map.int(3).unwrap());
         let sent = crypto::decrypt(&shared, map.int(6).unwrap().as_bytes().unwrap()).unwrap();
         self.seen.pin_hashes.push(sent.clone());
         if Some(sent.as_slice()) != self.pin_hash.as_ref().map(|h| h.as_slice()) {
             self.retries -= 1;
-            return vec![ERR_PIN_INVALID];
+            return vec![if self.retries == 0 {
+                ERR_PIN_BLOCKED
+            } else {
+                ERR_PIN_INVALID
+            }];
         }
+        self.retries = INITIAL_RETRIES;
         self.issue(map, shared)
     }
 

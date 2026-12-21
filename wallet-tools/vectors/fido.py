@@ -34,6 +34,7 @@ from fido_ctap import (
 
 RP = "openfrost:signer"
 PIN = b"4826"
+PIN_RETRIES_FIELD, INITIAL_RETRIES = 0x03, 8
 AAGUID = bytes.fromhex("cb69481e8ff7403993ec0a2729a154a8")
 L_FIDO = b"openfrost/keyslot/v1/fido-salt"
 UV_OFF, UV_PIN, UV_BUILTIN = 0, 1, 2
@@ -204,7 +205,9 @@ Whole unlocks and enrollments from fixed draws and fixed key answers: every requ
 must send, byte for byte, and every answer it must accept, with the output or entry it yields.
 The two requests that come before any key agreement are the first cases.""")
     w.case("get-info", [("request", bytes([0x04]))])
-    w.case("pin-retries", [("request", client_pin(SUB_RETRIES))])
+    w.case("pin-retries", [
+        ("request", client_pin(SUB_RETRIES)), ("response", ok({PIN_RETRIES_FIELD: INITIAL_RETRIES})),
+    ])
     w.case("key-agreement", [("request", client_pin(SUB_KEY_AGREEMENT))])
     for name, path in (("unlock-pin", "pin"), ("unlock-builtin", "builtin"), ("unlock-off", None)):
         w.case(name, unlock_case(name, path))

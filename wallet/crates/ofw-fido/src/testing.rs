@@ -4,7 +4,19 @@ use std::collections::{BTreeMap, VecDeque};
 
 use ofw_keyslot::EntropyError;
 
-use crate::{Draw, Entropy};
+use crate::{Draw, Entropy, FidoError, PinRetries, Status};
+
+/// The app stops for a blocked PIN and asks the user before the last try.
+pub(crate) fn allow_pin(reply: &[u8], confirm_last_try: bool) -> Result<bool, FidoError> {
+    let state = PinRetries::parse(reply)?;
+    if state.retries == 0 {
+        return Err(FidoError::Status(Status::PinBlocked));
+    }
+    if state.power_cycle == Some(true) {
+        return Err(FidoError::Status(Status::PinAuthBlocked));
+    }
+    Ok(state.retries > 1 || confirm_last_try)
+}
 
 /// A `getInfo` answer for tests, encoded in canonical CBOR after a success status.
 #[derive(Clone, Debug)]

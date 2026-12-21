@@ -3,7 +3,7 @@
 use ofw_keyslot::{FidoUv, SecurityKeyParams, SlotId};
 
 use super::{cases, Case};
-use crate::testing::ScriptedEntropy;
+use crate::testing::{allow_pin, ScriptedEntropy};
 use crate::{Creation, Draw, Exchange, FidoPin, Info, Permission, Request, RpId, Salt1, UvSetting};
 
 const FLOWS: &str = include_str!("../../tests/vectors/flows.txt");
@@ -48,7 +48,13 @@ fn exchange(
     exchange.accept_token(&case.hex("token_response")).unwrap()
 }
 
-fn unlock(case: &Case) {
+fn check_retries(info: &Info, retries: &Case) {
+    let request = info.pin_retries_request().unwrap();
+    assert_eq!(request.as_bytes(), retries.hex("request"));
+    assert!(allow_pin(&retries.hex("response"), false).unwrap());
+}
+
+fn unlock(case: &Case, retries: &Case) {
     let info = Info::parse(&case.hex("info")).unwrap();
     let mut rng = ScriptedEntropy::new();
     let entry = SecurityKeyParams {
@@ -59,6 +65,9 @@ fn unlock(case: &Case) {
         credential_id: case.hex("credential_id"),
     };
     info.check_entry(&entry, RP).unwrap();
+    if case.has("pin") {
+        check_retries(&info, retries);
+    }
     let exchange = exchange(case, &info, &mut rng, Permission::GetAssertion);
     rng.queue(Draw::FidoClientDataHash, case.hex("client_data_hash"));
     rng.queue(Draw::FidoIv, case.hex("iv_salt"));
@@ -127,17 +136,13 @@ fn every_request_and_answer_matches_the_independent_script() {
     assert_eq!(Info::request().as_bytes(), all[0].hex("request"));
     let info = Info::parse(&all[3].hex("info")).unwrap();
     assert_eq!(
-        info.pin_retries_request().unwrap().as_bytes(),
-        all[1].hex("request")
-    );
-    assert_eq!(
         info.key_agreement_request().unwrap().as_bytes(),
         all[2].hex("request")
     );
     let mut ran = 0;
     for case in &all[3..] {
         if case.name.starts_with("unlock-") {
-            unlock(case);
+            unlock(case, &all[1]);
         } else {
             enroll(case);
         }
@@ -155,4 +160,13 @@ fn tokenless_enrollment_rejects_a_vector_requesting_uv() {
         .unwrap();
     case.fields.insert("setting".into(), "on".into());
     enroll(&case);
+}
+
+#[test]
+#[should_panic(expected = "PinBlocked")]
+fn pin_unlock_stops_at_a_blocked_retry_vector() {
+    let mut all = cases(FLOWS);
+    all[1].fields.insert("response".into(), "00a10300".into());
+    let pin = all.iter().find(|case| case.name == "unlock-pin").unwrap();
+    unlock(pin, &all[1]);
 }

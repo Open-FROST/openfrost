@@ -15,7 +15,7 @@ fn enrolled(info: InfoSpec, setting: UvSetting) -> (Run, SecurityKeyParams) {
 fn a_pin_unlock_yields_the_output_with_uv() {
     let (mut run, entry) = enrolled(InfoSpec::pin_key(), UvSetting::On);
     assert_eq!(entry.uv, FidoUv::Pin);
-    let output = run.unlock(&entry, Some(UvPath::Pin), &salt1()).unwrap();
+    let output = run.unlocked(&entry, Some(UvPath::Pin), &salt1());
     let want = run.key.expected_output(&[0x3c; 32], true);
     assert_eq!(bytes(output), want);
 }
@@ -23,8 +23,8 @@ fn a_pin_unlock_yields_the_output_with_uv() {
 #[test]
 fn the_round_trip_gives_the_same_output_in_new_exchanges() {
     let (mut run, entry) = enrolled(InfoSpec::pin_key(), UvSetting::On);
-    let first = run.unlock(&entry, Some(UvPath::Pin), &salt1()).unwrap();
-    let second = run.unlock(&entry, Some(UvPath::Pin), &salt1()).unwrap();
+    let first = run.unlocked(&entry, Some(UvPath::Pin), &salt1());
+    let second = run.unlocked(&entry, Some(UvPath::Pin), &salt1());
     assert_eq!(bytes(first), bytes(second));
     // Enrollment's token, then each unlock's token and hmac-secret input.
     let shared = &run.key.seen.shared;
@@ -45,7 +45,7 @@ fn a_builtin_uv_unlock_yields_the_output_with_uv() {
         .option("uv", Some(true));
     let (mut run, entry) = enrolled(bio, UvSetting::On);
     assert_eq!(entry.uv, FidoUv::BuiltIn);
-    let output = run.unlock(&entry, Some(UvPath::BuiltIn), &salt1()).unwrap();
+    let output = run.unlocked(&entry, Some(UvPath::BuiltIn), &salt1());
     assert_eq!(bytes(output), run.key.expected_output(&[0x3c; 32], true));
 }
 
@@ -55,7 +55,7 @@ fn a_builtin_entry_falls_back_to_the_pin_path() {
     let both = InfoSpec::pin_key().option("uv", Some(true));
     let (mut run, mut entry) = enrolled(both, UvSetting::On);
     entry.uv = FidoUv::BuiltIn;
-    let output = run.unlock(&entry, Some(UvPath::Pin), &salt1()).unwrap();
+    let output = run.unlocked(&entry, Some(UvPath::Pin), &salt1());
     assert_eq!(bytes(output), run.key.expected_output(&[0x3c; 32], true));
 }
 
@@ -63,7 +63,7 @@ fn a_builtin_entry_falls_back_to_the_pin_path() {
 fn a_uv_off_unlock_sends_no_token_and_yields_the_output_without_uv() {
     let (mut run, entry) = enrolled(InfoSpec::pin_key(), UvSetting::Off);
     assert_eq!(entry.uv, FidoUv::Off);
-    let output = run.unlock(&entry, None, &salt1()).unwrap();
+    let output = run.unlocked(&entry, None, &salt1());
     assert_eq!(bytes(output), run.key.expected_output(&[0x3c; 32], false));
     let (request, _) = run.log.last().unwrap();
     let params = decode(&request[1..]).unwrap();
@@ -271,9 +271,9 @@ fn verifies_under_the_stored_credential_key() {
 #[test]
 fn a_single_credential_allows_either_answer_shape_and_still_needs_a_signature() {
     let (mut run, entry) = enrolled(InfoSpec::pin_key(), UvSetting::Off);
-    let echoed = run.unlock(&entry, None, &salt1()).unwrap();
+    let echoed = run.unlocked(&entry, None, &salt1());
     run.key.faults.omit_credential = true;
-    let omitted = run.unlock(&entry, None, &salt1()).unwrap();
+    let omitted = run.unlocked(&entry, None, &salt1());
     assert_eq!(bytes(omitted), bytes(echoed));
     run.key.faults.bad_signature = true;
     assert_eq!(

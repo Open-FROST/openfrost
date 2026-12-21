@@ -61,7 +61,7 @@ fn assert_clean(run: &Run, outputs: &[[u8; 32]]) {
 fn the_canary_catches_half_of_a_leaked_token() {
     let mut run = Run::new(InfoSpec::pin_key());
     let entry = run.enroll(UvSetting::On).unwrap();
-    let output = bytes(run.unlock(&entry, Some(UvPath::Pin), &salt1()).unwrap());
+    let output = bytes(run.unlocked(&entry, Some(UvPath::Pin), &salt1()));
     let leak = run.key.token[8..8 + WINDOW].to_vec();
     run.log.push((leak, Vec::new()));
     assert_clean(&run, &[output]);
@@ -71,8 +71,8 @@ fn the_canary_catches_half_of_a_leaked_token() {
 fn a_recording_transport_learns_no_secret_on_the_pin_path() {
     let mut run = Run::new(InfoSpec::pin_key());
     let entry = run.enroll(UvSetting::On).unwrap();
-    let first = bytes(run.unlock(&entry, Some(UvPath::Pin), &salt1()).unwrap());
-    let second = bytes(run.unlock(&entry, Some(UvPath::Pin), &salt1()).unwrap());
+    let first = bytes(run.unlocked(&entry, Some(UvPath::Pin), &salt1()));
+    let second = bytes(run.unlocked(&entry, Some(UvPath::Pin), &salt1()));
     assert_eq!(
         run.key.seen.pin_hashes.len(),
         3,
@@ -85,7 +85,7 @@ fn a_recording_transport_learns_no_secret_on_the_pin_path() {
 fn a_recording_transport_learns_no_secret_with_uv_off() {
     let mut run = Run::new(InfoSpec::pin_key());
     let entry = run.enroll(UvSetting::Off).unwrap();
-    let output = bytes(run.unlock(&entry, None, &salt1()).unwrap());
+    let output = bytes(run.unlocked(&entry, None, &salt1()));
     assert_clean(&run, &[output]);
 }
 
@@ -97,6 +97,6 @@ fn a_recording_transport_learns_no_secret_on_the_builtin_path() {
             .option("uv", Some(true)),
     );
     let entry = run.enroll(UvSetting::On).unwrap();
-    let output = bytes(run.unlock(&entry, Some(UvPath::BuiltIn), &salt1()).unwrap());
+    let output = bytes(run.unlocked(&entry, Some(UvPath::BuiltIn), &salt1()));
     assert_clean(&run, &[output]);
 }

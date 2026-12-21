@@ -16,9 +16,9 @@ forbids unsafe code outside one test hook, like `ofw-keyslot`.
 1. Send `Info::request`, check the answer with `Info::parse`, and check the entry against it with
    `info.check_entry(&entry, rp)`.
 2. On the PIN path, send `Info::pin_retries_request` and read the answer with `PinRetries::parse`.
-   The counter must be between zero and eight inclusive. When one try is left, the app asks
-   the user before it sends the PIN. `power_cycle` is `None`
-   when the key leaves out `powerCycleState`, because CTAP 2.1 gives that case no meaning.
+   The counter must be between zero and eight inclusive. Stop at zero or if the key needs
+   a power cycle. When one try is left, ask the user before sending the PIN. If the key omits
+   `powerCycleState`, `power_cycle` is `None` and tells the caller nothing either way.
 3. On the PIN path, check the typed PIN with `FidoPin::validate`. A PIN that fails inside
    `Exchange::pin_token_request` ends the exchange and costs a tap.
 4. Send `Info::key_agreement_request`, and start the exchange with `Exchange::begin`.

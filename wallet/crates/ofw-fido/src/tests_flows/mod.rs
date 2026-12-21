@@ -8,11 +8,12 @@ mod creation_errors;
 mod credential;
 mod exchange;
 mod malformed;
+mod retries;
 mod size;
 
 use ofw_keyslot::{FactorOutput, SecurityKeyParams, TRANSPORT_NFC};
 
-use crate::testing::{InfoSpec, ScriptedEntropy};
+use crate::testing::{allow_pin, InfoSpec, ScriptedEntropy};
 use crate::testkey::FakeKey;
 use crate::{
     Exchange, FidoError, FidoPin, Info, Permission, Request, RpId, Salt1, UvPath, UvSetting,
@@ -25,6 +26,7 @@ pub(crate) const RP: RpId = RpId::Signer;
 pub(crate) struct Run {
     pub(crate) key: FakeKey,
     pub(crate) rng: ScriptedEntropy,
+    pub(crate) confirm_last_try: bool,
     pub(crate) log: Vec<(Vec<u8>, Vec<u8>)>,
 }
 
@@ -33,6 +35,7 @@ impl Run {
         Self {
             key: FakeKey::new(info, Some(PIN)),
             rng: ScriptedEntropy::new(),
+            confirm_last_try: false,
             log: Vec::new(),
         }
     }
@@ -72,22 +75,41 @@ impl Run {
         exchange.accept_token(&answer)
     }
 
-    /// Runs a whole unlock for `entry`, by `path` for a factor that needs UV.
+    /// Returns the output for a test that expects a completed unlock.
+    pub(crate) fn unlocked(
+        &mut self,
+        entry: &SecurityKeyParams,
+        path: Option<UvPath>,
+        salt1: &Salt1,
+    ) -> FactorOutput {
+        self.unlock(entry, path, salt1)
+            .unwrap()
+            .expect("user declined the last PIN try")
+    }
+
+    /// Returns None if the user declines the last PIN try.
     pub(crate) fn unlock(
         &mut self,
         entry: &SecurityKeyParams,
         path: Option<UvPath>,
         salt1: &Salt1,
-    ) -> Result<FactorOutput, FidoError> {
+    ) -> Result<Option<FactorOutput>, FidoError> {
+        let confirmed = std::mem::take(&mut self.confirm_last_try);
         let info = self.info();
         info.check_entry(entry, RP)?;
+        if path == Some(UvPath::Pin) {
+            let answer = self.send(&info.pin_retries_request()?);
+            if !allow_pin(&answer, confirmed)? {
+                return Ok(None);
+            }
+        }
         let exchange = match path {
             Some(path) => self.token(&info, path, Permission::GetAssertion)?,
             None => self.exchange(&info)?,
         };
         let (request, pending) = exchange.assertion(entry, RP, salt1, &mut self.rng)?;
         let answer = self.send(&request);
-        pending.finish(&answer)
+        pending.finish(&answer).map(Some)
     }
 
     /// Runs enrollment's credential step on the key's preferred path.
