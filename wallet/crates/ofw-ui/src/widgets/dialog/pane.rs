@@ -1,5 +1,7 @@
 //! A vertically scrollable page with the same focus reveal rules as a sheet.
-use super::scroll::{is_descendant_or_self, paint_scrollbar, scroll_to_keep_visible, Reveal};
+use super::scroll::{
+    is_descendant_or_self, paint_scrollbar, reflowed, scroll_to_keep_visible, Reveal, EDGE_SLACK,
+};
 use crate::access::{A11ySnapshot, NodeIdMap};
 use crate::{
     A11yAction, A11yBuilder, A11yNode, A11yResult, A11yValue, Event, EventCx, Handled, Key,
@@ -15,7 +17,7 @@ pub struct ScrollPane {
     viewport: Size,
     content: Size,
     offset: f32,
-    seen: Option<(NodeId, Rect, f32)>,
+    seen: Option<(NodeId, Rect, bool)>,
 }
 
 impl ScrollPane {
@@ -67,14 +69,15 @@ impl ScrollPane {
         self.scroll_to(target, rect, reveal)
     }
     fn scroll_to(&mut self, target: NodeId, rect: Rect, reveal: Reveal) -> bool {
-        let previous = self.seen.replace((target, rect, self.viewport.h));
-        let fresh = previous.is_none_or(|p| p.0 != target);
-        let reflow = previous.is_some_and(|p| p.1 != rect || p.2 != self.viewport.h);
-        if !reveal.scrolls(fresh, reflow) {
-            return false;
-        }
+        let fresh = self.seen.is_none_or(|p| p.0 != target);
+        let reflow = self.seen.is_some_and(|p| p.2 && reflowed(p.1, rect));
         let before = self.offset;
-        self.offset = scroll_to_keep_visible(before, self.viewport.h, self.limit(), rect);
+        if reveal.scrolls(fresh, reflow) {
+            self.offset = scroll_to_keep_visible(before, self.viewport.h, self.limit(), rect);
+        }
+        let shown = rect.y >= self.offset - EDGE_SLACK
+            && rect.bottom() <= self.offset + self.viewport.h + EDGE_SLACK;
+        self.seen = Some((target, rect, shown));
         self.offset != before
     }
 }
@@ -99,7 +102,9 @@ impl Widget for ScrollPane {
     }
 
     fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
-        if !cx.runs_for(self) {
+        if !cx.runs_for(self)
+            || crate::flex_axis::event_point(ev).is_some_and(|at| !self.bounds().contains(at))
+        {
             return Handled::No;
         }
         if cx

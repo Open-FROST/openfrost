@@ -10,6 +10,13 @@ use crate::render::PaintCx;
 use crate::theme::CORNER_RADIUS;
 use crate::widget::Widget;
 
+pub(super) const EDGE_SLACK: f32 = 0.5;
+
+// The viewport translation and its inverse can round in different directions.
+pub(super) fn reflowed(a: Rect, b: Rect) -> bool {
+    (a.y - b.y).abs() > EDGE_SLACK || (a.h - b.h).abs() > EDGE_SLACK
+}
+
 const FOCUS_SCROLL_MARGIN: f32 = 6.0;
 const SCROLLBAR_W: f32 = 4.0;
 const SCROLLBAR_MIN_H: f32 = 20.0;

@@ -102,3 +102,6 @@ mod commands;
 
 #[path = "window/updates.rs"]
 mod updates;
+
+#[path = "window/paging.rs"]
+mod paging;
