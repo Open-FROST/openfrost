@@ -285,3 +285,6 @@ fn a_host_limit_cannot_hide_a_key_assembled_across_a_paste() {
 
 #[path = "private/review.rs"]
 mod review;
+
+#[path = "private/errors.rs"]
+mod errors;

@@ -4,6 +4,7 @@ use preferences::{valid_host, valid_port};
 pub(super) struct Entry {
     pub id: NodeId,
     hint: NodeId,
+    retained: Option<TextField>,
     value: String,
     error: Option<&'static str>,
 }
@@ -14,18 +15,21 @@ impl Entry {
         Self {
             id: NodeId::next(),
             hint: NodeId::next(),
+            retained: None,
             value,
             error: None,
         }
     }
-    pub fn row(&self, title: &str, limit: usize) -> Column {
-        let mut input = crate::text_field()
-            .with_name(title)
-            .with_id(self.id)
-            .required(true)
-            .fill_width()
-            .max_chars(limit + 1)
-            .with_value(&self.value);
+    pub fn row(&mut self, title: &str, limit: usize) -> Column {
+        let mut input = self.retained.take().unwrap_or_else(|| {
+            crate::text_field()
+                .with_name(title)
+                .with_id(self.id)
+                .required(true)
+                .fill_width()
+                .max_chars(limit + 1)
+                .with_value(&self.value)
+        });
         self.describe(&mut input);
         let mut hint = Label::new(self.error.unwrap_or_default()).with_id(self.hint);
         hint.set_hint_error(self.error.is_some());
@@ -34,6 +38,11 @@ impl Entry {
             .gap(GAP)
             .push(line().push(Label::new(title)).push_flex(1., input))
             .push(hint)
+    }
+    fn retain(&mut self, root: &mut dyn Widget) {
+        if let Some(field) = find::<TextField>(root, self.id) {
+            self.retained = Some(std::mem::take(field));
+        }
     }
     fn sync(&mut self, root: &mut dyn Widget) -> bool {
         let Some(field) = find::<TextField>(root, self.id) else {
@@ -156,6 +165,14 @@ impl Panel {
         if act == Action::Check {
             return form.check(root);
         }
+        // Toggle controls change around the live fields, including any refusal.
+        form.host.retain(root);
+        form.port.retain(root);
+        self.toggle(act);
+        Ok(None)
+    }
+    fn toggle(&mut self, act: Action) {
+        let form = &mut self.form;
         if act == Action::Switch {
             form.core = !form.core;
             self.ids.remove(&Action::Option);
@@ -169,7 +186,6 @@ impl Panel {
         self.ids.remove(&act);
         self.next = Some(self.id(act));
         self.dirty = true;
-        Ok(None)
     }
     fn preview(&mut self, root: &mut dyn Widget) -> Result<Option<String>, Problem> {
         let entry = &mut self.form.input;
