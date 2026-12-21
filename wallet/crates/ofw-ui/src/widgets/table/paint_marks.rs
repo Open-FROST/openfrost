@@ -76,6 +76,7 @@ pub(super) fn draw_aligned_text(
     style: TextStyle,
     safe_text: &str,
     ink: ofw_raster::Color,
+    whole: bool,
 ) {
     if inner.is_empty() {
         return;
@@ -94,7 +95,9 @@ pub(super) fn draw_aligned_text(
         Align::Right => inner.x + (inner.w - line_w).max(0.0),
     };
     let y = inner.y + (inner.h - line_h).max(0.0) * HALF;
-    cx.draw_text(&shown, Point::new(x, y), style, ink);
+    if !whole || cx.shows_whole(Rect::new(x, y, line_w, line_h)) {
+        cx.draw_text(&shown, Point::new(x, y), style, ink);
+    }
 }
 
 pub(super) fn cell_ink(

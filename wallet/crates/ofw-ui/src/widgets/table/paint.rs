@@ -206,6 +206,7 @@ fn paint_header_cell(cx: &mut PaintCx, rect: Rect, col: &Column, sort: Option<So
         TextStyle::Strong,
         &safe,
         cx.theme().ink,
+        false,
     );
     if let Some(dir) = sort {
         paint_sort_arrow(cx, rect, dir);
@@ -241,6 +242,7 @@ fn paint_body_cell(
         TextStyle::Body,
         text,
         ink,
+        integer,
     );
     cx.pop_clip();
 }
