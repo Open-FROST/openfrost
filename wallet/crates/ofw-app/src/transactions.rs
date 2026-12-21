@@ -1,6 +1,6 @@
 use std::cmp::Ordering;
 
-use ofw_ui::{Column, Theme};
+use ofw_ui::{Column, LayoutCx};
 
 use crate::grid::{amount, confirmations, label, valid, Field, Record, Records};
 use crate::workspace::page;
@@ -15,7 +15,8 @@ const FIELDS: [Field; 4] = [
 ];
 const TITLE: &str = "Transactions";
 
-pub(crate) fn view(history: &std::rc::Rc<Records<Transaction>>, theme: &Theme) -> Column {
+pub(crate) fn view(history: &std::rc::Rc<Records<Transaction>>, cx: &LayoutCx) -> Column {
+    let theme = cx.theme();
     let count = history.rows.len();
     let pending = history
         .rows
@@ -27,7 +28,7 @@ pub(crate) fn view(history: &std::rc::Rc<Records<Transaction>>, theme: &Theme) -
     } else {
         (format!("{count} total"), theme.muted_text)
     };
-    page(TITLE, summary, ink).push_flex(1.0, history.table(TITLE, FIELDS, EMPTY))
+    page(TITLE, summary, ink).push_flex(1.0, history.table(TITLE, FIELDS, EMPTY, cx))
 }
 
 impl Record for Transaction {

@@ -180,6 +180,12 @@ fn header_focus_mark_rect(cell: Rect, header_rect: Rect) -> Rect {
     }
     match cell.intersect(header_rect) {
         Some(visible) if visible.w >= CLIPPED_HEADER_MARK_WIDTH => visible,
+        _ if cell.x < header_rect.x => Rect::new(
+            header_rect.x,
+            header_rect.y,
+            CLIPPED_HEADER_MARK_WIDTH.min(header_rect.w),
+            header_rect.h,
+        ),
         _ => right_edge_focus_rect(header_rect),
     }
 }
@@ -281,4 +287,12 @@ fn paint_status(cx: &mut PaintCx, body_rect: Rect, status: &str) {
         TextStyle::Body,
         cx.theme().muted_text,
     );
+}
+
+#[test]
+fn offscreen_header_mark_follows_the_active_side() {
+    let viewport = Rect::new(0.0, 0.0, 300.0, 40.0);
+    let mark = |x| header_focus_mark_rect(Rect::new(x, 0.0, 100.0, 40.0), viewport);
+    assert_eq!(mark(-110.0).x, viewport.x);
+    assert_eq!(mark(350.0).right(), viewport.right());
 }

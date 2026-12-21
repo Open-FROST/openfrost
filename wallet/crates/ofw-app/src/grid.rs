@@ -95,25 +95,28 @@ impl<T: Record + 'static> Records<T> {
         self.revision.set(self.revision.get().wrapping_add(1));
     }
 
-    pub fn table(self: &Rc<Self>, title: &str, fields: [Field; 4], empty: &str) -> Table {
-        let largest = self
-            .rows
+    fn widest(&self, field: Field, cx: &ofw_ui::LayoutCx) -> String {
+        self.rows
             .iter()
-            .filter_map(Record::sats)
-            .map(i64::abs)
-            .max()
-            .unwrap_or_default();
-        let confirmations_max = self
-            .rows
-            .iter()
-            .map(Record::confirmation_count)
-            .max()
-            .unwrap_or_default();
+            .map(|row| row.text(field))
+            .map(|value| (cx.measure_line(&value, ofw_ui::TextStyle::Body).w, value))
+            .max_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, value)| value)
+            .unwrap_or_default()
+    }
+
+    pub fn table(
+        self: &Rc<Self>,
+        title: &str,
+        fields: [Field; 4],
+        empty: &str,
+        cx: &ofw_ui::LayoutCx,
+    ) -> Table {
         let data = Grid {
             // Counts and amounts stay fixed for the life of this snapshot.
-            amount_sample: amount(Some(largest.max(1)), true),
+            amount_sample: self.widest(Field::Amount, cx),
             // Two wide glyphs leave room for the confirmation icon.
-            confirmation_sample: format!("MM{}", confirmations(confirmations_max)),
+            confirmation_sample: format!("MM{}", self.widest(Field::Confirmations, cx)),
             source: self.clone(),
             order: (0..self.rows.len()).collect(),
             positions: (0..self.rows.len()).collect(),

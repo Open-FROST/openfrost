@@ -2,7 +2,7 @@ use std::cell::Cell;
 use std::cmp::Ordering;
 use std::rc::Rc;
 
-use ofw_ui::{Column, Theme};
+use ofw_ui::{Column, LayoutCx};
 
 use crate::actions::Actions;
 use crate::grid::{amount, confirmations, label, valid, Field, Record, Records};
@@ -39,7 +39,8 @@ impl From<Coin> for Output {
     }
 }
 
-pub(crate) fn view(coins: &Rc<Records<Output>>, actions: &Actions, theme: &Theme) -> Column {
+pub(crate) fn view(coins: &Rc<Records<Output>>, actions: &Actions, cx: &LayoutCx) -> Column {
+    let theme = cx.theme();
     let count = coins.rows.len();
     let unlabeled = coins.rows.iter().filter(|c| missing(&c.coin)).count();
     let (summary, ink) = match unlabeled {
@@ -48,7 +49,7 @@ pub(crate) fn view(coins: &Rc<Records<Output>>, actions: &Actions, theme: &Theme
         n => (format!("{count} total   /   {n} need a label"), theme.wait),
     };
     let body = page(TITLE, summary, ink);
-    let table = coins.table(TITLE, FIELDS, EMPTY);
+    let table = coins.table(TITLE, FIELDS, EMPTY, cx);
     if count == 0 {
         body.push_flex(1.0, table)
     } else {

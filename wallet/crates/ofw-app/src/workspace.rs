@@ -5,7 +5,7 @@ use std::rc::Rc;
 use ofw_ui::{
     A11yAction, A11yBuilder, A11yNode, A11yResult, A11yValue, Color, Column, CrossAlign, Event,
     EventCx, Handled, Label, LayoutCx, MenuLayer, NodeId, Padding, PaintCx, Point, Rect, Role, Row,
-    Size, TextStyle, Theme, Widget,
+    Size, TextStyle, Widget,
 };
 
 use crate::actions::Actions;
@@ -81,7 +81,8 @@ impl Workspace {
         }
     }
 
-    fn show(&mut self, page: Page, theme: &Theme) {
+    fn show(&mut self, page: Page, cx: &LayoutCx) {
+        let theme = cx.theme();
         self.actions = Actions::default();
         self.lookup = Lookup::default();
         self.current = Some(page);
@@ -90,8 +91,8 @@ impl Workspace {
                 self.layer = self.lookup.layer(&self.receive, theme);
                 return;
             }
-            Page::Transactions => transactions::view(&self.history, theme),
-            Page::Coins => coins::view(&self.coins, &self.actions, theme),
+            Page::Transactions => transactions::view(&self.history, cx),
+            Page::Coins => coins::view(&self.coins, &self.actions, cx),
             Page::Receive => {
                 let view = self.receive.start(theme);
                 self.layer = self.receive.layer(view);
@@ -154,7 +155,7 @@ impl Widget for Workspace {
     fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
         let page = self.requested.get();
         if self.current != Some(page) {
-            self.show(page, cx.theme());
+            self.show(page, cx);
         } else if page == Page::Receive {
             if let Some(view) = self.receive.sync(self.layer.background_mut(), cx.theme()) {
                 self.layer = self.receive.layer(view);
