@@ -16,10 +16,11 @@ use crate::{Address, AddressState, Issuance};
 
 const COPY: u32 = 1;
 const READ: u32 = 2;
+const INSPECT: u32 = 3;
 const GAP: f32 = 12.0;
 const LOOKUP: &str = "Copy used address";
 const WARNING: &str = concat!(
-    "This address has already received a payment. ",
+    "This address has already been used. ",
     "Reusing it links payments and puts more funds under the same exposed key. ",
     "Copy it only to look up a payment."
 );
@@ -30,6 +31,7 @@ pub(crate) struct Lookup {
     target: Option<u64>,
     dismiss: Rc<Cell<bool>>,
     warning: Option<u64>,
+    inspect: Option<u64>,
     confirm: Rc<Cell<Option<u64>>>,
     pub announcement: Option<Announcement>,
 }
@@ -62,12 +64,7 @@ impl Lookup {
         let count = receive.book.addresses().count();
         let summary = format!("{count} issued   /   Used addresses are for lookup only.");
         let body = page("Addresses", summary, theme.muted_text).push_flex(1.0, table);
-        MenuLayer::new(
-            Dialog::new(body, Row::new())
-                .kind(DialogKind::Alert)
-                .title("Copy a used address?")
-                .description(WARNING),
-        )
+        MenuLayer::new(Dialog::new(body, Row::new()))
     }
 
     pub fn sync(&mut self, layer: &mut MenuLayer, book: &Issuance, origin: Point) {
@@ -84,10 +81,10 @@ impl Lookup {
             return;
         };
         let opener = table.id();
-        if let Some(key) = self.warning.take() {
-            if let Some(a) = retired(book, key) {
-                self.warn(dialog, opener, a, key);
-            }
+        if let Some(a) = self.inspect.take().and_then(|key| book.by_key(key)) {
+            self.inspect(dialog, opener, a);
+        } else if let Some(a) = self.warning.take().and_then(|key| retired(book, key)) {
+            self.warn(dialog, opener, a, a.key());
         } else if let Some((row, at)) = self.popup.take() {
             let key = table.model().row_key(row);
             let Some(a) = book.by_key(key) else {
@@ -111,6 +108,7 @@ impl Lookup {
         }
         let a = book.by_key(key)?;
         match command.command_id {
+            INSPECT => self.inspect = Some(key),
             READ => return Some(Announcement::polite(groups(a.address))),
             COPY if matches!(a.state, AddressState::Used | AddressState::Reused) => {
                 self.warning = Some(key)
@@ -136,7 +134,25 @@ impl Lookup {
         Some(ofw_ui::AppEffect::Clipboard(address.into()))
     }
 
+    fn inspect(&self, dialog: &mut Dialog, opener: NodeId, a: &Address) {
+        let dismiss = self.dismiss.clone();
+        let done = Button::new("Done").on_press(move |button, cx| {
+            dismiss.set(true);
+            cx.request_layout(button);
+        });
+        let address = crate::payment_code::ReceivingAddress::lookup(a.address);
+        dialog.set_header(
+            DialogKind::Standard,
+            grid::index(a),
+            "Address for lookup only",
+            true,
+        );
+        dialog.set_content(ofw_ui::Column::new().gap(GAP).push(address).push(done));
+        dialog.open_from(Some(opener));
+    }
+
     fn warn(&self, dialog: &mut Dialog, opener: NodeId, a: &Address, key: u64) {
+        dialog.set_header(DialogKind::Alert, "Copy a used address?", WARNING, false);
         let label = format!("{}   /   {}", grid::index(a), short(a.address));
         let content = ofw_ui::Column::new()
             .gap(GAP)
@@ -185,5 +201,6 @@ fn menu(a: &Address, single: bool) -> MenuSpec {
         items.push(item(COPY, LOOKUP));
     }
     items.push(item(READ, "Read as character groups"));
+    items.push(item(INSPECT, "Inspect address"));
     MenuSpec { items }
 }

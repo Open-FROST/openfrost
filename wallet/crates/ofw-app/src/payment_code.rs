@@ -119,15 +119,23 @@ impl Widget for Symbol {
 pub(crate) struct ReceivingAddress {
     id: NodeId,
     value: &'static str,
+    name: &'static str,
     cells: Vec<Rect>,
     size: Size,
 }
 
 impl ReceivingAddress {
+    pub fn lookup(value: &'static str) -> Self {
+        Self {
+            name: "Address",
+            ..Self::new(value)
+        }
+    }
     pub fn new(value: &'static str) -> Self {
         Self {
             id: NodeId::next(),
             value,
+            name: "Receiving address",
             cells: Vec::new(),
             size: Size::ZERO,
         }
@@ -185,12 +193,7 @@ impl Widget for ReceivingAddress {
         if self.size.is_empty() {
             return None;
         }
-        let mut node = A11yNode::new(
-            self.id,
-            Role::Text,
-            "Receiving address",
-            b.bounds(self.size),
-        );
+        let mut node = A11yNode::new(self.id, Role::Text, self.name, b.bounds(self.size));
         node.states.insert(ofw_ui::States::READ_ONLY);
         node.value = Some(A11yValue::Text(self.value.into()));
         node.text = Some(TextInfo {
