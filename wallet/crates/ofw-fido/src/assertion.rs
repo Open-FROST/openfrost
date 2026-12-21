@@ -195,8 +195,8 @@ struct Answer<'a> {
     signature: &'a [u8],
 }
 
-/// CTAP 2.1 section 6.2.2 permits omission because our allowList always contains just one id.
-/// A present descriptor still has to name a public-key credential.
+/// CTAP 2.1 section 6.2.2 requires the descriptor. For compatibility with CTAP 2.0
+/// section 5.2, accept its omission when our allow list contains just one id.
 fn response_id<'a>(map: Map<'_, 'a>) -> Result<Option<&'a [u8]>, FidoError> {
     let Some(value) = map.int(RESPONSE_CREDENTIAL) else {
         return Ok(None);

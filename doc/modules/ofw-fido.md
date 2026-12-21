@@ -135,7 +135,10 @@ no token. The crate never sets the `uv` option. Before any draw, `Exchange::asse
 `Assertion::finish` checks the answer in the order below. Design 24's checks keep the design's
 order. The credential's type in step 1, and steps 2 and 4, go past the design's list.
 
-1. The key may omit `credential` because the allow list holds one id (CTAP 2.1 section 6.2.2).
+1. [CTAP 2.1 section 6.2.2](https://fidoalliance.org/specs/fido-v2.1-ps-20210615/fido-client-to-authenticator-protocol-v2.1-ps-errata-20220621.html#authenticatorGetAssertion)
+   requires `credential`. For compatibility with
+   [CTAP 2.0 section 5.2](https://fidoalliance.org/specs/fido-v2.0-ps-20190130/fido-client-to-authenticator-protocol-v2.0-ps-20190130.html#authenticatorGetAssertion),
+   the client accepts its omission because the allow list always contains one id.
    If present, it must have type `public-key` and a byte-string id (`Malformed`). The id must
    equal the entry's (`CredentialMismatch`). Both forms require the signature in step 6.
 2. The authenticator data has no attested credential data (`AttestedData`).
