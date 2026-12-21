@@ -1,0 +1,19 @@
+# salt1 = SHA-256(L_fido || 0x00 || store_id || slot_id || salt).
+
+[salt1-a]
+store_id = 348e4ffe8742735ecc6b3845d06c9ac9
+slot_id = c2dc192ed3fa9ca5be45544125771656
+salt = e185532df68702c4762b142f54c1b626df34c92669f56e83fb151f2a72200eef
+salt1 = bfbeddc8205665275493a655cc10cde60a6fd8e08c3ec3c2b4c68fd64ba2cc06
+
+[salt1-b]
+store_id = 716c97c6636c31b16db3bf4cf0bed287
+slot_id = 47459b59779eab289a9b8e7561dab537
+salt = 0fa20020f2646fcc4a8b98f63efd1f8f2119601de50a7b022e6a9e88f62a206a
+salt1 = 52f3aadfed8853ce45e20f9dc3ad0ad6bb7906cabafa7b28bf60d7760dbc9fa4
+
+[salt1-c]
+store_id = c0f05e0c66f2350ad517df3fd3603c61
+slot_id = 6011e66f5e29d3b3a365b3681779ad5b
+salt = 16511b24153ac5d4d258bfad9bd185535764614c6d3403acbe6298dd36dc6d4c
+salt1 = 4871ba00f3d682518e9ce3019f7004f7a6894cbca581d8db7845af3da64ec3b9
