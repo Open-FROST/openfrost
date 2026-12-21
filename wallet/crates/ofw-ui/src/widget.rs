@@ -140,6 +140,7 @@ pub struct LayoutCx<'a> {
     fonts: &'a Fonts,
     scale: f32,
     dialog_content: bool,
+    shares_width: bool,
 }
 
 impl<'a> LayoutCx<'a> {
@@ -149,6 +150,7 @@ impl<'a> LayoutCx<'a> {
             fonts,
             scale,
             dialog_content: false,
+            shares_width: false,
         }
     }
 
@@ -163,6 +165,17 @@ impl<'a> LayoutCx<'a> {
 
     pub(crate) fn is_dialog_content(&self) -> bool {
         self.dialog_content
+    }
+
+    pub(crate) fn for_fixed_child(&self, shares_width: bool) -> Self {
+        Self {
+            shares_width,
+            ..*self
+        }
+    }
+
+    pub(crate) fn shares_width(&self) -> bool {
+        self.shares_width
     }
 
     /// `theme` returns the active [`Theme`].

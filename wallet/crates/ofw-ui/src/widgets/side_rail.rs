@@ -21,6 +21,7 @@ const DEFAULT_RAIL_NAME: &str = "Wallet sections";
 pub(super) const FALLBACK_ITEM_LABEL: &str = "Section";
 const MAX_LABEL_CHARS: usize = 160;
 const BASE_RAIL_WIDTH: f32 = 184.0;
+const MAX_SHARED_FRACTION: f32 = 0.5;
 pub(super) const RAIL_PAD_X: f32 = 8.0;
 pub(super) const RAIL_PAD_Y: f32 = 12.0;
 pub(super) const ITEM_GAP: f32 = 4.0;
@@ -172,7 +173,14 @@ impl Widget for SideRail {
 
     fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
         self.last_theme = *cx.theme();
-        let w = (BASE_RAIL_WIDTH * cx.theme().text_scale).min(non_neg(max.w));
+        // Leave room for the page beside the rail as its labels grow.
+        let available = non_neg(max.w);
+        let limit = if cx.shares_width() {
+            available * MAX_SHARED_FRACTION
+        } else {
+            available
+        };
+        let w = (BASE_RAIL_WIDTH * cx.theme().text_scale).min(limit);
         let max_h = non_neg(max.h);
         self.item_height = (non_neg(cx.line_height(TextStyle::Strong)) + ITEM_PAD_Y * 2.0)
             .ceil()
