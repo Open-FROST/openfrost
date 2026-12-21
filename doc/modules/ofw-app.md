@@ -33,7 +33,7 @@ and 1,001 rows into Transactions and Coins. It adds two open requests, signer na
 both length limits, a file signer and a long device model. All identifiers are synthetic.
 
 `replace_snapshot` refreshes the same demo wallet in its window. The host applies its returned
-effects. The Signers page stays open. Other pages return to Transactions.
+effects. Signers and signet Send stay open. Other pages return to Transactions.
 Refresh recounts unlabeled coins and discards table selections and local freezes.
 The window merges the two histories, keeps retirements and fills missing request
 metadata from either copy. If distinct requests claim one index, the row stays disputed.
@@ -42,8 +42,8 @@ Open a separate window for a different wallet.
 ## Navigation and commands
 
 The rail takes one Tab stop. Up and Down choose an entry. Home and End jump to the ends.
-Enter or Space opens that page in the single main area. Send and Settings each show a
-short note until their views arrive.
+Enter or Space opens that page in the single main area. Settings shows a short note
+until its view arrives.
 
 F6 cycles through the rail, header, content and status bar. Shift+F6 reverses direction.
 The cycle skips hidden controls. Returning to the content restores the last focused stop
@@ -64,7 +64,10 @@ On a column header, Left and Right choose a column. Home and End reach the outer
 Enter sorts when available. Option+Left and Option+Right change width. Menu, Shift+F10
 or the **Set column width** accessibility action opens the numeric editor. Apply, Cancel
 and Escape return to the headers. In the body, arrows, Home, End, Page Up and Page Down
-move through the logical rows. Space selects the current row.
+move through the logical rows. Space selects the current row. Enter or an accessibility
+press on a Transactions, Coins or Addresses row opens its full label and code points.
+An oversized Amount column opens at its right edge. Shift+Left and Shift+Right pan
+within an oversized column while the headers have focus.
 
 - Transactions shows the date, label, signed balance change and confirmations.
   Transactions and Coins show a clock and `Waiting` until the first confirmation,
@@ -84,6 +87,56 @@ move through the logical rows. Space selects the current row.
   Changing the selection cancels a held button press, including on **Reopen request**.
   A freeze command also checks that the selected coin still has the expected freeze state.
   Local freezes survive page changes.
+
+## Send and simulated signing
+
+Use the normal signet fixture. Open **Send**, choose **Fill example**, then **Review**.
+**Payment details** opens exact amounts, recipient and change addresses, input identifiers
+and available labels. The diagram shows the inputs, fee, outputs and change. Use Page Up
+and Page Down to scroll. Enter a private transaction label of up to 80 characters.
+Each recipient takes this label. Change takes `Change: <label>`. A missing input label
+gets an optional field. Leaving it blank never blocks a payment.
+
+Press **Choose signers** and use Space to select two of the three cards. The cards use
+the slots from Signers. **Start demo** needs exactly the wallet threshold. Press
+**Sign as 1** and **Sign as 3** if you picked Desk and Phone. Each step records a simulated response
+from the chosen slot. The steps for USB, QR, files and Nostr are simulations. The cards and
+the status bar say `Demo: no signer was asked`. Click the status bar for sync details.
+
+At **Ready to broadcast**, choose **Broadcast**. The window reports that nothing was
+broadcast. It adds a synthetic waiting transaction, removes the spent coins, records
+wallet outputs as unconfirmed and updates the balance and Coins badge. A payment to
+a fresh address of this wallet reduces its balance by the fee alone. No keys, PSBTs,
+transport or network access take part. The VoiceOver walkthrough remains a manual check.
+
+### Editing and funding
+
+- Enter a signet destination and whole satoshis, or paste a `bitcoin:` link. The
+  [wallet parser](ofw-wallet.md) checks the link and network. A typed amount must
+  match the link amount. Link metadata cannot supply the private transaction label.
+  **Add recipient** adds another output. **Send max** applies to one recipient without
+  a link amount. The rate is whole satoshis per virtual byte.
+- [Coin selection](ofw-select.md) calculates the fee and change. Automatic selection
+  uses confirmed, unfrozen coins. **Coin control** also permits unconfirmed inputs.
+  **Unfreeze and pick** explicitly unfreezes a coin. **Automatic** drops manual picks.
+  Fix an invalid rate, dust output, unavailable input or funding shortfall before review.
+- Review reserves change once for the draft. **Save draft** keeps the unsigned payment
+  and labels in memory. **Resume draft** also saves any unfinished payment you leave.
+  **Cancel draft** burns its reservations. Leaving Send after a simulated signature
+  discards that signed draft. An unsigned draft returns to editing.
+- A wallet address outside the draft's own reservations cannot be a recipient.
+  **Use a new address** reserves a fresh receive index in the unsigned draft.
+  If that address receives a payment, the review expires. An external address paid
+  before, repeated in the outputs or present in another open draft triggers a warning.
+  Choose **Edit payment** or **Continue**. The window remembers paid destinations
+  by output script. It cannot infer payees from historical net amounts alone.
+  Fixtures can supply prior destinations through `Issuance::record_payee`.
+  The demo offers no replacements or child fee bumps.
+- An ordinary refresh on Send preserves the active field, composing text, inspection
+  and signer progress. A changed review or a change of signing participants invalidates
+  the approval. A presence change alone leaves the simulation intact. An incoming
+  snapshot supplies the transaction and coin lists again. The window retains issued
+  indexes and paid destinations even when that snapshot predates the simulation.
 
 ## Signers
 
@@ -124,7 +177,10 @@ flows. The demo uses fixture evidence and performs no pairing, verification or s
 Use these screens only with the signet fixtures. The demo has no signing keys. Never send
 funds to a demo address. Other networks cannot display the signet requests or addresses.
 
-Enter a private payment label of up to 80 characters. A recent label only fills the field.
+Enter a private payment label of up to 80 characters. **Use** fills the field from a recent
+label.
+The request number identifies each choice. **Read** opens the full label and its code
+points. The payment screen also offers **Read label**.
 Finish composing text before submitting. Whitespace, hidden characters and marks without
 a base cannot supply a label. If the label is invalid or the demo has run out of addresses,
 the form links the error message to the field, announces it and uses the error colour. An unfinished edit reserves no address.
@@ -143,12 +199,15 @@ request opens and describes the Copy button to assistive technology.
   `confirm_payment` changes the message to `Payment received`. It can also be the first
   notification. Neither operation creates a new request. Payment updates change the
   affected rows in place. Unrelated edits, selections and the current lookup stay intact.
-  Text size changes keep the same action focused and never repeat the payment announcement.
+  Focus moves to **New request** only when Copy or Read as character groups disappears
+  under focus. If **Reopen request** becomes disabled while focused, focus returns to
+  the open requests table. Text size changes keep the same action focused and never
+  repeat the payment announcement.
 - **New request** returns to the label form. Unpaid requests stay on the list.
   A paid request never returns, even after a repeat notification or an older snapshot.
 - Addresses lists receive and change indexes separately. Each row shows a shortened address,
-  a label and `Open request`, `Used`, `Address reused` or `Disputed`. The accessible value
-  holds the complete address. Right-click or press Shift+F10 for grouped speech or
+  a label and `Open request`, `Reserved`, `Used`, `Address reused` or `Disputed`. The accessible
+  value holds the complete address. Right-click or press Shift+F10 for grouped speech or
   **Inspect address**. The read-only inspector supports character navigation on both chains.
 - Use a retired address only for lookup. Used and reused rows offer **Copy used address**.
   A warning explains that reuse links payments and puts more funds under the same exposed key.
@@ -167,9 +226,9 @@ Independent changes to a clone allocate distinct ids. A dispute permanently clea
 both the label and request id and suppresses payment links, codes and copying.
 Repeat notifications for an index represent one payment. The fixtures supply the reasons for reuse.
 
-The demo has 1,148 receive addresses and four reserved change addresses. Issuance stops when
-the receive pool runs out. All records live in one window. Closing it loses local requests
-and retirements. A wallet engine will need durable issuance and payment history.
+The demo has 1,024 receive addresses and 128 change addresses. Each chain stops at
+its own limit. Reserved rows include burned draft indexes. All records live in one window.
+Closing it loses local requests and retirements. A wallet engine will need durable issuance and payment history.
 
 ## Display and accessibility
 
@@ -206,7 +265,9 @@ points, at 1x and 2x. Every case runs at 100% and 200% text with both motion set
 Static screens share their PNG and tree across motion settings. The tests check focus
 and warning bounds, including the open request, receipt, copy warning, width editor and
 name inspectors. The Signers cases include the focused backup warning, both Details
-pages, a phone check, pairing and a device model in both inspector modes.
+pages, a phone check, pairing and a device model in both inspector modes. Send covers
+compose, coin control, a refusal, reuse, review, selection, signing, readiness and the
+local receipt. A keyboard test completes the signing walkthrough at both text sizes.
 Tests decode the rendered QR at 1x, 1.5x and 2x and check the exact URI. Refresh both
 files after a deliberate change with
 

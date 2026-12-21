@@ -25,7 +25,8 @@ in place.
 ## Next
 
 1. **Wallet phase 1, the toolkit.** The side-rail demo covers transactions, coins, payment
-   requests, address lookup and signer status on fake data. The macOS bridge still needs
+   requests, address lookup, signer status and a simulated send on fake data. Dan still
+   needs to walk through signing with VoiceOver. The macOS bridge still needs
    to track text size and reduced motion preferences, expose the current rail selection
    and expand control tokens for speech. Phase 2 brings real signet data.
 2. **Phone and tablet signers.** Build the Android signer first, then one app for iPhone and iPad,
@@ -112,6 +113,8 @@ and the tree schema.
   warning before copying a used address. The demo retains disputed indexes across refreshes.
   The Signers page shows each device, its next step, manufacturer check and backup status.
   The status bar uses the same slots and opens the full backend and signer names.
+  Send uses fixture coins for payment review and simulated threshold signing.
+  Broadcast updates the fixture only. Dan's VoiceOver walkthrough still gates phase 1.
   A later phone-signer setting will let a widget withhold its nodes. Phone-signer design 21,
   "Accessible secret screens", describes it. The toolkit now places every widget's nodes itself,
   so the idea needs only a small addition.
@@ -128,8 +131,8 @@ and the tree schema.
   labels, RBF and CPFP. [`ofw-select`](modules/ofw-select.md) handles manual and automatic coin
   selection, send max and change for Taproot key-path spends. It accounts for signature
   operations in replacement fees. It checks package sizes and enforces the child
-  version and size limits for version 3 parents. The send view and wallet
-  engine still need to call `ofw-select`.
+  version and size limits for version 3 parents. The demo uses `ofw-select` on
+  fixture coins. The wallet engine still needs to connect it to real payments.
 - **5, remote.** Phase 5 finishes the animated QR codes and wallet-side files for offline
   signers, if phase 3 leaves any of that work. Signatures use PSBTs, and setup and recovery use the
   offline envelope. [`ofw-nostr`](modules/ofw-nostr.md) implements the Draft 0.1 wire format for
