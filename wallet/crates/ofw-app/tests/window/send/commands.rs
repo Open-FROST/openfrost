@@ -21,3 +21,25 @@ fn signing_and_broadcast_each_need_a_new_press() {
         }
     }
 }
+
+#[test]
+fn fresh_refuses_a_conflict_and_focuses_the_amount() {
+    let mut app = start(2.);
+    let old = fixtures::normal()
+        .issuance
+        .open_requests()
+        .next()
+        .unwrap()
+        .address;
+    let uri = format!("bitcoin:{old}?amount=0.0001");
+    fill(&mut app, "Address 1", &uri);
+    fill(&mut app, "Amount 1 in sats", "max");
+    open(&mut app, "Review");
+    open(&mut app, "Use a new address");
+    assert!(text(&app, "Check the amount and payment link."));
+    assert!(text(&app, &uri));
+    assert_eq!(
+        app.focus(),
+        Some(node(&app, Role::TextField, "Amount 1 in sats").id)
+    );
+}

@@ -137,3 +137,21 @@ fn fee_and_dust_refusals_do_not_burn_an_index() {
     assert!(d.review(&mut w.issuance, &w.coins, &[]).is_err());
     assert_eq!(w.issuance, before);
 }
+
+#[test]
+fn fresh_replacing_a_retired_payee_checks_link_amount_before_issuing() {
+    let mut w = fixtures::normal();
+    let old = w.issuance.open_requests().next().unwrap().address;
+    let uri = format!("bitcoin:{old}?amount=0.0001");
+    let before = w.issuance.highest_issued(Chain::Receive);
+    for amount in ["2000", "max"] {
+        let mut d = payment();
+        d.payees[0] = Payee::new(&uri, amount);
+        assert!(matches!(
+            d.fresh(0, &mut w.issuance),
+            Err(Problem::Amount(0))
+        ));
+        assert_eq!(d.payees[0].address, uri);
+        assert_eq!(w.issuance.highest_issued(Chain::Receive), before);
+    }
+}

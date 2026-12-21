@@ -44,7 +44,7 @@ fn script(uri: &Bip21Uri) -> Script {
     }
 }
 
-fn recipient(i: usize, uri: &Bip21Uri, text: &str) -> Result<Recipient, Problem> {
+pub(super) fn recipient(i: usize, uri: &Bip21Uri, text: &str) -> Result<Recipient, Problem> {
     let value = if text.is_empty() {
         uri.amount_sats().ok_or(Problem::Amount(i))?
     } else {

@@ -97,10 +97,9 @@ impl Draft {
     pub fn fresh(&mut self, index: usize, book: &mut Issuance) -> Result<(), Problem> {
         let p = self.payees.get_mut(index).ok_or(Problem::Address(index))?;
         if let Ok(uri) = parse(&p.address, index) {
-            if p.amount.is_empty() {
-                if let Some(sats) = uri.amount_sats() {
-                    p.amount = sats.to_string();
-                }
+            if let Some(sats) = uri.amount_sats() {
+                fund::recipient(index, &uri, &p.amount)?;
+                p.amount = sats.to_string();
             }
         }
         let (owner, address) = book.reserve(Chain::Receive)?;
