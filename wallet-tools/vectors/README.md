@@ -44,8 +44,10 @@ checks. [doc/modules/ofw-fido.md](../../doc/modules/ofw-fido.md) states the crat
 | `fido_cases.py` | The CBOR cases, the published examples, and Wycheproof's cases in the vectors' text form |
 | `fido.py` | The vector files, and the checks that run before the script writes any file |
 
-Before it writes any file, `fido.py` checks its protocol 2 and every CBOR map it writes against
-`python-fido2`. It also checks each Wycheproof case it copies with `cryptography`. Each ECDH point
+Before writing files, `fido.py` checks protocol 2 and every valid CBOR map against
+`python-fido2`. Each map must decode and both encoders must reproduce its exact bytes.
+The decoder rejection cases deliberately contain invalid inputs and are checked in Rust.
+The generator checks each Wycheproof case it copies with `cryptography`. Each ECDH point
 must fall on or off the curve as its result says, and each ECDH shared secret must match. Each
 valid ECDSA signature must verify, and every other ECDSA signature must fail.
 

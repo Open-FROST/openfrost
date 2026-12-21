@@ -53,18 +53,29 @@ def fixed(name, length):
     return out[:length]
 
 
+# These fields carry one command or status byte before the CBOR map.
+CTAP_MESSAGES = {
+    "request", "response", "info", "key_agreement", "token_request", "token_response",
+    "assertion_request", "assertion_response", "credential_request", "credential_response",
+}
+
+
 class Writer:
     def __init__(self, path, comment):
         self.path = path
         self.lines = [f"# {line}".rstrip() for line in comment.strip().splitlines()]
-        self.values = []
+        self.maps = []
 
     def case(self, name, fields):
         self.lines += ["", f"[{name}]"]
         for key, value in fields:
             text = value.hex() if isinstance(value, bytes) else str(value)
             self.lines.append(f"{key} = {text}")
-            self.values.append(value)
+            if key == "cbor" and dict(fields).get("expect", "ok") == "ok":
+                self.maps.append((name, key, value))
+            elif key in CTAP_MESSAGES and (name, key) != ("get-info", "request"):
+                # getInfo has no parameters. Every other message has a map.
+                self.maps.append((name, key, value[1:]))
 
     def save(self):
         self.path.write_text("\n".join(self.lines) + "\n")
@@ -230,7 +241,7 @@ The {skipped} cases with another encoding are left out.""")
 
 
 def check_against_fido2(writers):
-    """Checks protocol 2 and every CBOR value the vectors hold against python-fido2."""
+    """Checks protocol 2 and each positive CBOR map against python-fido2."""
     v2 = PinProtocolV2()
     z = fixed("check/z", 32)
     shared = kdf(z)
@@ -238,20 +249,13 @@ def check_against_fido2(writers):
     assert v2.decrypt(shared, encrypt(shared, fixed("check/iv", 16), b"\x07" * 32)) == b"\x07" * 32
     assert decrypt(shared, v2.encrypt(shared, b"\x09" * 16)) == b"\x09" * 16
     assert v2.authenticate(shared, b"message") == authenticate(shared, b"message")
-    maps = 0
-    for value in (v for w in writers for v in w.values if isinstance(v, bytes) and len(v) > 1):
-        for body in (value, value[1:]):
-            try:
-                decoded = fido2_cbor.decode(body)
-            except Exception:
-                continue
-            if isinstance(decoded, dict):
-                # Both encoders must give the same canonical bytes for every map that decodes,
-                # whether or not the vector holds it in canonical form.
-                ours = cbor(decoded)
-                assert fido2_cbor.encode(decoded) == ours, body.hex()
-                maps += ours == body
-    assert maps >= 30, maps
+    for writer in writers:
+        for name, key, body in writer.maps:
+            decoded = fido2_cbor.decode(body)
+            if not isinstance(decoded, dict):
+                raise ValueError(f"{name}.{key} must contain a CBOR map")
+            if cbor(decoded) != body or fido2_cbor.encode(decoded) != body:
+                raise ValueError(f"{name}.{key} is not canonical CTAP CBOR")
 
 
 def main():
