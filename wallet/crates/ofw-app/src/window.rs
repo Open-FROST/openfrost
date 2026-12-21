@@ -67,7 +67,7 @@ fn payment(app: &mut App, index: u32, update: fn(&mut Issuance, u32) -> bool) ->
     app.update_root(|root, _| {
         if let Some(workspace) = child::<Workspace>(root) {
             if update(&mut workspace.receive.book, index) {
-                workspace.receive.changed(index);
+                workspace.payment_changed(index);
             }
         }
     })

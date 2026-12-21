@@ -103,3 +103,26 @@ fn payment() {
         assert_png(&mut app, &format!("normal-{name}-paid"), size);
     }
 }
+
+#[test]
+fn lookup_warning() {
+    let mut app = wallet(fixtures::normal());
+    for k in [
+        Key::Down,
+        Key::Down,
+        Key::Down,
+        Key::Enter,
+        Key::Tab,
+        Key::Tab,
+        Key::Menu,
+        Key::Enter,
+    ] {
+        key(&mut app, k);
+    }
+    assert!(app
+        .a11y_snapshot()
+        .nodes
+        .iter()
+        .any(|n| n.role == Role::AlertDialog));
+    assert_png(&mut app, "normal-narrow-copy-warning", MIN_SIZE);
+}

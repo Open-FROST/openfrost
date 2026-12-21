@@ -1,5 +1,7 @@
 #![forbid(unsafe_code)]
 
+#[path = "window/addresses.rs"]
+mod addresses;
 #[path = "window/keyboard.rs"]
 mod keyboard;
 #[path = "window/receive.rs"]

@@ -10,6 +10,7 @@ use ofw_ui::{
 };
 
 use crate::actions::Actions;
+use crate::addresses::Lookup;
 use crate::coins::{self, Output};
 use crate::grid::Records;
 use crate::receive::Receive;
@@ -51,6 +52,7 @@ pub(crate) struct Workspace {
     history: Rc<Records<Transaction>>,
     coins: Rc<Records<Output>>,
     actions: Actions,
+    lookup: Lookup,
     pub receive: Receive,
     layer: MenuLayer,
     size: Size,
@@ -71,6 +73,7 @@ impl Workspace {
             history: Records::new(transactions),
             coins: Records::new(coins.into_iter().map(Output::from).collect()),
             actions: Actions::default(),
+            lookup: Lookup::default(),
             receive,
             layer: MenuLayer::new(Column::new()),
             size: Size::ZERO,
@@ -80,21 +83,37 @@ impl Workspace {
 
     fn show(&mut self, page: Page, theme: &Theme) {
         self.actions = Actions::default();
+        self.lookup = Lookup::default();
+        self.current = Some(page);
         let view = match page {
+            Page::Addresses => {
+                self.layer = self.lookup.layer(&self.receive, theme);
+                return;
+            }
             Page::Transactions => transactions::view(&self.history, theme),
             Page::Coins => coins::view(&self.coins, &self.actions, theme),
             Page::Receive => self.receive.start(theme),
             other => placeholder(other.title()),
         };
         self.layer = MenuLayer::new(view);
-        self.current = Some(page);
+    }
+
+    pub fn payment_changed(&mut self, index: u32) {
+        self.receive.changed(index);
+        if self.current == Some(Page::Addresses) {
+            self.current = None;
+        }
     }
 
     fn fit_label(&mut self, page: Page) {
         let Some(table) = child::<Table>(self.layer.background_mut()) else {
             return;
         };
-        let label = usize::from(matches!(page, Page::Transactions | Page::Receive));
+        let label = match page {
+            Page::Addresses => crate::addresses::LABEL_COLUMN,
+            Page::Transactions | Page::Receive => 1,
+            _ => 0,
+        };
         let widths = table.column_widths();
         let remaining = self.size.w - 2.0 * MARGIN - widths.iter().sum::<f32>();
         table.set_column_width_points(label, widths[label] + remaining);
@@ -134,6 +153,10 @@ impl Widget for Workspace {
             self.actions
                 .sync(&mut self.layer, &self.coins, self.origin.get());
         }
+        if page == Page::Addresses {
+            self.lookup
+                .sync(&mut self.layer, &self.receive.book, self.origin.get());
+        }
         let resized = self.size.w != max.w;
         self.size = self.layer.layout(cx, max);
         if changed || resized {
@@ -148,9 +171,17 @@ impl Widget for Workspace {
         if self.current == Some(Page::Receive) {
             self.receive.clear_error(self.layer.background_mut());
         }
+        if self.current == Some(Page::Addresses) {
+            let book = &self.receive.book;
+            self.lookup.announcement = self.lookup.command(&mut self.layer, book);
+            if let Some(effect) = self.lookup.confirmed(&mut self.layer, book) {
+                return vec![effect];
+            }
+        }
         self.receive
             .announcement
             .as_ref()
+            .or(self.lookup.announcement.as_ref())
             .cloned()
             .map(ofw_ui::AppEffect::Announce)
             .into_iter()
@@ -161,6 +192,7 @@ impl Widget for Workspace {
         self.receive
             .announcement
             .take()
+            .or_else(|| self.lookup.announcement.take())
             .map(ofw_ui::A11yEvent::Announcement)
             .into_iter()
             .collect()

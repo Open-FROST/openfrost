@@ -1,0 +1,178 @@
+mod grid;
+
+use std::cell::Cell;
+use std::rc::Rc;
+
+use ofw_ui::widgets::table::Table;
+use ofw_ui::{
+    Announcement, Button, Dialog, DialogKind, Label, MenuEntry, MenuLayer, MenuSpec, NodeId, Point,
+    Row, Theme, Widget,
+};
+
+use crate::payment_code::{groups, short};
+use crate::receive::Receive;
+use crate::workspace::{child, page};
+use crate::{Address, AddressState, Issuance};
+
+pub(crate) const LABEL_COLUMN: usize = grid::LABEL_COLUMN;
+const COPY: u32 = 1;
+const READ: u32 = 2;
+const GAP: f32 = 12.0;
+const LOOKUP: &str = "Copy used address";
+const WARNING: &str = concat!(
+    "This address has already received a payment. ",
+    "Reusing it links payments and puts more funds under the same exposed key. ",
+    "Copy it only to look up a payment."
+);
+
+#[derive(Default)]
+pub(crate) struct Lookup {
+    popup: Rc<Cell<Option<(usize, Point)>>>,
+    target: Option<usize>,
+    dismiss: Rc<Cell<bool>>,
+    warning: Option<usize>,
+    confirm: Rc<Cell<Option<usize>>>,
+    pub announcement: Option<Announcement>,
+}
+
+impl Lookup {
+    pub fn layer(&self, receive: &Receive, theme: &Theme) -> MenuLayer {
+        if !receive.signet {
+            return MenuLayer::new(page(
+                "Addresses",
+                "Only available on signet in this demo.".into(),
+                theme.wait,
+            ));
+        }
+        let popup = self.popup.clone();
+        let table = grid::table(&receive.book)
+            .relayout_on_input(true)
+            .on_context_menu(move |row, at| popup.set(Some((row, at))));
+        let count = receive.book.addresses().count();
+        let summary = format!("{count} issued   /   Used addresses are for lookup only.");
+        let body = page("Addresses", summary, theme.muted_text).push_flex(1.0, table);
+        MenuLayer::new(
+            Dialog::new(body, Row::new())
+                .kind(DialogKind::Alert)
+                .title("Copy a used address?")
+                .description(WARNING),
+        )
+    }
+
+    pub fn sync(&mut self, layer: &mut MenuLayer, book: &Issuance, origin: Point) {
+        let Some(dialog) = child::<Dialog>(layer.background_mut()) else {
+            return;
+        };
+        if self.dismiss.replace(false) {
+            dialog.close();
+        }
+        if dialog.is_open() {
+            return;
+        }
+        let Some(table) = child::<Table>(dialog.background_mut()) else {
+            return;
+        };
+        let opener = table.id();
+        if let Some(key) = self.warning.take() {
+            if let Some(a) = retired(book, key) {
+                self.warn(dialog, opener, a, key);
+            }
+        } else if let Some((row, at)) = self.popup.take() {
+            let key = table.model().row_key(row) as usize;
+            let Some(a) = book.addresses().nth(key) else {
+                return;
+            };
+            self.target = Some(key);
+            let anchor = at.offset(-origin.x, -origin.y);
+            let spec = menu(a, single(table, key));
+            layer.open_at_with_focus("Address actions", spec, anchor, Some(opener), Some(opener));
+        }
+    }
+
+    // Menu commands arrive before layout. Publish speech in that same event,
+    // and wait for layout to install a warning without changing the event path.
+    pub fn command(&mut self, layer: &mut MenuLayer, book: &Issuance) -> Option<Announcement> {
+        let command = layer.take_command()?;
+        let key = self.target.take()?;
+        let table = child::<Table>(layer.background_mut())?;
+        if command.opener != Some(table.id()) || !single(table, key) {
+            return None;
+        }
+        let a = book.addresses().nth(key)?;
+        match command.command_id {
+            READ => return Some(Announcement::polite(groups(a.address))),
+            COPY if a.state != AddressState::Open => self.warning = Some(key),
+            _ => {}
+        }
+        None
+    }
+
+    // The button only submits a key. The window can finish a copy after
+    // closing the sheet, even when accessibility activated the button.
+    pub fn confirmed(&self, layer: &mut MenuLayer, book: &Issuance) -> Option<ofw_ui::AppEffect> {
+        let key = self.confirm.take()?;
+        let dialog = child::<Dialog>(layer.background_mut())?;
+        if !dialog.is_open() {
+            return None;
+        }
+        let table = child::<Table>(dialog.background_mut())?;
+        if !single(table, key) {
+            return None;
+        }
+        let address = retired(book, key)?.address;
+        Some(ofw_ui::AppEffect::Clipboard(address.into()))
+    }
+
+    fn warn(&self, dialog: &mut Dialog, opener: NodeId, a: &Address, key: usize) {
+        let label = format!("{}   /   {}", grid::index(a), short(a.address));
+        let content = ofw_ui::Column::new()
+            .gap(GAP)
+            .push(Label::new(label))
+            .push(self.buttons(key));
+        dialog.set_content(content);
+        dialog.open_from(Some(opener));
+    }
+
+    fn buttons(&self, key: usize) -> Row {
+        let selected = self.confirm.clone();
+        let cancel = self.dismiss.clone();
+        let confirm = self.dismiss.clone();
+        let cancel = Button::new("Cancel").primary().on_press(move |button, cx| {
+            cancel.set(true);
+            cx.request_layout(button);
+        });
+        let confirm = Button::new(LOOKUP).on_press(move |button, cx| {
+            selected.set(Some(key));
+            confirm.set(true);
+            cx.request_layout(button);
+        });
+        Row::new().gap(GAP).push(cancel).push(confirm)
+    }
+}
+
+// Keyboard focus can be on the first row before any explicit selection.
+fn single(table: &Table, key: usize) -> bool {
+    let keys = table.selected_keys();
+    keys.is_empty() || keys == [key as u64]
+}
+
+fn retired(book: &Issuance, key: usize) -> Option<&Address> {
+    book.addresses()
+        .nth(key)
+        .filter(|a| a.state != AddressState::Open)
+}
+
+fn menu(a: &Address, single: bool) -> MenuSpec {
+    let item = |id, title: &str| MenuEntry::Item {
+        id,
+        title: title.into(),
+        key: None,
+        enabled: single,
+    };
+    let mut items = Vec::new();
+    if a.state != AddressState::Open {
+        items.push(item(COPY, LOOKUP));
+    }
+    items.push(item(READ, "Read as character groups"));
+    MenuSpec { items }
+}
