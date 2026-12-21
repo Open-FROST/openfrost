@@ -7,6 +7,7 @@ use crate::cbor::CborError;
 use crate::ctap::{DEFAULT_MAX_MSG_SIZE, ERR_PIN_INVALID, MAX_RESPONSE_LEN, STATUS_OK};
 use crate::error::{FidoError, Status};
 use crate::testing::{hex, ok, InfoSpec};
+use crate::tests_flows::RP;
 
 fn parse(spec: &InfoSpec) -> Result<Info, FidoError> {
     Info::parse(&spec.encode())
@@ -226,31 +227,37 @@ fn allows_tokenless_creation_only_where_design_24_says() {
 #[test]
 fn checks_an_entry_before_unlock() {
     let pin = parse(&InfoSpec::pin_key()).unwrap();
-    assert_eq!(pin.check_entry(&entry(FidoUv::Off)), Ok(()));
-    assert_eq!(pin.check_entry(&entry(FidoUv::Pin)), Ok(()));
-    assert_eq!(pin.check_entry(&entry(FidoUv::BuiltIn)), Ok(()));
+    assert_eq!(pin.check_entry(&entry(FidoUv::Off), RP), Ok(()));
+    assert_eq!(pin.check_entry(&entry(FidoUv::Pin), RP), Ok(()));
+    assert_eq!(pin.check_entry(&entry(FidoUv::BuiltIn), RP), Ok(()));
     let always = parse(&InfoSpec::pin_key().option("alwaysUv", Some(true))).unwrap();
     assert_eq!(
-        always.check_entry(&entry(FidoUv::Off)),
+        always.check_entry(&entry(FidoUv::Off), RP),
         Err(FidoError::AlwaysUv)
     );
     assert!(!always.offers_uv_off());
     let none = parse(&InfoSpec::pin_key().option("clientPin", Some(false))).unwrap();
     assert_eq!(
-        none.check_entry(&entry(FidoUv::Pin)),
+        none.check_entry(&entry(FidoUv::Pin), RP),
         Err(FidoError::NoUvPath)
     );
     assert!(!none.offers_uv_on());
-    // A PIN entry needs the PIN path. A built-in entry takes either path.
+}
+
+#[test]
+fn only_a_builtin_entry_can_use_a_builtin_only_key_for_uv() {
     let builtin_only = InfoSpec::pin_key()
         .option("noMcGaPermissionsWithClientPin", Some(true))
         .option("uv", Some(true));
     let builtin_only = parse(&builtin_only).unwrap();
     assert_eq!(
-        builtin_only.check_entry(&entry(FidoUv::Pin)),
+        builtin_only.check_entry(&entry(FidoUv::Pin), RP),
         Err(FidoError::NoUvPath)
     );
-    assert_eq!(builtin_only.check_entry(&entry(FidoUv::BuiltIn)), Ok(()));
+    assert_eq!(
+        builtin_only.check_entry(&entry(FidoUv::BuiltIn), RP),
+        Ok(())
+    );
 }
 
 #[test]
@@ -261,12 +268,12 @@ fn checks_the_entrys_credential_before_any_token() {
             credential_id: id,
             ..entry(FidoUv::Off)
         };
-        assert_eq!(info.check_entry(&bad), Err(FidoError::BadCredentialId));
+        assert_eq!(info.check_entry(&bad, RP), Err(FidoError::BadCredentialId));
     }
     let mut off_curve = entry(FidoUv::Off);
     off_curve.credential_pk[64] ^= 1;
     assert_eq!(
-        info.check_entry(&off_curve),
+        info.check_entry(&off_curve, RP),
         Err(FidoError::BadCredentialKey)
     );
 }

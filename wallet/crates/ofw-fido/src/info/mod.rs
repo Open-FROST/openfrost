@@ -11,7 +11,7 @@ use ofw_keyslot::{FidoUv, SecurityKeyParams, MAX_FIDO_CRED_ID_LEN, MIN_FIDO_CRED
 
 use crate::cbor::{Encoder, Map, Value};
 use crate::cose::credential_key;
-use crate::ctap::{self, Request, CMD_CLIENT_PIN, CMD_GET_INFO, DEFAULT_MAX_MSG_SIZE};
+use crate::ctap::{self, Request, RpId, CMD_CLIENT_PIN, CMD_GET_INFO, DEFAULT_MAX_MSG_SIZE};
 use crate::error::FidoError;
 use crate::proto::PROTOCOL_TWO;
 
@@ -183,7 +183,7 @@ impl Info {
         self.options.rk.is_some()
     }
 
-    /// Checks a security key factor's entry against this key before an unlock. The app runs this
+    /// Checks the entry and the size of its assertion for `rp` before unlock. The app runs this
     /// check on the `getInfo` answer, before any token request, and
     /// [`Exchange::assertion`](crate::Exchange::assertion) runs it again.
     ///
@@ -191,7 +191,7 @@ impl Info {
     /// path. A built-in entry may fall back to the PIN after a UV lockout, so either path serves
     /// that entry. The check also reads the entry's credential id and key, so a bad entry fails
     /// before any token request and before the user touches the key.
-    pub fn check_entry(&self, entry: &SecurityKeyParams) -> Result<(), FidoError> {
+    pub fn check_entry(&self, entry: &SecurityKeyParams, rp: RpId) -> Result<(), FidoError> {
         let usable = match entry.uv {
             FidoUv::Off if self.always_uv() => return Err(FidoError::AlwaysUv),
             FidoUv::Off => true,
@@ -208,6 +208,11 @@ impl Info {
             return Err(FidoError::BadCredentialId);
         }
         credential_key(&entry.credential_pk)?;
+        let size =
+            crate::assertion::request_len(rp, entry.credential_id.len(), entry.uv != FidoUv::Off);
+        if size > self.max_msg_size {
+            return Err(FidoError::RequestTooLarge);
+        }
         Ok(())
     }
 

@@ -126,7 +126,7 @@ impl Parts {
 /// Checks the entry against the key, and the token against the entry's UV state and the RP id.
 /// Returns whether the factor needs UV.
 fn check_unlock(parts: &Parts, entry: &SecurityKeyParams, rp: RpId) -> Result<bool, FidoError> {
-    parts.info.check_entry(entry)?;
+    parts.info.check_entry(entry, rp)?;
     let uv = entry.uv != FidoUv::Off;
     match (&parts.token, uv) {
         (None, false) => {}

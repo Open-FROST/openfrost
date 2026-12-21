@@ -14,7 +14,7 @@ forbids unsafe code outside one test hook, like `ofw-keyslot`.
 ## Unlock
 
 1. Send `Info::request`, check the answer with `Info::parse`, and check the entry against it with
-   `Info::check_entry`.
+   `info.check_entry(&entry, rp)`.
 2. On the PIN path, send `Info::pin_retries_request` and read the answer with `PinRetries::parse`.
    The counter must be between zero and eight inclusive. When one try is left, the app asks
    the user before it sends the PIN. `power_cycle` is `None`
@@ -72,8 +72,10 @@ key with `alwaysUv` true (`AlwaysUv`). A PIN entry needs a usable PIN path, beca
 for the PIN before it reaches the key (`NoUvPath`). A built-in entry may take the PIN path after a
 UV lockout, as CTAP 2.1 allows, so it needs either path (`NoUvPath`). The token itself may come
 from either path, because both paths set UV. The check also needs a credential id of 1 to 1,023
-bytes (`BadCredentialId`) and a stored credential key on P-256 (`BadCredentialKey`). The app runs
-the check before any token request, so a bad entry fails before the user touches the key.
+bytes (`BadCredentialId`) and a stored credential key on P-256 (`BadCredentialKey`). It checks
+that the assertion for this RP id and UV setting fits `maxMsgSize` (`RequestTooLarge`). The
+caller runs this check before any token request. The client checks the final request again
+after encoding it.
 
 ## Exchange (`exchange.rs`)
 

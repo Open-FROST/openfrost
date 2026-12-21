@@ -19,9 +19,9 @@ fn pin_only_key_needs_a_change_before_verification() {
     let error = FidoError::PinChangeRequired;
     assert_eq!(info.creation_path(), Err(error));
     assert_eq!(error.to_string(), "Change this security key's PIN first");
-    assert_eq!(info.check_entry(&entry(FidoUv::Pin)), Err(error));
-    assert_eq!(info.check_entry(&entry(FidoUv::BuiltIn)), Err(error));
-    assert_eq!(info.check_entry(&entry(FidoUv::Off)), Ok(()));
+    assert_eq!(info.check_entry(&entry(FidoUv::Pin), RP), Err(error));
+    assert_eq!(info.check_entry(&entry(FidoUv::BuiltIn), RP), Err(error));
+    assert_eq!(info.check_entry(&entry(FidoUv::Off), RP), Ok(()));
 }
 
 #[test]
@@ -31,10 +31,10 @@ fn builtin_verification_still_works_during_a_required_pin_change() {
     assert_eq!(info.creation_path(), Ok(Some(UvPath::BuiltIn)));
     assert!(!info.pin_path_usable());
     assert_eq!(
-        info.check_entry(&entry(FidoUv::Pin)),
+        info.check_entry(&entry(FidoUv::Pin), RP),
         Err(FidoError::PinChangeRequired)
     );
-    assert_eq!(info.check_entry(&entry(FidoUv::BuiltIn)), Ok(()));
+    assert_eq!(info.check_entry(&entry(FidoUv::BuiltIn), RP), Ok(()));
     assert_eq!(run.enroll(UvSetting::On).unwrap().uv, FidoUv::BuiltIn);
 }
 

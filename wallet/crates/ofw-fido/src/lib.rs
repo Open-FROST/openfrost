@@ -8,7 +8,7 @@
 //! # Unlock
 //!
 //! 1. Send [`Info::request`], check the answer with [`Info::parse`], and check the entry against
-//!    it with [`Info::check_entry`].
+//!    it with [`Info::check_entry`] using the RP id for this unlock.
 //! 2. On the PIN path, send [`Info::pin_retries_request`] and read [`PinRetries::parse`].
 //! 3. On the PIN path, check the typed PIN with [`FidoPin::validate`], because a PIN that fails
 //!    inside [`Exchange::pin_token_request`] ends the exchange.

@@ -8,6 +8,7 @@ mod creation_errors;
 mod credential;
 mod exchange;
 mod malformed;
+mod size;
 
 use ofw_keyslot::{FactorOutput, SecurityKeyParams, TRANSPORT_NFC};
 
@@ -79,6 +80,7 @@ impl Run {
         salt1: &Salt1,
     ) -> Result<FactorOutput, FidoError> {
         let info = self.info();
+        info.check_entry(entry, RP)?;
         let exchange = match path {
             Some(path) => self.token(&info, path, Permission::GetAssertion)?,
             None => self.exchange(&info)?,

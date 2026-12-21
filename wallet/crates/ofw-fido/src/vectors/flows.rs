@@ -51,9 +51,6 @@ fn exchange(
 fn unlock(case: &Case) {
     let info = Info::parse(&case.hex("info")).unwrap();
     let mut rng = ScriptedEntropy::new();
-    let exchange = exchange(case, &info, &mut rng, Permission::GetAssertion);
-    rng.queue(Draw::FidoClientDataHash, case.hex("client_data_hash"));
-    rng.queue(Draw::FidoIv, case.hex("iv_salt"));
     let entry = SecurityKeyParams {
         uv: uv(case.u8("uv")),
         transports: 1,
@@ -61,6 +58,10 @@ fn unlock(case: &Case) {
         credential_pk: case.arr("credential_pk"),
         credential_id: case.hex("credential_id"),
     };
+    info.check_entry(&entry, RP).unwrap();
+    let exchange = exchange(case, &info, &mut rng, Permission::GetAssertion);
+    rng.queue(Draw::FidoClientDataHash, case.hex("client_data_hash"));
+    rng.queue(Draw::FidoIv, case.hex("iv_salt"));
     let salt1 = Salt1::from_bytes(&case.arr("salt1"));
     let (request, pending) = exchange.assertion(&entry, RP, &salt1, &mut rng).unwrap();
     assert_eq!(
