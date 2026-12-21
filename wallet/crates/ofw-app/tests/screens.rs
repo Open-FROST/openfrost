@@ -1,0 +1,76 @@
+#![forbid(unsafe_code)]
+
+use std::path::Path;
+
+use ofw_app::{fixtures, wallet, WalletSnapshot, MIN_SIZE, WINDOW_SIZE};
+use ofw_raster::encode_png;
+use ofw_ui::{App, Event, Key, Mods, Role, Size};
+
+const SCREENS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/screens");
+const VIEWS: [&str; 7] = [
+    "Transactions",
+    "Send",
+    "Receive",
+    "Addresses",
+    "Coins",
+    "Signers",
+    "Settings",
+];
+
+fn assert_png(app: &mut App, name: &str, size: Size) {
+    for (suffix, scale) in [("1x", 1.0), ("2x", 2.0)] {
+        app.resize(size, scale);
+        assert!(!app.is_locked());
+        app.a11y_snapshot().validate().unwrap();
+        let actual = encode_png(app.render());
+        let path = Path::new(SCREENS).join(format!("{name}@{suffix}.png"));
+        if std::env::var("UPDATE_SCREENS").as_deref() == Ok("1") {
+            std::fs::create_dir_all(SCREENS).expect("create screens directory");
+            std::fs::write(&path, &actual).expect("write wallet screen");
+        }
+        let expected =
+            std::fs::read(&path).unwrap_or_else(|err| panic!("{}: {err}", path.display()));
+        assert!(actual == expected, "screen differs at {}", path.display());
+    }
+}
+
+fn key(app: &mut App, key: Key) {
+    app.handle(Event::Key {
+        key,
+        mods: Mods::NONE,
+        down: true,
+    });
+}
+
+fn screens(fixture: &str, snapshot: fn() -> WalletSnapshot) {
+    for (width, size) in [("standard", WINDOW_SIZE), ("narrow", MIN_SIZE)] {
+        let mut app = wallet(snapshot());
+        app.resize(size, 1.0);
+        for title in VIEWS {
+            key(&mut app, Key::Enter);
+            let snap = app.a11y_snapshot();
+            assert!(snap
+                .nodes
+                .iter()
+                .any(|n| n.role == Role::Main && n.name == title));
+            let name = format!("{fixture}-{width}-{}", title.to_ascii_lowercase());
+            assert_png(&mut app, &name, size);
+            key(&mut app, Key::Down);
+        }
+    }
+}
+
+#[test]
+fn normal() {
+    screens("normal", fixtures::normal);
+}
+
+#[test]
+fn empty() {
+    screens("empty", fixtures::empty);
+}
+
+#[test]
+fn hostile() {
+    screens("hostile", fixtures::hostile);
+}

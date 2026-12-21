@@ -95,6 +95,8 @@ pub struct Coin {
     pub label: Option<String>,
     /// Zero until mined.
     pub confirmations: u32,
+    /// Number of payments received at this address, including spent outputs.
+    pub address_payments: u32,
     /// Whether to exclude this coin from spending.
     pub frozen: bool,
 }

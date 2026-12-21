@@ -101,12 +101,12 @@ and the tree schema.
   client and OS randomness merged in [#23](https://github.com/Open-FROST/openfrost/pull/23), the
   HTTP/1.1 client in [#24](https://github.com/Open-FROST/openfrost/pull/24), and the fuzz targets
   in [#26](https://github.com/Open-FROST/openfrost/pull/26).
-- **1, the toolkit.** Phase 1 is in progress. The rasterizer merged in
+- **1, the toolkit.** Phase 1 is complete. The rasterizer merged in
   [#25](https://github.com/Open-FROST/openfrost/pull/25), and the fonts in
-  [#27](https://github.com/Open-FROST/openfrost/pull/27). The remaining work builds the GUI
-  toolkit on macOS, with the accessibility tree and the macOS bridge. It also adds headless PNG
-  tests and a demo of the side-rail window on fake data. One idea from the phone signers waits for
-  later: a widget that publishes no nodes unless a setting is on. Phone-signer design 21,
+  [#27](https://github.com/Open-FROST/openfrost/pull/27). The toolkit includes the accessibility
+  tree, the macOS bridge and headless PNG tests. [`ofw-app`](modules/ofw-app.md) runs the
+  side-rail demo on fake data, with Transactions, Coins and local freeze controls.
+  A later phone-signer setting will let a widget withhold its nodes. Phone-signer design 21,
   "Accessible secret screens", describes it. The toolkit now places every widget's nodes itself,
   so the idea needs only a small addition.
 - **2, watch-only.** Phase 2 shows real signet data from Bitcoin Core or Electrum, with the

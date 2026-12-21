@@ -1,0 +1,163 @@
+use std::cell::Cell;
+use std::cmp::Ordering;
+use std::rc::Rc;
+
+use ofw_ui::widgets::table::{Align, Column, Table, TableModel};
+use ofw_ui::{format_btc_sats, format_grouped_u64, MAX_BTC_SATS};
+
+const DATE_WIDTH: f32 = 112.0;
+const LABEL_WIDTH: f32 = 104.0;
+const AMOUNT_WIDTH: f32 = 196.0;
+const CONFIRMATIONS_WIDTH: f32 = 132.0;
+const STATUS_WIDTH: f32 = 176.0;
+
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Field {
+    Date,
+    Label,
+    Amount,
+    Confirmations,
+    Status,
+}
+
+impl Field {
+    fn column(self) -> Column {
+        let (title, width, align) = match self {
+            Self::Date => ("Date", DATE_WIDTH, Align::Left),
+            Self::Label => ("Label", LABEL_WIDTH, Align::Left),
+            Self::Amount => ("Amount", AMOUNT_WIDTH, Align::Right),
+            Self::Confirmations => ("Confirmations", CONFIRMATIONS_WIDTH, Align::Right),
+            Self::Status => ("Status", STATUS_WIDTH, Align::Left),
+        };
+        Column {
+            title: title.into(),
+            width,
+            min_width: width,
+            align,
+            sortable: true,
+        }
+    }
+}
+
+pub(crate) trait Record {
+    fn compare(&self, other: &Self, field: Field) -> Ordering;
+    fn text(&self, field: Field) -> String;
+    fn sats(&self) -> Option<i64>;
+    fn warning(&self, field: Field) -> Option<&str>;
+}
+
+pub(crate) struct Records<T> {
+    pub rows: Vec<T>,
+    revision: Cell<u64>,
+}
+
+impl<T: Record + 'static> Records<T> {
+    pub fn new(rows: Vec<T>) -> Rc<Self> {
+        Rc::new(Self {
+            rows,
+            revision: Cell::new(0),
+        })
+    }
+
+    pub fn changed(&self) {
+        self.revision.set(self.revision.get().wrapping_add(1));
+    }
+
+    pub fn table(self: &Rc<Self>, title: &str, fields: [Field; 4], empty: &str) -> Table {
+        let data = Grid {
+            source: self.clone(),
+            order: (0..self.rows.len()).collect(),
+            fields,
+        };
+        let columns = fields.into_iter().map(Field::column).collect();
+        Table::new(columns, Box::new(data))
+            .with_name(title)
+            .status(self.rows.is_empty().then(|| empty.to_owned()))
+    }
+}
+
+// Sort only the display order. Each original slot names one record for the
+// lifetime of this snapshot, even when two labels or short txids are equal.
+struct Grid<T> {
+    source: Rc<Records<T>>,
+    order: Vec<usize>,
+    fields: [Field; 4],
+}
+
+impl<T: Record + 'static> TableModel for Grid<T> {
+    fn rows(&self) -> usize {
+        self.order.len()
+    }
+
+    fn row_key(&self, row: usize) -> u64 {
+        self.order[row] as u64
+    }
+
+    fn revision(&self) -> u64 {
+        self.source.revision.get()
+    }
+
+    fn cell(&self, row: usize, col: usize) -> String {
+        self.source.rows[self.order[row]].text(self.fields[col])
+    }
+
+    fn cell_integer(&self, row: usize, col: usize) -> Option<i64> {
+        if self.fields[col] == Field::Amount {
+            self.source.rows[self.order[row]].sats()
+        } else {
+            None
+        }
+    }
+
+    fn cell_warning(&self, row: usize, col: usize) -> Option<&str> {
+        self.source.rows[self.order[row]].warning(self.fields[col])
+    }
+
+    fn sort(&mut self, col: usize, ascending: bool) {
+        let rows = &self.source.rows;
+        let field = self.fields[col];
+        self.order.sort_by(|&i, &j| {
+            let order = rows[i].compare(&rows[j], field);
+            if ascending {
+                order
+            } else {
+                order.reverse()
+            }
+        });
+        self.source.changed();
+    }
+}
+
+pub(crate) fn confirmations(n: u32) -> String {
+    if n == 0 {
+        "Waiting".into()
+    } else {
+        format_grouped_u64(n.into())
+    }
+}
+
+pub(crate) fn amount(sats: Option<i64>, signed: bool) -> String {
+    let Some(value) = sats else {
+        return "Amount invalid".into();
+    };
+    let sign = if value < 0 {
+        "-"
+    } else if signed && value > 0 {
+        "+"
+    } else {
+        ""
+    };
+    format!("{sign}{}", format_btc_sats(value.unsigned_abs()))
+}
+
+pub(crate) fn valid(sats: i64) -> Option<i64> {
+    (sats.unsigned_abs() <= MAX_BTC_SATS).then_some(sats)
+}
+
+pub(crate) fn label(source: &Option<String>) -> Option<&str> {
+    // Keep controls and line separators for the toolkit to display and name.
+    source.as_deref().filter(|s| {
+        s.chars()
+            .any(|c| !c.is_whitespace() || c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
+    })
+}

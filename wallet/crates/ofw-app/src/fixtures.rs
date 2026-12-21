@@ -48,7 +48,7 @@ fn signers() -> Vec<Signer> {
     .collect()
 }
 
-/// A signet wallet with one pending receipt, one frozen coin and one missing address label.
+/// A signet wallet with a pending receipt, a frozen coin, a missing label and a reused address.
 pub fn normal() -> WalletSnapshot {
     let mut wallet = empty();
     wallet.name = "North Shore".into();
@@ -95,12 +95,14 @@ fn tx(day: usize, confirmations: u32, net: i64, label: Option<&str>) -> Transact
 }
 
 fn outputs() -> Vec<Coin> {
+    let mut reused = coin(29, 132, 810_000, Some("Workshop fund"));
+    reused.address_payments = 2;
     vec![
         coin(30, 0, 2_150_000, Some("November invoice")),
         coin(28, 271, 4_000_000, Some("Client deposit")),
         coin(24, 866, 6_500_000, Some(FROZEN)),
         coin(23, 996, 1_200_000, None),
-        coin(29, 132, 810_000, Some("Hosting change")),
+        reused,
         coin(19, 1_570, 3_200_000, Some("Office change")),
         coin(14, 2_296, 5_500_000, Some("Rent change")),
         coin(8, 3_135, 12_500_000, Some("Equipment change")),
@@ -113,6 +115,7 @@ fn coin(id: usize, confirmations: u32, amount: u64, label: Option<&str>) -> Coin
         amount,
         label: label.map(str::to_owned),
         confirmations,
+        address_payments: 1,
         frozen: label == Some(FROZEN),
     }
 }

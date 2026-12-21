@@ -1,6 +1,5 @@
 # The default hasher seeds itself from the OS, outside the wallet's one randomness path in
-# doc/decisions.md, decision 27. A signer will link this crate, so its maps and sets stay in
-# B-trees.
+# doc/decisions.md, decision 27.
 
 [[disallowed-types]]
 path = "std::collections::HashMap"
