@@ -6,6 +6,8 @@ mod addresses;
 mod keyboard;
 #[path = "window/receive.rs"]
 mod receive;
+#[path = "window/regressions.rs"]
+mod regressions;
 #[path = "window/reuse.rs"]
 mod reuse;
 #[path = "window/tree.rs"]

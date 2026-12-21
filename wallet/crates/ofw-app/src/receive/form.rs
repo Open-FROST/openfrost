@@ -27,6 +27,7 @@ impl Receive {
             .button("Reopen request", Command::Selected)
             .disabled(true);
         self.reopen = Some(reopen.id());
+        self.selected = None;
         let header = Row::new()
             .align(CrossAlign::Center)
             .push_flex(1.0, Label::new("Open requests").style(TextStyle::Strong))

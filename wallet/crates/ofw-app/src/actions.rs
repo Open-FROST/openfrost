@@ -103,7 +103,13 @@ impl Actions {
             label.set_text(text);
         }
         if let Some(button) = child::<Button>(footer) {
-            *button = self.button(target).with_id(button.id());
+            // A new selection must cancel any pointer capture held by the old coin.
+            let next = self.button(target);
+            *button = if self.displayed.map(|t| t.key) == target.map(|t| t.key) {
+                next.with_id(button.id())
+            } else {
+                next
+            };
         }
         self.displayed = target;
     }

@@ -34,6 +34,7 @@ pub(crate) struct Receive {
     dirty: bool,
     invalid_hint: Option<NodeId>,
     reopen: Option<NodeId>,
+    selected: Option<u32>,
     pub focus: Option<NodeId>,
     pub announcement: Option<Announcement>,
 }
@@ -48,6 +49,7 @@ impl Receive {
             dirty: false,
             invalid_hint: None,
             reopen: None,
+            selected: None,
             focus: None,
             announcement: None,
         }
@@ -91,8 +93,15 @@ impl Receive {
             return self.refresh(view, theme);
         }
         let selected = selection(view);
-        if let Some(button) = self.reopen.and_then(|id| find::<Button>(view, id)) {
-            button.set_disabled(selected.is_none());
+        if self.selected != selected {
+            self.selected = selected;
+            if let Some(button) = self.reopen.and_then(|id| find::<Button>(view, id)) {
+                // Invalidate any held press on the previous request.
+                *button = self
+                    .button("Reopen request", Command::Selected)
+                    .disabled(selected.is_none());
+                self.reopen = Some(button.id());
+            }
         }
         let command = self.pending.take()?;
         self.run(command, view, theme, selected)
