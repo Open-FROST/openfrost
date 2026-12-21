@@ -1,7 +1,7 @@
 use super::*;
 use ofw_ui::{widgets::table::Table, Button};
 
-type Request = (NodeId, String, String);
+type Request = (NodeId, String, String, bool);
 
 #[derive(Default)]
 pub(crate) struct Readers {
@@ -11,11 +11,23 @@ pub(crate) struct Readers {
 
 impl Readers {
     pub fn button(&self, name: impl Into<String>, title: impl Into<String>, raw: &str) -> Button {
+        self.reader(name, title, raw, false)
+    }
+    pub fn address(&self, name: String, title: &str, raw: &str) -> Button {
+        self.reader(name, title, raw, true)
+    }
+    fn reader(
+        &self,
+        name: impl Into<String>,
+        title: impl Into<String>,
+        raw: &str,
+        address: bool,
+    ) -> Button {
         let title = title.into();
         let raw = raw.to_owned();
         let pending = self.pending.clone();
         Button::new(name).on_press(move |button, cx| {
-            pending.set(Some((button.id(), title.clone(), raw.clone())));
+            pending.set(Some((button.id(), title.clone(), raw.clone(), address)));
             cx.request_layout(button);
         })
     }
@@ -65,6 +77,7 @@ impl Workspace {
             id,
             title.into(),
             label.clone().unwrap_or_else(|| "No label".into()),
+            false,
         ))
     }
 }

@@ -135,3 +135,33 @@ impl Flow {
             .with_id(self.checks[&slot].group)
     }
 }
+
+impl Workspace {
+    pub(in crate::workspace) fn move_picker(&self, cx: &mut EventCx, event: &Event) -> bool {
+        use ofw_ui::Key;
+        let Event::Key {
+            key: key @ (Key::Up | Key::Down),
+            mods,
+            down: true,
+        } = *event
+        else {
+            return false;
+        };
+        if self.current != Some(Page::Send) || self.flow.stage != Stage::Pick || mods.any() {
+            return false;
+        }
+        let checks: Vec<_> = self.flow.checks.values().map(|s| s.check).collect();
+        let Some(i) = checks.iter().position(|&id| cx.is_focused(self, id)) else {
+            return false;
+        };
+        let next = if key == Key::Down {
+            i + 1
+        } else {
+            i.saturating_sub(1)
+        };
+        if let Some(&id) = checks.get(next) {
+            cx.request_focus(self, Some(id));
+        }
+        true
+    }
+}

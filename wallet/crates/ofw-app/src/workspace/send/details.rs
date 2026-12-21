@@ -51,7 +51,7 @@ impl Flow {
             Some(out.value_sats),
             "",
         ));
-        let mut row = Row::new().gap(GAP).push(self.readers.button(
+        let mut row = Row::new().gap(GAP).push(self.readers.address(
             format!("Address {n}"),
             &title,
             out.address.as_deref().unwrap_or_default(),

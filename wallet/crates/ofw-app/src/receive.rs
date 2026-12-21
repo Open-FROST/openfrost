@@ -252,9 +252,10 @@ fn copy_button(address: &'static str) -> Button {
         })
 }
 
-fn read_button(address: &'static str) -> Button {
+pub(crate) fn read_button(address: &str) -> Button {
+    let text = groups(address);
     Button::new("Read as character groups").on_press(move |button, cx| {
-        cx.announce(button, Announcement::polite(groups(address)));
+        cx.announce(button, Announcement::polite(text.clone()));
     })
 }
 

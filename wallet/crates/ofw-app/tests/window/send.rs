@@ -247,3 +247,6 @@ mod commands;
 
 #[path = "send/scroll.rs"]
 mod scroll;
+
+#[path = "send/access.rs"]
+mod access;

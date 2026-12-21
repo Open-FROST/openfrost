@@ -25,6 +25,7 @@ pub(crate) struct Names {
     items: Vec<Item>,
     selected: Option<usize>,
     outpoint: Item,
+    address: bool,
     source: NodeId,
     status: NodeId,
     summary: String,
@@ -44,6 +45,7 @@ impl Names {
             source: opener,
             opener,
             status: prior.map_or_else(NodeId::next, |n| n.status),
+            address: false,
             outpoint: Item {
                 title: "Selected outpoint".into(),
                 raw: String::new(),
@@ -87,6 +89,7 @@ impl Names {
         }
         self.source = id;
         self.selected = Some(self.items.len());
+        self.address = old.address;
         self.outpoint = old.outpoint.clone();
         self.pending = old.pending.clone();
         true
@@ -120,6 +123,10 @@ impl Names {
         );
     }
     pub fn inspect_text(&mut self, opener: NodeId, title: String, raw: String) {
+        self.inspect_reader(opener, title, raw, false);
+    }
+    pub fn inspect_reader(&mut self, opener: NodeId, title: String, raw: String, address: bool) {
+        self.address = address;
         self.source = opener;
         self.outpoint.title = title;
         self.outpoint.raw = raw;
@@ -186,7 +193,15 @@ impl Names {
         let nav = self.navigation(points, index, pages);
         let position = format!("Page {} of {pages}", index + 1);
         host.set_header(DialogKind::Standard, &item.title, position, true);
-        host.set_content(Column::new().gap(GAP).push(nav).push(page));
+        let body = Column::new().gap(GAP).push(nav);
+        if self.address && self.reading(self.source) && !points {
+            host.set_content(
+                body.push(crate::receive::read_button(&item.raw))
+                    .push(crate::payment_code::ReceivingAddress::lookup(&item.raw)),
+            );
+        } else {
+            host.set_content(body.push(page));
+        }
         host.open_from(Some(self.source));
     }
     fn navigation(&self, points: bool, index: usize, pages: usize) -> Row {

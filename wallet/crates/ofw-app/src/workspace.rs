@@ -252,6 +252,9 @@ impl Widget for Workspace {
     }
 
     fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
+        if self.move_picker(cx, ev) {
+            return Handled::Yes;
+        }
         cx.dispatch_child(self.bounds(), &mut self.layer, ev)
     }
 

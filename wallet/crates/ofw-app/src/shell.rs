@@ -108,8 +108,8 @@ impl Shell {
             sheet.apply(&mut self.dialog);
             return;
         }
-        if let Some((id, title, text)) = body.read_label() {
-            self.names.inspect_text(id, title, text);
+        if let Some((id, title, text, address)) = body.read_label() {
+            self.names.inspect_reader(id, title, text, address);
             return;
         }
         let Some((opener, raw)) = body.inspection() else {

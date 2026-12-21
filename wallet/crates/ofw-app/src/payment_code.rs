@@ -13,7 +13,7 @@ const LINE: usize = GROUP * 4;
 const PREFIX: usize = 10;
 const SUFFIX: usize = 8;
 
-// Only the fixed, ASCII signet strings reach these display functions.
+// Only fixed ASCII signet strings reach this short preview.
 pub(crate) fn short(address: &str) -> String {
     format!(
         "{}…{}",
@@ -118,23 +118,23 @@ impl Widget for Symbol {
 /// Keep character offsets in the original string even across visual group gaps.
 pub(crate) struct ReceivingAddress {
     id: NodeId,
-    value: &'static str,
+    value: String,
     name: &'static str,
     cells: Vec<Rect>,
     size: Size,
 }
 
 impl ReceivingAddress {
-    pub fn lookup(value: &'static str) -> Self {
+    pub fn lookup(value: &str) -> Self {
         Self {
             name: "Address",
             ..Self::new(value)
         }
     }
-    pub fn new(value: &'static str) -> Self {
+    pub fn new(value: &str) -> Self {
         Self {
             id: NodeId::next(),
-            value,
+            value: value.into(),
             name: "Receiving address",
             cells: Vec::new(),
             size: Size::ZERO,
@@ -167,7 +167,7 @@ impl Widget for ReceivingAddress {
         }
         let w = (LINE + LINE / GROUP - 1) as f32 * width;
         let h = self.value.len().div_ceil(LINE) as f32 * height;
-        self.size = if w <= max.w && h <= max.h {
+        self.size = if self.value.is_ascii() && w <= max.w && h <= max.h {
             Size::new(w, h)
         } else {
             Size::ZERO
@@ -195,9 +195,9 @@ impl Widget for ReceivingAddress {
         }
         let mut node = A11yNode::new(self.id, Role::Text, self.name, b.bounds(self.size));
         node.states.insert(ofw_ui::States::READ_ONLY);
-        node.value = Some(A11yValue::Text(self.value.into()));
+        node.value = Some(A11yValue::Text(self.value.clone()));
         node.text = Some(TextInfo {
-            value: self.value.into(),
+            value: self.value.clone(),
             char_bounds: self.cells.iter().map(|c| c.translate(b.origin())).collect(),
             ..TextInfo::default()
         });
