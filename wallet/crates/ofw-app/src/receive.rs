@@ -41,6 +41,7 @@ pub(crate) struct Receive {
     correctable: bool,
     reopen: Option<NodeId>,
     selected: Option<u32>,
+    pub focused: Option<NodeId>,
     pub focus: Option<NodeId>,
     pub announcement: Option<Announcement>,
 }
@@ -59,6 +60,7 @@ impl Receive {
             correctable: false,
             reopen: None,
             selected: None,
+            focused: None,
             focus: None,
             announcement: None,
         }
@@ -112,8 +114,11 @@ impl Receive {
                 // Invalidate any held press on the previous request.
                 *button = self
                     .button("Reopen request", Command::Selected)
+                    .with_id(button.id())
                     .disabled(selected.is_none());
-                self.reopen = Some(button.id());
+                if selected.is_none() && self.focused == Some(button.id()) {
+                    self.focus = child::<Table>(view).map(|t| t.id());
+                }
             }
         }
         let command = self.pending.take()?;
@@ -194,10 +199,12 @@ impl Receive {
         let text = receipt(confirmed);
         if transition {
             self.announcement = Some(Announcement::polite(text));
-            if !self.controls.paid {
+            if self
+                .focused
+                .is_some_and(|id| id == self.controls.copy || id == self.controls.read)
+            {
                 self.focus = Some(new.id());
             }
-            self.controls.paid = true;
         }
         layout::paid(body, text, theme, new)
     }

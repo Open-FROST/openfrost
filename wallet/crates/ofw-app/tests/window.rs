@@ -111,3 +111,6 @@ mod signers;
 
 #[path = "window/send.rs"]
 mod send;
+
+#[path = "window/round3_focus.rs"]
+mod round3_focus;

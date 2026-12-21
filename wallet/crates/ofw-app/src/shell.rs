@@ -60,6 +60,7 @@ impl Widget for Shell {
     fn root_focus_changed(&mut self, focused: Option<NodeId>) {
         use crate::workspace::{child, stops, Workspace};
         if let Some(page) = child::<Workspace>(self.dialog.background_mut()) {
+            page.receive.focused = focused;
             if let Some(id) = focused.filter(|id| stops(page).contains(id)) {
                 self.resume = Some(id);
             }

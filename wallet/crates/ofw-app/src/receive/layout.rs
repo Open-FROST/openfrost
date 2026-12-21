@@ -16,7 +16,6 @@ pub(super) struct Controls {
     pub copy: NodeId,
     pub read: NodeId,
     pub new: NodeId,
-    pub paid: bool,
 }
 impl Controls {
     pub fn new() -> Self {
@@ -24,7 +23,6 @@ impl Controls {
             copy: NodeId::next(),
             read: NodeId::next(),
             new: NodeId::next(),
-            paid: false,
         }
     }
 }
