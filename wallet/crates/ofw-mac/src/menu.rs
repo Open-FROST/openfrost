@@ -20,11 +20,11 @@ pub const CMD_PASTE: u32 = 10;
 pub const CMD_SELECT_ALL: u32 = 11;
 /// This constant identifies the Help item in the Help menu.
 pub const CMD_HELP: u32 = 15;
-/// Bigger in the View menu (⌘+).
+/// This constant identifies the Bigger item (`⌘+` or `⌘=`) in the View menu.
 pub const CMD_BIGGER: u32 = 16;
-/// Smaller in the View menu (⌘−).
+/// This constant identifies the Smaller item (`⌘−`) in the View menu.
 pub const CMD_SMALLER: u32 = 17;
-/// Actual Size in the View menu (⌘0).
+/// This constant identifies the Actual Size item (`⌘0`) in the View menu.
 pub const CMD_ACTUAL_SIZE: u32 = 18;
 
 const CMD: Mods = Mods {

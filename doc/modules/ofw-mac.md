@@ -77,13 +77,16 @@ before showing the window. It registers the delegate on the shared workspace's n
 and reads the preference again on each
 [display change](https://developer.apple.com/documentation/appkit/nsworkspace/accessibilitydisplayoptionsdidchangenotification).
 The delegate sends updates to the main thread. Closing the window removes the observer.
+If the first refresh unwinds, the installation guard removes it before dropping the host.
 
 Apple's [Text Size slider](https://support.apple.com/en-lk/guide/mac-help/mchld786f2cd/mac)
 targets the desktop, sidebars and listed apps. AppKit has no documented reading scale for this
-custom canvas. View offers Bigger (⌘+), Smaller (⌘−) and Actual Size (⌘0). Reading sizes run from
-100% to 200% in steps of ten percentage points. Actual Size returns to 100%. Both preferences
-update the mounted tree through `App::set_theme`, preserving focus, selection and the window's
-backing scale. The host refreshes the accessibility tree and requests a new frame.
+custom canvas. View offers Bigger (⌘+ or ⌘=), Smaller (⌘−) and Actual Size (⌘0). A hidden
+equivalent lets the unshifted key invoke the same Bigger command. The host rounds the initial
+size to a ten percentage point step between 100% and 200%. Actual Size returns to 100%.
+`preferences.rs` applies both preferences through `App::set_theme`, preserving focus, selection
+and the window's backing scale. It requests a new frame. The bridge posts the resulting changes
+after the view successfully draws the frame. A locked window still clears access immediately.
 
 `run` keeps changes for the session. For persistence, load the saved factor into the initial theme
 with `Theme::with_text_size_action(TextSizeAction::Restore(factor))`. Call
@@ -335,6 +338,8 @@ to Reduce Motion leave the saved factor alone.
 
 - `menu_bar.rs` builds the default macOS menu bar with App, File, Edit, View, Window and Help
   menus.
+- `native_title.rs` gives windows, menus and menu items a bounded visible title and a separate
+  spoken label and title. Both come from `ofw_ui::presentation_label`.
 - Only the built-in menu bar carries `MenuAction::Standard` and `MenuAction::MenuBar` actions.
 - Every item targets `OFWMenuTarget` in `menu_target.rs`. A standard item keeps its AppKit
   selector, which the target answers and forwards to `NSApp` or the responder chain after key
@@ -421,8 +426,9 @@ to Reduce Motion leave the saved factor alone.
   on drop.
 - `a11y/allowed.rs` uses an explicit selector allowlist that denies unrecognized inherited text and
   action selectors, modal-ancestor mutations and unsupported `AXColumns` aliases. Rows, list
-  items, cells, row headers, menu items, radio buttons and buttons in a navigation group answer
-  `isAccessibilitySelected`. The rail's `accessibilitySelectedChildren` lists the open destination.
+  items, cells, row headers, menu items, radio buttons and direct buttons of a navigation group
+  answer `isAccessibilitySelected`. The selector gate, selected children and queued notifications
+  use the same parent in `EffectiveTree`. The rail's selected child is the open destination.
   Arrows move the highlight independently. A change of destination posts one
   `AXSelectedChildrenChanged` on the group.
 - `a11y/custom_action.rs` registers `OFWCustomAction` to dispatch custom actions by stable token
@@ -437,11 +443,14 @@ to Reduce Motion leave the saved factor alone.
   plain `TextInfo` values, bounded `setAccessibilityValue:`, normalized radio selection and
   `accessibilitySelectedChildren`. A radio's explicit Boolean value decides its selection, as it
   decides its value.
-- `ofw_ui::spoken_text` expands escaped names, titles, descriptions, text values, value
-  descriptions and announcements into plain strings for VoiceOver. A real line feed becomes
-  “line feed”. A literal `[LF]` starts with “left square bracket”. The bridge keeps editable
-  values and values shared with `TextInfo` verbatim so character offsets agree with range queries.
-  A separate escaped summary, such as a long warning's short value, gets speech expansion.
+- `ofw_ui::spoken_text` expands substitutions in names, custom actions, titles, descriptions,
+  text values, value descriptions and announcements. An escaped line feed becomes “line feed”.
+  A label's escaped opening bracket becomes “left square bracket”. Typed `[LF]` stays literal.
+  Editable values and values shared with `TextInfo` use one visible character per scalar.
+  Hidden formatting becomes `◊`. UTF-16 ranges refer to that filtered string. A separate
+  summary, such as a long warning's short value, gets speech expansion.
+- `a11y/exposed.rs` supplies the values for both native getters and notification comparisons.
+  The bridge compares spoken descriptions and values as well as the filtered range text.
 - `Role::SecureTextField` reports `AXSecureTextField` and `isAccessibilityProtectedContent` as
   `YES`, returns `nil` for value and text getters and blocks every text selector and selection or
   value notification. This is a deliberate choice: a caret offset or selection range in a password
@@ -492,9 +501,12 @@ to Reduce Motion leave the saved factor alone.
 
 ## Tests
 
-- `tests/a11y_preferences.rs` exercises the workspace observer, native View commands, rail
-  selection and spoken labels, values and hints through an offscreen view. `tests/text_size.rs`
-  checks the three menu items and their shortcuts.
+- `tests/a11y_preferences.rs` runs the offscreen tests in `tests/a11y_preferences/`.
+  `mod.rs` checks the workspace observer, rail selection and speech. `unwind.rs` checks cleanup
+  after a failed first refresh. `reading.rs` checks focus, size limits and notification order.
+  `titles.rs` checks AppKit titles and both Bigger shortcuts. `speech.rs` checks custom actions,
+  literal brackets, text ranges and spoken value changes. `tests/text_size.rs` checks menu entries.
+  `a11y/rail_tests.rs` covers ownership and nesting in the effective tree.
 - `tests/translate.rs` and `tests/hygiene.rs` verify key codes, modifiers, coordinates, `f32`
   finiteness and overflow checks across window sizes, backing scales, IME bounds and menu points,
   mouse drag button filtering, cursors and `MenuSpec` translation.

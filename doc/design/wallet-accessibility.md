@@ -110,7 +110,7 @@ out again after a size change so glyphs stay sharp and controls have room to gro
   [font styles](https://developer.apple.com/documentation/appkit/nsfont) and
   [workspace display preferences](https://developer.apple.com/documentation/appkit/nsworkspace).
   Neither provides a public reading scale for the wallet's custom renderer. View offers Bigger
-  (⌘+), Smaller (⌘−) and Actual Size (⌘0). The first two change the size by ten percentage points
+  (⌘+ or ⌘=), Smaller (⌘−) and Actual Size (⌘0). The first two change the size by ten percentage points
   from 100% through 200%. Actual Size restores 100%. The caller saves the factor for next launch.
 - On Linux, the toolkit reads the XSETTINGS `Gtk/FontName` size and the X resource `Xft/DPI`. The
   toolkit watches both values for changes and keeps text scale separate from window HiDPI scale.
@@ -689,7 +689,9 @@ tree receives only sanitized text.
 - Zero-width and invisible formatting characters, including `U+200B` through `U+200D`, `U+2060` and
   `U+FEFF`, become visible tokens.
 - The accessibility bridge speaks a fixed expansion such as `right-to-left override` and never
-  forwards the raw formatting character.
+  forwards the raw formatting character. Only substitutions recorded by the sanitizer get
+  expanded. Literal bracket text stays distinguishable. Editable text and range queries use
+  one visible replacement per hidden scalar to preserve character positions.
 - The sanitizer runs before length truncation, so an escape token cannot lose its closing bracket.
 - A raw imported label has a 64 KiB parser limit. Larger records fail import with a precise error
   and never exhaust speech or layout.
