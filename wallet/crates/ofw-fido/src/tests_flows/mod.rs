@@ -94,12 +94,11 @@ impl Run {
     pub(crate) fn enroll(&mut self, setting: UvSetting) -> Result<SecurityKeyParams, FidoError> {
         let info = self.info();
         let slot = ofw_keyslot::SlotId::new([0x51; 16]);
-        let (request, pending) = match info.creation_path()? {
+        let (request, pending) = match info.check_enrollment(setting, RP)? {
             Some(path) => {
                 let exchange = self.token(&info, path, Permission::MakeCredential)?;
                 exchange.credential(setting, RP, slot, &mut self.rng)?
             }
-            None if setting == UvSetting::On => return Err(FidoError::NoUvPath),
             None => crate::Creation::tokenless(&info, RP, slot, &mut self.rng)?,
         };
         let answer = self.send(&request);

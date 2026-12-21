@@ -94,7 +94,7 @@ pub enum FidoError {
     WrongToken,
     /// The transports value sets no known bit, or a bit other than NFC and USB.
     BadTransports,
-    /// The credential id is outside 1 to 1,023 bytes.
+    /// The credential id is outside 1 to 1,023 bytes or exceeds the key's limit.
     BadCredentialId,
     /// The answer's credential id differs from the requested id.
     CredentialMismatch,

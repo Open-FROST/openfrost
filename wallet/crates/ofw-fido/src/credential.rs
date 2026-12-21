@@ -4,7 +4,7 @@
 use core::fmt;
 use ofw_keyslot::{FidoUv, SecurityKeyParams, SlotId, TRANSPORT_NFC, TRANSPORT_USB};
 
-use crate::assertion::{self, EXT_HMAC_SECRET};
+use crate::assertion::EXT_HMAC_SECRET;
 use crate::auth_data::{AuthData, FLAG_ED, FLAG_UP};
 use crate::cbor::{Encoder, Map};
 use crate::cose::{self, ALG_ES256};
@@ -12,7 +12,7 @@ use crate::ctap::{self, Permission, Request, RpId, CMD_MAKE_CREDENTIAL, HASH_LEN
 use crate::entropy::{Draw, Entropy};
 use crate::error::FidoError;
 use crate::exchange::{Exchange, Token};
-use crate::info::Info;
+use crate::info::{Info, Limits};
 use crate::proto::{MAC_LEN, PROTOCOL_TWO};
 
 const KEY_CLIENT_DATA_HASH: i64 = 0x01;
@@ -51,7 +51,7 @@ pub struct Creation {
     rp: RpId,
     uv: FidoUv,
     cred_protect: u64,
-    max_msg_size: usize,
+    limits: Limits,
 }
 
 impl fmt::Debug for Creation {
@@ -73,13 +73,12 @@ impl Exchange {
         let parts = self.into_parts()?;
         let token = parts.token.ok_or(FidoError::TokenMissing)?;
         if !token.serves(Permission::MakeCredential, rp)
-            || parts.info.creation_path()? != Some(token.path())
+            || parts.info.check_enrollment(setting, rp)? != Some(token.path())
         {
             return Err(FidoError::WrongToken);
         }
         let uv = match setting {
             UvSetting::On => token.path().uv(),
-            UvSetting::Off if parts.info.always_uv() => return Err(FidoError::AlwaysUv),
             UvSetting::Off => FidoUv::Off,
         };
         Creation::start(&parts.info, Some(token), uv, rp, slot_id, rng)
@@ -95,7 +94,7 @@ impl Creation {
         slot_id: SlotId,
         rng: &mut dyn Entropy,
     ) -> Result<(Request, Self), FidoError> {
-        if info.creation_path()?.is_some() {
+        if info.check_enrollment(UvSetting::Off, rp)?.is_some() {
             return Err(FidoError::TokenMissing);
         }
         Self::start(info, None, FidoUv::Off, rp, slot_id, rng)
@@ -126,7 +125,7 @@ impl Creation {
             rp,
             uv,
             cred_protect,
-            max_msg_size: info.max_msg_size(),
+            limits: info.limits,
         };
         Ok((request, creation))
     }
@@ -142,13 +141,12 @@ impl Creation {
         self.check_flags(&auth)?;
         self.check_extensions(&auth)?;
         let attested = auth.attested.as_ref().ok_or(FidoError::AttestedData)?;
+        let len = attested.credential_id.len();
+        self.limits.check_id(len)?;
         let key = cose::parse_p256(&attested.credential_key, ALG_ES256)
             .ok_or(FidoError::BadCredentialKey)?;
-        let uv_on = self.uv != FidoUv::Off;
-        if assertion::request_len(self.rp, attested.credential_id.len(), uv_on) > self.max_msg_size
-        {
-            return Err(FidoError::RequestTooLarge);
-        }
+        self.limits
+            .check_assertion(self.rp, len, self.uv != FidoUv::Off)?;
         Ok(SecurityKeyParams {
             uv: self.uv,
             transports,

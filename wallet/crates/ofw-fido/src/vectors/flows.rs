@@ -74,21 +74,30 @@ fn unlock(case: &Case) {
     assert_eq!(output.as_mut_bytes(), case.hex("output"), "{}", case.name);
 }
 
-fn enroll(case: &Case) {
-    let info = Info::parse(&case.hex("info")).unwrap();
-    let mut rng = ScriptedEntropy::new();
-    let slot = SlotId::new(case.arr("slot_id"));
+fn enrollment_setting(case: &Case) -> UvSetting {
     let setting = match case.raw("setting") {
         "on" => UvSetting::On,
         "off" => UvSetting::Off,
         other => panic!("unknown UV setting {other}"),
     };
-    let (request, pending) = if case.has("platform_sk") {
+    if !case.has("platform_sk") {
+        assert_eq!(setting, UvSetting::Off, "tokenless enrollment needs UV off");
+    }
+    setting
+}
+
+fn enroll(case: &Case) {
+    let info = Info::parse(&case.hex("info")).unwrap();
+    let mut rng = ScriptedEntropy::new();
+    let slot = SlotId::new(case.arr("slot_id"));
+    let setting = enrollment_setting(case);
+    let path = info.check_enrollment(setting, RP).unwrap();
+    assert_eq!(path.is_some(), case.has("platform_sk"));
+    let (request, pending) = if path.is_some() {
         let exchange = exchange(case, &info, &mut rng, Permission::MakeCredential);
         rng.queue(Draw::FidoClientDataHash, case.hex("client_data_hash"));
         exchange.credential(setting, RP, slot, &mut rng).unwrap()
     } else {
-        assert_eq!(setting, UvSetting::Off, "tokenless enrollment needs UV off");
         rng.queue(Draw::FidoClientDataHash, case.hex("client_data_hash"));
         Creation::tokenless(&info, RP, slot, &mut rng).unwrap()
     };

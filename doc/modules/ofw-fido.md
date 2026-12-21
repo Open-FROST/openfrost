@@ -33,8 +33,10 @@ forbids unsafe code outside one test hook, like `ofw-keyslot`.
 
 ## Enrollment
 
-`Info::creation_path` names the path of enrollment's token. The PIN path comes first,
-then the built-in UV path.
+After `getInfo`, call `info.check_enrollment(setting, rp)` before requesting a token.
+It selects the PIN path first, then built-in UV, and checks the user's UV choice.
+If an assertion with even a one-byte id would exceed `maxMsgSize`, enrollment stops
+with `RequestTooLarge`. The key chooses the actual id when it creates the credential.
 
 - **With a path.** An exchange gets a token with the permission `mc` alone, and
   `Exchange::credential` builds `makeCredential`. The user's `UvSetting` picks UV on or off.
@@ -68,14 +70,16 @@ the same error. Status `0x37` maps to `Status::PinPolicyViolation`.
 
 The built-in path needs `pinUvAuthToken` and `uv` true. The request limit is `maxMsgSize` or
 1,024 bytes when the key gives none. The reported value must fit the platform's `usize`.
-Every request counts its command byte toward that limit.
+Every request counts its command byte toward that limit. The optional
+`maxCredentialIdLength` must be a positive unsigned integer (CTAP 2.1 section 6.4).
 
 Before an unlock, `Info::check_entry` checks the entry against the key. A UV-off entry fails on a
 key with `alwaysUv` true (`AlwaysUv`). A PIN entry needs a usable PIN path, because the app asks
 for the PIN before it reaches the key (`NoUvPath`). A built-in entry may take the PIN path after a
 UV lockout, as CTAP 2.1 allows, so it needs either path (`NoUvPath`). The token itself may come
-from either path, because both paths set UV. The check also needs a credential id of 1 to 1,023
-bytes (`BadCredentialId`) and a stored credential key on P-256 (`BadCredentialKey`). It checks
+from either path, because both paths set UV. The credential id must be 1 to 1,023 bytes
+and fit the key's `maxCredentialIdLength` if given (`BadCredentialId`). The stored credential
+key must be on P-256 (`BadCredentialKey`). The client checks
 that the assertion for this RP id and UV setting fits `maxMsgSize` (`RequestTooLarge`). The
 caller runs this check before any token request. The client checks the final request again
 after encoding it.
@@ -166,8 +170,10 @@ to `rk`, and an absent `rk` means false.
 
 `Creation::finish` checks the RP id hash, UP, ED, clear BE and BS flags, attested credential data,
 `hmac-secret` true, the same `credProtect`, and an ES256 key on P-256. It doesn't check the
-attestation statement, because the app has no roots. It also checks that an unlock's assertion
-with this credential id fits the key's `maxMsgSize`, so no slot is made that can never open.
+attestation statement, because the app has no roots. It checks the returned id against
+the keyring and key length limits. The unlock assertion with that id must fit `maxMsgSize`.
+A key that returns an unusable id may already have created the credential. In that case
+the caller gets an error and stores no slot.
 
 ## CBOR (`cbor/`)
 

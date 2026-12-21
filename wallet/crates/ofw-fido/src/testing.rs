@@ -15,6 +15,7 @@ pub(crate) struct InfoSpec {
     pub(crate) options: Vec<(&'static str, bool)>,
     pub(crate) max_msg_size: Option<u64>,
     pub(crate) protocols: Option<Vec<u64>>,
+    pub(crate) max_credential_id_length: Option<u64>,
     pub(crate) force_pin_change: Option<bool>,
 }
 
@@ -34,6 +35,7 @@ impl InfoSpec {
             ],
             max_msg_size: Some(1200),
             protocols: Some(vec![2, 1]),
+            max_credential_id_length: None,
             force_pin_change: None,
         }
     }
@@ -52,22 +54,14 @@ impl InfoSpec {
             + usize::from(!self.options.is_empty())
             + usize::from(self.max_msg_size.is_some())
             + usize::from(self.protocols.is_some())
+            + usize::from(self.max_credential_id_length.is_some())
             + usize::from(self.force_pin_change.is_some())
     }
 
     pub(crate) fn encode(&self) -> Vec<u8> {
         let mut enc = crate::cbor::Encoder::bare();
         enc.map(self.field_count());
-        enc.int(1).array(self.versions.len());
-        self.versions.iter().for_each(|v| {
-            enc.text(v);
-        });
-        if let Some(extensions) = &self.extensions {
-            enc.int(2).array(extensions.len());
-            extensions.iter().for_each(|e| {
-                enc.text(e);
-            });
-        }
+        self.encode_versions_and_extensions(&mut enc);
         enc.int(3).bytes(&self.aaguid);
         self.encode_options(&mut enc);
         if let Some(size) = self.max_msg_size {
@@ -79,10 +73,26 @@ impl InfoSpec {
                 enc.uint(*p);
             });
         }
+        if let Some(limit) = self.max_credential_id_length {
+            enc.int(0x08).uint(limit);
+        }
         if let Some(force) = self.force_pin_change {
             enc.int(0x0c).bool(force);
         }
         ok(enc.finish())
+    }
+
+    fn encode_versions_and_extensions(&self, enc: &mut crate::cbor::Encoder) {
+        enc.int(1).array(self.versions.len());
+        self.versions.iter().for_each(|v| {
+            enc.text(v);
+        });
+        if let Some(extensions) = &self.extensions {
+            enc.int(2).array(extensions.len());
+            extensions.iter().for_each(|e| {
+                enc.text(e);
+            });
+        }
     }
 
     fn encode_options(&self, enc: &mut crate::cbor::Encoder) {

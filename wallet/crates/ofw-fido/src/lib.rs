@@ -20,7 +20,8 @@
 //!
 //! # Enrollment
 //!
-//! [`Info::creation_path`] names the token path, if any. With a path, an exchange gets a
+//! Call [`Info::check_enrollment`] after `getInfo` to check the assertion size and select the
+//! token path for the chosen UV setting and RP id. With a path, an exchange gets a
 //! [`Permission::MakeCredential`] token and [`Exchange::credential`] builds the request. Without
 //! one, [`Creation::tokenless`] builds the request. [`Creation::finish`] returns the factor entry.
 //! The keyslot round trip then runs two unlocks, each in its own exchange.

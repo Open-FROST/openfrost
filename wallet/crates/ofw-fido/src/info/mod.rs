@@ -1,24 +1,26 @@
 //! `authenticatorGetInfo`: design 24's profile check, the key's token paths, and the requests
 //! that come before a key agreement.
 
+mod limits;
 mod profile;
 mod retries;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use limits::Limits;
 pub use retries::PinRetries;
 
-use ofw_keyslot::{FidoUv, SecurityKeyParams, MAX_FIDO_CRED_ID_LEN, MIN_FIDO_CRED_ID_LEN};
+use ofw_keyslot::{FidoUv, SecurityKeyParams, MIN_FIDO_CRED_ID_LEN};
 
 use crate::cbor::{Encoder, Map};
 use crate::cose::credential_key;
-use crate::ctap::{self, Request, RpId, CMD_CLIENT_PIN, CMD_GET_INFO, DEFAULT_MAX_MSG_SIZE};
+use crate::credential::UvSetting;
+use crate::ctap::{self, Request, RpId, CMD_CLIENT_PIN, CMD_GET_INFO};
 use crate::error::FidoError;
 use crate::proto::PROTOCOL_TWO;
 
 const KEY_AAGUID: i64 = 0x03;
 const KEY_OPTIONS: i64 = 0x04;
-const KEY_MAX_MSG_SIZE: i64 = 0x05;
 const KEY_FORCE_PIN_CHANGE: i64 = 0x0C;
 
 const PIN_KEY_PROTOCOL: i64 = 0x01;
@@ -65,7 +67,7 @@ struct Options {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Info {
     aaguid: [u8; AAGUID_LEN],
-    max_msg_size: usize,
+    pub(crate) limits: Limits,
     options: Options,
     force_pin_change: bool,
 }
@@ -88,18 +90,14 @@ impl Info {
                 .ok_or(FidoError::Malformed("forcePINChange"))?,
         };
         let aaguid = ctap::exact(ctap::field(map, KEY_AAGUID, "aaguid")?, "aaguid")?;
-        let max_msg_size = match map.int(KEY_MAX_MSG_SIZE) {
-            None => DEFAULT_MAX_MSG_SIZE,
-            Some(value) => usize::try_from(ctap::uint(value, "maxMsgSize")?)
-                .map_err(|_| FidoError::Malformed("maxMsgSize"))?,
-        };
+        let limits = Limits::parse(map)?;
         let options = match map.int(KEY_OPTIONS) {
             None => Options::default(),
             Some(value) => parse_options(ctap::map(value, "options")?)?,
         };
         Ok(Self {
             aaguid,
-            max_msg_size,
+            limits,
             options,
             force_pin_change,
         })
@@ -112,7 +110,7 @@ impl Info {
 
     /// Returns the largest request the key accepts: its `maxMsgSize`, or 1,024 bytes.
     pub fn max_msg_size(&self) -> usize {
-        self.max_msg_size
+        self.limits.max_msg_size
     }
 
     /// Whether the key requires a PIN change before issuing a PIN token.
@@ -158,7 +156,27 @@ impl Info {
         !self.always_uv()
     }
 
-    /// Returns the path that enrollment's token must come from, or `None` for tokenless creation.
+    /// Selects the token path and checks whether even the shortest credential could unlock.
+    /// Call this after `getInfo`, before requesting an enrollment token. The key chooses the
+    /// actual credential id, so [`crate::Creation::finish`] checks its length again.
+    pub fn check_enrollment(
+        &self,
+        setting: UvSetting,
+        rp: RpId,
+    ) -> Result<Option<UvPath>, FidoError> {
+        let path = self.creation_path()?;
+        match setting {
+            UvSetting::On if path.is_none() => return Err(FidoError::NoUvPath),
+            UvSetting::Off if self.always_uv() => return Err(FidoError::AlwaysUv),
+            _ => {}
+        }
+        self.limits
+            .check_assertion(rp, MIN_FIDO_CRED_ID_LEN, setting == UvSetting::On)?;
+        Ok(path)
+    }
+
+    /// Returns the preferred token path or `None` for tokenless creation. To start enrollment,
+    /// use [`Info::check_enrollment`] with the chosen UV setting and RP id.
     ///
     /// The PIN path comes first. Without a usable path, creation needs no verification set up at
     /// all, or `makeCredUvNotRqd`. `alwaysUv` rules out tokenless creation (CTAP 2.1 6.1.2).
@@ -207,26 +225,21 @@ impl Info {
         if !usable {
             return Err(FidoError::NoUvPath);
         }
-        if !(MIN_FIDO_CRED_ID_LEN..=MAX_FIDO_CRED_ID_LEN).contains(&entry.credential_id.len()) {
-            return Err(FidoError::BadCredentialId);
-        }
+        let len = entry.credential_id.len();
+        self.limits.check_id(len)?;
         credential_key(&entry.credential_pk)?;
-        let size =
-            crate::assertion::request_len(rp, entry.credential_id.len(), entry.uv != FidoUv::Off);
-        if size > self.max_msg_size {
-            return Err(FidoError::RequestTooLarge);
-        }
-        Ok(())
+        self.limits
+            .check_assertion(rp, len, entry.uv != FidoUv::Off)
     }
 
     /// Returns the `getPINRetries` request.
     pub fn pin_retries_request(&self) -> Result<Request, FidoError> {
-        client_pin_request(SUB_GET_PIN_RETRIES).within(self.max_msg_size)
+        client_pin_request(SUB_GET_PIN_RETRIES).within(self.max_msg_size())
     }
 
     /// Returns the `getKeyAgreement` request that starts an exchange.
     pub fn key_agreement_request(&self) -> Result<Request, FidoError> {
-        client_pin_request(SUB_GET_KEY_AGREEMENT).within(self.max_msg_size)
+        client_pin_request(SUB_GET_KEY_AGREEMENT).within(self.max_msg_size())
     }
 }
 
