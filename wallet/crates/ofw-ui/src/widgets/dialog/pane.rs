@@ -18,6 +18,7 @@ pub struct ScrollPane {
     page: Box<dyn Widget>,
     minimum: Option<f32>,
     groups: bool,
+    page_fraction: f32,
     viewport: Size,
     content: Size,
     offset: f32,
@@ -36,6 +37,7 @@ impl ScrollPane {
             offset: 0.0,
             seen: None,
             groups: false,
+            page_fraction: 1.,
         }
     }
 
@@ -55,6 +57,11 @@ impl ScrollPane {
         self
     }
 
+    /// Move half a viewport per keyboard page so whole lines can come into view.
+    pub fn overlapping_pages(mut self) -> Self {
+        self.page_fraction = PAGE_FRACTION;
+        self
+    }
     fn limit(&self) -> f32 {
         (self.content.h - self.viewport.h).max(0.0)
     }
@@ -181,12 +188,12 @@ impl ScrollPane {
                 key: Key::PageDown,
                 mods,
                 down: true,
-            } if !mods.any() => self.viewport.h * PAGE_FRACTION,
+            } if !mods.any() => self.viewport.h * self.page_fraction,
             Event::Key {
                 key: Key::PageUp,
                 mods,
                 down: true,
-            } if !mods.any() => -self.viewport.h * PAGE_FRACTION,
+            } if !mods.any() => -self.viewport.h * self.page_fraction,
             _ => return Handled::No,
         };
         let next = (self.offset + delta).clamp(0.0, self.limit());

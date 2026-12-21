@@ -182,7 +182,9 @@ impl Workspace {
                 .push(Label::new("See the waiting payment in Transactions."))
                 .push(f.button("New payment", Act::Cancel).primary()),
         };
-        let pane = ScrollPane::intrinsic(page).reveal_groups();
+        let pane = ScrollPane::intrinsic(page)
+            .reveal_groups()
+            .overlapping_pages();
         self.layer = MenuLayer::new(pane);
         f.picked = None;
         f.dirty = false;
