@@ -107,20 +107,24 @@ impl App {
 
     pub(super) fn sync_tree(&mut self, scroll_focus: bool) -> Vec<AppEffect> {
         let before = self.secure_view();
-        let prev_focus = self.focus.current();
+        let prev = self.focus.current();
         reserve_widget_ids(self.root.as_ref(), &mut self.id_map);
-        self.layout_tree();
-        let (tagged, a11y_events, focus_request) =
-            crate::app_queues::drain_root(self.root.as_mut());
-        self.note_cursor_effects(&tagged);
-        let _ = self.publish(Change {
-            explicit: a11y_events,
-            focus_request,
-            prev_focus: Some(prev_focus),
-            scroll_focus,
-            ..Change::default()
-        });
-        let mut effects = self.filter_effects(tagged, &before);
+        let d = if super::screen::pending_refusal(self.root.as_ref()) {
+            self.prepare_a11y_layout(Point::ZERO)
+        } else {
+            self.layout_tree();
+            let (tagged, explicit, req) = crate::app_queues::drain_root(self.root.as_mut());
+            self.note_cursor_effects(&tagged);
+            A11yDrain {
+                tagged,
+                explicit,
+                req,
+                fb: None,
+            }
+        };
+        let change = a11y_change(d.explicit, d.req, d.fb, prev, scroll_focus);
+        let _ = self.publish(change);
+        let mut effects = self.filter_effects(d.tagged, &before);
         self.flush_cursor_reset(&mut effects);
         push_redraw(&mut effects);
         effects

@@ -191,8 +191,8 @@ impl TextField {
     /// `end_composition` counts the end of a composition as an edit, whatever path ended it and
     /// whether or not the committed text changed, so state tied to the composition clears. It
     /// returns whether it cleared the invalid state.
-    fn end_composition(&mut self, was_composing: bool) -> bool {
-        was_composing && !self.has_preedit() && self.bump_edit()
+    fn end_composition(&mut self, was_composing: bool, before: u64) -> bool {
+        was_composing && !self.has_preedit() && self.edit_epoch == before && self.bump_edit()
     }
 
     pub(super) fn notify_change(&mut self) -> bool {
@@ -246,7 +246,7 @@ impl Widget for TextField {
         let before = self.edit_epoch;
         let handled = self.handle_event(cx, ev);
         // The form can replace an error with a longer privacy hint before paint.
-        if self.end_composition(composing) || (self.invalid && self.edit_epoch != before) {
+        if self.end_composition(composing, before) || (self.invalid && self.edit_epoch != before) {
             cx.request_layout(self);
         }
         handled
@@ -257,6 +257,9 @@ impl Widget for TextField {
     }
 
     fn build_a11y(&self, builder: &mut A11yBuilder) -> Option<NodeId> {
+        // Publication follows the event drain. A prefill made by layout
+        // can leave an error, but its speech must not escape into the next event.
+        self.clear_pending_refusal();
         Some(self.build_a11y_node(builder))
     }
 
@@ -267,8 +270,9 @@ impl Widget for TextField {
         value: Option<A11yValue>,
     ) -> A11yResult {
         let composing = self.has_preedit();
+        let before = self.edit_epoch;
         let result = self.perform_a11y_action(id, action, value);
-        let _ = self.end_composition(composing);
+        let _ = self.end_composition(composing, before);
         result
     }
 

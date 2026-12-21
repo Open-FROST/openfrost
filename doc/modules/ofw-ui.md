@@ -565,7 +565,11 @@ implement the basic controls alongside `widgets/table.rs`.
   marked text without reporting a commit, invoking the change handler or writing to
   the clipboard. The field draws the message below the input, marks the node invalid
   and sets its accessible description. It queues an assertive announcement.
-  `validation_error()` clears on the next accepted edit. Form validation remains separate.
+  `validation_error()` clears on the next accepted edit. An empty insertion or
+  deletion at the end of the text leaves it alone. Form validation remains separate.
+  Refusals that end composition count as edits for form hints. The app drains
+  the field and form queues before measuring those hints. A prefill error
+  published during layout cannot speak on a later input event.
   `tests/field_validation.rs` covers prefills, truncation, decoders, cut, direct accessibility
   edits and the announcement after a refused commit.
 - **SecureTextField.** `SecureTextField` stores UTF-8 bytes in place inside a fixed-capacity

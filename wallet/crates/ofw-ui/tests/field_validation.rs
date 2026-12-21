@@ -171,3 +171,118 @@ fn truncated_edits_check_both_the_proposal_and_the_stored_splice() {
         assert_eq!(field.validation_error(), Some(REASON));
     }
 }
+
+#[test]
+fn no_op_edits_leave_the_field_error_visible() {
+    for key in [Some(Key::Backspace), Some(Key::Delete), None] {
+        let field = TextField::new().with_validator(validate);
+        let id = field.id();
+        let mut app = App::new(Box::new(field), Theme::light());
+        let _ = app.set_focus(Some(id));
+        app.handle(Event::Paste("denied".into()));
+        let ev = match key {
+            Some(key) => Event::Key {
+                key,
+                mods: Mods::NONE,
+                down: true,
+            },
+            None => Event::Text(String::new()),
+        };
+        app.handle(ev);
+        assert_eq!(
+            app.a11y_snapshot().node(id).unwrap().description.as_deref(),
+            Some(REASON)
+        );
+        app.handle(Event::Text("ok".into()));
+        assert_eq!(app.a11y_snapshot().node(id).unwrap().description, None);
+    }
+}
+
+#[test]
+fn prefill_refusals_do_not_speak_on_the_next_unrelated_event() {
+    let field = TextField::new()
+        .with_validator(validate)
+        .with_value("denied");
+    let id = field.id();
+    let mut app = App::new(Box::new(field), Theme::light());
+    assert_eq!(
+        app.a11y_snapshot().node(id).unwrap().description.as_deref(),
+        Some(REASON)
+    );
+    let effects = app.handle(Event::MouseMove {
+        at: ofw_ui::Point::ZERO,
+        mods: Mods::NONE,
+    });
+    assert!(!effects.iter().any(|e| matches!(e, AppEffect::Announce(_))));
+    assert!(!app
+        .take_a11y_events()
+        .iter()
+        .any(|e| matches!(e, ofw_ui::A11yEvent::Announcement(_))));
+}
+
+#[test]
+fn empty_accessibility_edits_do_not_clear_a_refusal() {
+    let mut field = TextField::new().with_validator(validate);
+    field.set_value("denied");
+    let action = A11yAction::InsertText {
+        at: 0,
+        text: String::new(),
+    };
+    field.perform_a11y(field.id(), action, None);
+    assert_eq!(field.validation_error(), Some(REASON));
+    field.set_value("");
+    assert_eq!(field.validation_error(), Some(REASON));
+}
+
+// A container can populate an existing field after measuring its children.
+struct Prefill(ofw_ui::NodeId, TextField);
+
+impl Widget for Prefill {
+    fn id(&self) -> ofw_ui::NodeId {
+        self.0
+    }
+    fn layout(&mut self, cx: &mut ofw_ui::LayoutCx, max: ofw_ui::Size) -> ofw_ui::Size {
+        let size = self.1.layout(cx, max);
+        self.1.set_value("denied");
+        size
+    }
+    fn paint(&self, _: &mut ofw_ui::PaintCx) {}
+    fn event(&mut self, _: &mut ofw_ui::EventCx, _: &Event) -> ofw_ui::Handled {
+        ofw_ui::Handled::No
+    }
+    fn build_a11y(&self, b: &mut ofw_ui::A11yBuilder) -> Option<ofw_ui::NodeId> {
+        self.1.build_a11y(b)
+    }
+    fn perform_a11y(
+        &mut self,
+        _: ofw_ui::NodeId,
+        _: A11yAction,
+        _: Option<ofw_ui::A11yValue>,
+    ) -> A11yResult {
+        A11yResult::Unsupported
+    }
+    fn children(&self) -> Vec<&dyn Widget> {
+        vec![&self.1]
+    }
+    fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
+        vec![&mut self.1]
+    }
+}
+
+#[test]
+fn a_late_layout_prefill_cannot_announce_on_mouse_move() {
+    let input = TextField::new().with_validator(validate);
+    let mut app = App::new(
+        Box::new(Prefill(ofw_ui::NodeId::next(), input)),
+        Theme::light(),
+    );
+    let effects = app.handle(Event::MouseMove {
+        at: ofw_ui::Point::ZERO,
+        mods: Mods::NONE,
+    });
+    assert!(!effects.iter().any(|e| matches!(e, AppEffect::Announce(_))));
+    assert!(!app
+        .take_a11y_events()
+        .iter()
+        .any(|e| matches!(e, ofw_ui::A11yEvent::Announcement(_))));
+}

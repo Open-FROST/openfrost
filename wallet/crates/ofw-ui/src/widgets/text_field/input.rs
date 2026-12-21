@@ -237,6 +237,10 @@ impl TextField {
         if !self.accept_event(cx, range, text, true) {
             return Handled::Yes;
         }
+        self.committed_preedit = self.has_preedit();
+        if self.committed_preedit {
+            cx.request_layout(self);
+        }
         let materialized = self.buf.materialize_preedit();
         let replaced = self.buf.replace_range(range, text);
         self.finish_edit(cx, materialized || replaced);

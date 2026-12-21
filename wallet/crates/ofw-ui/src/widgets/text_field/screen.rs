@@ -2,6 +2,7 @@
 use super::{buffer::scalar_to_byte, TextField};
 use crate::{wipe_string, Announcement, AppEffect, EventCx};
 use ofw_secret::Secret;
+use std::cell::Cell;
 
 type Check = Result<(), &'static str>;
 
@@ -19,8 +20,8 @@ pub(super) struct Validation {
     error: Option<&'static str>,
     pub(super) field_height: f32,
     pub(super) lines: Vec<String>,
-    pending_event: Option<&'static str>,
-    pending_speech: Option<&'static str>,
+    pending_event: Cell<Option<&'static str>>,
+    pending_speech: Cell<Option<&'static str>>,
 }
 
 pub(super) struct Input(pub(super) String);
@@ -95,11 +96,13 @@ impl TextField {
     }
 
     fn refuse(&mut self, reason: &'static str) {
-        self.buf.preedit = None;
+        if self.buf.preedit.take().is_some() {
+            let _ = self.bump_edit();
+        }
         self.committed_preedit = false;
         self.validation.error = Some(reason);
-        self.validation.pending_speech = Some(reason);
-        self.validation.pending_event = Some(reason);
+        self.validation.pending_speech.set(Some(reason));
+        self.validation.pending_event.set(Some(reason));
     }
 
     fn accept(&mut self, result: Check) -> bool {
@@ -108,9 +111,17 @@ impl TextField {
             return false;
         }
         self.validation.error = None;
-        self.validation.pending_speech = None;
-        self.validation.pending_event = None;
+        self.clear_pending_refusal();
         true
+    }
+
+    pub(crate) fn refusal_pending(&self) -> bool {
+        self.validation.pending_speech.get().is_some()
+    }
+
+    pub(super) fn clear_pending_refusal(&self) {
+        self.validation.pending_speech.set(None);
+        self.validation.pending_event.set(None);
     }
 
     pub(super) fn change_limit(&mut self, max: usize) {
@@ -128,6 +139,9 @@ impl TextField {
     }
 
     pub(super) fn accept_value(&mut self, text: &str) -> bool {
+        if self.empty_edit((0, self.buf.scalar_len()), text) {
+            return true;
+        }
         self.accept(
             self.validation
                 .candidate("", (0, 0), text, self.buf.max_chars),
@@ -135,7 +149,7 @@ impl TextField {
     }
 
     pub(super) fn accept_range(&mut self, range: (usize, usize), text: &str) -> bool {
-        self.accept(self.check_composed(range, text))
+        self.empty_edit(range, text) || self.accept(self.check_composed(range, text))
     }
 
     fn check_composed(&self, range: (usize, usize), text: &str) -> Check {
@@ -183,6 +197,12 @@ impl TextField {
         false
     }
 
+    fn empty_edit(&self, range: (usize, usize), text: &str) -> bool {
+        text.is_empty()
+            && !self.has_preedit()
+            && (range.0 == range.1 || range.0 >= self.buf.scalar_len())
+    }
+
     pub(super) fn accept_event(
         &mut self,
         cx: &mut EventCx,
@@ -190,6 +210,9 @@ impl TextField {
         text: &str,
         composed: bool,
     ) -> bool {
+        if self.empty_edit(range, text) {
+            return true;
+        }
         let result = if composed {
             self.check_composed(range, text)
         } else {

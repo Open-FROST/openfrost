@@ -70,3 +70,12 @@ fn take_action(action: &mut A11yAction) -> A11yAction {
         _ => action.clone(),
     }
 }
+
+// Edits can replace a form hint or restore a queued command's recovery action.
+// Other updates can produce effects during layout, so keep their normal order.
+pub(super) fn pending_refusal(widget: &dyn Widget) -> bool {
+    if let Some(field) = (widget as &dyn std::any::Any).downcast_ref::<TextField>() {
+        return field.refusal_pending();
+    }
+    widget.children().into_iter().any(pending_refusal)
+}
