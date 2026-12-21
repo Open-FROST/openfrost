@@ -244,3 +244,28 @@ fn invalid_rosters_cannot_sign_or_export() {
             .any(|n| n.role == Role::CheckBox));
     }
 }
+
+#[test]
+fn a_single_incompatible_label_leaves_a_recoverable_export() {
+    let mut w = fixtures::normal();
+    w.issuance.open("SkippedRent\u{202e}").unwrap();
+    w.issuance.open("Garden").unwrap();
+    let mut app = section(w, "Wallet");
+    click(&mut app, "Export labels");
+    assert!(app.a11y_snapshot().to_json().contains("1 label skipped"));
+    click(&mut app, "Skipped labels");
+    assert!(read(&app).contains("Receive 7"));
+    click(&mut app, "Done");
+    click(&mut app, "Export labels");
+    click(&mut app, "Show valid labels");
+    let mut result = read(&app);
+    while !node(&app, Role::Button, "Next")
+        .states
+        .contains(ofw_ui::States::DISABLED)
+    {
+        click(&mut app, "Next");
+        result.push_str(&read(&app));
+    }
+    assert!(result.contains("Garden") && result.contains("Project deposit"));
+    assert!(!result.contains("SkippedRent"));
+}

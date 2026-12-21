@@ -11,8 +11,34 @@ enum Request {
     Open(NodeId, Action),
     Close,
     Confirm(NodeId, Document),
+    Recover(NodeId, Recovery),
+}
+#[derive(Clone, Copy)]
+enum Recovery {
+    List,
+    Valid,
 }
 impl Queue {
+    fn partial(&self, id: NodeId, count: usize) -> Sheet {
+        let button = |title: &'static str, choice| {
+            let queue = self.0.clone();
+            Button::new(title).on_press(move |button, cx| {
+                queue.set(Some(Request::Recover(id, choice)));
+                cx.request_layout(button);
+            })
+        };
+        let buttons = Column::new()
+            .gap(GAP)
+            .push(self.close("Cancel"))
+            .push(button("Skipped labels", Recovery::List))
+            .push(button("Show valid labels", Recovery::Valid));
+        let unit = if count == 1 { "label" } else { "labels" };
+        Sheet::Partial(
+            id,
+            format!("{count} {unit} skipped. These labels cannot be exported as BIP-329."),
+            buttons,
+        )
+    }
     pub fn request(&self, id: NodeId, act: Action) {
         self.0.set(Some(Request::Open(id, act)));
     }
@@ -46,6 +72,7 @@ impl Queue {
 }
 pub(crate) enum Sheet {
     Close,
+    Partial(NodeId, String, Column),
     Warning(NodeId, &'static str, Row),
     Explain(NodeId, String, Button),
     Read(NodeId, &'static str, String),
@@ -54,6 +81,11 @@ pub(crate) enum Sheet {
 impl Sheet {
     pub fn apply(self, dialog: &mut Dialog, names: &mut Names) {
         match self {
+            Self::Partial(id, message, buttons) => {
+                dialog.set_header(DialogKind::Alert, "Export labels", &message, false);
+                dialog.set_content(buttons);
+                dialog.open_from(Some(id));
+            }
             Self::Warning(id, title, buttons) => {
                 dialog.set_header(DialogKind::Alert, title, WARNING, false);
                 dialog.set_content(buttons);
@@ -87,6 +119,12 @@ impl Workspace {
             Request::Open(id, Action::Explain(slot)) => Some(q.explain(id, slot)),
             Request::Open(id, Action::Warn(doc)) => Some(q.warning(id, doc)),
             Request::Open(_, Action::Read(Document::Card | Document::Descriptor)) => None,
+            Request::Open(id, Action::Read(Document::Labels)) => Some(self.label_reader(id, None)),
+            Request::Recover(id, choice)
+                if p.ids.get(&Action::Read(Document::Labels)) == Some(&id) =>
+            {
+                Some(self.label_reader(id, Some(choice)))
+            }
             Request::Open(id, Action::Read(doc)) => Some(self.reader(id, doc)),
             Request::Confirm(id, doc) if p.ids.get(&Action::Warn(doc)) == Some(&id) => {
                 Some(self.reader(id, doc))
@@ -94,19 +132,30 @@ impl Workspace {
             _ => None,
         }
     }
+    fn label_reader(&self, id: NodeId, choice: Option<Recovery>) -> Sheet {
+        let title = Document::Labels.title();
+        let Ok(labels) = preferences::labels(
+            self.panel.info.net(),
+            &self.history.rows,
+            &self.current_coins(),
+            &self.receive.book,
+        ) else {
+            return Sheet::Read(id, title, "Cannot export this demo wallet.".into());
+        };
+        match choice {
+            None if !labels.skipped.is_empty() => {
+                self.panel.modal.partial(id, labels.skipped.len())
+            }
+            Some(Recovery::List) => Sheet::Read(id, "Skipped labels", labels.skipped.join("\n")),
+            _ if labels.json.is_empty() => Sheet::Read(id, title, "No labels.".into()),
+            _ => Sheet::Read(id, title, labels.json),
+        }
+    }
     fn reader(&self, id: NodeId, doc: Document) -> Sheet {
         let text = self
             .document(doc)
             .unwrap_or_else(|_| "Cannot export this demo wallet.".into());
-        Sheet::Read(
-            id,
-            doc.title(),
-            if doc == Document::Labels && text.is_empty() {
-                "No labels.".into()
-            } else {
-                text
-            },
-        )
+        Sheet::Read(id, doc.title(), text)
     }
     fn document(&self, doc: Document) -> Result<String, ofw_wallet::WalletError> {
         let info = &self.panel.info;
@@ -117,12 +166,7 @@ impl Workspace {
             }
             Document::Card => info.card(&self.signers.signers),
             Document::Descriptor => info.descriptor().map(|d| d.to_canonical_string()),
-            Document::Labels => preferences::labels(
-                info.net(),
-                &self.history.rows,
-                &self.current_coins(),
-                &self.receive.book,
-            ),
+            Document::Labels => Err(ofw_wallet::WalletError::InvalidLabelRecord),
             Document::Version => Ok(format!("OpenFROST Wallet {}", env!("CARGO_PKG_VERSION"))),
             Document::License => Ok(MIT.into()),
             Document::Font => Ok(OFL.into()),

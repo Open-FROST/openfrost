@@ -115,7 +115,8 @@ fn label_text_round_trips_all_three_sources_and_freezes() {
         &w.coins,
         &w.issuance,
     )
-    .unwrap();
+    .unwrap()
+    .json;
     for value in [
         "Opening transfer",
         "Workshop fund",
