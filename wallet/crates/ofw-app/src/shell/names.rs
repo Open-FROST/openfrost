@@ -32,8 +32,8 @@ pub(crate) struct Names {
 }
 
 impl Names {
-    pub fn new(w: &crate::WalletSnapshot) -> Self {
-        let opener = NodeId::next();
+    pub fn new(w: &crate::WalletSnapshot, prior: Option<&Self>) -> Self {
+        let opener = prior.map_or_else(NodeId::next, |n| n.opener);
         let items = items(w);
         let summary = summary(w);
         Self {
@@ -42,7 +42,7 @@ impl Names {
             summary,
             source: opener,
             opener,
-            status: NodeId::next(),
+            status: prior.map_or_else(NodeId::next, |n| n.status),
             outpoint: Item {
                 title: "Selected outpoint".into(),
                 raw: String::new(),

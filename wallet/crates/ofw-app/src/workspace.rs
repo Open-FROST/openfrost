@@ -48,7 +48,7 @@ fn placeholder(title: &str) -> Column {
 pub(crate) struct Workspace {
     id: NodeId,
     requested: Rc<Cell<Page>>,
-    current: Option<Page>,
+    pub current: Option<Page>,
     history: Rc<Records<Transaction>>,
     coins: Rc<Records<Output>>,
     actions: Actions,
@@ -88,6 +88,9 @@ impl Workspace {
         let theme = cx.theme();
         self.actions = Actions::default();
         self.lookup = Lookup::default();
+        if self.current == Some(Page::Signers) {
+            self.signers.leave();
+        }
         self.current = Some(page);
         let view = match page {
             Page::Signers => {

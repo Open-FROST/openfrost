@@ -12,7 +12,7 @@ pub(crate) struct Shell {
     id: NodeId,
     dialog: Dialog,
     size: Size,
-    names: Names,
+    pub names: Names,
     resume: Option<NodeId>,
     widths: width::Widths,
 }
@@ -104,5 +104,32 @@ impl Shell {
             return;
         };
         self.names.inspect(opener, raw);
+    }
+}
+
+impl Shell {
+    pub fn refresh_signers(
+        &mut self,
+        mut w: crate::WalletSnapshot,
+        focus: Option<NodeId>,
+    ) -> Option<NodeId> {
+        use crate::workspace::{child, Workspace};
+        let opener = self.dialog.opener();
+        let root = self.dialog.background_mut();
+        let rail = child::<ofw_ui::SideRail>(root)?.id();
+        let old = &child::<Workspace>(root)?.signers;
+        let names = Names::new(&w, Some(&self.names));
+        let next = old.refreshed(std::mem::take(&mut w.signers));
+        let fallback = old.fallback(&next, opener.or(focus));
+        let close = opener.is_some_and(|id| !old.keeps_dialog(&next, id));
+        // Retain the actual modal controls, focus and scroll for an unchanged
+        // signer. A changed record must never leave old evidence on screen.
+        *child::<ofw_ui::Row>(root)? =
+            crate::window::content(w, &names, next, rail, crate::window::Page::Signers);
+        self.names = names;
+        if close {
+            self.dialog.close();
+        }
+        fallback
     }
 }

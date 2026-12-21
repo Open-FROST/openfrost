@@ -1,0 +1,59 @@
+use super::{Card, Directory};
+use crate::Signer;
+use ofw_ui::NodeId;
+
+impl Directory {
+    // A visit owns live controls. Once it ends, a stale press must not
+    // address a new visit while the bridge still holds the old ids.
+    pub fn leave(&mut self) {
+        *self = Self::new(std::mem::take(&mut self.signers));
+    }
+
+    pub fn refreshed(&self, signers: Vec<Signer>) -> Self {
+        let cards = signers
+            .iter()
+            .map(|s| {
+                let card = self.cards.get(&s.slot).copied().unwrap_or_else(Card::new);
+                (s.slot, card)
+            })
+            .collect();
+        let keep_actions = !self.signers.is_empty() && !signers.is_empty();
+        Self {
+            cards,
+            signers,
+            add: self.add,
+            health: if keep_actions {
+                self.health
+            } else {
+                NodeId::next()
+            },
+            address: if keep_actions {
+                self.address
+            } else {
+                NodeId::next()
+            },
+            pending: self.pending.clone(),
+        }
+    }
+
+    fn contains(&self, id: NodeId) -> bool {
+        self.add == id
+            || (!self.signers.is_empty() && (self.address == id || self.health == id))
+            || self.cards.values().any(|c| c.details == id)
+    }
+
+    pub fn fallback(&self, next: &Self, target: Option<NodeId>) -> Option<NodeId> {
+        let id = target?;
+        (self.contains(id) && !next.contains(id)).then_some(next.add)
+    }
+
+    pub fn keeps_dialog(&self, next: &Self, opener: NodeId) -> bool {
+        if !next.contains(opener) {
+            return false;
+        }
+        let Some((&slot, _)) = self.cards.iter().find(|(_, card)| card.details == opener) else {
+            return true;
+        };
+        self.signers.iter().find(|s| s.slot == slot) == next.signers.iter().find(|s| s.slot == slot)
+    }
+}

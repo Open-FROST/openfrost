@@ -1,5 +1,6 @@
 mod details;
 mod model;
+mod refresh;
 use crate::{Signer, SignerState, SignerTransport};
 use details::{Details, Page};
 use ofw_ui::widgets::dialog::ScrollPane;
@@ -81,6 +82,17 @@ impl Directory {
             address: NodeId::next(),
             pending: Default::default(),
         }
+    }
+
+    pub fn dots(&self) -> Vec<ofw_ui::SignerStatusDot> {
+        self.signers
+            .iter()
+            .map(|s| ofw_ui::SignerStatusDot {
+                slot: s.slot,
+                name: s.name.clone(),
+                presence: s.state.presence(),
+            })
+            .collect()
     }
 
     pub fn layer(&self, theme: &Theme) -> MenuLayer {

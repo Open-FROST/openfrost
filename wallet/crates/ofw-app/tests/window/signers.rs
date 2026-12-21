@@ -251,3 +251,6 @@ fn manufacturer_badges_follow_the_model_and_keep_their_whole_width() {
         }
     }
 }
+
+#[path = "signers/refresh.rs"]
+mod refresh;
