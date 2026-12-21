@@ -32,6 +32,7 @@ pub struct Label {
     style: TextStyle,
     color: LabelColor,
     decorative: bool,
+    budget: usize,
     size: Size,
 }
 
@@ -44,6 +45,7 @@ impl Label {
             style: TextStyle::Body,
             color: LabelColor::Primary,
             decorative: false,
+            budget: MAX_A11Y_CHARS,
             size: Size::ZERO,
         }
     }
@@ -69,6 +71,13 @@ impl Label {
     /// `color` sets an explicit colour override for this label.
     pub fn color(mut self, color: Color) -> Label {
         self.color = LabelColor::Custom(color);
+        self
+    }
+
+    /// Limit speech to the name budget for a preview with a full label inspector.
+    /// The caller must provide the inspector when using this shorter limit.
+    pub fn preview(mut self) -> Self {
+        self.budget = crate::access_escape::MAX_NAME_CHARS;
         self
     }
 
@@ -151,7 +160,7 @@ impl Widget for Label {
         node.value = Some(A11yValue::Text(crate::access_escape::a11y_name(
             "",
             &self.raw,
-            MAX_A11Y_CHARS,
+            self.budget,
         )));
         Some(builder.add_leaf(node))
     }

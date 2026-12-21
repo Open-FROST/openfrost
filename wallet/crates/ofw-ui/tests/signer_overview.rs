@@ -55,3 +55,19 @@ fn focusing_details_reveals_the_whole_group_including_its_last_line() {
     let bounds = snap.node(group).unwrap().bounds;
     assert!(bounds.y >= 0. && bounds.bottom() <= size.h, "{bounds:?}");
 }
+
+#[test]
+fn label_previews_keep_the_truncation_notice_in_the_speech_budget() {
+    let label = Label::new(format!("[\u{202e}{}", "W".repeat(500))).preview();
+    let id = label.id();
+    let mut app = App::new(Box::new(label), Theme::light());
+    app.resize(Size::new(420., 100.), 1.);
+    let snap = app.a11y_snapshot();
+    let value = snap.node(id).unwrap().value.as_ref().unwrap();
+    let ofw_ui::A11yValue::Text(text) = value else {
+        panic!("missing preview")
+    };
+    assert!(text.starts_with("[U+005B][U+202E RLO]"));
+    assert!(text.contains("label truncated"));
+    assert!(text.chars().count() <= 160);
+}
