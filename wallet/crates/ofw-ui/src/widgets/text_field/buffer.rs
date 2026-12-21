@@ -1,12 +1,13 @@
 //! This module manages raw UTF-8 text storage, scalar selections, IME preedit and word jumps for
 //! [`super::TextField`].
 
+use super::screen::Input;
 use ofw_font::display_safe;
 
 /// Default maximum character count for unbounded text fields.
 const DEFAULT_MAX_CHARS: usize = 4_096;
 /// Hard ceiling for explicit `TextField::max_chars` limits.
-const HARD_MAX_CHARS: usize = 65_536;
+pub(super) const HARD_MAX_CHARS: usize = 65_536;
 
 /// `Preedit` holds active provisional IME text replacing a scalar range in committed text.
 pub(super) struct Preedit {
@@ -28,6 +29,12 @@ pub(super) struct TextBuffer {
     pub(super) caret: usize,
     pub(super) preedit: Option<Preedit>,
     pub(super) max_chars: usize,
+}
+
+impl Drop for TextBuffer {
+    fn drop(&mut self) {
+        crate::wipe_string(&mut self.committed);
+    }
 }
 
 impl TextBuffer {
@@ -65,14 +72,10 @@ impl TextBuffer {
         }
     }
 
-    pub(super) fn set_max_chars(&mut self, max: usize) {
-        let cap = max.min(HARD_MAX_CHARS);
-        self.max_chars = cap;
-        self.preedit = None;
-        let truncated = take_chars(&self.committed, cap);
-        if truncated.len() != self.committed.len() {
-            self.committed = truncated;
-        }
+    pub(super) fn truncate(&mut self, end: usize) {
+        let kept = self.committed[..end].to_owned();
+        crate::wipe_string(&mut self.committed);
+        self.committed = kept;
         let len = self.scalar_len();
         self.anchor = self.anchor.min(len);
         self.caret = self.caret.min(len);
@@ -80,6 +83,7 @@ impl TextBuffer {
 
     pub(super) fn set_text(&mut self, text: &str) {
         self.preedit = None;
+        crate::wipe_string(&mut self.committed);
         self.committed = take_chars(text, self.max_chars);
         let end = self.scalar_len();
         self.anchor = end;
@@ -167,9 +171,9 @@ impl TextBuffer {
         changed
     }
 
-    pub(super) fn composed_raw(&self) -> String {
+    pub(super) fn composed_raw(&self) -> Input {
         let Some(p) = &self.preedit else {
-            return self.committed.clone();
+            return Input(self.committed.clone());
         };
         let start_b = scalar_to_byte(&self.committed, p.replace.0);
         let end_b = scalar_to_byte(&self.committed, p.replace.1);
@@ -177,12 +181,12 @@ impl TextBuffer {
         out.push_str(&self.committed[..start_b]);
         out.push_str(&p.text);
         out.push_str(&self.committed[end_b..]);
-        out
+        Input(out)
     }
 
     pub(super) fn safe_display(&self) -> String {
         // display_safe with usize::MAX maps every scalar 1:1 so offsets remain exact.
-        display_safe(&self.composed_raw(), usize::MAX)
+        display_safe(&self.composed_raw().0, usize::MAX)
     }
 
     pub(super) fn marked_range(&self) -> Option<(usize, usize)> {
@@ -222,7 +226,7 @@ impl TextBuffer {
 }
 
 fn take_chars(text: &str, max: usize) -> String {
-    text.chars().take(max).collect()
+    text[..scalar_to_byte(text, max)].to_owned()
 }
 
 pub(super) fn scalar_to_byte(text: &str, scalar_index: usize) -> usize {

@@ -23,7 +23,7 @@ pub(super) struct Validation {
     pending_speech: Option<&'static str>,
 }
 
-struct Input(String);
+pub(super) struct Input(pub(super) String);
 
 impl Drop for Input {
     fn drop(&mut self) {
@@ -65,7 +65,7 @@ impl TextField {
             self.buf.set_caret(0, false);
             self.refuse(reason);
         } else if self.has_preedit() {
-            if let Err(reason) = self.validation.validate(&Input(self.buf.composed_raw()).0) {
+            if let Err(reason) = self.validation.validate(&self.buf.composed_raw().0) {
                 self.refuse(reason);
             }
         }
@@ -114,12 +114,17 @@ impl TextField {
     }
 
     pub(super) fn change_limit(&mut self, max: usize) {
-        let end = scalar_to_byte(self.value(), max);
-        if let Err(reason) = self.validation.validate(&self.value()[..end]) {
-            self.refuse(reason);
-            return;
+        // A refused truncation keeps the old value, but future edits still use the cap.
+        self.buf.max_chars = max.min(super::buffer::HARD_MAX_CHARS);
+        let end = scalar_to_byte(self.value(), self.buf.max_chars);
+        if end < self.value().len() {
+            if let Err(reason) = self.validation.validate(&self.value()[..end]) {
+                self.refuse(reason);
+                return;
+            }
+            self.buf.truncate(end);
         }
-        self.buf.set_max_chars(max);
+        self.buf.preedit = None;
     }
 
     pub(super) fn accept_value(&mut self, text: &str) -> bool {
@@ -136,7 +141,7 @@ impl TextField {
     fn check_composed(&self, range: (usize, usize), text: &str) -> Check {
         if self.has_preedit() && self.validation.check.is_some() {
             self.validation
-                .candidate(&self.buf.composed_raw(), range, text, self.buf.max_chars)
+                .candidate(&self.buf.composed_raw().0, range, text, self.buf.max_chars)
         } else {
             self.check_committed(range, text)
         }
@@ -229,8 +234,16 @@ impl Validation {
         let piece = &text[..scalar_to_byte(text, room)];
         // A short field must also refuse a forbidden paste that would otherwise be truncated.
         if piece.len() < text.len() {
+            // Check the input budget before allocating the full splice.
             self.validate(text)?;
+            if !left.is_empty() || !right.is_empty() {
+                self.splice(left, text, right)?;
+            }
         }
+        self.splice(left, piece, right)
+    }
+
+    fn splice(&self, left: &str, piece: &str, right: &str) -> Check {
         if left.is_empty() && right.is_empty() {
             return self.validate(piece);
         }

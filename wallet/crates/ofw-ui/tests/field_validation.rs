@@ -131,3 +131,43 @@ fn refused_commits_announce_cancellation_without_a_commit_event() {
     app.handle(Event::Text("y".into()));
     assert_eq!(app.a11y_snapshot().node(id).unwrap().bounds.h, original);
 }
+
+#[test]
+fn limits_always_apply_to_later_assignments() {
+    let mut field = TextField::new()
+        .with_validator(|s| if s.is_empty() { Err(REASON) } else { Ok(()) })
+        .max_chars(3);
+    field.set_value("abcd");
+    assert_eq!(field.value(), "abc");
+    let mut field = TextField::new()
+        .with_validator(validate)
+        .with_value("denied!")
+        .max_chars(6);
+    assert_eq!(field.value(), "denied!");
+    field.set_value("accepted");
+    assert_eq!(field.value(), "accept");
+}
+
+#[test]
+fn truncated_edits_check_both_the_proposal_and_the_stored_splice() {
+    for (start, piece, cap, at) in [
+        ("den", "ied", 5, 3),
+        ("ied", "den", 5, 0),
+        ("dend", "ie!", 6, 3),
+    ] {
+        let mut field = TextField::new()
+            .with_validator(validate)
+            .max_chars(cap)
+            .with_value(start);
+        let action = A11yAction::InsertText {
+            at,
+            text: piece.into(),
+        };
+        assert_eq!(
+            field.perform_a11y(field.id(), action, None),
+            A11yResult::Rejected
+        );
+        assert_eq!(field.value(), start);
+        assert_eq!(field.validation_error(), Some(REASON));
+    }
+}

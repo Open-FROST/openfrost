@@ -259,3 +259,26 @@ fn cancelling_marked_text_preserves_the_selected_separator() {
 
 #[path = "private/edits.rs"]
 mod edits;
+
+#[test]
+fn a_host_limit_cannot_hide_a_key_assembled_across_a_paste() {
+    let mut app = wallet(fixtures::normal());
+    open(&mut app, "Settings");
+    open(&mut app, "Backend");
+    let id = node(&app, Role::TextField, "Host").id;
+    act(&mut app, id, A11yAction::Focus);
+    const HOST_LIMIT: usize = 254;
+    let start = format!("{} 5", "a".repeat(HOST_LIMIT - WIF.len()));
+    app.perform_a11y(
+        id,
+        A11yAction::SetText,
+        Some(A11yValue::Text(start.clone())),
+    );
+    let effects = app.handle(Event::Paste(WIF[1..].into()));
+    refusal(&effects);
+    assert_eq!(
+        node(&app, Role::TextField, "Host").text.unwrap().value,
+        start
+    );
+    safe(&app);
+}
