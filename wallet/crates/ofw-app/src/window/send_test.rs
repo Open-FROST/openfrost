@@ -82,3 +82,35 @@ fn refresh_only_rechecks_and_never_allocates_change() {
     assert_eq!(book(&app).highest_issued(Chain::Change), before);
     assert!(!app.a11y_snapshot().to_json().contains("Choose signers"));
 }
+
+#[test]
+fn payment_skips_the_saved_drafts_vanished_outpoint() {
+    let mut w = fixtures::normal();
+    let point = format!("{:064x}:1", u64::MAX);
+    let mut coin = w.coins[0].clone();
+    coin.outpoint = point.clone();
+    coin.confirmations = 1;
+    coin.amount = 100000;
+    coin.frozen = false;
+    coin.label = None;
+    w.balance.confirmed += coin.amount;
+    w.coins.push(coin);
+    let mut app = wallet(w);
+    for step in [
+        "Send",
+        "Fill example",
+        "Coin control",
+        "Pick 9",
+        "Use coins",
+        "Review",
+    ] {
+        click(&mut app, step);
+    }
+    fill(&mut app, "Input 1 label", "Reserved coin");
+    click(&mut app, "Save draft");
+    let _ = replace_snapshot(&mut app, fixtures::normal());
+    post(&mut app);
+    assert!(book(&app)
+        .addresses()
+        .all(|a| a.outpoint.as_ref() != Some(&point)));
+}

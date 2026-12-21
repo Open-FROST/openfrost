@@ -75,27 +75,34 @@ impl Workspace {
         };
         loop {
             let id = format!("{n:064x}");
-            let matches = |point: &str| {
-                point
-                    .split_once(':')
-                    .is_some_and(|(tx, _)| tx.eq_ignore_ascii_case(&id))
-            };
-            let taken = self
-                .history
-                .rows
-                .iter()
-                .any(|t| t.txid.eq_ignore_ascii_case(&id))
-                || self.coins.rows.iter().any(|c| matches(&c.coin.outpoint))
-                || self
-                    .receive
-                    .book
-                    .addresses()
-                    .any(|a| a.outpoint.as_deref().is_some_and(matches));
+            let taken = self.uses_id(&id);
             if !taken {
                 self.receive.book.last_demo = Some(n);
                 return Some(id);
             }
             n = n.checked_sub(1)?;
         }
+    }
+}
+
+impl Workspace {
+    fn uses_id(&self, id: &str) -> bool {
+        let matches = |point: &String| {
+            point
+                .split_once(':')
+                .is_some_and(|(tx, _)| tx.eq_ignore_ascii_case(id))
+        };
+        let mut drafts = std::iter::once(&self.flow.draft).chain(&self.flow.saved);
+        self.history
+            .rows
+            .iter()
+            .any(|t| t.txid.eq_ignore_ascii_case(id))
+            || self.coins.rows.iter().any(|c| matches(&c.coin.outpoint))
+            || self
+                .receive
+                .book
+                .addresses()
+                .any(|a| a.outpoint.as_ref().is_some_and(matches))
+            || drafts.any(|d| d.picks.iter().flatten().chain(d.notes.keys()).any(matches))
     }
 }
