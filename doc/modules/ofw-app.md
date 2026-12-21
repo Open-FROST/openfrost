@@ -16,10 +16,11 @@ cargo run --offline --locked -p ofw-app --example demo
 `wallet(snapshot)` returns an `ofw_ui::App`. The snapshot owns the wallet name, threshold,
 network, confirmed and unconfirmed satoshis, scan progress, settings, signers,
 transactions, coins and issuance history.
-Each signer carries its one-based wallet slot. The window sorts signers by slot and
+Each signer carries a stable demo device ID and its one-based wallet slot. The window sorts signers by slot and
 keeps the first record for a repeated slot. Transaction times are fixed-width UTC strings.
 The header marks a balance above the supply cap as invalid, even if addition overflows.
-It shows a network badge on test networks. The status bar reports the backend, height
+A simulated debit checks for underflow. An invalid balance stays invalid after a debit.
+The header shows a network badge on test networks. The status bar reports the backend, height
 while connected or syncing, each signer's presence and the snapshot's `nostr_waiting`
 count. Snapshot records redact their fields in debug output.
 
@@ -35,6 +36,8 @@ Electrum pin. The other fixtures use Bitcoin Core. All identifiers are synthetic
 
 `replace_snapshot` refreshes the same demo wallet in its window. The host applies its returned
 effects. Settings, Signers and signet Send stay open. Other pages return to Transactions.
+The three pages that stay open keep the highlighted rail destination separately from the
+current page. Unsigned drafts and their reuse checks survive signet refreshes on every page.
 Refresh recounts unlabeled coins and discards table selections and local freezes.
 The window merges the two histories, keeps retirements and fills missing request
 metadata from either copy. If distinct requests claim one index, the row stays disputed.
@@ -43,7 +46,8 @@ Open a separate window for a different wallet.
 ## Navigation and commands
 
 The rail takes one Tab stop. Up and Down choose an entry. Home and End jump to the ends.
-Enter or Space opens that page in the single main area. Settings opens a list of five sections.
+Enter or Space opens that page in the single main area. Release the key before activating
+another button, even if the first press moved focus. Settings opens a list of five sections.
 
 F6 cycles through the rail, header, content and status bar. Shift+F6 reverses direction.
 The cycle skips hidden controls. Returning to the content restores the last focused stop
@@ -137,18 +141,22 @@ All exports stay in read-only inspectors. The demo writes no files.
 
 Use the normal signet fixture. Open **Send**, choose **Fill example**, then **Review**.
 **Payment details** opens exact amounts, recipient and change addresses, input identifiers
-and available labels. The diagram shows the inputs, fee, outputs and change. Use Page Up
-and Page Down to scroll. Enter a private transaction label of up to 80 characters.
+and available labels. Choose an address and **Read as character groups** to hear groups
+of four. The full address supports character navigation. The diagram shows the inputs,
+fee, outputs and change. Page Up and Page Down move half a page so a clipped amount
+can appear in full. Accessibility actions can scroll to an individual output. Enter a private transaction label of up to 80 characters.
 Each recipient takes this label. Change takes `Change: <label>`. A missing input label
-gets an optional field. Leaving it blank never blocks a payment.
+gets an optional field. Leave it empty or give it a visible label of up to 80 characters
+before saving or choosing signers. A newer coin label takes precedence over a saved note.
 
-Press **Choose signers** and use Space to select two of the three cards. The cards use
+Press **Choose signers**. Up and Down move by slot. Use Space to select two cards. The cards use
 the slots from Signers. **Start demo** needs exactly the wallet threshold. Press
 **Sign as 1** and **Sign as 3** if you picked Desk and Phone. Each step records a simulated response
 from the chosen slot. The steps for USB, QR, files and Nostr are simulations. The cards and
 the status bar say `Demo: no signer was asked`. Click the status bar for sync details.
 
-At **Ready to broadcast**, choose **Broadcast**. The window reports that nothing was
+At **Ready to broadcast**, choose **Broadcast**. A failed final check returns to editing
+and asks for a new review. On success the window reports that nothing was
 broadcast. It adds a synthetic waiting transaction, removes the spent coins, records
 wallet outputs as unconfirmed and updates the balance and Coins badge. A payment to
 a fresh address of this wallet reduces its balance by the fee alone. No keys, PSBTs,
@@ -158,14 +166,18 @@ transport or network access take part. The VoiceOver walkthrough remains a manua
 
 - Enter a signet destination and whole satoshis, or paste a `bitcoin:` link. The
   [wallet parser](ofw-wallet.md) checks the link and network. A typed amount must
-  match the link amount. Link metadata cannot supply the private transaction label.
+  match the link amount, including when replacing an unavailable address. A conflicting
+  amount or **Send max** blocks that replacement. Link metadata cannot supply the private
+  transaction label.
   **Add recipient** adds another output. **Send max** applies to one recipient without
   a link amount. The rate is whole satoshis per virtual byte.
 - [Coin selection](ofw-select.md) calculates the fee and change. Automatic selection
   uses confirmed, unfrozen coins. **Coin control** also permits unconfirmed inputs.
   **Unfreeze and pick** explicitly unfreezes a coin. **Automatic** drops manual picks.
   Fix an invalid rate, dust output, unavailable input or funding shortfall before review.
-- Review reserves change once for the draft. **Save draft** keeps the unsigned payment
+- Review reserves change once for the draft. A refresh checks the existing reservation
+  without allocating change. After a conflict, the next explicit review can reserve a
+  replacement. **Save draft** keeps the unsigned payment
   and labels in memory. **Resume draft** also saves any unfinished payment you leave.
   **Cancel draft** burns its reservations. Leaving Send after a simulated signature
   discards that signed draft. An unsigned draft returns to editing.
@@ -177,18 +189,26 @@ transport or network access take part. The VoiceOver walkthrough remains a manua
   by output script. It cannot infer payees from historical net amounts alone.
   Fixtures can supply prior destinations through `Issuance::record_payee`.
   The demo offers no replacements or child fee bumps.
+- A command during text composition waits for the edit to commit. Cancelling composition
+  cancels the command. Leaving the page or losing a review keeps committed fields in an
+  unsigned draft. A payment or refresh that invalidates an inspector closes it.
 - An ordinary refresh on Send preserves the active field, composing text, inspection
   and signer progress. A changed review or a change of signing participants invalidates
   the approval. A presence change alone leaves the simulation intact. An incoming
   snapshot supplies the transaction and coin lists again. The window retains issued
   indexes and paid destinations even when that snapshot predates the simulation.
+  Synthetic transaction IDs keep moving down across refreshes and skip retained IDs
+  and outpoints.
 
 ## Signers
 
 Open Signers from the rail. **Add signer** is the first control. Each card shows the
-signer's name, manufacturer and model, manufacturer badge and next step. An amber
-`Backup not confirmed` line marks a missing confirmation. The status bar uses the
-same slots and states.
+signer's name, manufacturer and model, manufacturer badge, next step and backup status.
+The card and Details distinguish `No backup report`, `Backup confirmed`,
+`Backup not confirmed` and `Possible backup rollback`. A negative report after a
+confirmation raises the rollback warning. A missing report or absent device preserves
+that history. The window tracks confirmations by device ID across slot changes and
+renames. The status bar uses the same slots and presence states.
 
 | Card | Status bar |
 | --- | --- |
@@ -269,6 +289,10 @@ index before returning the request. `reopen` and `payment_uri` require an open r
 A request id carries the index and a process-wide serial. Clones retain issued ids.
 Independent changes to a clone allocate distinct ids. A dispute permanently clears
 both the label and request id and suppresses payment links, codes and copying.
+A payment observation without an owner can fill a reserved row. Distinct ownership
+claims dispute it. A spent coin cannot put a label back on a disputed row.
+Recording a prior payment retires a matching wallet address on either chain. Future
+issuance skips the paid index when it reaches it.
 Repeat notifications for an index represent one payment. The fixtures supply the reasons for reuse.
 
 The demo has 1,024 receive addresses and 128 change addresses. Each chain stops at
@@ -286,7 +310,8 @@ Changing a freeze flag advances the revision so cached cell text follows the cha
 The grid, header and status bar receive original names and labels. The widgets show a
 lozenge for unsafe characters and give speech an escaped token for each character.
 
-Amounts use integer satoshis throughout. The tables show exact BTC text with eight decimal
+Amounts use integer satoshis throughout. Send applies the same supply cap to coin
+control, payment details and fees. An out-of-range amount has no numeric speech value. The tables show exact BTC text with eight decimal
 places. Each valid amount also supplies a signed integer to the accessibility tree. A column
 too narrow for the amount shows an ellipsis alone. A clip across any edge of the digits
 hides the amount. The tree retains the full value.

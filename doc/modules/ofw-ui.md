@@ -33,6 +33,10 @@ and draw nothing.
 - `Key` covers letters, digits and punctuation through `Key::Char`, plus `Tab`, `Enter`, `Escape`,
   `Space`, the four arrow keys, `Home`, `End`, `PageUp`, `PageDown`, `Backspace`, `Delete`, `Menu`
   and `F1` through `F12`. A widget that handles `Key::Char` gets no `Text` for that key press.
+- `App::with_single_press_buttons()` consumes repeated Enter or Space key-downs on
+  focused buttons until key-up or window focus loss. Hosts using it must send both
+  key directions and window focus events. Text entry and accessibility presses stay
+  independent of this check.
 - `Event::Paste` carries pasted text separately from typed `Event::Text`, so widgets distinguish a
   paste from individual keystrokes.
 - `Event::MenuCommand` carries the chosen item identifier from a context menu opened through
@@ -647,7 +651,8 @@ implement the basic controls alongside `widgets/table.rs`.
   keep header focus. `focus_stops` leaves out the body when the body height is zero and leaves out
   both stops when the table's size is empty. `Left` and `Right` move
   between headers, `Enter` and `Space` sort, and `Option+Left` and `Option+Right` resize by
-  `KEYBOARD_RESIZE_STEP` (16 points). `Menu` or `Shift+F10` on the focused header row invokes
+  `KEYBOARD_RESIZE_STEP` (16 points). Sorting and unhandled keys keep the horizontal
+  pan in an oversized header. `Menu` or `Shift+F10` on the focused header row invokes
   `Table::on_header_width_request`, and visible `ColumnHeader` nodes expose the `set_column_width`
   custom action when the caller registers a callback. Callers apply validated edits through
   `Table::set_column_width_points`. In the body, arrow
@@ -717,10 +722,12 @@ chrome widgets.
 - **Scrollable pages.** `widgets::dialog::ScrollPane` gives a page a minimum height scaled
   with text size. It reveals the focused child or active descendant and lets a nested
   table take wheel events first. Successful `ScrollTo` and `ScrollToRow` actions reveal
-  the requested row through the enclosing pane without taking keyboard focus. Page Up and
-  Page Down also scroll the pane if the focused control leaves the keys unused. `ScrollPane::intrinsic` measures the full height
+  the requested target through the enclosing pane without taking keyboard focus. An
+  unrelated publish keeps that offset. Page Up and Page Down scroll the pane if the
+  focused control leaves the keys unused. `overlapping_pages()` changes the keyboard
+  step from a full viewport to half. `ScrollPane::intrinsic` measures the full height
   of fixed content. With `reveal_groups()` a focus move reveals the immediate parent
-  group when it fits. The pane restricts pointer input to the viewport. Both the pane and
+  group when it fits. It also reveals an invalid field's linked error when both fit. The pane restricts pointer input to the viewport. Both the pane and
   dialog ignore subpixel rounding when deciding whether to reveal a moved focus target.
 - **SideRail.** `widgets/side_rail.rs` implements a navy (`#102F3B`) `Role::Navigation` landmark
   with `RailItem` buttons and `active_descendant`. `SideRail::set_badge` updates or
@@ -804,7 +811,9 @@ chrome widgets.
   connectors. It switches to a vertical linear layout below `520 * text_scale` logical points or
   whenever exact monetary amounts or fee lines would truncate. Box amounts, the fee and the fee rate
   follow the whole-amount rule. Tall diagrams scroll vertically by wheel, keyboard and
-  `A11yAction::ScrollTo`. The transaction card paints its warnings below the fee and metadata lines.
+  `A11yAction::ScrollTo`. Sections and individual input and output groups also expose
+  scroll targets when an enclosing pane clips the diagram. The transaction card paints
+  its warnings below the fee and metadata lines.
   Each warning key uses the diagram ID, the SHA-256 digest of the complete source and the occurrence number.
   A rebuild with the same diagram ID preserves warning identity across reorders.
   `set_model` reuses the keys when the warnings and their order stay the same.

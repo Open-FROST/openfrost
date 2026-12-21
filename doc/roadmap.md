@@ -112,6 +112,7 @@ and the tree schema.
   Receive with one address per request, and Addresses with read-only inspection and a
   warning before copying a used address. The demo retains disputed indexes across refreshes.
   The Signers page shows each device, its next step, manufacturer check and backup status.
+  It distinguishes a missing report from a possible backup rollback.
   The status bar uses the same slots and opens the full backend and signer names.
   Send uses fixture coins for payment review and simulated threshold signing.
   Broadcast updates the fixture only. Settings previews backend and unlock options,
