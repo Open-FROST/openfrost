@@ -8,6 +8,25 @@ use crate::render::PaintCx;
 const OCT_K: f32 = 0.414_213_57;
 const OCT_D: f32 = std::f32::consts::FRAC_1_SQRT_2;
 
+pub(crate) fn paint_file_symbol(cx: &mut PaintCx, bounds: Rect, color: Color) {
+    let Some(sq) = square_box(bounds) else {
+        return;
+    };
+    let mut path = Path::new();
+    add_poly(
+        &mut path,
+        sq,
+        &[
+            (0.16, 0.04),
+            (0.58, 0.04),
+            (0.84, 0.30),
+            (0.84, 0.96),
+            (0.16, 0.96),
+        ],
+    );
+    cx.fill_path(&path, color);
+}
+
 /// `paint_check` draws a filled check mark inside `bounds`.
 pub fn paint_check(cx: &mut PaintCx, bounds: Rect, color: Color) {
     let Some(sq) = square_box(bounds) else {

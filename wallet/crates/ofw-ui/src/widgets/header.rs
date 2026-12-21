@@ -132,6 +132,9 @@ impl Header {
     }
 
     pub(super) fn threshold_text(&self) -> String {
+        if self.threshold == (0, 0) {
+            return "No signers".into();
+        }
         format!("{} of {} signers", self.threshold.0, self.threshold.1)
     }
 

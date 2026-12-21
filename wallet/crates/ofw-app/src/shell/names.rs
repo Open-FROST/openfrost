@@ -169,11 +169,12 @@ fn items(w: &crate::WalletSnapshot) -> Vec<Item> {
             presence: "",
         },
     ];
-    for (slot, signer) in (1..=u16::MAX).zip(&w.signers) {
+    for signer in &w.signers {
+        let slot = signer.slot;
         list.push(Item {
             title: format!("Signer {slot}"),
             raw: signer.name.clone(),
-            presence: signer.state.word(),
+            presence: signer.state.presence().word(),
         });
     }
     list

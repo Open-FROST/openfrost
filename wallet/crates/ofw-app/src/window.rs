@@ -108,7 +108,10 @@ impl Page {
     }
 }
 
-fn window(w: WalletSnapshot) -> (crate::shell::Shell, NodeId) {
+fn window(mut w: WalletSnapshot) -> (crate::shell::Shell, NodeId) {
+    // Match the status bar rule for a repeated slot in a snapshot.
+    w.signers.sort_by_key(|signer| signer.slot);
+    w.signers.dedup_by_key(|signer| signer.slot);
     let names = crate::shell::Names::new(&w);
     let (content, rail) = content(w, &names);
     (crate::shell::Shell::new(content, names), rail)
@@ -126,11 +129,10 @@ fn content(w: WalletSnapshot, names: &crate::shell::Names) -> (Row, NodeId) {
     let dots = w
         .signers
         .into_iter()
-        .zip(1..=u16::MAX)
-        .map(|(signer, slot)| SignerStatusDot {
-            slot,
+        .map(|signer| SignerStatusDot {
+            slot: signer.slot,
             name: signer.name,
-            presence: signer.state,
+            presence: signer.state.presence(),
         })
         .collect();
     let status = names.status(

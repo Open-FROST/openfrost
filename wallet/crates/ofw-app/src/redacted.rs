@@ -1,6 +1,7 @@
 //! Debug output must stay safe even for a record logged on its own.
 use crate::{
-    Address, Balance, Coin, Issuance, RequestId, Signer, SyncStatus, Transaction, WalletSnapshot,
+    Address, Balance, Coin, Issuance, RequestId, Signer, SignerBadge, SyncStatus, Transaction,
+    WalletSnapshot,
 };
 use std::fmt;
 
@@ -20,6 +21,7 @@ redact!(
     Issuance,
     RequestId,
     Signer,
+    SignerBadge,
     SyncStatus,
     Transaction,
     WalletSnapshot
