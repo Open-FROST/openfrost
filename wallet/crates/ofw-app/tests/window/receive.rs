@@ -89,7 +89,7 @@ fn keyboard_can_create_copy_read_and_start_another_request() {
     let mut w = fixtures::empty();
     let mut app = wallet(w.clone());
     let address = w.issuance.open(LABEL).unwrap().address;
-    for key in [Key::Down, Key::Down, Key::Enter, Key::Tab] {
+    for key in [Key::Down, Key::Down, Key::Enter, Key::Tab, Key::Tab] {
         press(&mut app, key);
     }
     assert_eq!(

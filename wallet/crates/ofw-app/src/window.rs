@@ -109,16 +109,18 @@ impl Page {
 }
 
 fn window(w: WalletSnapshot) -> (crate::shell::Shell, NodeId) {
-    let (content, rail) = content(w);
-    (crate::shell::Shell::new(content), rail)
+    let names = crate::shell::Names::new(w.name.clone());
+    let (content, rail) = content(w, &names);
+    (crate::shell::Shell::new(content, names), rail)
 }
-fn content(w: WalletSnapshot) -> (Row, NodeId) {
+fn content(w: WalletSnapshot, names: &crate::shell::Names) -> (Row, NodeId) {
     let current = Rc::new(Cell::new(Page::Transactions));
     let missing = w.coins.iter().filter(|coin| missing(coin)).count();
     let rail = navigation(current.clone(), missing);
     let rail_id = rail.id();
     let balance = w.balance.confirmed.saturating_add(w.balance.unconfirmed);
     let header = Header::new(w.name, w.threshold)
+        .with_action(names.opener())
         .network(w.network, false)
         .balance_sats(Some(balance));
     let dots = w

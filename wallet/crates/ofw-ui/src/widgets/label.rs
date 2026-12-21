@@ -1,7 +1,9 @@
 //! This module implements [`Label`], a single-line static text widget.
 
+mod page;
 use crate::access_escape::paint_label;
 use ofw_raster::Color;
+pub use page::LabelPage;
 
 use crate::access::{A11yAction, A11yBuilder, A11yNode, A11yResult, A11yValue, NodeId, Role};
 use crate::event::{Event, Handled};

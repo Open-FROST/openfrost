@@ -81,6 +81,7 @@ fn on_coins(w: WalletSnapshot) -> App {
         .states
         .contains(States::CURRENT));
     press(&mut app, Key::Tab);
+    press(&mut app, Key::Tab);
     assert_eq!(
         app.focus(),
         Some(node(&app, Role::Row, "Column headers").id)
@@ -92,3 +93,6 @@ fn on_coins(w: WalletSnapshot) -> App {
 
 #[path = "window/width.rs"]
 mod width;
+
+#[path = "window/details.rs"]
+mod details;

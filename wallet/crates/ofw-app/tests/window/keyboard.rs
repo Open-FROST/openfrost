@@ -137,6 +137,7 @@ fn keyboard_sort_and_navigation_reach_every_transaction() {
     let count = w.transactions.len();
     let mut app = wallet(w);
     press(&mut app, Key::Tab);
+    press(&mut app, Key::Tab);
     press(&mut app, Key::Enter);
     assert!(row_has(&app, "Row 1", "Opening transfer"));
     press(&mut app, Key::Tab);

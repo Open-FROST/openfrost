@@ -114,6 +114,7 @@ fn lookup_warning() {
         Key::Enter,
         Key::Tab,
         Key::Tab,
+        Key::Tab,
         Key::Menu,
         Key::Enter,
     ] {

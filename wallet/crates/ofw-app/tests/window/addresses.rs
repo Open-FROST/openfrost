@@ -114,6 +114,7 @@ fn keyboard_addresses(w: WalletSnapshot) -> App {
         Key::Enter,
         Key::Tab,
         Key::Tab,
+        Key::Tab,
     ] {
         press(&mut app, key);
     }

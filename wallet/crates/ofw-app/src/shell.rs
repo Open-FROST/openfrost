@@ -1,3 +1,5 @@
+mod names;
+pub(crate) use names::Names;
 mod width;
 
 use ofw_ui::{
@@ -9,13 +11,15 @@ pub(crate) struct Shell {
     id: NodeId,
     dialog: Dialog,
     size: Size,
+    names: Names,
     widths: width::Widths,
 }
 
 impl Shell {
-    pub fn new(window: impl Widget + 'static) -> Self {
+    pub fn new(window: impl Widget + 'static, names: Names) -> Self {
         Self {
             id: NodeId::next(),
+            names,
             dialog: Dialog::new(window, Column::new()),
             size: Size::ZERO,
             widths: Default::default(),
@@ -31,6 +35,7 @@ impl Widget for Shell {
         self.id
     }
     fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
+        self.names.run(&mut self.dialog);
         self.widths.run(&mut self.dialog);
         self.size = self.dialog.layout(cx, max);
         self.widths.bind(self.dialog.background_mut());
