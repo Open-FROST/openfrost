@@ -94,3 +94,54 @@ fn invisible_labels_do_not_satisfy_the_badge_rule() {
         assert!(row_has(&app, &format!("Row {i}"), "Needs a label"));
     }
 }
+
+#[test]
+fn held_release_after_keyboard_activation_never_reverses_the_command() {
+    let mut app = on_coins(fixtures::normal());
+    press(&mut app, Key::Space);
+    for (before, after, key) in [
+        ("Freeze", "Unfreeze", Key::Enter),
+        ("Unfreeze", "Freeze", Key::Space),
+    ] {
+        let button = node(&app, Role::Button, before);
+        let at = Point::new(button.bounds.x + 10.0, button.bounds.y + 10.0);
+        let button = MouseButton::Left;
+        let mods = Mods::NONE;
+        app.handle(Event::MouseDown {
+            at,
+            button,
+            mods,
+            clicks: 1,
+        });
+        press(&mut app, key);
+        let next = node(&app, Role::Button, after).id;
+        assert_eq!(app.focus(), Some(next));
+        app.handle(Event::MouseMove { at, mods });
+        app.handle(Event::MouseUp { at, button, mods });
+        check(&app);
+        assert_eq!(app.focus(), Some(node(&app, Role::Button, after).id));
+    }
+}
+
+#[test]
+fn keyboard_coin_menu_selects_the_active_row_before_freezing() {
+    for (key, shift) in [(Key::Menu, false), (Key::F10, true)] {
+        let mut app = on_coins(fixtures::normal());
+        app.handle(Event::Key {
+            key,
+            mods: Mods {
+                shift,
+                ..Mods::NONE
+            },
+            down: true,
+        });
+        assert!(!node(&app, Role::MenuItem, "Freeze")
+            .states
+            .contains(States::DISABLED));
+        press(&mut app, Key::Enter);
+        assert!(row_has(&app, "Row 1", "Frozen"));
+        assert!(node(&app, Role::Row, "Row 1")
+            .states
+            .contains(States::SELECTED));
+    }
+}

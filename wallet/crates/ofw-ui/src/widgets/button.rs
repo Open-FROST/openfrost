@@ -30,6 +30,7 @@ pub struct Button {
     pub(super) primary: bool,
     pub(super) disabled: bool,
     pub(super) pressed: bool,
+    pub(super) capturing: bool,
     pub(super) focus_ring: FocusRingStyle,
     pub(super) size: Size,
     pub(super) last_theme: Theme,
@@ -50,6 +51,7 @@ impl Button {
             primary: false,
             disabled: false,
             pressed: false,
+            capturing: false,
             focus_ring: FocusRingStyle::Default,
             size: Size::ZERO,
             last_theme: Theme::light(),
@@ -82,6 +84,7 @@ impl Button {
     pub fn set_disabled(&mut self, disabled: bool) {
         self.disabled = disabled;
         if disabled {
+            self.capturing = false;
             self.pressed = false;
         }
     }

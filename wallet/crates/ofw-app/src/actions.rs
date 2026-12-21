@@ -99,7 +99,7 @@ impl Actions {
         let Some(footer) = layer.background_mut().children_mut().pop() else {
             return;
         };
-        // Keep keyboard focus across a freeze but cancel a held press on a different coin.
+        // Replacing the button cancels the held press. Keep its focus id on the same coin.
         if self.displayed.map(|t| t.key) == target.map(|t| t.key) {
             if let Some(button) = child::<Button>(footer) {
                 *button = self.button(target).with_id(button.id());

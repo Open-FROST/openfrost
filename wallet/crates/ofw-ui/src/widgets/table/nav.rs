@@ -91,6 +91,9 @@ impl Table {
             return Handled::No;
         };
         self.scroll_row_into_view(row);
+        if self.on_context_menu.is_some() && !self.is_row_selected(row) {
+            self.select_only(row);
+        }
         let win_pt = cx.origin().offset(0.0, self.row_local_y(row));
         if let Some(cb) = &mut self.on_context_menu {
             cb(row, win_pt);
