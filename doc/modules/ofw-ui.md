@@ -37,11 +37,12 @@ and draw nothing.
   focused buttons and check boxes until key-up or window focus loss. Hosts must send both
   key directions and window focus events. Text entry and accessibility presses stay
   independent of this check.
-- `App::with_input_screen()` accepts an optional check for incoming text and
-  assembled `TextField` edits. A refusal wipes event or accessibility input and
-  announces a static reason. Native hosts can check `App::input_refusal` before
-  buffering an edit. `TextField::committed_preedit` distinguishes an explicit
-  commit of unchanged text from a cancelled composition.
+- Native hosts can call `App::refuse_ime_edit` before they buffer an insertion or change
+  marked text. Pass the complete insertion and any replacement range in composed scalar
+  coordinates. The app follows the focused owner's published path to its field.
+  Apply the returned effects and discard the native composition on refusal.
+  An accepted preview leaves the edit to normal dispatch. `TextField::committed_preedit`
+  distinguishes an explicit commit of unchanged text from a cancelled composition.
 - `Event::Paste` carries pasted text separately from typed `Event::Text`, so widgets distinguish a
   paste from individual keystrokes.
 - `Event::MenuCommand` carries the chosen item identifier from a context menu opened through
@@ -548,6 +549,23 @@ implement the basic controls alongside `widgets/table.rs`.
   event or accessibility action that ends a composition counts as an edit, also when the committed
   text stays the same, so state tied to the composition clears. Selected
   ranges paint glacier with a 1-point navy border and navy text.
+- **Field validation.** `TextField::with_validator` installs an optional check that returns
+  a short static error. `with_decoders` registers functions that each read the original
+  candidate and return an optional UTF-8 copy in `ofw_secret::Secret`. The same check
+  runs on the whole candidate and each applicable decoding. Keep it deterministic and
+  bound the input before decoding. Installing a check also screens any prefilled text.
+  `ColumnWidthDialog::with_validator` configures its inner field.
+
+  Typing, paste, cut, deletion, IME edits, accessibility actions and `set_value` check
+  the proposed value before changing the field. A replacement uses the same scalar range
+  as the edit. If the field would truncate an insertion, it also checks the full insertion.
+  A refusal keeps the committed text and selection. It wipes owned input and clears
+  marked text without reporting a commit, invoking the change handler or writing to
+  the clipboard. The field draws the message below the input, marks the node invalid
+  and sets its accessible description. It queues an assertive announcement.
+  `validation_error()` clears on the next accepted edit. Form validation remains separate.
+  `tests/field_validation.rs` covers prefills, truncation, decoders, cut, direct accessibility
+  edits and the announcement after a refused commit.
 - **SecureTextField.** `SecureTextField` stores UTF-8 bytes in place inside a fixed-capacity
   `ofw_secret::Secret` without reallocating or copying into plain strings. Edits wipe vacated tail
   bytes immediately, and `clear` and `Drop` wipe every byte of the capacity. The type has no

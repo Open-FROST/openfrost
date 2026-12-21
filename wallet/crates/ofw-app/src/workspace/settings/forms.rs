@@ -19,7 +19,7 @@ impl Entry {
         }
     }
     pub fn row(&self, title: &str, limit: usize) -> Column {
-        let mut input = TextField::new()
+        let mut input = crate::text_field()
             .with_name(title)
             .with_id(self.id)
             .required(true)

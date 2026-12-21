@@ -13,12 +13,21 @@ cargo run --offline --locked -p ofw-app --example demo
 
 ## Input and lifetime
 
-Use fake data only. Before an edit reaches a field, the app screens the incoming text
-and the assembled edit with [the wallet's key check](ofw-wallet.md#secrets-in-memory).
-This covers typing, paste, text composition and accessibility edits. A refusal wipes
-the incoming buffer, announces `Private key refused.` and leaves the prior field intact.
-A refused key cannot become a draft, label, note or clipboard selection in the window.
-The check cannot erase earlier partial input, another app's clipboard or OS buffers.
+Use fake data only. Every ordinary text field, including the column width editor,
+registers [the wallet's key check](ofw-wallet.md#secrets-in-memory) and its decoders.
+The field checks the complete proposed value, including percent escapes in payment
+links and JSON escapes in BIP-329 records. This covers typing, paste, composition,
+accessibility and programmatic assignment. A refusal cancels composition, preserves
+the last committed text and displays and announces `Private key refused.`
+A refused edit cannot become a draft, label, note or clipboard selection.
+The check cannot erase earlier accepted fragments, another app's clipboard or OS buffers.
+
+The input limit allows four bytes per scalar in the largest field, including its
+overflow sentinel. Larger edits get `Text too long.` Each form still enforces its
+own limits. Public request, payment and review methods check their own arguments
+because callers can bypass the window. An oversized argument produces the relevant
+label, address or amount error. The window also screens the backend host before
+the snapshot can supply it to either the form or the pin viewer.
 
 `wallet(snapshot)` returns an `ofw_ui::App`. The snapshot owns the wallet name, threshold,
 network, confirmed and unconfirmed satoshis, scan progress, settings, signers,
@@ -348,6 +357,11 @@ Copy share a row with the code. The address and other controls follow below it. 
 only paints whole. Page Up and Page Down scroll when a child leaves the key unused.
 
 ## Headless checks
+
+`tests/window/private/edits.rs` exercises split edits, paste, IME replacement and
+commit, accessibility, programmatic assignment and both escape formats. It checks
+the last accepted value, the error, Copy, marked text, debug output and the tree.
+A refused commit also cancels a Send command waiting for composition to end.
 
 Run `cargo test --offline --locked -p ofw-app` from `wallet/`. The tests check fixture
 totals, keyboard and pointer commands, row identity, accessibility actions and the

@@ -9,7 +9,7 @@ impl Flow {
         }
         let required = !matches!(key, Field::Note(_) | Field::Amount(_));
         let id = *self.fields.entry(key).or_insert_with(NodeId::next);
-        TextField::new()
+        crate::text_field()
             .with_id(id)
             .with_name(title)
             .fill_width()
@@ -95,6 +95,12 @@ impl Flow {
         if !commit {
             field.set_invalid(false);
             field.set_described_by(None);
+            // The field still owns its refusal and queued speech. Leave it mounted.
+            if field.validation_error().is_some() {
+                self.previous_error = None;
+                refresh::clear_hint(self, root);
+                return None;
+            }
             self.error = self.previous_error.take();
             self.next.set(Some(id));
             self.dirty = true;

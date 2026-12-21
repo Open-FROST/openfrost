@@ -60,6 +60,7 @@ impl Widths {
         let set = self.pending.clone();
         let close = self.pending.clone();
         let editor = ColumnWidthDialog::new(&column.title, width.max(column.min_width.ceil()))
+            .with_validator(crate::screen, ofw_wallet::INPUT_DECODERS)
             .with_range(column.min_width.ceil(), MAX_COLUMN_WIDTH)
             .on_confirm(move |caller, next, cx| {
                 set.set(Some(Edit::Set(id, col, next)));

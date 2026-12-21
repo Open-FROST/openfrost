@@ -9,11 +9,16 @@ const DEFAULT_MAX_CHARS: usize = 4_096;
 const HARD_MAX_CHARS: usize = 65_536;
 
 /// `Preedit` holds active provisional IME text replacing a scalar range in committed text.
-#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Preedit {
     pub(super) replace: (usize, usize),
     pub(super) text: String,
     pub(super) caret: usize,
+}
+
+impl Drop for Preedit {
+    fn drop(&mut self) {
+        crate::wipe_string(&mut self.text);
+    }
 }
 
 /// `TextBuffer` stores raw UTF-8 text and selection offsets in Unicode scalar values.
@@ -97,34 +102,10 @@ impl TextBuffer {
         changed
     }
 
-    pub(super) fn insert_at_selection(&mut self, text: &str) -> bool {
-        self.preedit = None;
-        let sel = self.committed_selection();
-        self.replace_range(sel, text)
-    }
-
-    pub(super) fn delete_backward(&mut self) -> bool {
-        self.preedit = None;
-        let (start, end) = self.committed_selection();
-        if start < end {
-            return self.replace_range((start, end), "");
-        }
-        if start == 0 {
-            return false;
-        }
-        self.replace_range((start - 1, start), "")
-    }
-
-    pub(super) fn delete_forward(&mut self) -> bool {
-        self.preedit = None;
-        let (start, end) = self.committed_selection();
-        if start < end {
-            return self.replace_range((start, end), "");
-        }
-        if end >= self.scalar_len() {
-            return false;
-        }
-        self.replace_range((end, end + 1), "")
+    pub(super) fn composition_range(&self) -> (usize, usize) {
+        self.preedit
+            .as_ref()
+            .map_or_else(|| self.committed_selection(), |p| p.replace)
     }
 
     pub(super) fn selected_raw(&self) -> &str {
@@ -155,10 +136,7 @@ impl TextBuffer {
             self.preedit = None;
             return;
         }
-        let replace = self
-            .preedit
-            .as_ref()
-            .map_or_else(|| self.committed_selection(), |p| p.replace);
+        let replace = self.composition_range();
         let len = self.scalar_len();
         let replace = (
             replace.0.min(len),
@@ -187,14 +165,6 @@ impl TextBuffer {
         self.anchor = caret;
         self.caret = caret;
         changed
-    }
-
-    pub(super) fn commit_preedit(&mut self, text: &str) -> bool {
-        let range = match self.preedit.take() {
-            Some(p) => p.replace,
-            None => self.committed_selection(),
-        };
-        self.replace_range(range, text)
     }
 
     pub(super) fn composed_raw(&self) -> String {

@@ -105,7 +105,7 @@ impl Receive {
     }
 
     fn input(&self) -> Row {
-        let field = TextField::new()
+        let field = crate::text_field()
             .with_name("Payment label")
             .placeholder("What is this payment for?")
             .required(true)
@@ -134,7 +134,7 @@ impl Receive {
     fn recent(&self) -> Option<Row> {
         let mut seen = std::collections::BTreeSet::new();
         let mut row = Row::new().gap(GAP).align(CrossAlign::Center);
-        for (n, label) in self.book.recent_labels().filter(|(_, s)| valid_label(s)) {
+        for (n, label) in self.book.recent_labels() {
             if !seen.insert(label) {
                 continue;
             }

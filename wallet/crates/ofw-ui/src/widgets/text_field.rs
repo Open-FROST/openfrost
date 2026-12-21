@@ -14,6 +14,7 @@ use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use crate::access_escape::paint_label;
 
 use self::buffer::TextBuffer;
+pub use self::screen::{TextDecoder, TextValidator};
 use crate::access::{A11yAction, A11yBuilder, A11yResult, A11yValue, NodeId};
 use crate::event::{Event, Handled};
 use crate::geometry::{non_neg, Size};
@@ -37,6 +38,7 @@ pub struct TextField {
     placeholder: String,
     hint: String,
     buf: TextBuffer,
+    validation: screen::Validation,
     preferred_width: Option<f32>,
     fill_width: bool,
     read_only: bool,
@@ -63,6 +65,7 @@ impl TextField {
             placeholder: String::new(),
             hint: String::new(),
             buf: TextBuffer::new(),
+            validation: screen::Validation::default(),
             preferred_width: Some(DEFAULT_WIDTH),
             fill_width: false,
             read_only: false,
@@ -104,7 +107,7 @@ impl TextField {
     /// `max_chars` caps the stored text length in Unicode scalar values. New fields default to
     /// 4,096 characters and clamp explicit limits at 65,536 characters.
     pub fn max_chars(mut self, max: usize) -> TextField {
-        self.buf.set_max_chars(max);
+        self.change_limit(max);
         self
     }
 
@@ -152,14 +155,6 @@ impl TextField {
     pub fn with_value(mut self, value: impl Into<String>) -> TextField {
         self.set_value(value);
         self
-    }
-
-    /// `set_value` replaces the committed text, clears active preedit and moves the caret to the
-    /// end.
-    pub fn set_value(&mut self, value: impl Into<String>) {
-        self.buf.set_text(&value.into());
-        self.scroll_x = 0.0;
-        let _ = self.bump_edit();
     }
 
     /// `value` returns the raw committed UTF-8 string stored in this field.
@@ -236,7 +231,7 @@ impl Widget for TextField {
             self.preferred_width.unwrap_or(DEFAULT_WIDTH).min(max_w)
         };
         let h = (line_h + PAD_Y * 2.0).max(DEFAULT_TARGET_SIZE).min(max_h);
-        self.size = Size::new(w, h);
+        self.size = self.layout_error(cx, w, h, max_h);
         let font = cx.fonts().for_style(TextStyle::Body);
         self.sync_scroll(font, self.last_font_pt);
         self.size
@@ -275,6 +270,14 @@ impl Widget for TextField {
         let result = self.perform_a11y_action(id, action, value);
         let _ = self.end_composition(composing);
         result
+    }
+
+    fn take_effects(&mut self) -> Vec<crate::AppEffect> {
+        self.take_refusal()
+    }
+
+    fn take_a11y_events(&mut self) -> Vec<crate::A11yEvent> {
+        self.take_refusal_event()
     }
 
     fn children(&self) -> Vec<&dyn Widget> {

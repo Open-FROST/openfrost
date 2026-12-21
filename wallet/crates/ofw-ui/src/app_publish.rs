@@ -76,7 +76,7 @@ impl App {
             explicit: std::mem::take(&mut out.a11y_events),
             focus_request,
             fallback_focus,
-            ime_commit: matches!(ev, Event::ImeCommit(_)),
+            ime_commit: matches!(ev, Event::ImeCommit(_)) && !out.refused_edit,
             wheel: matches!(ev, Event::Scroll { .. }),
             started_capture,
             scroll_target: None,

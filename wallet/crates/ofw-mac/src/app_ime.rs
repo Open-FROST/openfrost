@@ -52,6 +52,22 @@ pub(crate) fn discard_native_input_context(view_ptr: Id) {
 struct MacTextInputHost;
 
 impl TextInputHost for MacTextInputHost {
+    fn refuse_ime_edit(&mut self, text: &str, range: Option<(usize, usize)>, marked: bool) -> bool {
+        let step = with_state_mut(|s| {
+            let before = s.app.a11y_snapshot();
+            let effects = s.app.refuse_ime_edit(text, range, marked)?;
+            // AppKit may call back during the announcement. Retire this press first.
+            s.ime.reject_edit();
+            let mut step = s.finish_step(&before, Handled::Yes, effects);
+            step.discard = Some(s.view);
+            Some(step)
+        })
+        .flatten();
+        let Some(step) = step else { return false };
+        crate::app_host::finish_host_step(Some(step));
+        true
+    }
+
     fn snapshot(&self) -> A11ySnapshot {
         with_state(|s| s.app.a11y_snapshot()).expect("AppState exists during callback")
     }
@@ -89,13 +105,6 @@ impl TextInputHost for MacTextInputHost {
 }
 
 impl ImeDriverHost for MacTextInputHost {
-    fn refuse_input(&mut self, text: &str) -> bool {
-        let Some(effect) = try_with_state(|s| s.app.input_refusal(text)).flatten() else {
-            return false;
-        };
-        let _ = crate::app_host::run_app_step(|_| (Handled::Yes, vec![effect]));
-        true
-    }
     fn with_ime<R>(&mut self, f: impl FnOnce(&mut ImeState) -> R) -> R {
         with_state_mut(|s| f(&mut s.ime)).expect("AppState exists during callback")
     }

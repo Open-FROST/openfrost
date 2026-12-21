@@ -147,10 +147,7 @@ impl Issuance {
 
     /// Reserve the next receive index before returning its new request.
     pub fn open(&mut self, label: &str) -> Result<&Address, IssueError> {
-        crate::screen(label).map_err(|_| IssueError::PrivateKeyRefused)?;
-        if !valid_label(label) {
-            return Err(IssueError::Label);
-        }
+        check_label(label)?;
         self.skip_paid(Chain::Receive)?;
         self.append(
             Chain::Receive,
@@ -166,6 +163,7 @@ impl Issuance {
             .iter()
             .rev()
             .filter_map(|a| Some((a.index + 1, a.label.as_deref()?)))
+            .filter(|(_, label)| check_label(label).is_ok())
     }
 
     /// Open requests in reverse issuance order.
@@ -262,7 +260,15 @@ impl Issuance {
 mod merge;
 
 pub(crate) fn valid_label(text: &str) -> bool {
-    text.chars().nth(MAX_REQUEST_LABEL).is_none() && has_label(text) && crate::screen(text).is_ok()
+    text.chars().nth(MAX_REQUEST_LABEL).is_none() && has_label(text)
+}
+
+pub(crate) fn check_label(text: &str) -> Result<(), IssueError> {
+    crate::check_input(text).map_err(|e| match e {
+        crate::InputError::TooLong => IssueError::Label,
+        crate::InputError::PrivateKey => IssueError::PrivateKeyRefused,
+    })?;
+    valid_label(text).then_some(()).ok_or(IssueError::Label)
 }
 
 // Folding runs of line breaks and tabs to a space, as BIP-329 does,

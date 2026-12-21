@@ -86,9 +86,6 @@ impl App {
         let has_sec_before = !self.build.secure_widgets.is_empty();
         let mut guard = EventWipeGuard::new(ev);
         let prev_focus = self.focus.current();
-        if let Some(effect) = self.refused_event(prev_focus, guard.ev) {
-            return (Handled::Yes, vec![effect]);
-        }
         let (handled, out) = self.dispatch_input(guard.ev);
         let wipe_req = out.wipe_event;
         let effects = self.finish_handle_event(guard.ev, out, prev_focus);
@@ -105,9 +102,6 @@ impl App {
         let sec_before = self.targets_secure(id);
         let has_sec_before = !self.build.secure_widgets.is_empty();
         let mut guard = EventWipeGuard::new(ev);
-        if let Some(effect) = self.refused_event(Some(id), guard.ev) {
-            return (Handled::Yes, vec![effect]);
-        }
         if self.is_locked()
             || self.targets_retired_secure(id)
             || !can_deliver_to(&self.snapshot, id)

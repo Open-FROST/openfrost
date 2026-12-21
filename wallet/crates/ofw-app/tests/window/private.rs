@@ -256,3 +256,6 @@ fn cancelling_marked_text_preserves_the_selected_separator() {
     assert!(field.marked_range.is_none());
     assert_eq!(field.value, split);
 }
+
+#[path = "private/edits.rs"]
+mod edits;

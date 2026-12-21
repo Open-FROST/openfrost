@@ -33,10 +33,10 @@ impl Plan {
 
     /// Give every payment the transaction label and mark change separately.
     pub fn labelled(&self, label: &str) -> Result<TxModel, Problem> {
-        crate::screen(label).map_err(|_| Problem::PrivateKeyRefused)?;
-        if !crate::issuance::valid_label(label) {
-            return Err(Problem::Label);
-        }
+        crate::issuance::check_label(label).map_err(|e| match e {
+            crate::IssueError::PrivateKeyRefused => Problem::PrivateKeyRefused,
+            _ => Problem::Label,
+        })?;
         let mut model = self.model.clone();
         for output in &mut model.outputs {
             output.label = Some(if output.is_inferred_change {

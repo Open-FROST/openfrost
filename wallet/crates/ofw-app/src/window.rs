@@ -26,8 +26,7 @@ pub fn wallet(mut snapshot: WalletSnapshot) -> App {
     let (root, rail) = window(snapshot, None);
     let mut app = App::new(Box::new(root), Theme::light())
         .with_title(TITLE)
-        .with_single_press_buttons()
-        .with_input_screen(crate::screen);
+        .with_single_press_buttons();
     app.resize(WINDOW_SIZE, 1.0);
     let _ = app.set_focus(Some(rail));
     app
@@ -169,7 +168,7 @@ impl Page {
 
 fn prepare(w: &mut WalletSnapshot) {
     let host = &mut w.settings.backend.host;
-    if crate::screen(host).is_err() {
+    if crate::check_input(host).is_err() {
         ofw_ui::wipe_string(host);
     }
     w.signers.sort_by_key(|signer| signer.slot);

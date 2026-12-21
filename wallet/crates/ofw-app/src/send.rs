@@ -14,20 +14,32 @@ pub struct Payee {
     /// Whole satoshis, blank for a URI amount, or max for a single recipient.
     pub amount: String,
     owner: Option<RequestId>,
-    refused: bool,
+    refused: Option<Refusal>,
+}
+
+enum Refusal {
+    PrivateKey,
+    Address,
+    Amount,
 }
 
 impl Payee {
     /// Begin with no right to spend to an issued wallet address.
     pub fn new(address: &str, amount: &str) -> Self {
-        if crate::screen(address).is_err() || crate::screen(amount).is_err() {
+        let refused = match (crate::check_input(address), crate::check_input(amount)) {
+            (Err(crate::InputError::TooLong), _) => Some(Refusal::Address),
+            (_, Err(crate::InputError::TooLong)) => Some(Refusal::Amount),
+            (Err(_), _) | (_, Err(_)) => Some(Refusal::PrivateKey),
+            (Ok(()), Ok(())) => None,
+        };
+        if refused.is_some() {
             return Self {
-                refused: true,
+                refused,
                 ..Self::default()
             };
         }
         Self {
-            refused: false,
+            refused,
             address: address.into(),
             amount: amount.into(),
             owner: None,
@@ -35,8 +47,12 @@ impl Payee {
     }
 
     fn target(&self, index: usize, book: &Issuance) -> Result<Bip21Uri, Problem> {
-        if self.refused {
-            return Err(Problem::PrivateKeyRefused);
+        if let Some(reason) = &self.refused {
+            return Err(match reason {
+                Refusal::PrivateKey => Problem::PrivateKeyRefused,
+                Refusal::Address => Problem::Address(index),
+                Refusal::Amount => Problem::Amount(index),
+            });
         }
         let uri = parse(&self.address, index)?;
         let dest = uri.address().to_string();
@@ -71,7 +87,10 @@ pub(crate) fn parse(text: &str, i: usize) -> Result<Bip21Uri, Problem> {
     if bare && (text.len() > ofw_wallet::MAX_BIP21_LEN - SCHEME.len() || text.contains('?')) {
         return Err(Problem::Address(i));
     }
-    crate::screen(text).map_err(|_| Problem::PrivateKeyRefused)?;
+    crate::check_input(text).map_err(|error| match error {
+        crate::InputError::TooLong => Problem::Address(i),
+        crate::InputError::PrivateKey => Problem::PrivateKeyRefused,
+    })?;
     let wrapped;
     let uri = if bare {
         wrapped = format!("{SCHEME}{text}");
