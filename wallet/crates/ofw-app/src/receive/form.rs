@@ -1,0 +1,128 @@
+use ofw_ui::widgets::table::{Align, Column as Field, Table, TableModel};
+use ofw_ui::{Column, CrossAlign, Label, Row, TextField, TextStyle, Theme};
+
+use super::{Command, Receive};
+use crate::issuance::valid_label;
+use crate::workspace::page;
+use crate::{Address, IssueError, MAX_REQUEST_LABEL};
+
+const GAP: f32 = 8.0;
+const RECENTS: usize = 2;
+const INDEX_WIDTH: f32 = 132.0;
+const LABEL_WIDTH: f32 = 160.0;
+const EMPTY: &str = "Unpaid requests will appear here.";
+
+impl Receive {
+    pub(super) fn form(&self, theme: &Theme, draft: &str, error: Option<IssueError>) -> Column {
+        let mut view = page("Receive", "New request".into(), theme.muted_text)
+            .push(self.message(error, theme))
+            .push(self.input(draft, error));
+        if let Some(recent) = self.recent() {
+            view = view.push(recent);
+        }
+        let header = Row::new()
+            .align(CrossAlign::Center)
+            .push_flex(1.0, Label::new("Open requests").style(TextStyle::Strong))
+            .push(
+                self.button("Reopen request", Command::Selected)
+                    .disabled(true),
+            );
+        view.push(header).push_flex(1.0, self.list())
+    }
+
+    fn message(&self, error: Option<IssueError>, theme: &Theme) -> Label {
+        let message = match error {
+            None => return Label::new("Payment label   /   Only visible in this wallet").muted(),
+            Some(IssueError::Label) => {
+                format!("Enter a visible label of up to {MAX_REQUEST_LABEL} characters.")
+            }
+            Some(IssueError::Exhausted) => "No fresh demo addresses remain.".to_owned(),
+        };
+        Label::new(message).color(theme.wait)
+    }
+
+    fn input(&self, draft: &str, error: Option<IssueError>) -> Row {
+        let field = TextField::new()
+            .with_name("Payment label")
+            .placeholder("What is this payment for?")
+            .required(true)
+            .fill_width()
+            .invalid(error == Some(IssueError::Label))
+            .with_value(draft);
+        Row::new()
+            .align(CrossAlign::Center)
+            .gap(GAP)
+            .push_flex(1.0, field)
+            .push(self.button("Create request", Command::Create).primary())
+    }
+
+    fn recent(&self) -> Option<Row> {
+        let mut labels = Vec::new();
+        for label in self.book.recent_labels().filter(|s| valid_label(s)) {
+            if !labels.contains(&label) {
+                labels.push(label);
+            }
+            if labels.len() == RECENTS {
+                break;
+            }
+        }
+        if labels.is_empty() {
+            return None;
+        }
+        let mut row = Row::new()
+            .gap(GAP)
+            .align(CrossAlign::Center)
+            .push(Label::new("Recent").muted());
+        for label in labels {
+            let name = format!("Use label “{label}”");
+            row = row.push_flex(1.0, self.button(&name, Command::Fill(label.into())));
+        }
+        Some(row)
+    }
+
+    fn list(&self) -> Table {
+        let list = OpenList(self.book.open_requests().cloned().collect());
+        let status = list.0.is_empty().then(|| EMPTY.to_owned());
+        let fields = vec![column("Request", INDEX_WIDTH), column("Label", LABEL_WIDTH)];
+        let pending = self.pending.clone();
+        Table::new(fields, Box::new(list))
+            .with_name("Open requests")
+            .status(status)
+            .relayout_on_input(true)
+            .on_activate(move |row| pending.set(Some(Command::Activate(row))))
+    }
+}
+
+fn column(title: &str, width: f32) -> Field {
+    Field {
+        title: title.into(),
+        width,
+        min_width: width,
+        align: Align::Left,
+        sortable: false,
+    }
+}
+
+struct OpenList(Vec<Address>);
+
+impl TableModel for OpenList {
+    fn rows(&self) -> usize {
+        self.0.len()
+    }
+    fn revision(&self) -> u64 {
+        0
+    }
+    fn row_key(&self, row: usize) -> u64 {
+        self.0[row].index.into()
+    }
+    fn cell(&self, row: usize, col: usize) -> String {
+        let entry = &self.0[row];
+        if col == 0 {
+            format!("Request {}", entry.index + 1)
+        } else {
+            entry.label.clone().unwrap_or_default()
+        }
+    }
+
+    fn sort(&mut self, _: usize, _: bool) {}
+}

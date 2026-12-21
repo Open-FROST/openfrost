@@ -108,6 +108,17 @@ impl Issuance {
         )
     }
 
+    pub(crate) fn recent_labels(&self) -> impl Iterator<Item = &str> {
+        self.receive.iter().rev().filter_map(|a| a.label.as_deref())
+    }
+
+    // A refresh can know about new payments but lag behind local issuance.
+    // Keep the original request identities and the most advanced state.
+    pub(crate) fn retain_history(&mut self, previous: &Self) {
+        merge_rows(&mut self.receive, &previous.receive);
+        merge_rows(&mut self.change, &previous.change);
+    }
+
     /// Open requests in reverse issuance order.
     pub fn open_requests(&self) -> impl Iterator<Item = &Address> {
         self.receive
@@ -184,6 +195,18 @@ impl Issuance {
         };
         self.append(chain, coin.label.clone(), state, coin.confirmations > 0)?;
         Ok(())
+    }
+}
+
+fn merge_rows(rows: &mut Vec<Address>, previous: &[Address]) {
+    for (current, old) in rows.iter_mut().zip(previous) {
+        current.state = current.state.max(old.state);
+        current.confirmed |= old.confirmed;
+        current.request_id = old.request_id;
+        current.label.clone_from(&old.label);
+    }
+    if rows.len() < previous.len() {
+        rows.extend_from_slice(&previous[rows.len()..]);
     }
 }
 

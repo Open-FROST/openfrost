@@ -2,6 +2,8 @@
 
 #[path = "window/keyboard.rs"]
 mod keyboard;
+#[path = "window/receive.rs"]
+mod receive;
 #[path = "window/reuse.rs"]
 mod reuse;
 #[path = "window/tree.rs"]

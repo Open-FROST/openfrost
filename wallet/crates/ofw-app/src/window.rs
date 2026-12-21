@@ -7,7 +7,9 @@ use ofw_ui::{
 };
 
 use crate::coins::missing;
-use crate::workspace::Workspace;
+use crate::receive::Receive;
+use crate::workspace::{child, Workspace};
+use crate::Issuance;
 use crate::{SyncState, SyncStatus, WalletSnapshot};
 
 /// Native and accessible window title.
@@ -27,14 +29,48 @@ pub fn wallet(snapshot: WalletSnapshot) -> App {
     app
 }
 
-/// Open a fresh snapshot in the same window. This resets the page, selection
-/// and local freezes. The host applies the returned effects.
+/// Refresh this demo wallet. The window retains its issued indexes and
+/// retirements and resets the page, selection and local freezes. Use a
+/// separate window for a different wallet. Apply the returned effects.
 #[must_use]
-pub fn replace_snapshot(app: &mut App, snapshot: WalletSnapshot) -> Vec<AppEffect> {
+pub fn replace_snapshot(app: &mut App, mut snapshot: WalletSnapshot) -> Vec<AppEffect> {
+    if let Some(previous) = history(app.root()) {
+        snapshot.issuance.retain_history(previous);
+    }
     let (root, rail) = window(snapshot);
     let mut effects = app.set_root(Box::new(root));
     effects.extend(app.set_focus(Some(rail)).1);
     effects
+}
+
+fn history(root: &dyn Widget) -> Option<&Issuance> {
+    if let Some(workspace) = (root as &dyn std::any::Any).downcast_ref::<Workspace>() {
+        return Some(&workspace.receive.book);
+    }
+    root.children().into_iter().find_map(history)
+}
+
+/// Simulate a payment arriving at this receive index. The host applies the
+/// effects immediately so the payer never sees a replacement address.
+#[must_use]
+pub fn mark_paid(app: &mut App, index: u32) -> Vec<AppEffect> {
+    payment(app, index, Issuance::mark_paid)
+}
+
+/// Simulate confirmation, including a payment first seen in a block.
+#[must_use]
+pub fn confirm_payment(app: &mut App, index: u32) -> Vec<AppEffect> {
+    payment(app, index, Issuance::confirm)
+}
+
+fn payment(app: &mut App, index: u32, update: fn(&mut Issuance, u32) -> bool) -> Vec<AppEffect> {
+    app.update_root(|root, _| {
+        if let Some(workspace) = child::<Workspace>(root) {
+            if update(&mut workspace.receive.book, index) {
+                workspace.receive.changed(index);
+            }
+        }
+    })
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -92,7 +128,8 @@ fn window(w: WalletSnapshot) -> (Row, NodeId) {
         })
         .collect();
     let status = StatusBar::new(backend(w.sync)).signers(dots);
-    let body = Workspace::new(current, w.transactions, w.coins);
+    let receive = Receive::new(w.issuance, w.network);
+    let body = Workspace::new(current, w.transactions, w.coins, receive);
     let main = Column::new().push(header).push_flex(1.0, body).push(status);
     (Row::new().push(rail).push_flex(1.0, main), rail_id)
 }

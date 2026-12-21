@@ -12,6 +12,7 @@ use ofw_ui::{
 use crate::actions::Actions;
 use crate::coins::{self, Output};
 use crate::grid::Records;
+use crate::receive::Receive;
 use crate::window::Page;
 use crate::{transactions, Coin, Transaction};
 
@@ -50,6 +51,7 @@ pub(crate) struct Workspace {
     history: Rc<Records<Transaction>>,
     coins: Rc<Records<Output>>,
     actions: Actions,
+    pub receive: Receive,
     layer: MenuLayer,
     size: Size,
     origin: Cell<Point>,
@@ -60,6 +62,7 @@ impl Workspace {
         requested: Rc<Cell<Page>>,
         transactions: Vec<Transaction>,
         coins: Vec<Coin>,
+        receive: Receive,
     ) -> Self {
         Self {
             id: NodeId::next(),
@@ -68,6 +71,7 @@ impl Workspace {
             history: Records::new(transactions),
             coins: Records::new(coins.into_iter().map(Output::from).collect()),
             actions: Actions::default(),
+            receive,
             layer: MenuLayer::new(Column::new()),
             size: Size::ZERO,
             origin: Cell::new(Point::ZERO),
@@ -79,6 +83,7 @@ impl Workspace {
         let view = match page {
             Page::Transactions => transactions::view(&self.history, theme),
             Page::Coins => coins::view(&self.coins, &self.actions, theme),
+            Page::Receive => self.receive.start(theme),
             other => placeholder(other.title()),
         };
         self.layer = MenuLayer::new(view);
@@ -89,7 +94,7 @@ impl Workspace {
         let Some(table) = child::<Table>(self.layer.background_mut()) else {
             return;
         };
-        let label = usize::from(page == Page::Transactions);
+        let label = usize::from(matches!(page, Page::Transactions | Page::Receive));
         let widths = table.column_widths();
         let remaining = self.size.w - 2.0 * MARGIN - widths.iter().sum::<f32>();
         table.set_column_width_points(label, widths[label] + remaining);
@@ -116,9 +121,14 @@ impl Widget for Workspace {
 
     fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
         let page = self.requested.get();
-        let changed = self.current != Some(page);
+        let mut changed = self.current != Some(page);
         if changed {
             self.show(page, cx.theme());
+        } else if page == Page::Receive {
+            if let Some(view) = self.receive.sync(self.layer.background_mut(), cx.theme()) {
+                self.layer = MenuLayer::new(view);
+                changed = true;
+            }
         }
         if page == Page::Coins {
             self.actions
@@ -130,6 +140,19 @@ impl Widget for Workspace {
             self.fit_label(page);
         }
         self.size
+    }
+
+    fn take_a11y_events(&mut self) -> Vec<ofw_ui::A11yEvent> {
+        self.receive
+            .announcement
+            .take()
+            .map(ofw_ui::A11yEvent::Announcement)
+            .into_iter()
+            .collect()
+    }
+
+    fn take_focus_request(&mut self) -> Option<Option<NodeId>> {
+        self.receive.focus.take().map(Some)
     }
 
     fn paint(&self, cx: &mut PaintCx) {

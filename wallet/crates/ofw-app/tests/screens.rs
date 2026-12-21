@@ -74,3 +74,32 @@ fn empty() {
 fn hostile() {
     screens("hostile", fixtures::hostile);
 }
+
+fn activate(app: &mut App, role: Role, name: &str) {
+    let id = app
+        .a11y_snapshot()
+        .nodes
+        .into_iter()
+        .find(|n| n.role == role && n.name == name)
+        .unwrap()
+        .id;
+    assert_eq!(
+        app.perform_a11y(id, ofw_ui::A11yAction::Press, None).0,
+        ofw_ui::A11yResult::Handled
+    );
+}
+
+#[test]
+fn payment() {
+    for (name, size) in [("standard", WINDOW_SIZE), ("narrow", MIN_SIZE)] {
+        let w = fixtures::normal();
+        let index = w.issuance.highest_issued(ofw_app::Chain::Receive).unwrap();
+        let mut app = wallet(w);
+        app.resize(size, 1.0);
+        activate(&mut app, Role::Button, "Receive");
+        activate(&mut app, Role::Row, "Row 1");
+        assert_png(&mut app, &format!("normal-{name}-request"), size);
+        let _ = ofw_app::mark_paid(&mut app, index);
+        assert_png(&mut app, &format!("normal-{name}-paid"), size);
+    }
+}

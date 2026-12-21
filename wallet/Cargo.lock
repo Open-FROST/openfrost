@@ -405,6 +405,7 @@ name = "ofw-app"
 version = "0.1.0"
 dependencies = [
  "ofw-mac",
+ "ofw-qr",
  "ofw-raster",
  "ofw-ui",
 ]
