@@ -1,7 +1,7 @@
 //! Convert the toolkit's sanitized tokens to plain speech on demand.
 use std::borrow::Cow;
 
-use super::{TOKEN_OPEN, TRUNCATED};
+use super::{A11yText, TRUNCATED};
 
 /// Keep spellings and speech together, in scalar order for the sanitizer.
 const TOKENS: &[(char, &str, &str)] = &[
@@ -103,69 +103,44 @@ pub(super) fn named(c: char) -> Option<&'static str> {
         .map(|i| TOKENS[i].1)
 }
 
-/// Expand sanitized accessible names, values and announcements for speech.
-///
-/// Call this once, after escaping and truncation. A literal opening bracket has its
-/// own token. Its expansion and the following text never enter the parser again.
-/// Editable text and exact character ranges use their original display strings.
-pub fn spoken_text(text: &str) -> Cow<'_, str> {
-    if !text.contains(TOKEN_OPEN) {
+/// `spoken_text` expands only the substitutions recorded for this text.
+pub fn spoken_text(text: &A11yText) -> Cow<'_, str> {
+    let escapes = text.escapes();
+    if escapes.is_empty() {
         return Cow::Borrowed(text);
     }
     let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some((piece, tail)) = rest.split_once(']') {
-        rest = tail;
-        let spoken = piece
-            .rsplit_once(TOKEN_OPEN)
-            .and_then(|(prefix, token)| expansion(token).map(|words| (prefix, words)));
-        let Some((prefix, words)) = spoken else {
-            out.push_str(piece);
-            out.push(']');
-            continue;
-        };
-        out.push_str(prefix);
+    let mut cursor = 0;
+    for span in escapes {
+        out.push_str(&text[cursor..span.start]);
         if !out.is_empty() && !out.ends_with(char::is_whitespace) {
             out.push(' ');
         }
-        out.push_str(&words);
-        if !rest.is_empty() && !rest.starts_with(char::is_whitespace) {
+        match span.scalar {
+            Some(c) => expand(&mut out, c),
+            None => out.push_str(TRUNCATED.trim_start().trim_matches(['[', ']'])),
+        }
+        cursor = span.end;
+        if cursor < text.len() && !text[cursor..].starts_with(char::is_whitespace) {
             out.push(' ');
         }
     }
-    out.push_str(rest);
+    out.push_str(&text[cursor..]);
     Cow::Owned(out)
 }
 
-fn expansion(token: &str) -> Option<Cow<'static, str>> {
-    if let Some((_, _, words)) = TOKENS.iter().find(|(_, name, _)| *name == token) {
-        return Some(Cow::Borrowed(words));
+fn expand(out: &mut String, c: char) {
+    if let Ok(i) = TOKENS.binary_search_by_key(&c, |entry| entry.0) {
+        out.push_str(TOKENS[i].2);
+        return;
     }
-    let notice = TRUNCATED.trim_start().trim_matches(['[', ']']);
-    if token == notice {
-        return Some(Cow::Borrowed(notice));
-    }
-    code_point(token.strip_prefix("U+")?).map(Cow::Owned)
-}
-
-fn code_point(hex: &str) -> Option<String> {
     const DIGITS: [&str; 16] = [
         "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "Alpha",
         "Bravo", "Charlie", "Delta", "Echo", "Foxtrot",
     ];
-    const PADDED: usize = 4;
-    const MAX_DIGITS: usize = 6;
-    if !(PADDED..=MAX_DIGITS).contains(&hex.len())
-        || (hex.len() > PADDED && hex.starts_with('0'))
-        || hex.contains(|c: char| c.is_ascii_lowercase())
-    {
-        return None;
+    out.push_str("Unicode U plus");
+    for digit in format!("{:04X}", u32::from(c)).chars() {
+        out.push(' ');
+        out.push_str(DIGITS[digit.to_digit(16).expect("hex digit") as usize]);
     }
-    char::from_u32(u32::from_str_radix(hex, 16).ok()?)?;
-    let mut words = String::from("Unicode U plus");
-    for digit in hex.chars() {
-        words.push(' ');
-        words.push_str(DIGITS[digit.to_digit(16)? as usize]);
-    }
-    Some(words)
 }

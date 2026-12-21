@@ -6,7 +6,7 @@ pub struct CustomAction {
     /// This field holds a stable programmatic identifier such as `"show_qr"`.
     pub id: String,
     /// This field holds the visible spoken name announced by screen readers.
-    pub name: String,
+    pub name: crate::A11yText,
 }
 
 /// `Actions` lists the standard and custom actions supported by an accessibility node.

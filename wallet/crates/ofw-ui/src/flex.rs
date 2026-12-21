@@ -26,7 +26,7 @@ pub(crate) struct Linear {
     pub(crate) gap: f32,
     pub(crate) padding: Padding,
     pub(crate) align: CrossAlign,
-    pub(crate) role: Option<(Role, String)>,
+    pub(crate) role: Option<(Role, crate::A11yText)>,
     children: Vec<Child>,
     pub(crate) size: Size,
     pub(crate) rects: Vec<Rect>,

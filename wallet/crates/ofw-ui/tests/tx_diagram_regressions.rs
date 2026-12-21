@@ -154,8 +154,9 @@ fn desc_of(app: &App, name: &str) -> String {
         .node(id)
         .unwrap()
         .description
-        .clone()
+        .as_deref()
         .unwrap_or_default()
+        .to_string()
 }
 
 #[test]
@@ -224,7 +225,7 @@ fn names(app: &App) -> Vec<String> {
     if let Err(err) = snap.validate() {
         panic!("the snapshot is invalid: {err:?}");
     }
-    snap.nodes.iter().map(|n| n.name.clone()).collect()
+    snap.nodes.iter().map(|n| n.name.to_string()).collect()
 }
 
 #[test]

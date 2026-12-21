@@ -32,9 +32,9 @@ type ChangeHandler = Box<dyn FnMut(&str)>;
 /// editing.
 pub struct TextField {
     id: NodeId,
-    name: String,
+    name: crate::A11yText,
     placeholder: String,
-    hint: String,
+    hint: crate::A11yText,
     buf: TextBuffer,
     preferred_width: Option<f32>,
     fill_width: bool,
@@ -57,9 +57,9 @@ impl TextField {
     pub fn new() -> TextField {
         TextField {
             id: NodeId::next(),
-            name: FALLBACK_NAME.to_string(),
+            name: FALLBACK_NAME.into(),
             placeholder: String::new(),
-            hint: String::new(),
+            hint: Default::default(),
             buf: TextBuffer::new(),
             preferred_width: Some(DEFAULT_WIDTH),
             fill_width: false,

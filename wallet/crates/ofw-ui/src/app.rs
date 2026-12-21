@@ -44,7 +44,7 @@ pub(super) const DEFAULT_TITLE: &str = "OpenFROST Wallet";
 pub struct App {
     root: Box<dyn Widget>,
     theme: Theme,
-    title: String,
+    title: crate::A11yText,
     fonts: Fonts,
     glyphs: GlyphCache,
     canvas: Canvas,
@@ -90,7 +90,7 @@ impl App {
         App {
             root,
             theme,
-            title: DEFAULT_TITLE.to_string(),
+            title: DEFAULT_TITLE.into(),
             fonts,
             glyphs: GlyphCache::new(),
             canvas: allocate_canvas(size, DEFAULT_SCALE),

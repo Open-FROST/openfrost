@@ -67,7 +67,7 @@ impl RailItem {
 /// tracking.
 pub struct SideRail {
     pub(super) id: NodeId,
-    pub(super) name: String,
+    pub(super) name: crate::A11yText,
     pub(super) items: Vec<RailItem>,
     pub(super) current: usize,
     pub(super) active: usize,
@@ -88,7 +88,7 @@ impl SideRail {
         let first_enabled = items.iter().position(|item| item.enabled).unwrap_or(0);
         SideRail {
             id: NodeId::next(),
-            name: DEFAULT_RAIL_NAME.to_string(),
+            name: DEFAULT_RAIL_NAME.into(),
             items,
             current: first_enabled,
             active: first_enabled,

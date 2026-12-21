@@ -58,7 +58,7 @@ fn index_builds(role: Role) -> usize {
     };
     INDEX_BUILDS.with(|n| n.set(0));
     let size = Size::new(10.0, 10.0);
-    let _ = build_raw_snapshot(&leaf, &mut NodeIdMap::new(), "Test", size, 1);
+    let _ = build_raw_snapshot(&leaf, &mut NodeIdMap::new(), &"Test".into(), size, 1);
     INDEX_BUILDS.with(Cell::get)
 }
 

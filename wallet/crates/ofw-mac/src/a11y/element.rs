@@ -110,7 +110,7 @@ extern "C" fn on_subrole(this: Id, _cmd: Sel) -> Id {
     })
 }
 
-fn speech_string(sanitized: &str) -> Id {
+fn speech_string(sanitized: &ofw_ui::A11yText) -> Id {
     ns_string_autoreleased(&spoken_text(sanitized))
 }
 
@@ -120,7 +120,7 @@ extern "C" fn on_label(this: Id, _cmd: Sel) -> Id {
             (!node.name.is_empty()).then(|| node.name.clone())
         })
         .flatten();
-        name.as_deref().map(speech_string).unwrap_or(NIL)
+        name.as_ref().map(speech_string).unwrap_or(NIL)
     })
 }
 
@@ -130,29 +130,13 @@ extern "C" fn on_title(this: Id, _cmd: Sel) -> Id {
             (uses_title(node.role) && !node.name.is_empty()).then(|| node.name.clone())
         })
         .flatten();
-        title.as_deref().map(speech_string).unwrap_or(NIL)
+        title.as_ref().map(speech_string).unwrap_or(NIL)
     })
-}
-
-fn spoken_value(node: &A11yNode) -> Option<ExposedValue> {
-    let mut value = extract_exposed_value(node)?;
-    if let ExposedValue::Text(text) = &mut value {
-        // Editable values and navigable identifiers share their string with
-        // range queries. A separate, escaped summary can still carry tokens.
-        let field = matches!(node.role, Role::TextField | Role::SearchField);
-        let exact = node.text.as_ref().is_some_and(|info| info.value == *text);
-        if !field && !exact {
-            if let std::borrow::Cow::Owned(words) = spoken_text(text) {
-                *text = words;
-            }
-        }
-    }
-    Some(value)
 }
 
 extern "C" fn on_value(this: Id, _cmd: Sel) -> Id {
     catch_panic(NIL, || {
-        let value = with_live_node(this, |_, _, node| spoken_value(node)).flatten();
+        let value = with_live_node(this, |_, _, node| extract_exposed_value(node)).flatten();
         match value {
             Some(ExposedValue::Text(text)) => ns_string_autoreleased(&text),
             Some(ExposedValue::I64(num)) => ns_number_i64(num),
@@ -167,12 +151,10 @@ extern "C" fn on_value_desc(this: Id, _cmd: Sel) -> Id {
     catch_panic(NIL, || {
         let desc = with_live_node(this, |_, _, node| {
             let plain = node.role != Role::SecureTextField;
-            plain
-                .then(|| value_description(node).map(str::to_owned))
-                .flatten()
+            plain.then(|| value_description(node).cloned()).flatten()
         })
         .flatten();
-        desc.as_deref().map(speech_string).unwrap_or(NIL)
+        desc.as_ref().map(speech_string).unwrap_or(NIL)
     })
 }
 
@@ -200,6 +182,6 @@ extern "C" fn on_help(this: Id, _cmd: Sel) -> Id {
             node.description.as_ref().filter(|d| !d.is_empty()).cloned()
         })
         .flatten();
-        help.as_deref().map(speech_string).unwrap_or(NIL)
+        help.as_ref().map(speech_string).unwrap_or(NIL)
     })
 }

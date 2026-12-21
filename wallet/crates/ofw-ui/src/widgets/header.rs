@@ -55,7 +55,7 @@ impl NetworkKind {
 pub struct Header {
     pub(super) id: NodeId,
     pub(super) wallet_name: String,
-    heading: String,
+    heading: crate::A11yText,
     pub(super) threshold: (u16, u16),
     pub(super) network: NetworkKind,
     pub(super) developer_mode: bool,
@@ -164,7 +164,7 @@ impl Header {
             String::new(),
             self.threshold_rect.translate(b.origin()),
         );
-        tnode.value = Some(A11yValue::Text(self.threshold_text()));
+        tnode.value = Some(A11yValue::Text(self.threshold_text().into()));
         b.add_leaf(tnode);
         self.emit_badge_and_balance(b);
     }
@@ -178,7 +178,8 @@ impl Header {
                 String::new(),
                 self.badge_rect.translate(b.origin()),
             );
-            nnode.value = Some(A11yValue::Text(format!("{} network", self.network.label())));
+            let badge = format!("{} network", self.network.label());
+            nnode.value = Some(A11yValue::Text(badge.into()));
             b.add_leaf(nnode);
         }
         let bid = b.id_for_key(A11yKey::model("ofw-ui:header-balance", self.id.raw()));

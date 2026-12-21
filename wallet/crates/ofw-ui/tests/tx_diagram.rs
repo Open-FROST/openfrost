@@ -195,13 +195,11 @@ fn transaction_name_warnings_sighash_and_wallet_labels_escape_tokens() {
     let input = node("Input 1").description.as_deref().unwrap();
     assert!(input.ends_with(&format!("sighash {escaped}. Wallet label, {escaped}")));
     assert_eq!(
-        node("Output 1").description,
-        Some(format!("Wallet label, {escaped}"))
+        node("Output 1").description.as_deref(),
+        Some(format!("Wallet label, {escaped}").as_str())
     );
-    assert_eq!(
-        node("Transaction warning").value,
-        Some(A11yValue::Text(escaped.into()))
-    );
+    assert!(matches!(&node("Transaction warning").value,
+        Some(A11yValue::Text(text)) if text.as_str() == escaped));
 }
 
 #[test]
@@ -249,7 +247,7 @@ fn invalid_fee_explains_the_failure_on_both_nodes() {
             .collect();
         let invalid = A11yValue::Int {
             value: None,
-            text: format!("Fee invalid. {reason}"),
+            text: format!("Fee invalid. {reason}").into(),
         };
         assert_eq!(fees, vec![Some(invalid); 2]);
     }

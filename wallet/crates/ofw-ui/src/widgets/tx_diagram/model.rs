@@ -120,18 +120,25 @@ pub fn compute_fee(inputs: &[TxInput], outputs: &[TxOutput]) -> TxFee {
     }
 }
 
-pub(super) fn fee_a11y_parts(model: &TxModel) -> (A11yValue, Option<String>) {
+pub(super) fn fee_a11y_parts(model: &TxModel) -> (A11yValue, Option<crate::A11yText>) {
     match compute_fee(&model.inputs, &model.outputs) {
         TxFee::Known(sats) => (
             sats_a11y_value(Some(sats)),
             model
                 .weight_wu
-                .and_then(|w| format_fee_rate_tenths(sats, w)),
+                .and_then(|w| format_fee_rate_tenths(sats, w))
+                .map(Into::into),
         ),
-        TxFee::Unknown => (A11yValue::unknown_int(), Some("Fee unknown.".to_string())),
+        TxFee::Unknown => (A11yValue::unknown_int(), Some("Fee unknown.".into())),
         fee @ TxFee::Invalid(_) => {
             let (text, _) = fee_display_parts(fee, model.weight_wu);
-            (A11yValue::Int { value: None, text }, None)
+            (
+                A11yValue::Int {
+                    value: None,
+                    text: text.into(),
+                },
+                None,
+            )
         }
     }
 }
@@ -241,27 +248,27 @@ fn primary_line(raw: &str, cap: usize, fallback: &str) -> String {
 }
 
 /// `safe_label` makes an optional label safe to show, or gives `None` when it is blank.
-fn safe_label(raw: Option<&str>) -> Option<String> {
+fn safe_label(raw: Option<&str>) -> Option<crate::A11yText> {
     raw.map(|s| a11y_label(s, ""))
         .filter(|s| !s.trim().is_empty())
 }
 
 /// `input_detail_desc` describes what an input's nodes leave out: its sequence, sighash type and
 /// wallet label. Its outpoint and its address or script are nodes of their own.
-pub(super) fn input_detail_desc(inp: &TxInput) -> String {
-    let mut parts = vec![format!("sequence {}", inp.sequence)];
-    parts.extend(safe_label(inp.sighash_type.as_deref()).map(|sh| format!("sighash {sh}")));
-    parts.extend(safe_label(inp.label.as_deref()).map(|l| format!("Wallet label, {l}")));
-    parts.join(". ")
+pub(super) fn input_detail_desc(inp: &TxInput) -> crate::A11yText {
+    let mut parts = vec![format!("sequence {}", inp.sequence).into()];
+    parts.extend(safe_label(inp.sighash_type.as_deref()).map(|sh| sh.surround("sighash ", "")));
+    parts.extend(safe_label(inp.label.as_deref()).map(|l| l.surround("Wallet label, ", "")));
+    crate::A11yText::join(parts, ". ")
 }
 
 /// `output_detail_desc` describes what an output's nodes leave out: whether the wallet believes it
 /// is change, and its wallet label. It gives `None` when the output has neither.
-pub(super) fn output_detail_desc(out: &TxOutput, num: usize) -> Option<String> {
+pub(super) fn output_detail_desc(out: &TxOutput, num: usize) -> Option<crate::A11yText> {
     let change = out
         .is_inferred_change
-        .then(|| format!("OpenFROST Wallet believes output {num} is change"));
-    let label = safe_label(out.label.as_deref()).map(|l| format!("Wallet label, {l}"));
-    let parts: Vec<String> = change.into_iter().chain(label).collect();
-    (!parts.is_empty()).then(|| parts.join(". "))
+        .then(|| format!("OpenFROST Wallet believes output {num} is change").into());
+    let label = safe_label(out.label.as_deref()).map(|l| l.surround("Wallet label, ", ""));
+    let parts: Vec<_> = change.into_iter().chain(label).collect();
+    (!parts.is_empty()).then(|| crate::A11yText::join(parts, ". "))
 }

@@ -13,7 +13,7 @@ fn step(host: &mut HeadlessA11y, key: Key) {
     host.sync();
 }
 
-fn rail_reports_the_open_page_separately_from_the_highlight() {
+fn rail_reports_current() {
     let [rail, coins, signers] = [(); 3].map(|_| NodeId::next());
     let items = vec![
         RailItem::new("Coins").with_id(coins),
@@ -78,7 +78,7 @@ fn select_row(host: &HeadlessA11y, table: NodeId) -> (Id, Id) {
     (element, row)
 }
 
-fn text_commands_preserve_focus_and_selection_and_save_changes() {
+fn commands_keep_focus() {
     let table = NodeId::next();
     let root = super::common::a11y_text_mock::make_thousand_row_table(table);
     let theme = Theme::light().with_reduced_motion(true);
@@ -129,7 +129,7 @@ fn post_display_options(workspace: Id) {
     }
 }
 
-fn workspace_motion_is_read_at_start_and_on_display_changes() {
+fn workspace_motion() {
     // SAFETY: NSWorkspace is an AppKit class with a sharedWorkspace class method.
     let class = unsafe { objc_getClass(c"NSWorkspace".as_ptr()) };
     let workspace = msg_id(class, c"sharedWorkspace");
@@ -217,7 +217,7 @@ fn speak_table_cell_value() {
     );
 }
 
-fn speak_field_hint_but_keep_literal_editable_text() {
+fn speak_hint() {
     let id = NodeId::next();
     let field = TextField::new()
         .with_id(id)
@@ -236,33 +236,27 @@ fn speak_field_hint_but_keep_literal_editable_text() {
 }
 
 mod reading;
+mod speech;
 mod unwind;
 
 pub fn run() {
     run_main_thread_tests(&[
+        ("spoken_diff", speech::spoken_diff),
+        ("custom_names", speech::custom_names),
+        ("custom_actions", speech::custom_actions),
+        ("literal_values", speech::literal_values),
+        ("marked_value", speech::marked_value),
         ("initial_refresh_unwind", unwind::initial_refresh_unwind),
         (
-            "rail_leaves_selected_table_visible",
-            reading::rail_leaves_selected_table_visible,
+            "rail_leaves_table_visible",
+            reading::rail_leaves_table_visible,
         ),
         ("mount_limits_scale", reading::mount_limits_scale),
         ("speak_button_name_and_title", speak_button_name_and_title),
         ("speak_table_cell_value", speak_table_cell_value),
-        (
-            "speak_field_hint_but_keep_literal_editable_text",
-            speak_field_hint_but_keep_literal_editable_text,
-        ),
-        (
-            "text_commands_preserve_focus_and_selection_and_save_changes",
-            text_commands_preserve_focus_and_selection_and_save_changes,
-        ),
-        (
-            "workspace_motion_is_read_at_start_and_on_display_changes",
-            workspace_motion_is_read_at_start_and_on_display_changes,
-        ),
-        (
-            "rail_reports_the_open_page_separately_from_the_highlight",
-            rail_reports_the_open_page_separately_from_the_highlight,
-        ),
+        ("speak_hint", speak_hint),
+        ("commands_keep_focus", commands_keep_focus),
+        ("workspace_motion", workspace_motion),
+        ("rail_reports_current", rail_reports_current),
     ]);
 }

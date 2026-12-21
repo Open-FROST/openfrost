@@ -272,7 +272,10 @@ fn read_back_limits_the_name_separately_and_never_speaks_the_secret() {
     let (result, effects) = app.perform_a11y(id, action, None);
     assert_eq!(result, A11yResult::Handled);
     let name = ofw_ui::sanitize_live_arg(&raw);
-    let expected = ofw_ui::Announcement::polite(format!("{name} has 7 characters."));
+    let expected = ofw_ui::Announcement::polite(ofw_ui::A11yText::join(
+        [name, "has 7 characters.".into()],
+        " ",
+    ));
     assert!(effects.contains(&AppEffect::Announce(expected.clone())));
     let events = app.take_a11y_events();
     assert!(events.contains(&A11yEvent::Announcement(expected)));

@@ -5,7 +5,10 @@
 
 mod marks;
 mod speech;
+mod text;
 pub use speech::spoken_text;
+pub use text::A11yText;
+use text::Escape;
 
 use ofw_font::display_safe;
 
@@ -38,10 +41,10 @@ pub(crate) fn paint_label(raw: &str, limit: usize) -> String {
 }
 
 /// Give a blank label the same fallback as paint.
-pub(crate) fn a11y_label(raw: &str, fallback: &str) -> String {
+pub(crate) fn a11y_label(raw: &str, fallback: impl Into<A11yText>) -> A11yText {
     let text = a11y_name("", raw, MAX_NAME_CHARS);
     if text.trim().is_empty() {
-        fallback.to_string()
+        fallback.into()
     } else {
         text
     }
@@ -65,7 +68,7 @@ const TOKEN_OPEN: char = '[';
 /// its closing bracket. A prefix that leaves no room for the notice is cut as well, and a cap
 /// shorter than the notice cuts without one. The prefix holds no `[`, because the label could
 /// close it into a token the name never held.
-pub(crate) fn a11y_name(prefix: &str, label: &str, max_chars: usize) -> String {
+pub(crate) fn a11y_name(prefix: &str, label: &str, max_chars: usize) -> A11yText {
     debug_assert!(
         !prefix.contains(TOKEN_OPEN),
         "the trusted prefix holds a `[`: {prefix}"
@@ -79,49 +82,47 @@ pub(crate) fn a11y_name(prefix: &str, label: &str, max_chars: usize) -> String {
 }
 
 /// Table cells also have a byte budget, including retained capacity.
-pub(crate) fn a11y_cell(raw: &str, bytes: usize, chars: usize) -> String {
+pub(crate) fn a11y_cell(raw: &str, bytes: usize, chars: usize) -> A11yText {
     const ELLIPSIS: &str = "…";
     let notice = if chars > 0 && ELLIPSIS.len() <= bytes {
         ELLIPSIS
     } else {
         ""
     };
-    let mut text = bounded("", label_source(raw), bytes, chars, notice);
-    text.shrink_to_fit();
-    text
+    bounded("", label_source(raw), bytes, chars, notice)
 }
 
 /// Keep room for the notice at a whole token and accent boundary.
 /// Look past the next mark so the sanitizer cannot replace the mark with an ellipsis.
-fn bounded(prefix: &str, raw: &str, bytes: usize, chars: usize, notice: &str) -> String {
+fn bounded(prefix: &str, raw: &str, bytes: usize, chars: usize, notice: &str) -> A11yText {
     const LOOKAHEAD: usize = 2;
     let shown = display_safe(raw, bytes.min(chars).saturating_add(LOOKAHEAD));
     let prefix = prefix.chars().map(|c| (c, c));
     let room = chars - notice.chars().count();
-    let mut text = String::new();
+    let (mut text, mut escapes) = (String::new(), Vec::new());
     let (mut cut, mut count) = (0, 0);
     let mut pieces = prefix.chain(raw.chars().zip(shown.chars())).peekable();
     while let Some((c, s)) = pieces.next() {
         if count == chars || text.len() == bytes {
-            text.truncate(cut);
-            text.push_str(notice);
-            break;
+            return text::cut(text, escapes, cut, notice);
         }
-        count += push_piece(&mut text, c, s);
+        let start = text.len();
+        let width = push_piece(&mut text, c, s);
+        if width > 1 {
+            escapes.push(Escape::new(start, text.len(), Some(c)));
+        }
+        count += width;
         let fits = count <= room && text.len() <= bytes - notice.len();
-        if fits
-            && pieces
-                .peek()
-                .is_none_or(|&(_, next)| !continues_label(next))
-        {
+        let whole = pieces
+            .peek()
+            .is_none_or(|&(_, next)| !continues_label(next));
+        if fits && whole {
             cut = text.len();
         } else if count > chars || text.len() > bytes {
-            text.truncate(cut);
-            text.push_str(notice);
-            break;
+            return text::cut(text, escapes, cut, notice);
         }
     }
-    text
+    A11yText::new(text, escapes)
 }
 
 /// Write tokens directly into the result. All generated token text is ASCII.

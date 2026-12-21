@@ -16,7 +16,7 @@ pub(super) fn mount_limits_scale() {
     }
 }
 
-pub(super) fn rail_leaves_selected_table_visible() {
+pub(super) fn rail_leaves_table_visible() {
     let table = NodeId::next();
     let rail = SideRail::new(vec![RailItem::new("Coins")]);
     let rows = crate::common::a11y_text_mock::make_thousand_row_table(table);

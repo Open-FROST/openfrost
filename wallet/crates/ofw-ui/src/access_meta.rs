@@ -147,14 +147,14 @@ impl Priority {
 #[derive(Clone, PartialEq, Eq)]
 pub struct Announcement {
     /// This text is spoken by the platform accessibility bridge.
-    pub text: String,
+    pub text: crate::A11yText,
     /// This urgency level governs speech interruption.
     pub priority: Priority,
 }
 
 impl Announcement {
     /// `polite` builds a routine spoken announcement.
-    pub fn polite(text: impl Into<String>) -> Announcement {
+    pub fn polite(text: impl Into<crate::A11yText>) -> Announcement {
         Announcement {
             text: text.into(),
             priority: Priority::Polite,
@@ -162,7 +162,7 @@ impl Announcement {
     }
 
     /// `assertive` builds a high-priority spoken announcement.
-    pub fn assertive(text: impl Into<String>) -> Announcement {
+    pub fn assertive(text: impl Into<crate::A11yText>) -> Announcement {
         Announcement {
             text: text.into(),
             priority: Priority::Assertive,
@@ -171,6 +171,6 @@ impl Announcement {
 }
 
 /// `sanitize_live_arg` renders an untrusted value safe and bounded for live speech templates.
-pub fn sanitize_live_arg(text: &str) -> String {
+pub fn sanitize_live_arg(text: &str) -> crate::A11yText {
     crate::access_escape::a11y_name("", text, MAX_LIVE_ARG_CHARS)
 }

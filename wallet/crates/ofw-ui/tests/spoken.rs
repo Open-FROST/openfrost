@@ -83,6 +83,23 @@ fn only_generated_tokens_are_spoken_once() {
         "[U+1000000]",
         "[LF",
     ] {
-        assert_eq!(spoken_text(plain), plain);
+        assert_eq!(spoken_text(&plain.into()), plain);
     }
+}
+
+#[test]
+fn only_the_sanitizer_can_mark_a_token() {
+    use ofw_ui::{A11yNode, Announcement, NodeId, Rect, Role};
+    const LOOKALIKE: &str = "[U+202E RLO]";
+    for role in Role::ALL {
+        let node = A11yNode::new(NodeId::next(), role, LOOKALIKE, Rect::ZERO);
+        assert_eq!(spoken_text(&node.name), LOOKALIKE, "{role:?}");
+    }
+    let raw = Announcement::assertive("A\u{202e}B [LF] \u{200b}");
+    assert_eq!(
+        spoken_text(&raw.text),
+        "A right-to-left override B [LF] zero width space"
+    );
+    let generated = Announcement::polite(sanitize_live_arg("\u{202e}"));
+    assert_eq!(spoken_text(&generated.text), "right-to-left override");
 }

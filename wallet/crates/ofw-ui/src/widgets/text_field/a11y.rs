@@ -23,7 +23,7 @@ impl TextField {
         if !self.hint.is_empty() {
             node.description = Some(self.hint.clone());
         }
-        node.value = Some(A11yValue::Text(safe.clone()));
+        node.value = Some(A11yValue::Text(safe.clone().into()));
         if let Some(desc_id) = self.described_by {
             node.relations.described_by = vec![desc_id];
         }

@@ -140,7 +140,7 @@ fn row_has_no_joined_name_and_long_cell_value_reaches_snapshot_whole() {
     let r0 = row_node_at(&snap, 0);
     assert!(!r0.name.contains("aaaa") && !r0.name.contains("sats"));
     let cell1 = snap.node(r0.children[1]).expect("cell 1");
-    assert_eq!(cell1.value, Some(A11yValue::Text(long_label)));
+    assert_eq!(cell1.value, Some(A11yValue::Text(long_label.into())));
     assert_eq!(cell1.relations.headers.len(), 1);
 
     assert_eq!(tnode.table_info.unwrap().sort, None);
@@ -201,7 +201,7 @@ fn oversized_cell_text_caps_at_64_kib_with_ellipsis() {
 fn row_names(app: &App) -> Vec<String> {
     let snap = app.a11y_snapshot();
     let rows = snap.nodes.iter().filter(|n| n.role == Role::Row);
-    rows.map(|n| n.name.clone()).collect()
+    rows.map(|n| n.name.to_string()).collect()
 }
 
 fn assert_only_header_row(app: &App) {
@@ -269,10 +269,10 @@ fn table_metadata_and_cells_escape_without_splitting_tokens_at_the_byte_limit() 
     assert_eq!(snap.nodes.iter().filter(|n| n.name == SPOKEN).count(), 2);
     let row = row_node_at(&snap, 0);
     let cell = |i: usize| snap.node(row.children[i]).unwrap().value.as_ref().unwrap();
-    assert_eq!(cell(0), &A11yValue::Text(SPOKEN.into()));
+    assert!(matches!(cell(0), A11yValue::Text(s) if s.as_str() == SPOKEN));
     let token = "[U+005B]";
     let full = token.repeat((64 * 1024 - '…'.len_utf8()) / token.len());
-    assert_eq!(cell(1), &A11yValue::Text(format!("{full}…")));
+    assert!(matches!(cell(1), A11yValue::Text(s) if s.as_str() == format!("{full}…")));
     with_table(&mut app, |t| t.set_status(Some(RAW.into())));
     let snap = app.a11y_snapshot();
     assert_eq!(table_node(&snap).description.as_deref(), Some(SPOKEN));
