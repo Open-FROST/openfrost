@@ -108,3 +108,24 @@ fn accessibility_scroll_reveals_rows_without_moving_focus() {
         assert_eq!(app.focus(), focus);
     }
 }
+
+#[test]
+fn cancelling_uncommitted_text_replaces_the_composition_error() {
+    let mut app = wallet(fixtures::empty());
+    open(&mut app, "Receive");
+    let field = node(&app, Role::TextField, "Payment label").id;
+    act(&mut app, field, A11yAction::Focus);
+    app.handle(Event::ImePreedit {
+        text: "A".into(),
+        caret: 1,
+    });
+    open(&mut app, "Create request");
+    assert!(text(&app, "Finish entering the label first."));
+    let _ = app.cancel_composition(field);
+    assert!(!text(&app, "Finish entering the label first."));
+    assert!(text(&app, "Enter a visible label (up to 80 characters)."));
+    assert!(node(&app, Role::TextField, "Payment label")
+        .states
+        .contains(States::INVALID));
+    assert_eq!(app.focus(), Some(field));
+}

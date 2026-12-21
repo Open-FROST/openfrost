@@ -54,15 +54,13 @@ impl Receive {
         let Some(field) = crate::workspace::child::<TextField>(view) else {
             return;
         };
-        let (message, retry) = if field.has_preedit() {
+        self.composing = field.has_preedit();
+        let (message, retry) = if self.composing {
             ("Finish entering the label first.".to_owned(), true)
         } else {
             match self.book.open(field.value()) {
                 Ok(entry) => return self.pending.set(Some(Command::Issued(entry.index))),
-                Err(IssueError::Label) => (
-                    format!("Enter a visible label (up to {MAX_REQUEST_LABEL} characters)."),
-                    true,
-                ),
+                Err(IssueError::Label) => (requirement(), true),
                 Err(IssueError::Exhausted) => ("No fresh demo addresses remain.".to_owned(), false),
             }
         };
@@ -82,7 +80,15 @@ impl Receive {
         let Some(field) = crate::workspace::child::<TextField>(view) else {
             return;
         };
-        if !field.has_preedit() && valid_label(field.value()) {
+        if field.has_preedit() {
+            return;
+        }
+        if self.composing && !valid_label(field.value()) {
+            self.composing = false;
+            self.message(view, id, &requirement(), true);
+            return;
+        }
+        if valid_label(field.value()) {
             field.set_invalid(false);
             field.set_described_by(None);
             self.message(view, id, HINT, false);
@@ -213,4 +219,8 @@ impl TableModel for OpenList {
     }
 
     fn sort(&mut self, _: usize, _: bool) {}
+}
+
+fn requirement() -> String {
+    format!("Enter a visible label (up to {MAX_REQUEST_LABEL} characters).")
 }
