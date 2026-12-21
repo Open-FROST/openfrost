@@ -12,20 +12,20 @@ pub(super) fn select(
 ) -> Result<Selection, Problem> {
     let rate = rate(&d.rate)?;
     let pool = pool(d, coins)?;
-    if let [uri] = uris {
-        if d.payees[0].amount.eq_ignore_ascii_case(MAX) && uri.amount_sats().is_none() {
-            let policy = if d.picks.is_some() {
-                Policy::IncludeUnconfirmed
-            } else {
-                POLICY
-            };
+    if d.payees.len() != uris.len() {
+        return Err(Problem::Address(d.payees.len().min(uris.len())));
+    }
+    if let ([uri], [payee]) = (uris, d.payees.as_slice()) {
+        if payee.amount.eq_ignore_ascii_case(MAX) && uri.amount_sats().is_none() {
+            let policy = max_policy(d);
             return ofw_select::send_max(&pool, script(uri), rate, policy).map_err(Problem::Select);
         }
     }
     let outputs = uris
         .iter()
+        .zip(&d.payees)
         .enumerate()
-        .map(|(i, uri)| recipient(i, uri, &d.payees[i].amount))
+        .map(|(i, (uri, payee))| recipient(i, uri, &payee.amount))
         .collect::<Result<Vec<_>, _>>()?;
     if d.picks.is_some() {
         ofw_select::manual(&pool, &outputs, rate)
@@ -33,6 +33,14 @@ pub(super) fn select(
         ofw_select::automatic(&pool, &outputs, rate, POLICY)
     }
     .map_err(Problem::Select)
+}
+
+fn max_policy(d: &Draft) -> Policy {
+    if d.picks.is_some() {
+        Policy::IncludeUnconfirmed
+    } else {
+        POLICY
+    }
 }
 
 fn script(uri: &Bip21Uri) -> Script {
@@ -120,4 +128,16 @@ fn rate(text: &str) -> Result<FeeRate, Problem> {
         .and_then(|n| ofw_wallet::FeeRate::from_sat_per_vb(n).ok())
         .ok_or(Problem::Select(Error::InvalidFeeRate))?;
     FeeRate::from_sat_per_kvb(rate.sat_per_kvb()).map_err(Problem::Select)
+}
+
+#[test]
+fn stale_uri_list_cannot_index_missing_payees() {
+    let mut d = Draft::default();
+    d.payees.clear();
+    let uri = super::parse(
+        "tb1pqqqqp399et2xygdj5xreqhjjvcmzhxw4aywxecjdzew6hylgvsesf3hn0c",
+        0,
+    )
+    .unwrap();
+    assert!(select(&d, &crate::fixtures::normal().coins, &[uri]).is_err());
 }

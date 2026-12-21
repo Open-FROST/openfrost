@@ -79,8 +79,8 @@ impl Workspace {
         let value = field.value();
         let changed = match *key {
             Field::Label => crate::issuance::valid_label(value),
-            Field::Address(i) => value != f.draft.payees[i].address,
-            Field::Amount(i) => value != f.draft.payees[i].amount,
+            Field::Address(i) => f.draft.payees.get(i).is_none_or(|p| value != p.address),
+            Field::Amount(i) => f.draft.payees.get(i).is_none_or(|p| value != p.amount),
             Field::Rate => value != f.draft.rate,
             Field::Note(_) => value.is_empty() || crate::issuance::valid_label(value),
         };

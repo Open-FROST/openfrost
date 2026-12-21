@@ -58,7 +58,11 @@ impl Flow {
             .field(
                 Field::Address(i),
                 &format!("Address {n}"),
-                self.draft.payees[i].address.clone(),
+                self.draft
+                    .payees
+                    .get(i)
+                    .map(|p| p.address.clone())
+                    .unwrap_or_default(),
             )
             .placeholder("Signet address or bitcoin: link");
         let title = format!("Recipient {n} · Address or payment link");
@@ -80,7 +84,11 @@ impl Flow {
             .field(
                 Field::Amount(i),
                 &format!("Amount {n} in sats"),
-                self.draft.payees[i].amount.clone(),
+                self.draft
+                    .payees
+                    .get(i)
+                    .map(|p| p.amount.clone())
+                    .unwrap_or_default(),
             )
             .placeholder("Or use link amount");
         let action = if self.draft.payees.len() == 1 {
@@ -196,6 +204,9 @@ impl Flow {
     }
 
     pub(super) fn remove_recipient(&mut self, i: usize) {
+        if self.draft.payees.len() <= 1 || i >= self.draft.payees.len() {
+            return;
+        }
         self.draft.payees.remove(i);
         self.fields.remove(&Field::Address(i));
         self.fields.remove(&Field::Amount(i));

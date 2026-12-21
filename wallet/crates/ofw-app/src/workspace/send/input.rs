@@ -27,8 +27,8 @@ impl Flow {
             }
             let text = field.value().to_owned();
             match key {
-                Field::Address(i) => self.draft.payees[i].address = text,
-                Field::Amount(i) => self.draft.payees[i].amount = text,
+                Field::Address(i) => self.draft.payees.get_mut(i).ok_or(key)?.address = text,
+                Field::Amount(i) => self.draft.payees.get_mut(i).ok_or(key)?.amount = text,
                 Field::Rate => self.draft.rate = text,
                 Field::Label => self.draft.label = text,
                 Field::Note(i) => {
@@ -55,10 +55,8 @@ impl Flow {
         })
     }
     pub(super) fn submission(&mut self, root: &mut dyn Widget) -> Option<Act> {
-        let action = self
-            .pending
-            .take()
-            .or_else(|| self.committed_action(root))?;
+        let pending = self.pending.take();
+        let action = pending.or_else(|| self.committed_action(root))?;
         self.waiting = None;
         if matches!(action, Act::Cancel) {
             return Some(action);
@@ -66,6 +64,10 @@ impl Flow {
         if let Err(key) = self.read(root) {
             let id = *self.fields.get(&key)?;
             let field = crate::receive::find::<TextField>(root, id)?;
+            if !field.has_preedit() {
+                self.fields.remove(&key);
+                return None;
+            }
             self.waiting = Some((key, action, field.value().into()));
             self.marked = Some((key, std::mem::take(field)));
             self.error = Some((Some(key), "Finish editing the field first.".into()));

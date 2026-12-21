@@ -247,3 +247,6 @@ impl Workspace {
         (self.current == Some(Page::Send) && self.receive.signet).then_some(NOTICE)
     }
 }
+
+#[cfg(test)]
+mod stale;

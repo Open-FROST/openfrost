@@ -22,12 +22,11 @@ impl Workspace {
 
     pub(super) fn post(&mut self) {
         if self.flow.stage != Stage::Ready || !self.valid_review() {
+            self.invalidate_review();
             return;
         }
-        let Some(model) = self.flow.labelled() else {
-            return;
-        };
-        let Some(plan) = self.flow.plan.as_ref() else {
+        let (Some(model), Some(plan)) = (self.flow.labelled(), self.flow.plan.as_ref()) else {
+            self.invalidate_review();
             return;
         };
         let fee = plan.selection().fee;

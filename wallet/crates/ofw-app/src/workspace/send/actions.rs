@@ -72,10 +72,10 @@ impl Workspace {
 impl Flow {
     fn apply(&mut self, action: Act, signers: &[crate::Signer]) {
         match action {
-            Act::Example => self.draft.payees[0] = Payee::new(EXAMPLE, EXAMPLE_SATS),
+            Act::Example => self.first_recipient(true),
             Act::Add => self.add_recipient(),
             Act::Remove(i) => self.remove_recipient(i),
-            Act::Max => self.draft.payees[0].amount = "max".into(),
+            Act::Max => self.first_recipient(false),
             Act::Coins => self.stage = Stage::Coins,
             Act::Auto => {
                 self.draft.picks = None;
@@ -95,6 +95,16 @@ impl Flow {
         }
     }
 
+    fn first_recipient(&mut self, example: bool) {
+        let Some(payee) = self.draft.payees.first_mut() else {
+            return;
+        };
+        if example {
+            *payee = Payee::new(EXAMPLE, EXAMPLE_SATS);
+        } else {
+            payee.amount = "max".into();
+        }
+    }
     fn save(&mut self) {
         self.saved.push(std::mem::take(&mut self.draft));
         self.reset();
