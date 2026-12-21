@@ -17,8 +17,10 @@ cargo run --offline --locked -p ofw-app --example demo
 network, confirmed and unconfirmed satoshis, scan progress, signers, transactions, coins
 and issuance history.
 A signer's slot follows its position in the list. Times are fixed-width UTC strings.
-The header shows the checked sum of both balances. The status bar reports the backend,
-height while connected or syncing, and each signer's presence.
+The header marks a balance above the supply cap as invalid, even if addition overflows.
+It shows a network badge on test networks. The status bar reports the backend, height
+while connected or syncing, each signer's presence and the snapshot's `nostr_waiting`
+count. Snapshot records redact their fields in debug output.
 
 `fixtures::normal` has twelve transactions and eight unspent outputs. One payment is
 waiting, one coin needs a label, one is frozen and one has a reused address.
@@ -40,21 +42,36 @@ The rail takes one Tab stop. Up and Down choose an entry. Home and End jump to t
 Enter or Space opens that page in the single main area. Send, Signers and Settings each
 show a short note until their views arrive.
 
-Tab and Shift+Tab move between the rail, column headers, rows and enabled actions.
-On a header, Left and Right choose a column. Enter sorts when available. Alt+Left or Alt+Right
-changes its width. In the body, arrows, Home, End, Page Up and Page Down move through the
-logical rows. Space selects the current row.
+F6 cycles through the rail, header, content and status bar. Shift+F6 reverses direction.
+Returning to the content restores the previous stop if it still exists. Command-comma
+opens Settings. A menu or dialog keeps focus until dismissed. A click outside a row menu
+closes it and returns focus to the table. Click again to activate a different control.
+
+Tab and Shift+Tab move between controls. In the header, **Name** opens the full escaped
+wallet name in pages of up to 1,000 scalars. **Code points** shows the original values in
+`U+` notation. Use Next and Previous to change pages. Escape returns to Name.
+
+On a column header, Left and Right choose a column. Home and End reach the outer columns.
+Enter sorts when available. Option+Left and Option+Right change width. Menu, Shift+F10
+or the **Set column width** accessibility action opens the numeric editor. Apply, Cancel
+and Escape return to the headers. In the body, arrows, Home, End, Page Up and Page Down
+move through the logical rows. Space selects the current row.
 
 - Transactions shows the date, label, signed balance change and confirmations.
-  A payment with no confirmations shows `Waiting`. Missing labels read `No label`.
+  Transactions and Coins show a clock and `Waiting` until the first confirmation,
+  then a check, `Confirmed` and the count. Missing transaction labels read `No label`.
 - Coins shows the address label, value, confirmations and freeze status. An unlabeled coin
   shows `Needs a label`. The alert on the Coins entry includes the count in its spoken name.
-- The address payment count covers the address's full history, including spent outputs. More than
-  one payment shows `Address reused` in amber. Screen readers get the explanation
-  “This address received more than one payment.” The warning stays when the coin is frozen.
-- Select one coin to see its outpoint, then Tab to Freeze or Unfreeze and press Enter. Right-click or
-  Shift+F10 opens the row menu. Escape closes it. A command applies only to the one
-  selected coin and only if its freeze state still matches the command.
+  Whitespace and hidden controls alone never satisfy the label requirement. Display
+  escaping keeps its own copy of the original text.
+- Coins and Addresses show `Address reused` in amber. The snapshot supplies the reason
+  from the full history, including spent outputs. Screen readers distinguish independent
+  payments from multiple outputs of one transaction. A frozen coin keeps its warning.
+- Select one coin to see its outpoint. The footer keeps the output index visible and
+  shortens the middle of the txid when needed. **ID** opens the complete outpoint.
+  Tab to Freeze or Unfreeze and press Enter. Right-click or Shift+F10 opens the row menu.
+  Changing the selection cancels a held button press, including on **Reopen request**.
+  A freeze command also checks that the selected coin still has the expected freeze state.
   Local freezes survive page changes.
 
 ## Receive and Addresses
@@ -92,7 +109,7 @@ Use this address for one payment.
 index, address text, state, optional request id and label, and a confirmation flag.
 `highest_issued` reads the last index of the chosen chain. `Issuance::open` reserves a new
 index before returning the request. `reopen` and `payment_uri` require an open request id.
-Repeat notifications for an index represent one payment. The fixtures supply reuse counts.
+Repeat notifications for an index represent one payment. The fixtures supply the reasons for reuse.
 
 The demo has 1,148 receive addresses and four reserved change addresses. Issuance stops when
 the receive pool runs out. All records live in one window. Closing it loses local requests
@@ -100,27 +117,38 @@ and retirements. A wallet engine will need durable issuance and payment history.
 
 ## Display and accessibility
 
-Each input slot supplies a stable row key for the life of the table. Selection and row
-actions follow that key through sorts.
+Transactions use the full txid and coins use the full outpoint. The grid maps these
+identifiers to 64-bit keys and resolves collisions in identifier order. Addresses use
+the chain and index. Open requests use the receive index. The caller supplies unique
+identifiers. These keys let selection and row actions follow the record through sorts.
+The footer reads one selected key without copying a multiple selection.
 Changing a freeze flag advances the revision so cached cell text follows the change.
 The grid, header and status bar receive original names and labels. The widgets show a
 lozenge for unsafe characters and give speech an escaped token for each character.
 
 Amounts use integer satoshis throughout. The tables show exact BTC text with eight decimal
 places. Each valid amount also supplies a signed integer to the accessibility tree. A column
-too narrow for the amount shows an ellipsis alone. The tree retains the full value.
+too narrow for the amount shows an ellipsis alone. A clip across any edge of the digits
+hides the amount. The tree retains the full value.
+
+At larger text sizes the tables keep their measured column widths. Scroll horizontally
+or move focus between headers to see the remaining columns. The label column uses spare
+space until manually resized. Receive scrolls vertically to follow keyboard focus.
+At large sizes the payment code, address and controls stack. The code only paints whole.
 
 ## Headless checks
 
 Run `cargo test --offline --locked -p ofw-app` from `wallet/`. The tests check fixture
 totals, keyboard and pointer commands, row identity, accessibility actions and the
-published tree. The PNGs in `tests/screens/` cover every rail entry on all three fixtures
-at 960 by 600 and 840 by 460 logical points, at 1x and 2x. They also cover the open request,
-payment detection and the copy warning. Tests decode the rendered QR at 1x, 1.5x and 2x
-and check the exact URI. To refresh the images after a deliberate visual change, run
+published tree. Every PNG in `tests/screens/` has a JSON tree. Tests number nodes in
+publication order, retain their links, clear transient events and reset the revision.
+They cover every rail entry on all three fixtures at 960 by 600 and 840 by 460 logical
+points, at 1x and 2x. Extra screens cover 200% text, reduced motion, dialogs, an open
+request, payment detection and the copy warning. Tests decode the rendered QR at 1x,
+1.5x and 2x and check the exact URI. Refresh both files after a deliberate change with
 
 ```sh
 UPDATE_SCREENS=1 cargo test --offline --locked -p ofw-app --test screens
 ```
 
-Inspect the changed images before accepting them.
+Inspect the changed images and trees before accepting them.

@@ -543,7 +543,7 @@ implement the basic controls alongside `widgets/table.rs`.
   comes from the secure buffer.
 
 `widgets/table.rs` and its private submodules (`model.rs`, `width.rs`, `selection.rs`,
-`selection_range.rs`, `selection_scan.rs`, `scroll.rs`, `paint.rs`, `paint_marks.rs`, `input.rs`,
+`selection_range.rs`, `selection_scan.rs`, `scroll.rs`, `horizontal.rs`, `paint.rs`, `paint_marks.rs`, `input.rs`,
 `nav.rs`, `a11y.rs`, `a11y_rows.rs` and `a11y_actions.rs`) implement `Table` over `TableModel`.
 
 - **Model and selection.** `TableModel::row_key` returns a unique durable `u64` key per row,
@@ -568,15 +568,22 @@ implement the basic controls alongside `widgets/table.rs`.
   range once. `Cmd+A` costs O(rows) once per user action, and a revision change with more than 64
   selected keys costs one model scan. Models hold finite in-memory collections bounded by the
   wallet's parser limits. A `usize::MAX`-row model is supported for scrolling and painting only.
+- **Selection queries.** `Table::single_selected_key` returns a key only for a single
+  selection. It and `selection_count` avoid copying the whole selection.
 - **Dependent controls.** `Table::relayout_on_input(true)` requests layout after a handled
   key or pointer press. This lets a view update actions for the selected row. The default is off.
 - **Warnings.** `TableModel::cell_warning` gives a cell amber text and an escaped
   accessibility description. A selected warning keeps a light background behind its text.
+- **Confirmation cells.** `TableModel::confirmations` adds a clock at zero or a check
+  for a confirmed payment. The model supplies the displayed words, count and waiting
+  warning. The toolkit adds a spoken explanation for a positive count.
 - **Abbreviated cells.** `TableModel::display_cell` can shorten an identifier for paint.
   The accessible value still comes from `cell`. Both paths escape untrusted text.
 - **Integer cells.** `TableModel::cell_integer` optionally supplies a signed value such as satoshis.
   The sanitized cell text stays the readable value. An integer that exceeds the column width
-  shows an ellipsis alone so a prefix cannot pass for the amount.
+  shows an ellipsis alone so a prefix cannot pass for the amount. The final aligned
+  text must also fit within the active clip on all four sides. This rule applies
+  to confirmation counts too.
 - **Layout and painting.** A table fills its available height even at 8,192 points and above.
   A dialog sheet uses a separate `LayoutCx` for its scrollable content. Inside that context a
   table requests its header and one to twelve rows. Side rails and menu layers use the same
@@ -597,7 +604,14 @@ implement the basic controls alongside `widgets/table.rs`.
   right edge, the table paints its focus mark at the table's right edge. The table never records a
   zero focus rectangle without painting a mark. Selected rows draw a glacier fill, a 2-point navy
   border and a navy check mark.
+- **Horizontal scrolling.** `Table::scrollable_columns` opts into measured floors. Layout
+  reserves space for the scaled minimum, the header and `TableModel::column_sample`.
+  The specified column expands into spare space until manually resized. Resizing preserves
+  the measured floors. A horizontal wheel gesture pans the viewport. Header navigation
+  scrolls the active column into view. `Table::column` exposes the measured column and
+  `set_header_width_request` connects an existing table to the numeric editor.
 - **Sorting and resizing.** Clicking a sortable header toggles ascending and descending order.
+  The following resize rules describe the default layout.
   Dragging or keyboard-resizing a column clamps its width between `MIN_COLUMN_WIDTH` (16 points)
   and `MAX_COLUMN_WIDTH` (4096 points), shrinking later columns last-first toward their minimum
   widths and, when those minimums exceed the table width, down to `MIN_COLUMN_WIDTH`. Layout
@@ -679,6 +693,12 @@ chrome widgets.
   slot. When more than 16 distinct blocking warnings arrive before drain, `LiveQueue` emits an
   assertive summary of omitted warnings. Folded signed updates deduplicate slots in a set before
   announcing the count.
+- **Long labels.** `widgets::label::LabelPage` shows escaped text or the original code
+  points in pages of up to 1,000 scalars. Escaped tokens stay whole across page breaks.
+- **Scrollable pages.** `widgets::dialog::ScrollPane` gives a page a minimum height scaled
+  with text size. It reveals the focused child or active descendant and lets a nested
+  table take wheel events first. Page Up and Page Down also scroll the pane if the
+  focused control leaves the keys unused.
 - **SideRail.** `widgets/side_rail.rs` implements a navy (`#102F3B`) `Role::Navigation` landmark
   with `RailItem` buttons and `active_descendant`. `Tab` crosses the rail in one stop, and arrow
   keys move across enabled items and scroll the active item into view. `Enter`, `Space` or clicks
@@ -688,7 +708,9 @@ chrome widgets.
   applies to each popup panel's height. Its anchor can use the full layer height.
   A menu opened from an item uses the rail's coordinates on both a press and a click.
   `SideRail::with_badge` marks an item with an exclamation mark and adds the escaped reason
-  to the button name.
+  to the button name. The label, separator and reason share one 160-scalar limit.
+  Paint leaves space between a shortened label and its badge. `SideRail::max_width`
+  caps the scaled width for narrow windows.
   The rail keeps `FocusRingStyle::OnRail` rings inside its navy bounds.
 - **Whole amounts.** `widgets/whole.rs` holds the rule that the chrome draws an amount whole or
   not at all, because a split or cut amount reads as another value. `amount_lines` wraps amount
@@ -704,7 +726,8 @@ chrome widgets.
   show whole leaves the tree until it fits again. Test networks draw an amber warning
   triangle and border.
 - **StatusBar.** `widgets/status_bar.rs` implements a polite `Role::StatusBar` live region on light
-  surface tokens. It publishes representable counts as `A11yValue::Int` and falls back to
+  surface tokens. `StatusBar::tab_stop` adds the landmark to the keyboard focus order.
+  It publishes representable counts as `A11yValue::Int` and falls back to
   `A11yValue::Text` above `i64::MAX`. The sync value and polite announcement both include the
   unit, as in `Block 812,400 of 870,000`. The first snapshot establishes the baseline. The app
   compares heights on the final publish and sends the latest change once to each channel.

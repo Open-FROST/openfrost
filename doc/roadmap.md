@@ -25,7 +25,9 @@ in place.
 ## Next
 
 1. **Wallet phase 1, the toolkit.** The side-rail demo covers transactions, coins, payment
-   requests and address lookup on fake data. Real signet data follows in phase 2.
+   requests and address lookup on fake data. The macOS bridge still needs to track text size
+   and reduced motion preferences, expose the current rail selection and expand control
+   tokens for speech. Phase 2 brings real signet data.
 2. **Phone and tablet signers.** Build the Android signer first, then one app for iPhone and iPad,
    on one Rust core. Android uses StrongBox for Strong assurance, or TrustZone alone for Standard
    assurance. Warn against a second Standard signer in one wallet. iPhone and iPad use the Secure
@@ -101,10 +103,10 @@ and the tree schema.
   client and OS randomness merged in [#23](https://github.com/Open-FROST/openfrost/pull/23), the
   HTTP/1.1 client in [#24](https://github.com/Open-FROST/openfrost/pull/24), and the fuzz targets
   in [#26](https://github.com/Open-FROST/openfrost/pull/26).
-- **1, the toolkit.** Phase 1 is complete. The rasterizer merged in
+- **1, the toolkit.** The rasterizer merged in
   [#25](https://github.com/Open-FROST/openfrost/pull/25), and the fonts in
   [#27](https://github.com/Open-FROST/openfrost/pull/27). The toolkit includes the accessibility
-  tree, the macOS bridge and headless PNG tests. [`ofw-app`](modules/ofw-app.md) runs the
+  tree, the macOS bridge and paired PNG and accessibility snapshots. [`ofw-app`](modules/ofw-app.md) runs the
   side-rail demo on fake data. It shows Transactions, Coins with local freeze controls,
   Receive with one address per request, and Addresses with a warning before copying a used address.
   A later phone-signer setting will let a widget withhold its nodes. Phone-signer design 21,
