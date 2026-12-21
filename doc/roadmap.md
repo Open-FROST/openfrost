@@ -31,8 +31,8 @@ in place.
    assurance. Warn against a second Standard signer in one wallet. iPhone and iPad use the Secure
    Enclave. Review Secrets in memory before any code. Land the offline envelope (phase 8b) before
    the phone integration. The QR codec (phase 8c) now lives in `ofw-qr`, which the apps share with
-   the wallet. `ofw-keyslot` holds the keyslot code that the wallet and the phone signer will
-   share.
+   the wallet. The wallet and signers will share `ofw-keyslot` for keyrings and `ofw-fido`
+   for security keys.
 3. **PSBT-style signing.** Give every offline signer one round trip for each signature, by
    animated UR `crypto-psbt` QR codes or by `.psbt` files, like Coldcard with Sparrow. Nonces come
    from pre-committed nonce streams, so a signature needs no separate nonce exchange. The FROST data
@@ -135,7 +135,9 @@ and the tree schema.
 - **Storage follow-ups.** `ofw-keyslot` supports design 24's native keychain factor (`0x06`).
   The desktop wallet still needs OS adapters, recovery and erase for native items, and a switch
   from password slots to the native factor. Probe can then distinguish a fallback password again
-  (ADR 49).
+  (ADR 49). [`ofw-fido`](modules/ofw-fido.md) implements the CTAP 2.1 client for design 24's
+  security key factor (`0x04`). NFC and USB HID transports, hardware tests and the connection
+  to keyslot enrollment and unlock remain.
 
 ## Limitations
 

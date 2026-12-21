@@ -15,8 +15,8 @@ The root workspace holds the signer crates.
 
 Each signer's binary is a thin `main.rs` over its library, so the tests can reach every part. The
 phone apps will add `signer-mobile`, their shared Rust core, and bridges for Android and iOS.
-Those phone crates don't exist yet. They will take the shared QR crate, `ofw-qr`, and the keyslot
-crate, `ofw-keyslot`, by path from the wallet workspace.
+Those phone crates don't exist yet. They will take `ofw-qr`, `ofw-keyslot` and `ofw-fido` by
+path from the wallet workspace.
 
 ## Flow
 
@@ -84,6 +84,7 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 | `ofw-camera` | It captures grayscale frames on macOS and scans animated QR replies from offline signers. |
 | `ofw-mac` | It runs `ofw-ui` inside a native macOS AppKit window with CoreGraphics blitting, IME, menus and clipboard. |
 | `ofw-keyslot` | It implements format 1 keyrings, HPKE wraps, slot changes, cleanup and the monthly re-key timer. |
+| [`ofw-fido`](modules/ofw-fido.md) | It builds and checks CTAP 2.1 messages for security key enrollment and unlock. |
 | `ofw-storage` | It seals the desktop wallet's state under a keyring and unlocks it through the macOS Keychain or a password. |
 | [`ofw-select`](modules/ofw-select.md) | It selects Taproot inputs, calculates fees and change, and reports payment warnings. |
 | `ofw-wallet` | It parses watch-only descriptors, derives addresses and verifies raw transactions and Proof-of-Work header chains. It also reads and writes BIP-21 URIs, BIP-329 labels and public wallet cards. |
@@ -150,6 +151,11 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
   seals master keys through HPKE auth and auth-PSK wraps. It enforces enrollment round trips,
   seven-step atomic writes, post-unlock cleanup and the 30-day re-key timer. Every secret sits in a
   wiping buffer without unsafe code outside one test hook.
+- **Security keys.** `ofw-fido` uses PIN/UV protocol 2 and the `hmac-secret` extension for
+  keyslot factor `0x04`. It checks the assertion and its ES256 signature before it decrypts the
+  factor output. The caller supplies randomness and carries the messages over NFC or USB HID.
+  The wallet vendors RustCrypto's `cbc` for PIN encryption. The `ecdsa` feature of `p256` brings
+  `ecdsa`, `signature` and `rfc6979`. Only the simulated key in tests uses `rfc6979` to sign.
 - **Coin selection.** `ofw-select` supports manual picks, automatic selection and send max.
   It checks frozen coins, dust limits and transaction weight. Automatic selection tries
   branch-and-bound before choosing the largest coins first. Send max compares net payments

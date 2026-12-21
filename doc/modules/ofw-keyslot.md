@@ -630,8 +630,9 @@ handle to wipe stack temporaries.
 
 Later phases extend this foundation without changing format 1.
 
-- **Security keys (`0x04`).** Add `ofw-fido` for CTAP 2.1 over NFC and USB HID, implement the FIDO
-  salt derivation (`L_fido`) and enable enrolling and opening kind `0x04` entries.
+- **Security keys (`0x04`).** [`ofw-fido`](ofw-fido.md) implements CTAP 2.1 and derives
+  `salt1` with `L_fido`. Connect it to NFC and USB HID and enable enrolling and opening
+  kind `0x04` entries.
 - **Touch ID (`0x05`).** Derive the RFC 9380 peer point (`L_peer`) in Rust, perform Secure Enclave
   ECDH on macOS and enable kind `0x05` entries.
 - **Desktop adapters.** Connect native `0x06` to macOS data-protection keychain and Linux
