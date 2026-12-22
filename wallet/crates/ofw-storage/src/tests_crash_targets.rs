@@ -1,0 +1,103 @@
+//! The required objects in order, including wipes derived from the starting fixture.
+
+#![forbid(unsafe_code)]
+
+use crate::fault::plan::Call;
+use crate::layout::{ERASE_TEMP_FILE, KEYRING_FILE, KEYRING_TEMP_FILE};
+use crate::tests_crash_scenario::Create;
+use crate::tests_crash_support::Case;
+use crate::KeychainDomain;
+
+pub(crate) const PARENT: &str = "..";
+pub(crate) const WALLET: &str = ".";
+pub(crate) const ACTIVE: &str = "state-0000000000000001";
+const STATE: &str = "state-0000000000000001/state";
+pub(crate) const TEMP: &str = "state-0000000000000001/state.tmp";
+const OLD: &str = "state-00000000000000ab";
+const OLD_STATE: &str = "state-00000000000000ab/state";
+const RECORD: [&str; 3] = [ERASE_TEMP_FILE, WALLET, WALLET];
+const COMMIT: [&str; 3] = [KEYRING_TEMP_FILE, WALLET, WALLET];
+
+pub(crate) fn check(calls: &[Call], expected: &[&str], trace: &str) {
+    let actual: Vec<_> = calls
+        .iter()
+        .filter(|c| c.op == "sync")
+        .map(|c| {
+            c.synced
+                .as_deref()
+                .and_then(|p| p.to_str())
+                .unwrap_or("unknown")
+        })
+        .collect();
+    assert_eq!(actual, expected, "{trace}: sync targets");
+}
+
+pub(crate) fn check_create(calls: &[Call], kind: Create, trace: &str) {
+    let mut targets = vec![PARENT];
+    targets.extend(RECORD);
+    if kind != Create::FloorUnreadable {
+        targets.extend([TEMP, ACTIVE, ACTIVE, WALLET]);
+    }
+    if kind == Create::PasswordMismatch {
+        targets.extend([STATE, ACTIVE, WALLET]);
+    } else if kind != Create::FloorUnreadable {
+        targets.extend(COMMIT);
+        targets.push(ACTIVE);
+    }
+    if kind == Create::Fallback {
+        targets.extend(COMMIT);
+    }
+    if kind == Create::Rollback {
+        targets.extend([STATE, ACTIVE, KEYRING_FILE, KEYRING_FILE]);
+    }
+    if !kind.succeeds() {
+        targets.extend([WALLET, WALLET, PARENT]);
+    } else {
+        targets.push(WALLET);
+    }
+    check(calls, &targets, trace);
+}
+
+/// A resumed fixture can already have lost its obsolete state, live credential or keyring.
+/// Inspect the fixture before the first numbered call, independent of the erase trace.
+pub(crate) fn erase_targets(case: &Case) -> Vec<&'static str> {
+    let mut targets = if case.has_record() {
+        vec![WALLET]
+    } else {
+        RECORD.to_vec()
+    };
+    let items = case.own_accounts(KeychainDomain::UnlockSecret);
+    let proof = case.opens_with_keychain && items.iter().any(|a| a.starts_with("pwslot."));
+    let old = case.dir.join(OLD).exists();
+    if proof {
+        targets.extend([KEYRING_FILE, WALLET]);
+        if old {
+            targets.extend([OLD_STATE, OLD, WALLET]);
+        }
+    }
+    if case.dir.join(ACTIVE).exists() {
+        targets.push(STATE);
+        if case.dir.join(TEMP).exists() {
+            targets.push(TEMP);
+        }
+        targets.push(ACTIVE);
+    }
+    if old && !proof {
+        targets.extend([OLD_STATE, OLD]);
+    }
+    append_root_wipes(&mut targets, case);
+    targets
+}
+
+fn append_root_wipes(targets: &mut Vec<&'static str>, case: &Case) {
+    if case.dir.join(KEYRING_TEMP_FILE).exists() {
+        targets.push(KEYRING_TEMP_FILE);
+    }
+    if case.has_keyring() {
+        targets.extend([KEYRING_FILE, KEYRING_FILE]);
+    }
+    if case.has_record() && case.dir.join(ERASE_TEMP_FILE).exists() {
+        targets.push(ERASE_TEMP_FILE);
+    }
+    targets.extend([WALLET, WALLET]);
+}

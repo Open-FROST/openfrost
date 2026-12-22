@@ -559,8 +559,8 @@ any changed magic counts as a wipe, even if only the last byte changed. An intac
 requires a parseable keyring. `adopt_state` always syncs the active state
 directory so reopening after a poisoned live write makes the renamed state durable;
 `repair_wallet_permissions` syncs the wallet directory after `fchmod`; and the crash harness
-declares every step's required syncs independently from the durability model rather than deriving
-them from the implementation's trace.
+checks the device and inode of each synced descriptor against expected paths. It derives the
+wipe targets from the starting fixture. The sweeps include ordinary open, repair and live writes.
 
 Create, slot changes and state writes refuse a umask that clears an owner bit of a new entry,
 with `RestrictiveUmask`. An owner guard's error, such as `BelowFloor`, wins over that report. New

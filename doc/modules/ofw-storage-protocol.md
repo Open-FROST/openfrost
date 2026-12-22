@@ -389,16 +389,26 @@ record, and the next erase resumes again.
 
 ## Harness
 
-`src/tests_crash.rs` and `src/tests_crash_erase.rs` run each operation once without faults and
+`src/tests_crash.rs`, `src/tests_crash_erase.rs` and `src/tests_crash_session.rs` run each
+operation once without faults and
 number its calls. They then run the operation again for every numbered call, once with only that
 call failing and once with a crash at that call. Each sweep runs in one thread. The default run
-sweeps five representative operations. The command
-`cargo test -p ofw-storage -- --include-ignored every_call_of` runs all 19 sweeps.
+sweeps seven representative operations. The command
+`cargo test -p ofw-storage -- --include-ignored every_call_of` runs all 22 sweeps.
 `src/tests_crash_checks.rs`, `src/tests_crash_guards.rs` and `src/tests_crash_syncs.rs` hold the
 checks, and `src/tests_crash_recover.rs` runs recovery. `src/tests_crash_scenario.rs` and
 `src/tests_crash_fixtures.rs` make the scenarios.
 
-- **Before recovery.** Every success leaves a whole wallet with the exact floor, or a finished
+- **Sync targets.** At each numbered sync the plan matches the descriptor's device and inode
+  against the watched wallet, its parent and its entries. It records the relative path before
+  the call can fail or the entry can move. `tests_crash_targets.rs` compares the ordered paths
+  with the expected files and folders. Create declares paths by scenario. Erase takes its
+  wipe list from the starting fixture. A wrong descriptor or missing wipe fails the check.
+- **Standalone operations.** Repair must retry a failed sync even after the mode changed.
+  Open checks both wallet syncs, the live keyring and active generation. Each failed barrier
+  refuses the session. Live writes check the temporary file and both generation directory
+  syncs. Reopen must see the old snapshot before rename and the new one after rename.
+- **Before recovery of create and erase.** Every success leaves a whole wallet with the exact floor, or a finished
   erase. The check runs after a crash run's success too, so a failure that a call swallows can't
   hide behind recovery. A failing scenario never reports success. No create crash run succeeds,
   because the crash also fails the sync of create's last step. A create survives the failure of
@@ -410,12 +420,12 @@ checks, and `src/tests_crash_recover.rs` runs recovery. `src/tests_crash_scenari
   erase keeps its record once the record existed, or else every wallet file byte for byte and every
   unlock item. Each erase scenario names its floor item and value (when a floor existed). The item
   keeps the value, and only a start without the item lacks the item before an open.
-- **Required syncs.** `src/tests_crash_syncs.rs` declares every protocol step's required syncs
-  independently from the durability model—parent sync, record write syncs, state write and adoption
+- **Required syncs.** `src/tests_crash_syncs.rs` checks the positions of create and erase
+  barriers. These include the parent sync, record write syncs, state write and adoption
   syncs, keyring commit syncs, resumed-erase record sync, `Store::open`'s pre-cleanup syncs, each
   file wipe sync, the keyring's magic-first sync and rest sync, each state-dir sync before `rmdir`,
-  the final wallet-dir sync before the record's `unlink`, and create's final post-unlink sync—and
-  asserts that each runs in its exact position and that no sync goes unclassified. Only
+  the final wallet-dir sync before the record's `unlink`, and create's final post-unlink sync.
+  Every sync has a classification. Only
   `Store::open`'s housekeeping cleanup syncs between its first and last state listings,
   `ofw-keyslot`'s pre-commit rollback syncs before create's own recorded rollback, and post-record
   syncs on erase and create rollback are non-required. Every required wipe or erase sync stops
@@ -445,6 +455,7 @@ checks, and `src/tests_crash_recover.rs` runs recovery. `src/tests_crash_scenari
 
 ### Operations
 
+- a permission repair, a standalone open and a live state write,
 - a keychain create in a new directory and in a found directory,
 - a create with a fallback password, and a create rollback after a fallback mismatch,
 - a password create, and a failed password create,

@@ -184,3 +184,40 @@ fn every_call_of_a_failed_password_create() {
 fn every_call_of_a_failed_keychain_create() {
     every_call_of(Create::FloorUnreadable, Dir::New);
 }
+
+#[test]
+#[should_panic(expected = "sync targets")]
+fn a_wallet_sync_cannot_replace_the_adoption_sync() {
+    let mut calls = baseline(Scenario {
+        kind: Create::Keychain,
+        dir: Dir::New,
+    });
+    let commit = calls.iter().rposition(|call| call.op == "rename").unwrap();
+    let wallet = commit + 1;
+    let adopt = calls
+        .iter()
+        .rposition(|call| call.op == "sync" && call.recorded)
+        .unwrap();
+    assert_ne!(wallet, adopt);
+    calls[adopt] = calls[wallet].clone();
+    declare_create_syncs(&calls, Create::Keychain, "wrong folder");
+}
+
+/// Check every declaration even when the long fault sweeps are disabled.
+#[test]
+fn every_create_baseline_syncs_the_expected_objects() {
+    for kind in [
+        Create::Keychain,
+        Create::Password,
+        Create::Fallback,
+        Create::Rollback,
+        Create::PasswordMismatch,
+        Create::FloorUnreadable,
+    ] {
+        let calls = baseline(Scenario {
+            kind,
+            dir: Dir::New,
+        });
+        declare_create_syncs(&calls, kind, &format!("{kind:?}"));
+    }
+}

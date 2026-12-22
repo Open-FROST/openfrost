@@ -102,7 +102,8 @@ pub(crate) fn write_temp_and_sync(temp: &Path, bytes: &[u8]) -> io::Result<()> {
 
 /// Syncs `file` to stable storage.
 pub(crate) fn sync(file: &File) -> io::Result<()> {
-    fault::point("sync")?;
+    #[cfg(test)]
+    fault::plan::hit("sync", false, Some(file))?;
     file.sync_all()
 }
 

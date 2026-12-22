@@ -53,15 +53,18 @@ fn reopening_after_a_poisoned_write_syncs_the_active_state_folder() {
     );
     drop(w);
 
-    plan::arm(None);
+    plan::arm_watching(None, Some(wdir.clone()));
     let reopened = open_with_keychain(&wdir, &mut kc, MissingFloor::Refuse).unwrap();
-    let calls = plan::disarm();
+    let trace = plan::disarm_calls();
+    let calls: Vec<_> = trace.iter().map(|call| call.op).collect();
     assert_eq!(reopened.snapshot(), Some(&b"after"[..]));
     drop(reopened);
 
     let state_read = calls.iter().rposition(|op| *op == "read").unwrap();
     assert_eq!(calls.get(state_read + 1), Some(&"sync"), "{calls:?}");
 
+    let active = std::path::Path::new(crate::tests_crash_targets::ACTIVE);
+    assert_eq!(trace[state_read + 1].synced.as_deref(), Some(active));
     plan::arm(Some((state_read + 1, Mode::FailOnce)));
     let err = open_with_keychain(&wdir, &mut kc, MissingFloor::Refuse).unwrap_err();
     plan::disarm();

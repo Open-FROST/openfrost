@@ -116,6 +116,7 @@ fn assert_all_syncs_accounted(
 /// syncs (from `readdir.erase` to the record's unlink) whose failure must stop rollback with the
 /// record kept.
 pub(crate) fn declare_create_syncs(calls: &[Call], kind: Create, trace: &str) -> BTreeSet<usize> {
+    crate::tests_crash_targets::check_create(calls, kind, trace);
     let mut create_syncs = BTreeSet::new();
     let flock = calls.iter().position(|c| c.op == "flock").unwrap();
     require_sync(calls, flock + 1, &mut create_syncs, "step 2 parent", trace);
@@ -184,7 +185,7 @@ fn declare_create_commit_syncs(
 /// Asserts step 17: record unlink followed by the required wallet-directory sync as the last call.
 fn declare_create_finish_sync(calls: &[Call], syncs: &mut BTreeSet<usize>, trace: &str) {
     let n = calls.len();
-    let unlink = calls[n - 2];
+    let unlink = &calls[n - 2];
     assert!(
         unlink.op == "unlink" && !unlink.temp && unlink.recorded,
         "{trace}: step 17 record unlink"

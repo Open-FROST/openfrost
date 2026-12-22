@@ -61,9 +61,13 @@ mod tests_crash_recover;
 #[cfg(all(test, unix))]
 mod tests_crash_scenario;
 #[cfg(all(test, unix))]
+mod tests_crash_session;
+#[cfg(all(test, unix))]
 mod tests_crash_support;
 #[cfg(all(test, unix))]
 mod tests_crash_syncs;
+#[cfg(all(test, unix))]
+mod tests_crash_targets;
 #[cfg(all(test, unix))]
 mod tests_create;
 #[cfg(all(test, unix))]

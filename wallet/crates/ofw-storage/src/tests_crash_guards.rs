@@ -13,7 +13,7 @@ use crate::tests_crash_support::Case;
 /// are every keychain call, wipe and `unlink`. The removal of a temporary file is exempt. So is
 /// every `rmdir`, which removes only an empty directory.
 pub(crate) fn record_guard(calls: &[Call], index: usize) -> bool {
-    let call = calls[index];
+    let call = &calls[index];
     match call.op {
         "wipe" => true,
         "unlink" => !call.temp,
@@ -82,6 +82,7 @@ mod tests {
 
     fn call(op: &'static str, recorded: bool, committed: bool, temp: bool) -> Call {
         Call {
+            synced: None,
             op,
             recorded,
             committed,
