@@ -88,13 +88,23 @@ impl Control {
         mut event: Update,
         mut waiting: impl FnMut() -> Result<Duration, Error>,
     ) -> Result<(), Error> {
+        let mut outcome = Ok(());
         while !self.stopped() {
             event = match self.tx.try_send(event) {
-                Ok(()) => return Ok(()),
+                Ok(()) => return outcome,
                 Err(TrySendError::Full(event)) => event,
                 Err(TrySendError::Disconnected(_)) => return Err(Error::Closed),
             };
-            let wait = waiting()?;
+            // The reply was already accepted. Stop using a failed socket,
+            // but deliver the reply before reporting the failure.
+            let wait = if outcome.is_err() {
+                QUEUE_POLL
+            } else {
+                waiting().unwrap_or_else(|error| {
+                    outcome = Err(error);
+                    QUEUE_POLL
+                })
+            };
             if !self.stopped() {
                 thread::park_timeout(wait);
             }
@@ -231,3 +241,6 @@ mod tests {
         assert!(deadline <= Instant::now() + crate::CONNECT_LIMIT);
     }
 }
+
+#[cfg(test)]
+mod delivery;

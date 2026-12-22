@@ -46,9 +46,12 @@ It checks timeouts before accepting a reply and skips late or unrelated replies.
 The worker discards a queued CLOSE if the subscription already ended. A CLOSE for an active COUNT remains an error.
 
 Each queue holds 16 items. A full command queue rejects the new request.
-A full update queue pauses reading and command processing. The worker holds at most
-one additional reply or connection update until the caller drains a slot. It still
-checks for stop and expires pending requests, sending any required CLOSE messages.
+When the update queue fills, the worker can still read input and dispatch
+commands. It pauses both when a reply or connection update cannot fit.
+It holds that one update until the caller drains a slot. It still checks
+for stop and expires pending requests, sending any required CLOSE messages.
+If a CLOSE fails while a reply waits, the worker delivers the reply before
+reporting the failure or reconnecting. Shutdown can interrupt this wait.
 An expiry notice that cannot fit or would overtake a waiting reply increments
 `Worker::dropped_expiries()`. This counter saturates at `usize::MAX` and spans reconnects.
 If it rises, check outstanding requests against their deadlines. Drain updates promptly.
