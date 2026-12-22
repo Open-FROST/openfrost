@@ -36,15 +36,19 @@ impl StatusBar {
         if let Some(notice) = self.notice {
             return (String::new(), paint_label(notice, MAX_TEXT_CHARS));
         }
-        self.format_backend(|s| paint_label(s, MAX_TEXT_CHARS))
+        let (name, state) = self.format_backend(|s| paint_label(s, MAX_TEXT_CHARS).into());
+        (name.into_string(), state.into_string())
     }
 
-    fn format_backend(&self, render: impl Fn(&str) -> String) -> (String, String) {
+    fn format_backend(
+        &self,
+        render: impl Fn(&str) -> crate::A11yText,
+    ) -> (crate::A11yText, crate::A11yText) {
         let backend = |name: &str| render(&folded_backend(name));
         match &self.backend {
             BackendStatus::Connected { name, block_height } => {
                 let h = format_grouped_u64(*block_height);
-                (backend(name), format!("connected, block {h}"))
+                (backend(name), format!("connected, block {h}").into())
             }
             BackendStatus::Syncing {
                 name,
@@ -52,24 +56,24 @@ impl StatusBar {
                 target_height,
             } => {
                 let progress = block_progress(*current_height, *target_height);
-                (backend(name), format!("syncing. {progress}"))
+                (backend(name), format!("syncing. {progress}").into())
             }
             BackendStatus::Offline { name } => (backend(name), "offline".into()),
             BackendStatus::Failed { name, recovery } => {
-                (backend(name), failed_state(&render(recovery)))
+                (backend(name), failed_state(render(recovery)))
             }
         }
     }
 
     /// `backend_summary` returns the full summary text and the accessible value, which carries
     /// the block height while connected or syncing.
-    pub(super) fn backend_summary(&self) -> (String, A11yValue) {
+    pub(super) fn backend_summary(&self) -> (crate::A11yText, A11yValue) {
         if let Some(notice) = self.notice {
             let text = crate::access_escape::a11y_label(notice, "");
             return (text.clone(), A11yValue::Text(text));
         }
         let (name, state) = self.format_backend(|s| crate::access_escape::a11y_label(s, ""));
-        let text = format!("{name} {state}");
+        let text = crate::A11yText::join([name, state], " ");
         let height = match &self.backend {
             BackendStatus::Connected { block_height, .. } => Some(*block_height),
             BackendStatus::Syncing { current_height, .. } => Some(*current_height),
@@ -99,7 +103,7 @@ pub(super) fn unique_slots(signers: Vec<SignerStatusDot>) -> Vec<SignerStatusDot
         .collect()
 }
 
-pub(super) fn signer_a11y_name(dot: &SignerStatusDot) -> String {
+pub(super) fn signer_a11y_name(dot: &SignerStatusDot) -> crate::A11yText {
     signer_name(dot.slot, &dot.name)
 }
 
@@ -130,10 +134,10 @@ fn folded_backend(raw: &str) -> String {
     folded
 }
 
-fn failed_state(r: &str) -> String {
+fn failed_state(r: crate::A11yText) -> crate::A11yText {
     if r.trim().is_empty() {
-        "failed".to_string()
+        "failed".into()
     } else {
-        format!("failed. {r}")
+        r.surround("failed. ", "")
     }
 }

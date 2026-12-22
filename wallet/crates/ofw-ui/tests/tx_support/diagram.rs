@@ -89,7 +89,7 @@ pub fn detail_entries(app: &App) -> Vec<(String, Rect)> {
     kids.iter()
         .filter_map(|&k| snap.node(k))
         .filter(|n| n.name.starts_with("Input ") || n.name.starts_with("Output "))
-        .map(|n| (n.name.clone(), n.bounds))
+        .map(|n| (n.name.to_string(), n.bounds))
         .collect()
 }
 

@@ -30,9 +30,9 @@ pub struct A11yNode {
     /// This field holds the semantic role drawn from the 34 toolkit roles.
     pub role: Role,
     /// This string gives the stable accessible name matching the visible label or landmark.
-    pub name: String,
+    pub name: crate::A11yText,
     /// This optional string carries supplemental instructions or constraints.
-    pub description: Option<String>,
+    pub description: Option<crate::A11yText>,
     /// This optional value carries current text, integer counts, toggles or bounded ranges.
     pub value: Option<A11yValue>,
     /// This bitset holds the active accessibility states.
@@ -57,7 +57,7 @@ pub struct A11yNode {
 
 impl A11yNode {
     /// `new` builds a node with its core fields and empty optional metadata.
-    pub fn new(id: NodeId, role: Role, name: impl Into<String>, bounds: Rect) -> A11yNode {
+    pub fn new(id: NodeId, role: Role, name: impl Into<crate::A11yText>, bounds: Rect) -> A11yNode {
         A11yNode {
             id,
             parent: None,

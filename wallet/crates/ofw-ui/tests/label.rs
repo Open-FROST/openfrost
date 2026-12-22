@@ -159,7 +159,7 @@ fn label_sanitizes_hostile_bidi_and_keeps_full_a11y_value_when_ellipsized() {
         .replace('\n', "[LF]");
     assert!(!expected.contains('\u{202E}'));
     assert!(!expected.contains('\n'));
-    assert_eq!(node.value, Some(A11yValue::Text(expected)));
+    assert!(matches!(&node.value, Some(A11yValue::Text(text)) if text == &expected));
     assert!(node.bounds.w <= 60.0);
 
     // Painting inside a narrow viewport clips and ellipsizes without panicking.

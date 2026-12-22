@@ -32,7 +32,10 @@ impl ContainerSelections {
     ) {
         if node.role == Role::Table {
             self.record_table(snapshot, node);
-        } else if matches!(node.role, Role::List | Role::Menu | Role::Group) {
+        } else if matches!(
+            node.role,
+            Role::List | Role::Menu | Role::Group | Role::Navigation
+        ) {
             let sel = tree
                 .children_of(node.id)
                 .iter()

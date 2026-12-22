@@ -170,15 +170,16 @@ pub(super) fn shortcut_is_reachable(key: Key, mods: Mods) -> bool {
 }
 
 fn painted_shortcut(entry: &MenuEntry) -> Option<String> {
-    entry_shortcut(entry, |label| paint_label(label, MAX_TITLE_CHARS))
+    entry_shortcut(entry, |label| paint_label(label, MAX_TITLE_CHARS).into())
+        .map(crate::A11yText::into_string)
 }
 
 /// Escape the key alone. A combining mark after a modifier would otherwise
 /// use the separator as a base and change the visible shortcut.
 pub(super) fn entry_shortcut(
     entry: &MenuEntry,
-    escape: impl FnOnce(&str) -> String,
-) -> Option<String> {
+    escape: impl FnOnce(&str) -> crate::A11yText,
+) -> Option<crate::A11yText> {
     let (key, mods) = match *entry {
         MenuEntry::Item { key, .. }
         | MenuEntry::CheckItem { key, .. }
@@ -188,22 +189,22 @@ pub(super) fn entry_shortcut(
     shortcut_is_reachable(key, mods).then(|| format_shortcut(escape(&key_label(key)), mods))
 }
 
-fn format_shortcut(label: String, mods: Mods) -> String {
-    let mut parts: Vec<String> = Vec::new();
+fn format_shortcut(label: crate::A11yText, mods: Mods) -> crate::A11yText {
+    let mut parts = Vec::new();
     if mods.ctrl {
-        parts.push("Ctrl".to_string());
+        parts.push("Ctrl".into());
     }
     if mods.alt {
-        parts.push("Alt".to_string());
+        parts.push("Alt".into());
     }
     if mods.shift {
-        parts.push("Shift".to_string());
+        parts.push("Shift".into());
     }
     if mods.cmd {
-        parts.push("Cmd".to_string());
+        parts.push("Cmd".into());
     }
     parts.push(label);
-    parts.join("+")
+    crate::A11yText::join(parts, "+")
 }
 
 /// Some marks fall outside the sanitizer's ranges. Speech has no layout

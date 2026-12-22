@@ -17,21 +17,24 @@ const ICON_SIZE: f32 = 12.0;
 const MAX_NAME_CHARS: usize = 120;
 
 pub(super) fn format_prompt(raw: &str, range: Option<(u32, u32)>) -> String {
-    prompt_for(&paint_label(raw, MAX_NAME_CHARS), range)
+    prompt_for(paint_label(raw, MAX_NAME_CHARS).into(), range).into_string()
 }
 
-fn prompt_for(safe: &str, range: Option<(u32, u32)>) -> String {
+fn prompt_for(safe: crate::A11yText, range: Option<(u32, u32)>) -> crate::A11yText {
     let Some((min_w, max_w)) = range else {
         return if safe.trim().is_empty() {
-            "No whole-point width fits the allowed column range.".to_string()
+            "No whole-point width fits the allowed column range.".into()
         } else {
-            format!("No whole-point width fits {safe}.")
+            safe.surround("No whole-point width fits ", ".")
         };
     };
     if safe.trim().is_empty() {
-        format!("Column width in logical points ({min_w} to {max_w})")
+        format!("Column width in logical points ({min_w} to {max_w})").into()
     } else {
-        format!("Width for {safe} in logical points ({min_w} to {max_w})")
+        safe.surround(
+            "Width for ",
+            &format!(" in logical points ({min_w} to {max_w})"),
+        )
     }
 }
 
@@ -156,7 +159,7 @@ impl ColumnWidthDialog {
         let bounds = self.prompt_rect.translate(b.origin());
         let mut p = A11yNode::new(pid, Role::Text, String::new(), bounds);
         let name = crate::access_escape::a11y_name("", &self.column_name, MAX_NAME_CHARS);
-        p.value = Some(A11yValue::Text(prompt_for(&name, self.shared.range.get())));
+        p.value = Some(A11yValue::Text(prompt_for(name, self.shared.range.get())));
         b.add_leaf(p);
     }
 
@@ -166,7 +169,7 @@ impl ColumnWidthDialog {
         };
         let bounds = self.error_rect.translate(b.origin());
         let mut e = A11yNode::new(self.error_id, Role::Text, "Width error", bounds);
-        e.value = Some(A11yValue::Text(err));
+        e.value = Some(A11yValue::Text(err.into()));
         b.add_leaf(e);
     }
 }

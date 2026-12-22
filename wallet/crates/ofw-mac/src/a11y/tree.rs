@@ -118,6 +118,12 @@ impl EffectiveTree {
     }
 
     #[cfg(target_os = "macos")]
+    pub(crate) fn rail_parent(&self, snap: &A11ySnapshot, button: NodeId) -> Option<NodeId> {
+        let parent = self.parent_of(button)??;
+        (snap.node(parent)?.role == Role::Navigation).then_some(parent)
+    }
+
+    #[cfg(target_os = "macos")]
     pub(crate) fn parent_map(&self) -> BTreeMap<NodeId, Option<NodeId>> {
         self.parent.clone()
     }

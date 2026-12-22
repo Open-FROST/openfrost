@@ -8,13 +8,12 @@ use ofw_secret::Secret;
 use crate::entropy::UNLOCK_SECRET_LEN;
 use crate::floor_settle::{settle_floor, Unsettled};
 use crate::keychain::{pwslot_account, KeychainBackend, KeychainDomain};
-use crate::keychain_enroll::promote_verified;
 use crate::root::HardenedRoot;
 use crate::states::WalletStates;
 use crate::unlock::{
     map_open_err, password_slot_ids, secret_32_to_password, with_desktop_env, Reauth,
 };
-use crate::StorageError;
+use crate::{KeychainError, StorageError};
 
 /// Orders password slots so slots without a matching keychain `pwslot` are tried first.
 pub(crate) fn order_password_slots(keyring: &Keyring, kc: &dyn KeychainBackend) -> Vec<SlotId> {
@@ -130,8 +129,12 @@ pub(crate) fn try_live_pwslots(
     Ok(None)
 }
 
-/// Opens a keyring via live `pwslot.*` items or recovers and promotes a staged keychain secret.
-pub(crate) fn open_via_keychain_or_staging(
+/// Opens a keyring via live `pwslot.*` items and deletes any leftover staging item on miss.
+///
+/// Create promotes and verifies the live `pwslot` item before removing its erase record, so a
+/// folder without an erase record never holds an unfinished enrollment. Never promoting a staging
+/// item ensures that erasing a copy permanently removes keychain unlock.
+pub(crate) fn open_via_keychain(
     root: &mut HardenedRoot,
     states: &mut WalletStates,
     keyring: &Keyring,
@@ -139,62 +142,23 @@ pub(crate) fn open_via_keychain_or_staging(
     kc: &mut dyn KeychainBackend,
     missing: MissingFloor,
 ) -> Result<Store, StorageError> {
+    if !kc.supports_floor() {
+        return Err(StorageError::Keychain(KeychainError::Unavailable));
+    }
+    if password_slot_ids(keyring).is_empty() {
+        let _ = kc.delete(KeychainDomain::UnlockSecret, staging_acct);
+        return Err(StorageError::UnsupportedFactor);
+    }
     let mut saw_mismatch = false;
     if let Some(store) = try_live_pwslots(root, states, keyring, kc, missing, &mut saw_mismatch)? {
         return Ok(store);
     }
-    if let Some(store) = recover_staged(root, states, keyring, staging_acct, kc, missing)? {
-        return Ok(store);
-    }
+    let _ = kc.delete(KeychainDomain::UnlockSecret, staging_acct);
     Err(if saw_mismatch {
         StorageError::WrongCredentials
     } else {
         StorageError::NoKeychainSlot
     })
-}
-
-/// Opens a slot with the staged secret of a create that stopped before promotion. It deletes the
-/// staging item when no password slot of this keyring can match the item.
-fn recover_staged(
-    root: &mut HardenedRoot,
-    states: &mut WalletStates,
-    keyring: &Keyring,
-    staging_acct: &str,
-    kc: &mut dyn KeychainBackend,
-    missing: MissingFloor,
-) -> Result<Option<Store>, StorageError> {
-    let Some((staged, pwd)) = load_kc_pwd(kc, staging_acct)? else {
-        return Ok(None);
-    };
-    match open_matching_password_slot(root, states, keyring, &pwd, kc, missing) {
-        Ok((store, slot_id)) => {
-            promote_recovered(kc, store.store_id(), slot_id, staging_acct, &staged)?;
-            Ok(Some(store))
-        }
-        Err(err @ (StorageError::WrongCredentials | StorageError::UnsupportedFactor)) => {
-            let _ = kc.delete(KeychainDomain::UnlockSecret, staging_acct);
-            match err {
-                StorageError::UnsupportedFactor => Err(err),
-                _ => Ok(None),
-            }
-        }
-        Err(err) => Err(err),
-    }
-}
-
-/// Promotes a recovered staged secret. A failed staging deletion needs no report here, because the
-/// open's sweep deletes the staging item again and reports that failure.
-fn promote_recovered(
-    kc: &mut dyn KeychainBackend,
-    store_id: ofw_keyslot::StoreId,
-    slot_id: SlotId,
-    staging_acct: &str,
-    staged: &Secret,
-) -> Result<(), StorageError> {
-    let promoted = pwslot_account(store_id, slot_id);
-    promote_verified(kc, &promoted, staging_acct, staged)
-        .map(drop)
-        .map_err(StorageError::from)
 }
 
 fn try_reauth_slot(

@@ -29,7 +29,7 @@ fn checking_a_composed_replacement_wipes_the_temporary_base() {
             text: "!".into(),
         };
         assert!(!frees_unwiped_secret(|| {
-            let extra = Some(ofw_ui::A11yValue::Text(secret_string()));
+            let extra = Some(ofw_ui::A11yValue::Text(secret_string().into()));
             field.perform_a11y(id, replace, extra);
             assert!(!wipe_scan::secret_is_live());
         }));

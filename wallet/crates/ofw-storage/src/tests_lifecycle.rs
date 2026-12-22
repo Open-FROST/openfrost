@@ -103,7 +103,7 @@ fn password_only_wallet_works_with_no_keychain() {
 }
 
 #[test]
-fn staging_crash_recovery_promotes_keychain_secret_on_open() {
+fn leftover_staging_secret_is_deleted_and_never_restores_keychain_unlock() {
     let dir = TestDir::new("staging");
     let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
     let w = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap();
@@ -121,14 +121,14 @@ fn staging_crash_recovery_promotes_keychain_secret_on_open() {
     assert!(matches!(
         probe,
         WalletProbe::Locked {
-            has_keychain_unlock: true,
+            has_keychain_unlock: false,
             has_fallback_password: None,
             ..
         }
     ));
-    let reopened = open_with_keychain(&wdir, &mut kc, MissingFloor::Refuse).unwrap();
-    assert_eq!(reopened.store_id(), store_id);
-    assert!(kc.get(dom, &live).unwrap().is_some() && kc.get(dom, &staged).unwrap().is_none());
+    let opened = open_with_keychain(&wdir, &mut kc, MissingFloor::Refuse);
+    assert_eq!(opened.err(), Some(StorageError::NoKeychainSlot));
+    assert!(kc.get(dom, &live).unwrap().is_none() && kc.get(dom, &staged).unwrap().is_none());
 }
 
 #[test]

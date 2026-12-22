@@ -1,0 +1,281 @@
+# ofw-wallet sync protocol
+
+This page defines the state, invariants, commit rules, failure recovery, and fault tests for
+`ofw-wallet` sync across Core RPC, Electrum polling, and Electrum pushes. Every backend uses one
+stage, validate, and commit boundary. Each call leaves a restorable wallet and has a bounded work budget.
+
+Stage 1 defines the durable state and the fault sweep. Stage 2 adds the two network adapters,
+their sessions, and explicit rescans. The rule tests come before the code they cover.
+The Core RPC calls for C2 to C4 live in the separate `ofw-core-rpc` crate.
+
+## 1. State and invariants
+
+Sync touches durable `WalletState`, which `WalletStore` saves as one canonical snapshot, and
+ephemeral wallet-bound session state (`CoreSession`, `ElectrumSession`).
+
+| Owner | State | Durable | Writer |
+| --- | --- | --- | --- |
+| `WalletState` | `tip` (`tip_height`, `tip_hash`), `HeaderChain` (`checkpoint`, `prior_times`, headers), `DerivationState`, `txs` (raw bytes, `TxAnchor` with provenance and `tx_index`, conflict, disproof, mempool and trust flags), `LabelStore`, derived views (`utxos`, `summaries`, `balance`), canonical snapshot | Yes (`<= 16 MiB`) | Atomic commit only (`I5`) |
+| `CoreSession` | `bound_wallet`, `wallet_ready`, `imported_range_end`, `pending_rescan_from`, `pending_clamped_from`, `pruned_horizon`, `last_tip`, immutable `raw_cache` | No | `CoreSync` |
+| `ElectrumSession` | `bound_wallet`, `headers_subscribed`, committed `subscribed`, `statuses`, `histories`, `broadcast_txids`, `pending_tip`, `pending_dirty`, resumable `staged_chain`, `staged_fork`, `staged_probe`, `staged_histories` | No | `ElectrumSync` |
+
+Every invariant below holds after every sync, poll, drain, or error call.
+
+- **I1 (Snapshot validity and cap).** `to_snapshot_bytes().len()` stays within `MAX_SNAPSHOT_BYTES`
+  (`16 MiB`), and `from_snapshot_bytes` round-trips identically. A retained header suffix
+  must end at the wallet tip. Only a chain reduced to its checkpoint may trail the wallet.
+  Across the tip, retained headers, checkpoint and anchors, each height has one hash and
+  each hash has one height. No anchor exceeds `tip_height`. No unconfirmed non-conflicted
+  coinbase exists.
+- **I2 (Tip floor across backends).** `tip_height` stays in `[checkpoint.height, u64::MAX - 1]`.
+  No backend regresses `tip_height` below `wallet.tip().0` except through a verified reorg.
+  Switching backends never lowers `wallet.tip().0`.
+- **I3 (Anchor immutability and provenance).** Confirmed anchors record `SpvVerified { tx_index }`
+  or `CoreConfirmed`. No sync drops, demotes, or moves any anchor at or below `checkpoint.height`,
+  or omits or demotes an active-chain anchor. Re-confirming the same `(height, block_hash)` keeps
+  the stored raw bytes and any `SpvVerified { tx_index }` evidence. Electrum never upgrades
+  `CoreConfirmed` without a Merkle proof. Every confirmed coinbase reserves position zero.
+  Every non-coinbase transaction needs a distinct slot at or above one. Each same-block
+  parent must fit before its child, including when Core supplies no position for a parent
+  or an intermediate transaction. Inferred positions never become proof evidence.
+- **I4 (Header chain and MTP continuity).** `headers.checkpoint` advances only inside a full commit,
+  stays 2016-aligned, and retains `>= max(2016, max_reorg_depth)` blocks plus ten pre-checkpoint
+  `prior_times`. Every Core update resets the suffix, even at the same tip, and keeps `prior_times`.
+  Electrum forward and fork validation both enforce the two-hour wall-clock future bound.
+- **I5 (Atomic commit boundary).** Sync stages state and cache diffs on clones and verifies every
+  cap, consensus rule, compaction step, and exact snapshot length. Sync then swaps `WalletState` and
+  commits caches together. Any error leaves `WalletState` and committed caches unchanged.
+- **I6 (Wallet-bound resumable staging).** Multi-pass catch-up headers, candidate forks, partial gap
+  probes, pending rescans, and prune warnings live in session state bound to
+  `(network, canonical_descriptor, birthday_height)`. Switching wallets clears session state.
+- **I7 (Canonical transactions and value).** Only canonical records claim inputs and
+  contribute coins. Every stored ancestor of an anchored transaction is implied confirmed.
+  Its latest possible height is bounded by each confirmed child. For a coinbase, subtract
+  the maturity interval from the child's height. Reject contradictory confirmed spends,
+  impossible heights and unconfirmed live coinbases. Never invent a proof or a block hash.
+  - Check known input indices, maturity, input sums and conservation before filtering.
+    Fresh invalid claims fail the batch. If new evidence disproves a stored claim, keep the
+    `disproved` bit through pending updates and reload. Only an anchor for that transaction
+    clears the bit. A fork clears disconnected anchors, trust and mempool flags and sets
+    `server_conflicted` unless the update restores the confirmation. An orphaned coinbase
+    alone cannot prove that an input is permanently invalid.
+  - Start a greedy pass with the disproved, server-conflicted and value-excluded records
+    and their descendants outside the canonical set. Visit undecided transactions in
+    descending order of confirmation, active mempool status, source trust and txid.
+    Consider each with its undecided stored ancestors as a package. If a required ancestor
+    lost, an input was already claimed or two package members spend one input, reject the
+    candidate and its descendants. Otherwise accept the whole package and reject all
+    other spenders of its inputs and their descendants. Each decision is final for the pass.
+  - History gives a reason for every non-canonical record. Active mempool status, source
+    trust and trusted wallet inputs are all necessary for local trust in pending change.
+    Confirmed totals above `MAX_MONEY` fail sync and restore, even if a pending spend hides
+    the excess. If the canonical total is too high, exclude one unconfirmed, untrusted
+    canonical transaction with the largest positive wallet inflow less wallet inputs.
+    Break ties by higher txid. Repeat the pass until the balance fits. Each pass adds
+    one exclusion. Recompute the exclusion set on every rebuild and never serialize it.
+- **I8 (Stable eviction).** Filter only incoming components unrelated to both the wallet
+  and the stored index. Keep foreign evidence connected through ancestors, descendants
+  and competing spends. A stored confirmation survives loss of its last wallet descendant.
+  - Limit eligible raw bytes to `2 MiB` by default. Protect confirmed and locally trusted
+    transactions, live wallet spends, broadcasts, labeled records and explicit output flags.
+    Protect all their ancestors, even for a losing spend with change. A source trust flag
+    alone gives no protection.
+  - Consider eligible roots in ascending txid order. Remove a root only with all its
+    descendants. A losing branch claims no inputs. For a winning branch, persist
+    `server_conflicted` on retained rivals of the inputs claimed by its packages.
+    This includes a parent's input when the removed child gave that parent priority.
+  - A retained value exclusion may depend on a smaller receipt. Check proposed removals
+    against the derived value decisions. If needed, prefer removing an eligible excluded
+    branch first. Keep evidence needed to preserve a protected exclusion.
+  - Measure whole candidates with the snapshot encoder. Recompute the canonical set
+    after removal. Every retained decision must agree. Count all removals, including
+    descendants, in one `EvictedUntrusted` warning. If the encoded wallet still exceeds
+    `16 MiB`, return `SnapshotFull` and leave the committed state untouched.
+- **I9 (Liveness).** Stale or unworkable push tips clear `pending_tip` immediately. Resumable
+  session staging guarantees multi-pass headers, forks, and gap discovery advance on retry. Pending
+  Core rescans re-clamp against advancing `prune_height`.
+
+## 2. Commit rules and mutation order
+
+### Tip floor across backends
+
+| Path | Tip floor | Failure action |
+| --- | --- | --- |
+| Core (`C1`) | `max(cp.height, wallet.tip().0)` on backend switch, `cp.height` on same-backend reorg, and `IBD == false` | Fail closed with `ReorgBelowCheckpoint`, `InsufficientChainWork`, or `BackendFailed` |
+| Electrum poll (`E1`) | `max(cp.height, wallet.tip().0, headers.tip().0)`, or a verified higher-work fork when `headers.tip() == wallet.tip()` | Fail closed with `ReorgBelowCheckpoint` or `InsufficientChainWork` |
+| Electrum push (`N1` to `N2`) | Same floor as `E1` before any history commit | Drop stale `pending_tip`, then run strict `E1` before reconciling `pending_dirty` |
+
+### Strict mutation order
+
+1. Stage backend responses and verify proofs and consensus on clones while `WalletState` stays untouched.
+2. Apply reorg clears, transaction updates (preserving `tx_index`), and derivation expansion to the cloned `WalletState`.
+3. Compact `HeaderChain` for Electrum or reset post-checkpoint headers while keeping `prior_times` for Core, then resolve conflicts and local trust.
+4. Complete the I7 value passes. Apply I8 to complete branches and repeat I7 after removal.
+   Verify the exact snapshot size and rebuild coins and balances.
+5. Swap `*wallet = candidate`, commit adapter caches (`CoreSession` or `ElectrumSession`), clear delivered warnings and notifications, and return `SyncReport`.
+
+### Core RPC commit rule (`C1` to `C5`)
+
+| Step | Rule | Calls and checks |
+| --- | --- | --- |
+| `C1` Pre-check | Bind `CoreSession` (`I6`) and enforce tip floor (`I2`). | Call `getblockchaininfo` and `getblockhash(cp.height)`. Reject `IBD`, `blocks == u64::MAX`, bad checkpoint hash, or cross-backend rollback. |
+| `C2` Prepare | Cover Core `TopUp` ranges and pending rescans. | Call `ensure_watch_wallet`, `listdescriptors` (or up to three widening retries across `Rpc` and `PartialImport`), and `rescanblockchain` to tip (re-clamping `prune_height`, `I9`). Probe gap across stored and fresh transactions. Keep `pending_clamped_from` until `C5`. |
+| `C3` Scan | Fetch one change-inclusive round at a single tip. | Call change-inclusive `listsinceblock` (`include_change`) unioned with `listunspent` outpoints, plus `gettransaction` reusing immutable `raw_cache` under one per-sync byte cap. Verify `confirmations == blocks - height + 1`, per-round `height -> hash`, retained `headers.hash_at`, and unchanged `getblockchaininfo` (max two attempts). |
+| `C4` Classify | Apply Core conflict and orphan rules before filtering. | Mark `abandoned` items, `orphan` coinbases, `replaced_by_txid`, `mempool_conflicts`, beaten `wallet_conflicts`, and unconfirmed spends of `listunspent` outpoints conflicted. Run `I7` conservation before relevance filtering. Protect vanished anchors below `max(birthday, pruned_horizon)`. |
+| `C5` Commit | Run strict mutation steps 1 to 5 (`I1`, `I3` to `I5`). | Reject anchor changes at or below `cp.height`. Keep `tx_index` on unchanged `(height, hash)` and `prior_times` on header reset. Swap `WalletState`, update `last_tip`, and clear `pending_clamped_from`. |
+
+### Electrum polling commit rule (`E1` to `E5`)
+
+| Step | Rule | Calls and checks |
+| --- | --- | --- |
+| `E1` Headers | Enforce tip floor (`I2`) and stage headers in session (`I6`). | Call `subscribe_headers`. Stream forward headers into `staged_chain` and competing forks into `staged_fork` with `now_unix` (`I4`) under one per-sync `max_headers_per_sync` cap. On `BudgetReached`, retain session progress and return `SyncIncomplete`. |
+| `E2` Scripts | Converge gap rounds in session staging (`I6`, `I9`). | Call `subscribe_scripthash` and `get_history`. Recompute `StatusHash` locally (max one retry) and refresh siblings on height mismatch or removal. Enforce global `max_history_items_per_sync` and `max_txs_per_sync`. On `max_gap_rounds`, retain `staged_probe` and `staged_histories` and return `SyncIncomplete`. |
+| `E3` Verify | Prove every transaction and guard active anchors (`I3`, `I7`). | Fetch the checkpoint header under the header budget and `get_transaction` under `max_tx_bytes_per_sync`. Verify `get_merkle` for `h >= cp.height`. Reject omitted or demoted active-chain or pre-checkpoint anchors (`I3`) and unknown `< cp` items (`TxBelowCheckpoint`). |
+| `E4` Stage | Build, compact, rebuild, and size-check the candidate (`I1`, `I4`, `I8`). | Clone `WalletState`, install `staged_chain`, apply updates and derivation, run `compact_headers` keeping ten `prior_times`, rebuild views, apply `I8`, and check exact `<= 16 MiB` snapshot bytes. |
+| `E5` Commit | Swap state and cache atomically (`I5`). | Swap `*wallet = candidate`, commit `subscribed`, `statuses`, and `histories`, clear session staging and `pending_*`, and count only freshly verified transactions in `verified_txs`. |
+
+### Electrum push notification rule (`N1` to `N3`)
+
+| Step | Rule | Behavior |
+| --- | --- | --- |
+| `N1` Filter | Drop stale or unworkable pushed tips (`I2`, `I9`). | Fold queued pushes into `pending_tip` and `pending_dirty`. Clear `pending_tip` immediately if its height is below `cp.height`, `wallet.tip().0`, or `active_chain.tip().0`, if fork depth exceeds `max_reorg_depth`, or if work does not exceed `active_chain`. |
+| `N2` Floor | Never reconcile histories against a lagging tip (`I2`). | Before reading `pending_dirty`, run strict `E1` (`subscribe_headers`) whenever `pending_tip` was dropped or absent, or `staged_chain.tip().0 < wallet.tip().0`. |
+| `N3` Commit | Run `E2` to `E5` unchanged (`I1` to `I5`). | Notifications never bypass the tip floor, anchor guards, compaction order, exact snapshot cap, or atomic commit. |
+
+### Explicit rescan (`R1`)
+
+Only the user can start `rescan_from(checkpoint)`. To find a co-signer's activity from before
+the compacted checkpoint, take an earlier 2016-aligned checkpoint with its prior timestamps.
+Rebuild headers from it and run discovery again in session staging. Check the old anchors and
+commit by the same atomic rule (`I5`). An interrupted rescan leaves the committed wallet intact.
+Plain sync never starts this recovery on its own.
+
+## 3. Failure points and recovery
+
+| Failure point | State after failure | Next call |
+| --- | --- | --- |
+| RPC or transport error | `WalletState` and committed caches stay unchanged (`I5`). Valid session staging stays intact. | Retry `sync` or `poll_notification`. |
+| Bad proof, header, `StatusHash`, or `IBD` or lagging tip | `WalletState` stays unchanged. Invalid batch drops and stale `pending_tip` clears (`N1`). | Retry against a healthy server or poll the next notification. |
+| Header, fork, or gap budget hit (`SyncIncomplete`) | `WalletState` stays unchanged (`<= 16 MiB`, restorable). Verified progress stays in `ElectrumSession` (`I6`). | Repeat `sync` on the same session until done (`I9`). |
+| Core `RescanPending` or `PartialImport` | `WalletState` stays unchanged. `pending_rescan_from` and `pending_clamped_from` stay in `CoreSession`. | Retry `sync`. Core re-clamps `prune_height` and widens ranges (`C2`). |
+| Reorg deeper than `max_reorg_depth` or `<= cp.height` | `WalletState` stays unchanged. Poll returns `BrokenHeaderChain` or `ReorgBelowCheckpoint`, and push clears `pending_tip` (`N1`). | Operator resets checkpoint for a real deep reorg. Push polling continues. |
+| Candidate snapshot exceeds `16 MiB` | `I8` evicts untrusted unconfirmed dust first. If still over `16 MiB`, `WalletState` stays unchanged and sync returns `SnapshotFull`. | Wallet stays saveable at the prior tip. The user may trim labels. Confirmed history alone can fill the snapshot. |
+| Crash before `WalletStore::save` | Disk keeps the prior sealed snapshot, and ephemeral session state disappears. | Reload snapshot (`I1`) and sync from the committed tip. |
+| Crash during `WalletStore::save` | `WalletStore` atomic rename keeps either the prior or new sealed snapshot, and both satisfy `I1`. | Reload snapshot and resume sync. |
+
+**Residuals.**
+
+1. **Crash during deep catch-up.** A crash mid-catch-up from genesis loses ephemeral session headers
+   and restarts catch-up unless the caller provides a recent 2016-aligned checkpoint.
+2. **Confirmed history over `16 MiB`.** `I8` evicts untrusted unconfirmed dust only. Honest
+   confirmed history exceeding `16 MiB` hits the single-snapshot ceiling.
+   The [roadmap](../roadmap.md) tracks separate storage of raw transaction bytes.
+
+## 4. Fault-test plan
+
+### Harness
+
+`src/sync/tests_fault.rs` uses a local adapter and an in-memory `FaultWalletStore`. A thread-local
+plan numbers each `rpc.<method>` call, candidate preparation for `apply_sync_update`,
+`state+cache.commit` and the nested `store.save` call. The commit point covers the actual
+assignment of both live fields. A recoverable commit error precedes the save. A crash after
+the save leaves the new snapshot and the old live pair. A crash after publication leaves
+both live fields updated. Nothing fallible runs between save and publication.
+
+Stage 2 adds `FaultCoreClient` and `FaultElectrumClient`. Each
+operation runs once cleanly to count `N` points, then reruns for every `k` from `1` to `N`. One run
+fails call `k` with a recoverable error. A second run crashes right after point `k` and reloads from
+`FaultWalletStore` into a fresh adapter. The sweep checks three conditions after every fault and reload.
+
+1. `to_snapshot_bytes().len() <= MAX_SNAPSHOT_BYTES` and `from_snapshot_bytes` round-trips (`I1`).
+2. `WalletState` equals either the pre-call or post-call state with no partial commit (`I5`).
+3. Repeating sync against a healthy mock finishes in bounded calls without looping (`I9`).
+
+### Canonical set properties
+
+The seeded test compares 2,000 stores with up to 40 transactions over up to 12 input
+outpoints. It shuffles and splits updates, compares the selected set to an independent
+package check and verifies input uniqueness and canonical ancestry. It repeats disproved
+claims, evicts both winning and losing branches and reloads snapshots. It checks every
+retained decision and the removal count after each pressure step.
+
+### Pending in stage 2
+
+The Core sweep covers initial sync with `TopUp` widening and a pruned rescan, a reorg and a
+sync after Electrum compaction. The Electrum sweep covers multi-pass catch-up, a fork reorg,
+a Core-to-Electrum switch and push notifications with normal tips, stale tips and dirty scripts.
+
+### One test case per rule
+
+Stage 1 tests I1 to I5, I7 and I8 at the wallet boundary. The retry check uses a single healthy
+replay of a local update. All C, E, N and R cases below are pending in stage 2, together with the
+session checks in I6 and convergence in I9.
+
+- **I1, C5, E4.** Combine `11 MiB` labels, `6 MiB` txs, and uncompacted headers. Assert cap failure
+  keeps state untouched, while a compacted fit commits matching live and reloaded views.
+- **I2, C1.** Sync Core with `IBD == true` and with a tip below Electrum's `wallet.tip()`. Assert
+  both fail closed without clearing anchors.
+- **I3, C5, E3.** Run an Electrum, Core, Electrum round-trip after compaction. Assert `tx_index`
+  stays intact, and omitting or demoting active-chain or below-cp anchors fails closed.
+- **I4, E1, C5.** Compact headers, switch to Core, and reload snapshot. Assert ten `prior_times`
+  survive, and forward and fork headers beyond two hours fail `with_clock`.
+- **I5, E5.** Inject errors before preparation, publication and save. Assert that headers,
+  tip and committed caches stay at pre-call values. Stop just after save and again just after
+  publication. Check the durable snapshot and both live fields before restarting and retrying.
+- **I6.** Reuse one `CoreSync` or `ElectrumSync` on wallet B after wallet A. Assert session state
+  resets cleanly with no leaked histories or trust flags.
+- **I7, C4.** Feed unconfirmed coinbases, immature coinbase spends, OOB `vout`s, `MAX_MONEY` input
+  sums, foreign-parent inflation, and pre-floor reorged txs. Assert clean classification and reload.
+- **I8.** Feed `4 MiB` per sync of untrusted unconfirmed Electrum dust. Assert bounded eviction keeps
+  sync alive and snapshots under `16 MiB`. Check the warning count and preserve labeled transactions,
+  wallet spends and broadcasts. Check `SnapshotFull` when confirmed history alone exceeds the cap.
+- **I9, E1, E2.** Run multi-pass forward headers, tiny-budget fork download, and `max_gap_rounds = 1`
+  gap discovery, plus advancing Core `prune_height`. Assert bounded convergence on retry.
+- **C2.** Model asymmetric Core `TopUp` (`[0, 1000]` external, `[0, 1001]` internal) returning
+  `PartialImport` and a post-rescan RPC error. Assert widening succeeds and `clamped_from_birthday`
+  delivers on commit.
+- **C3, C4.** Test spent change-only consolidation (`A -> B -> C`), an `abandoned` or evicted spend,
+  and an `orphan` coinbase after fresh restore. Assert exact UTXOs and balances.
+- **N1, N2, N3.** Push tips `< cp.height`, `< wallet.tip().0`, lower-work orphans, and deep orphans
+  alongside dirty scripts. Assert `pending_tip` clears with no polling wedge and no anchor wipe.
+- **R1.** Discover a co-signer payment below the compacted checkpoint. Check that plain sync
+  refuses it. Interrupt and retry an explicit rescan from an earlier checkpoint. Check that only
+  the final commit installs the payment and its chain.
+
+## 5. Findings mapping
+
+These are the sync findings from the first five rounds of `wallet-p2d`. The letters A to E distinguish
+reviews in a round that used the same finding numbers.
+
+| Finding | Summary | Rule |
+| --- | --- | --- |
+| `#254 A-C1`, `#248 #1`, `#262 #2` | Electrum omits or demotes active-chain confirmed tx and resurrects spent UTXO | `I3`, `E3` |
+| `R5 A-F1`, `B-F6`, `C-F5` | Core erases compacted `tx_index` and Electrum wipes or bricks below-cp anchor | `I3`, `C5`, `E3` |
+| `R5 A-F2`, `B-F2` | Core mempool-evicted or `abandoned` spend hides confirmed UTXOs | `C3`, `C4` |
+| `R5 B-F1` | Core `listtransactions` omits spent change-only transfers | `C3` |
+| `R5 B-F3`, `C-F1`, `D-F1`, `E-F1`, `#254 A-I15` | Electrum push notification bypasses tip floor and wipes confirmed anchors | `I2`, `I3`, `N1` to `N3` |
+| `R5 B-F14`, `C-F2`, `E-F2` | `commit_staged` or Core reconciliation mutates state before cap check fails | `I5`, `C5`, `E4`, `E5` |
+| `#254 A-I3`, `#262 #1`, `#262 #6`, `R5 A-F5`, `B-F8` | Partial header commit regresses tip, mismatches hash, or livelocks on reorg | `I1`, `I2`, `I5`, `I6`, `E1` |
+| `#254 A-I1`, `#247 #1`, `#248 #2` | Header compaction runs before tx discovery (`TxBelowCheckpoint`) | `I4`, `I5`, `E1`, `E4` |
+| `R5 B-F7`, `#247 #1` (late discovery) | Undiscovered co-signer address below compacted checkpoint fails sync | `R1` |
+| `#254 A-I2`, `#245 I-1`, `#247 #5`, `R5 A-F4`, `B-F5`, `E-F4` | Core `[0, end]` import fails on symmetric or asymmetric `TopUp` (`PartialImport`) | `C2` |
+| `#209 I-11`, `R3 C-F4`, `D-F4`, `R2 D-F3` | Core skips `getblockhash(cp.height)` or accepts sub-checkpoint tips | `I2`, `C1` |
+| `#254 A-I4`, `#254 A-I5` | Core skips retained `hash_at`, exact confirmations, and round hash uniqueness | `C3` |
+| `#254 A-I6` | Core overwrites or drops confirmed anchors at or below checkpoint | `I3`, `C5` |
+| `#254 A-I7`, `R5 A-F6` | Reorg clears anchor without marking absent or pre-floor tx conflicted | `I7`, `C5` |
+| `#254 A-I8` to `A-I12` | Immature coinbase trust, OOB `vout`, `MAX_MONEY`, mempool coinbase, foreign-parent drop | `I7`, `C4` |
+| `R5 B-F4` | Core `orphan` coinbase triggers `InvalidTransaction` on later sync | `C4` |
+| `#254 A-I13`, `#254 A-I14`, `R5 B-F9` | Header or fork budget exhaustion discards progress and loops `SyncIncomplete` | `I6`, `I9`, `E1`, `E3` |
+| `R5 B-F10` | Electrum `max_gap_rounds` exhaustion discards probe and loops forever | `I6`, `I9`, `E2` |
+| `R5 B-F11` | `ElectrumCache` leaks cached histories and trust across unrelated wallets | `I6` |
+| `#254 A-I16`, `R2 D-F4`, `R5 B-F21` | Compaction or Core switch drops ten pre-checkpoint MTP `prior_times` | `I4`, `C5`, `E4` |
+| `#254 A-I17` | Core gap probe ignores preserved pruned `stored_txs` | `C2` |
+| `#254 A-I18` | Pending Core rescan fails to re-clamp on advanced `prune_height` | `I9`, `C2` |
+| `#254 A-I19` | Core per-tip cache reuses stale mutable confirmation metadata | `C3` |
+| `R2 C-F4/F6/F7`, `D-F1/F2/F5/F7`, `R3 C-F5`, `D-F1` | Unbounded raw-tx, history, or notification budgets across rounds | `C3`, `E1` to `E3` |
+| `#254 A-I20`, `#262 #12`, `R2 C-F8`, `R5 A-F7`, `B-F12`, `E-F5` | Combined labels, headers, and txs exceed `16 MiB` snapshot cap | `I1`, `C5`, `E4` |
+| `R5 B-F13`, `C-F3`, `E-F5` | Multi-pass uncompacted headers exceed `16 MiB` snapshot | `I1`, `I5`, `I6`, `E1`, `E4` |
+| `R5 D-F2` | `16 MiB` cap lacks eviction (dust DoS, `listtransactions` page cap, huge history) | `I8` (dust DoS), `C3` (page cap), `SnapshotFull` (residual 2) |
+| `#262 #4` | Two-hour wall-clock future header bound unwired in Electrum sync | `I4`, `E1` |
+| `R5 B-F20` | Core drops `clamped_from_birthday` warning after post-rescan failure | `I6`, `C2`, `C5` |
+| `R5 C-F9` | Lagging or `IBD` Core node accepted and wipes SPV anchors | `I2`, `C1` |

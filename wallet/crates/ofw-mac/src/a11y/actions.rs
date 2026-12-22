@@ -203,7 +203,7 @@ fn register_node_actions(
         .actions
         .custom
         .iter()
-        .map(|item| item.name.clone())
+        .map(|item| ofw_ui::spoken_text(&item.name).into_owned())
         .collect();
     if node.actions.press && node.actions.toggle {
         kinds.push(CustomActionKind::ToggleSelection);

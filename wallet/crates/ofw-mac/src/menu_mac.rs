@@ -107,12 +107,13 @@ fn attach_system_submenus(ns_app: Id, root: Id) {
 }
 
 /// Invariant: `target` is a live `OFWMenuTarget`.
-fn build_ns_menu(title: &str, items: &[MacMenuItem], target: Id) -> OwnedObj {
-    let ns_title = ns_string(title);
+pub(crate) fn build_ns_menu(title: &str, items: &[MacMenuItem], target: Id) -> OwnedObj {
+    let ns_title = crate::native_title::NativeTitle::new(title);
     // SAFETY: `NSMenu` responds to `alloc`, `initWithTitle:` and `setAutoenablesItems:`.
     let menu = unsafe {
         let alloc = send_id_0(class(c"NSMenu"), sel(c"alloc"));
-        let raw = send_id_1_id(alloc, sel(c"initWithTitle:"), ns_title.as_ptr());
+        let raw = send_id_1_id(alloc, sel(c"initWithTitle:"), ns_title.visible.as_ptr());
+        ns_title.label(raw);
         send_void_1_bool(raw, sel(c"setAutoenablesItems:"), NO);
         OwnedObj::from_retained(raw)
     };
@@ -166,20 +167,22 @@ fn append_action_item(menu: Id, entry: &MacMenuItem, target: Id) {
     };
     let (action_sel, item_target, tag) = resolve_action(*action, target);
     let item = alloc_menu_item(title, action_sel, key_equivalent);
-    configure_action_item(
-        item.as_ptr(),
-        tag,
-        *modifier_mask,
-        *enabled,
-        *checked,
-        item_target,
-    );
+    let ptr = item.as_ptr();
+    configure_action_item(ptr, tag, *modifier_mask, *enabled, *checked, item_target);
+    // Keep one visible Bigger entry while accepting the unshifted US key as well.
+    if *action == MenuAction::MenuBar(crate::menu::CMD_BIGGER) && key_equivalent == "=" {
+        // SAFETY: Both selectors set BOOL properties on the live NSMenuItem.
+        unsafe {
+            send_void_1_bool(ptr, sel(c"setHidden:"), YES);
+            send_void_1_bool(ptr, sel(c"setAllowsKeyEquivalentWhenHidden:"), YES);
+        }
+    }
     // SAFETY: `menu` retains `item` when added.
     unsafe { send_void_1_id(menu, sel(c"addItem:"), item.as_ptr()) };
 }
 
 fn alloc_menu_item(title: &str, action: Sel, key_eq: &str) -> OwnedObj {
-    let ns_title = ns_string(title);
+    let ns_title = crate::native_title::NativeTitle::new(title);
     let ns_key = ns_string(key_eq);
     // SAFETY: `NSMenuItem` accepts `alloc` and `initWithTitle:action:keyEquivalent:`.
     unsafe {
@@ -188,10 +191,11 @@ fn alloc_menu_item(title: &str, action: Sel, key_eq: &str) -> OwnedObj {
         let raw = init(
             alloc,
             sel(c"initWithTitle:action:keyEquivalent:"),
-            ns_title.as_ptr(),
+            ns_title.visible.as_ptr(),
             action,
             ns_key.as_ptr(),
         );
+        ns_title.label(raw);
         OwnedObj::from_retained(raw)
     }
 }

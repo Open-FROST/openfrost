@@ -92,7 +92,9 @@ sequenceDiagram
   open signers from other manufacturers. The [Signer Protocol](doc/protocol.md) is a written,
   versioned protocol that any FROST signer can speak to join a wallet over USB. A signer names its
   manufacturer, model and protocol version in its announcement. The wallet app finds the signer by
-  the USB product string `FROST Signer`.
+  the USB product string `FROST Signer`. OpenFROST's
+  [v2 extension](doc/protocol.md#signer-protocol-v2) (`0x4f02`) adds signer-owned nonce
+  generations over USB, offline envelopes and FROST PSBTs.
 - **The offline envelope.** The offline envelope carries pairing, keygen, backups, restore and
   nonce top-ups between an offline signer and its wallet app, by animated QR codes or files.
   OpenFROST plans the envelope for the phone signers and Signer OS.
@@ -155,7 +157,7 @@ Frostsnap compatibility is OpenFROST's first test of multi-vendor interop.
 | Case | Status | Reason |
 |---|---|---|
 | Frostsnap devices in OpenFROST Wallet | Planned | Wallet phase 3 connects Frostsnap devices over USB. The wallet is in phase 1. |
-| OpenFROST signers in the Frostsnap app | Not merged | Frostsnap hasn't merged the Signer Protocol ([frostsnap#696](https://github.com/frostsnap/frostsnap/pull/696)). The Frostsnap app doesn't open signers from other manufacturers. |
+| OpenFROST signers in the Frostsnap app | Not supported | Frostsnap hasn't merged v1 ([frostsnap#696](https://github.com/frostsnap/frostsnap/pull/696)), and OpenFROST signers will adopt [Signer Protocol v2](doc/protocol.md#signer-protocol-v2) (`0x4f02`). The Frostsnap app speaks v1 only, so merging v1 will not support v2 signers. |
 | Phone signers in the Frostsnap app | Not supported | The Frostsnap app doesn't speak the offline envelope or PSBT-style signing. |
 | Nostr coordination with a Frostsnap app | Planned | OpenFROST wrote the spec from Frostsnap's code and vectors. OpenFROST Wallet adds Nostr in phase 5. |
 | Backup words from a Frostsnap device to an OpenFROST signer | Untried | Both use the `frost_backup` format. `signer-core`'s tests restore such words, but not words from a real device. |

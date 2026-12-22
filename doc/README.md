@@ -31,8 +31,9 @@ These docs are for manufacturers who build a signer.
 
 - [manufacturers.md](manufacturers.md) tells you how to build a signer, on `signer-core` or with
   your own code, and the rules it must keep.
-- [protocol.md](protocol.md) is a copy of Signer Protocol v1, which OpenFROST wrote for Frostsnap in
-  frostsnap#696. Frostsnap hasn't merged the PR.
+- [protocol.md](protocol.md) holds a copy of Signer Protocol v1, which OpenFROST wrote for
+  Frostsnap in frostsnap#696, and gives the status of OpenFROST's Signer Protocol v2 extension. Frostsnap
+  hasn't merged the v1 PR.
 - [The signer-core README](../crates/signer-core/README.md) shows the crate's API and its security
   rules.
 
@@ -43,7 +44,8 @@ These docs are for developers of wallet apps that coordinate FROST signers.
 - [design/adoption.md](design/adoption.md) is the gap report for wallet apps, such as Electrum and
   Sparrow, that want to coordinate Frostsnap-compatible signers. It covers byte-level gaps in the
   spec, BIP 445 and ChillDKG, PSBT fields, bindings and links.
-- [protocol.md](protocol.md) is the protocol that such a wallet app speaks to USB signers.
+- [protocol.md](protocol.md) specifies Signer Protocol v1 for USB signers and gives the status of
+  OpenFROST's Signer Protocol v2 extension for signer-owned nonce generations.
 - [design/wallet.md](design/wallet.md) is the design of OpenFROST Wallet, the reference desktop
   wallet app, which coordinates signers from any manufacturer.
 - [protocol/nostr-coordination.md](protocol/nostr-coordination.md) is Draft 0.1 of the Nostr
@@ -69,6 +71,8 @@ These notes record the design work beyond Signer Protocol v1.
 - [design/wallet-accessibility.md](design/wallet-accessibility.md) is the wallet's accessibility
   design, with requirements, the accessibility tree API, the macOS and Linux bridges, signer
   prompts and tests.
+- [design/focus.md](design/focus.md) is the `ofw-ui` focus design, with the ordered overlay focus
+  rules, publish order, popup settlement, modal isolation, tests and build plan.
 
 ## Contributors
 
@@ -140,7 +144,9 @@ These docs are for developers who work on this repository's code.
 - [modules/ofw-mac.md](modules/ofw-mac.md) describes the macOS AppKit window layer, input
   translation, text input, menu bar and clipboard.
 - [modules/ofw-wallet.md](modules/ofw-wallet.md) describes the watch-only wallet engine's
-  descriptors, address derivation, and transaction and header verification.
+  descriptors, address derivation, transaction and header verification, history and snapshots.
+- [modules/ofw-wallet-sync-protocol.md](modules/ofw-wallet-sync-protocol.md) defines how
+  sync verifies updates, resolves conflicts, limits storage and recovers from failures.
 
 ## Repository
 

@@ -16,9 +16,10 @@ test harnesses. The Frostsnap app from the pinned fork still serves the parked l
   confirms on each signer.
 - **Distinct.** The wallet must not look like a copy of the Frostsnap app. It has its own layout,
   colours and components, and it shares only protocol code with the Frostsnap app.
-- **Ecosystem.** Compatible devices and remote wallet apps can share a wallet across apps. Phone
-  signers need OpenFROST Wallet, because the Frostsnap app lacks the offline envelope (see
-  [Interop](#interop)).
+- **Ecosystem.** Compatible devices and remote wallet apps can share a wallet across apps.
+  OpenFROST signers speak [Signer Protocol v2](../protocol.md#signer-protocol-v2), and phone
+  signers use QR exchanges. They need OpenFROST Wallet or another v2 wallet, because the Frostsnap
+  app does not speak v2 or phone QR exchanges (see [Interop](#interop)).
 - **Supply chain.** The wallet keeps third-party code as close to zero as possible, so malicious
   code in a dependency can't reach the wallet. The wallet allows third-party code only in three
   named exceptions (see [Dependencies](#dependencies)).
@@ -43,13 +44,15 @@ test harnesses. The Frostsnap app from the pinned fork still serves the parked l
 
 - **Wallet.** The wallet has Transactions, Send, Receive, Addresses, Coins, Signers and Settings
   views. It also has labels with BIP-329 import and export, coin control and freezing, several
-  recipients per transaction, and RBF and CPFP. It imports and exports PSBTs by file and
-  clipboard, and later by QR code. It also has search, descriptor export and CSV export.
+  recipients per transaction, and RBF and CPFP. It imports and exports PSBTs by file, clipboard and
+  animated QR code. It also has search, descriptor export and CSV export.
 - **Signers.** A wallet can be any t-of-n with any mix of signers.
-  - Frostsnap devices connect over USB, in Frostsnap's protocol.
-  - Phone signers initially connect by animated QR codes. They use PSBTs for signing, and phase
-    8b's offline envelope for pairing, keygen, backups, restore and nonce top-ups. The phone apps
-    share phase 8c's codec. Phone support doesn't change Signer Protocol v1.
+  - Frostsnap devices connect over USB in Frostsnap's protocol, and other v1 signers connect over
+    USB in [Signer Protocol v1](../protocol.md). Both keep v1.
+  - OpenFROST's own signers speak [Signer Protocol v2](../protocol.md#signer-protocol-v2),
+    including phone signers and later Signer OS. Phone signers initially connect by animated QR
+    codes. They use PSBTs for signing, and phase 8b's offline envelope for pairing, keygen, backups,
+    restore and `SyncNonceStreams` top-ups. The phone apps share phase 8c's codec.
   - Remote wallets connect over Nostr, in frostsnap's Nostr coordination protocol
     ([decision 24](../decisions.md#24-openfrost-hosts-the-open-nostr-coordination-spec)).
     The wallet is wire-compatible with the Frostsnap app, so one wallet can mix sites that run
@@ -86,10 +89,12 @@ test harnesses. The Frostsnap app from the pinned fork still serves the parked l
 ## Scope
 
 - **Pin.** The wallet uses reviewed snapshots of the OpenFROST fork of `frostsnap_core` and
-  `frostsnap_comms`. Fixes to `frostsnap_core` and `frost_backup`, including fixes that wipe
-  secrets, go openly into the pinned fork. OpenFROST no longer plans upstream changes to Frostsnap
-  or waits for upstream releases to carry these fixes. OpenFROST checks protocol compatibility at
-  each pin. The vendored copy, its audit and the SQLite feature patch follow the reviewed snapshot.
+  `frostsnap_comms`. The fork changes `frostsnap_core`'s device and coordinator code and
+  `frostsnap_comms` for [Signer Protocol v2](../protocol.md#signer-protocol-v2), alongside secret
+  wipes in `frostsnap_core` and `frost_backup`. Frostsnap firmware builds from upstream and keeps
+  v1 ([protocol.md](../protocol.md)). It never builds from the OpenFROST fork. OpenFROST plans no
+  upstream Frostsnap changes and checks v1 compatibility against Frostsnap firmware at each pin.
+  The vendored copy, its audit and the SQLite feature patch follow the reviewed snapshot.
 
 - **Devices.** The wallet names devices, shows and checks backups, enters a backup for a restore,
   erases devices and runs the genuine-device check. The genuine-device check keeps `rsa`, `der` and
@@ -97,15 +102,19 @@ test harnesses. The Frostsnap app from the pinned fork still serves the parked l
   ships Frostsnap's firmware files. The wallet tells the user when a device's firmware is too old
   for the pinned protocol.
 - **Air gap.** For signing, the wallet shows animated UR `psbt` QR codes and scans both `psbt` and
-  the deprecated `crypto-psbt`. For pairing, keygen, backups, restore and nonce top-ups, it uses
-  `ur:frost-envelope` QR codes.
-  Signing takes one round trip with pre-committed nonces and the planned OpenFROST PSBT fields.
+  the deprecated `crypto-psbt`. For pairing, keygen, backups, restore and `SyncNonceStreams`
+  top-ups, it uses `ur:frost-envelope` QR codes. Signing with the OpenFROST PSBT fields takes one
+  round trip when one unreserved live stream holds enough usable precommitted nonces
+  ([Signer Protocol v2](../protocol.md#signer-protocol-v2)). When one signer must sign 31 to 90
+  inputs, the wallet first syncs a wide window. After a restart, signing needs one extra hello scan, or one refusal
+  exchange when the user skips the hello.
   [The signing exchange](phone-signer.md#signing-exchange) defines the validation requirements.
   File exchanges use `.psbt` for signing and `.frost` for envelopes.
 
-  Phones initially read and return QR codes, while Signer OS also supports files. Phase 3 starts
-  phone support, and phase 5 completes the remaining QR and file work. The wallet follows its
-  dependency policy and shares PSBT, envelope and QR test vectors with the signers.
+  Every phone-signer reply is a QR code, so the wallet needs QR input before it can use a phone
+  signer. Signer OS also supports files. Phase 3 adds QR input and output for phone support, and
+  phase 5 completes wallet-side file work. The wallet follows its dependency policy and shares
+  PSBT, envelope and QR test vectors with the signers.
 
 - **Releases.** OpenFROST signs each macOS release build with a Developer ID certificate and
   notarizes the build. Signed and notarized builds give the keychain a stable identity across
@@ -215,8 +224,9 @@ module with its own tests. A module that parses untrusted input also has its own
   app at another site.
 - **Serial.** The wallet talks to USB signers through termios on macOS and Linux, and finds devices
   through IOKit and `/sys`.
-- **QR.** Phone support needs an encoder, a camera scanner and a bounded QR and fountain decoder.
-  Both directions must pass the shared PSBT, envelope and QR vectors before phone flows are
+- **QR.** Every phone-signer reply is a QR code, so the wallet needs QR input before it can use a
+  phone signer. Phone support needs an encoder, a camera scanner and a bounded QR and fountain
+  decoder. Both directions must pass the shared PSBT, envelope and QR vectors before phone flows are
   complete.
 - **Toolkit.** The GUI toolkit is the largest part (see [Toolkit](#toolkit)).
 
@@ -283,19 +293,29 @@ NSAccessibility on macOS and then AT-SPI on Linux.
 
 ## Interop
 
-1. **Restore.** Both wallet apps use `frostsnap_core`'s restoration flow for compatible signers.
-   The Frostsnap app can't coordinate phone QR exchanges. A wallet that needs phone signers
-   therefore requires a separately supported recovery path before the wallet can move. This plan doesn't add
-   phone support to the Frostsnap app.
+1. **Restore.** OpenFROST's own signers speak
+   [Signer Protocol v2](../protocol.md#signer-protocol-v2), while Frostsnap devices and other v1
+   signers keep v1 ([protocol.md](../protocol.md)). OpenFROST Wallet will use `frostsnap_core`'s
+   restoration flow for Frostsnap devices, other v1 USB signers and v2 OpenFROST signers. The
+   released Frostsnap app restores Frostsnap devices only, because upstream has not merged draft PR
+   [frostsnap#696](https://github.com/frostsnap/frostsnap/pull/696). Only the draft-PR Frostsnap
+   app build adds other manufacturers' v1 USB signers. The Frostsnap app does not speak v2 or
+   phone QR exchanges, so OpenFROST signers cannot join a Frostsnap app restore. Restoring a mixed
+   wallet into the Frostsnap app succeeds only when enough compatible signers meet the threshold.
+   A user can also enter backup words onto Frostsnap devices to reach the threshold. OpenFROST
+   plans no v2 or phone support in the Frostsnap app.
 2. **Card.** The wallet card is a public file with no secrets. It holds the descriptor, threshold,
    signer list, birthday height and optional BIP-329 labels. OpenFROST specifies the card openly
    and plans no upstream Frostsnap PR. The wallet checks each signer before the signer signs.
 
 - **Secrets.** Key shares and the app's sealed root key never move.
-- **Exclusive.** Only one app uses a wallet at a time. Each app keeps its own nonce streams on the
-  devices. The app therefore warns the user to stop using the wallet in the other app when the
-  user imports a wallet card. The app reconciles a device that moved past the cached streams, the
-  same way `frostsnap_core` reconciles a device after a restore.
+- **Exclusive.** Only one app uses a wallet at a time. Each app tracks its own nonce state for the
+  signers. The wallet therefore warns the user to stop using the wallet in the other app when the
+  user imports a wallet card. For a v2 signer, the wallet syncs to the signer's live generation
+  with `SyncNonceStreams` and drops obsolete generations
+  ([Signer Protocol v2](../protocol.md#signer-protocol-v2)). Once the wallet records v2 for a
+  signer id, the wallet refuses any later v1 announcement from that id. For a v1 signer, the
+  wallet keeps v1 nonce-stream handling.
 
 ## Security
 
@@ -329,15 +349,16 @@ phase merges.
 2. **Watch-only.** Phase 2 adds the descriptor, storage with the keychain, the Bitcoin Core
    backend, and then Electrum over the OS's TLS. Transactions, Receive, Addresses and Coins show
    real signet data from a wallet card or a descriptor.
-3. **Signers.** Phase 3 adds Frostsnap devices over USB and phone signers by QR, keygen with
-   check codes, the Signers view and restore from devices.
+3. **Signers.** Phase 3 adds Frostsnap devices and other v1 signers over USB, and phone signers by
+   QR in [Signer Protocol v2](../protocol.md#signer-protocol-v2). Phone support includes both QR
+   output and camera QR input, alongside keygen with check codes, the Signers view and restore from
+   devices.
 4. **Send.** Phase 4 adds coin control, several recipients, fees, the diagram and signer tiles. It
    adds signing over USB and through the available phone QR flows, and it adds broadcast. It also
    adds PSBT import and export, labels with BIP-329, and RBF and CPFP.
-5. **Remote.** Phase 5 completes any animated QR and wallet-side file work for offline signer
-   exchanges that phase 3 leaves unfinished. Phones initially exchange only QR codes. Phase 5 also
-   adds remote wallets over Nostr. Tests check the remote wallets against the Frostsnap app and
-   against the unchanged Nostr spec's vectors.
+5. **Remote.** Phase 5 completes wallet-side file exchanges for offline signers and adds remote
+   wallets over Nostr. Phones initially exchange only QR codes. Tests check the remote wallets
+   against the Frostsnap app and against the Nostr spec's vectors.
 6. **Linux.** Phase 6 brings the wallet to Linux, with X11, OpenSSL through `dlopen` and the
    Secret Service.
 7. **Sign-off.** Phase 7 signs off accessibility with manual VoiceOver and Orca passes. It also

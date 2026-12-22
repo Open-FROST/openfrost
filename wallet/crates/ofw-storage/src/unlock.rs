@@ -36,8 +36,7 @@ pub enum WalletProbe {
         generation: u64,
         /// Total number of slots in the keyring.
         slot_count: usize,
-        /// Whether a password slot has its keychain item. A staged secret counts only when the
-        /// keyring has a password slot, so a keyring without password slots reports `false`.
+        /// Whether a password slot has its live keychain item.
         has_keychain_unlock: bool,
         /// Holds `Some(false)` when every password slot has its keychain item, and `None`
         /// otherwise. A slot without an item holds a user password or a keychain secret whose

@@ -90,9 +90,16 @@ impl Event {
 
     /// Serialize the verified event directly into fixed-capacity wiping storage.
     pub fn json(&self) -> Text {
-        let mut out = Output(Encoded(Secret::with_capacity(self.json_len())));
-        self.render(&mut out)
-            .expect("the same event was measured before writing");
-        Text::checked(out.0).expect("JSON is UTF-8")
+        self.framed_json("", "")
+            .expect("the measured event fits and JSON is UTF-8")
+    }
+
+    pub(crate) fn framed_json(&self, prefix: &str, suffix: &str) -> Result<Text> {
+        let size = prefix.len() + self.json_len() + suffix.len();
+        let mut out = Output(Encoded(Secret::with_capacity(size)));
+        out.write_str(prefix).map_err(|_| Error::Limit)?;
+        self.render(&mut out).map_err(|_| Error::Limit)?;
+        out.write_str(suffix).map_err(|_| Error::Limit)?;
+        Text::checked(out.0)
     }
 }

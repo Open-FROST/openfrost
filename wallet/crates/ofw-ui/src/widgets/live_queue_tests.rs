@@ -125,7 +125,7 @@ fn signer_speech_names_the_slot_with_fixed_state_wording_only() {
     let texts: Vec<String> = q
         .drain_announcements()
         .into_iter()
-        .map(|a| a.text)
+        .map(|a| a.text.into_string())
         .collect();
     assert_eq!(
         texts,

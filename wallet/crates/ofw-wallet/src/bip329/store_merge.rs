@@ -224,3 +224,10 @@ fn note_bytes_before(
         before.insert(key.clone(), records.get(key).map_or(0, record_bytes));
     }
 }
+
+impl LabelStore {
+    /// The store counts a final newline that the canonical export omits.
+    pub(crate) fn export_len(&self) -> usize {
+        self.total_bytes.saturating_sub(1)
+    }
+}

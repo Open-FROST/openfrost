@@ -39,7 +39,10 @@ in place.
    for security keys.
 3. **PSBT-style signing.** Give every offline signer one round trip for each signature, by
    animated UR `psbt` QR codes or by `.psbt` files, like Coldcard with Sparrow. Nonces come
-   from pre-committed nonce streams, so a signature needs no separate nonce exchange. The FROST data
+   from pre-committed nonce streams. A signature needs no separate nonce exchange when one
+   unreserved live stream already holds enough usable nonces. After a restart, signing needs an
+   extra hello scan or nonce sync. When one signer must sign 31 to 90 inputs, the wallet first
+   syncs a wide window. The FROST data
    travels in OpenFROST PSBT fields, modelled on BIP 373's MuSig2 fields. The fields use proprietary
    type `0xFC` with the prefix `openfrost` until a FROST PSBT standard exists.
    [protocol/frost-psbt.md](protocol/frost-psbt.md) is Draft 0.6 of the open spec. Implement it
@@ -96,7 +99,8 @@ earlier implementation.
 OpenFROST Wallet is the reference desktop wallet app, and
 [design/wallet.md](design/wallet.md#phases) describes its phases.
 [design/wallet-accessibility.md](design/wallet-accessibility.md) sets out the accessibility design
-and the tree schema.
+and the tree schema. [design/focus.md](design/focus.md) sets out the ordered focus rules for
+`ofw-ui` ([decision 50](decisions.md#50-focus-moves-by-one-ordered-rule-set)).
 
 - **0, the foundation.** The wallet's design and its locked workspace in `wallet/`, with
   `wallet/allowed-crates.txt` and `ofw-lockcheck`, merged in
@@ -109,8 +113,10 @@ and the tree schema.
 - **1, the toolkit.** The rasterizer merged in
   [#25](https://github.com/Open-FROST/openfrost/pull/25), and the fonts in
   [#27](https://github.com/Open-FROST/openfrost/pull/27). The toolkit includes the accessibility
-  tree, the macOS bridge and paired PNG and accessibility snapshots. [`ofw-app`](modules/ofw-app.md) runs the
-  side-rail demo on fake data. It shows Transactions, Coins with local freeze controls,
+  tree, the macOS bridge and paired PNG and accessibility snapshots. The bridge follows
+  Reduce Motion and offers text size controls in the View menu.
+  [`ofw-app`](modules/ofw-app.md) runs the side-rail demo on fake data.
+  It shows Transactions, Coins with local freeze controls,
   Receive with one address per request, and Addresses with read-only inspection and a
   warning before copying a used address. The demo retains disputed indexes across refreshes.
   The Signers page shows each device, its next step, manufacturer check and backup status.
@@ -123,8 +129,17 @@ and the tree schema.
   A later phone-signer setting will let a widget withhold its nodes. Phone-signer design 21,
   "Accessible secret screens", describes it. The toolkit now places every widget's nodes itself,
   so the idea needs only a small addition.
+  A follow-up `ofw-ui` hardening build implements [design/focus.md](design/focus.md) with ordered
+  overlay focus rules and popup transition settlement.
 - **2, watch-only.** Phase 2 shows real signet data from Bitcoin Core or Electrum, with the
-  wallet's storage key in the keychain.
+  wallet's storage key in the keychain. The [sync protocol](modules/ofw-wallet-sync-protocol.md)
+  starts with one 16 MiB snapshot. Later work will move raw transaction bytes out of the snapshot
+  so confirmed history can grow past that limit.
+  The sync engine merged with known gaps, and app code must not call it until a follow-up
+  fixes them. Some marks become permanent from evidence that can change: a conflicted parent,
+  temporary coinbase immaturity, and an evicted fallback spender. Coinbases with no anchor skip
+  the position checks. Eviction of untrusted records is not one bounded pass, so hostile server
+  data can fill the snapshot and slow the wallet.
 - **3, signers.** Phase 3 connects Frostsnap devices over USB and phone signers by QR, with
   keygen, live signer checks and a restore from devices. [`ofw-serial`](modules/ofw-serial.md)
   finds USB serial ports, filters candidates by Frostsnap's USB ids and carries bytes on macOS
@@ -146,8 +161,9 @@ and the tree schema.
 - **5, remote.** Phase 5 finishes the animated QR codes and wallet-side files for offline
   signers, if phase 3 leaves any of that work. Signatures use PSBTs, and setup and recovery use the
   offline envelope. [`ofw-nostr`](modules/ofw-nostr.md) implements the Draft 0.1 wire format for
-  remote wallets. Relay connections, history, keygen, signing, recovery and live Frostsnap
-  interoperability tests remain for stage 2.
+  remote wallets. Stage 2a adds relay sessions, history reads, replay timing, creation lookups
+  and publication tracking. Relay connections, storage, keygen, signing, recovery and live
+  Frostsnap interoperability tests remain.
 - **6, Linux.** Phase 6 brings the wallet to Linux.
 - **7, sign-off.** Phase 7 signs off accessibility with VoiceOver and Orca, and adds dark mode,
   search and CSV export. Windows support comes after phase 7.
@@ -164,10 +180,18 @@ and the tree schema.
   streams and keeps every stream that it cached. A signer started from older or copied state
   answers the app's nonce top-up with nonces that it already used. The app then signs with those
   nonces. The signer can't move to fresh streams alone, because empty slots leave the app with
-  stale public nonces, and signatures break. The fix belongs in the pinned fork, as
-  [frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694) tracks. Two ignored tests in
-  `crates/signer-core/tests/nonce_safety.rs` show the problem. Never restore or copy a state
-  directory before the fix lands.
+  stale public nonces, and signatures break. Design 23 closes this limitation once `signer-core`
+  and OpenFROST Wallet adopt [Signer Protocol v2](protocol.md#signer-protocol-v2)
+  ([decision 51](decisions.md#51-the-signer-names-its-nonce-streams-in-generations)). Closure also
+  requires the restored-state and copied-state tests to pass without `#[ignore]`, including their
+  offline-envelope tests once phase 8b lands. OpenFROST's Frostsnap fork carries the first stages
+  of v2, replacing the upstream wait that
+  [frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694) tracks
+  ([frostsnap#697](https://github.com/frostsnap/frostsnap/pull/697) closed unmerged). Frostsnap
+  devices stay on v1 and keep this limitation. Two ignored tests in
+  `crates/signer-core/tests/nonce_safety.rs` still show the problem until `signer-core` and the
+  wallet adopt v2 and pass those tests. Never restore or copy a state directory until that
+  adoption lands.
 - **The desktop signer can't reach the Frostsnap app.**
   [modules/signer-desktop.md](modules/signer-desktop.md) gives the reason.
 - **The signer executables run on Unix only.** The state directory fsyncs directories, and the
@@ -177,8 +201,9 @@ and the tree schema.
 - **Create takes only an empty folder.** Any entry in a found folder refuses create, except a
   regular `erase.tmp` from a crashed record write. A failed create that rolls back keeps a found
   folder empty, at `0700` and out of backups. A crashed create can't resume. A crash before the
-  record's removal leaves the record, and the next erase removes the new wallet. After
-  `CreateNotDurable` or a crash after the removal, the folder can hold the whole wallet.
+  record's `rename` leaves no record. A crash between the record's `rename` and its `unlink` leaves
+  the record, and the next erase removes the new wallet. After `CreateNotDurable` or a crash after
+  the `unlink`, the folder can hold the whole wallet.
 - **Storage needs a umask that keeps the owner's bits.** A umask that clears an owner bit of a new
   entry refuses the entry with `RestrictiveUmask`. Create and a password replacement make a
   folder, so they need every owner bit. An add and a state write make only `0600` files, so they

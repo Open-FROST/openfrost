@@ -1,9 +1,9 @@
 #![forbid(unsafe_code)]
 
 use ofw_ui::{
-    A11yValue, App, BackendStatus, Button, Column, ColumnWidthDialog, Dialog, Key, Label, Menu,
-    MenuEntry, MenuSpec, Mods, RailItem, Role, Row, SecureTextField, SideRail, Size, StatusBar,
-    TextField, Theme, Widget,
+    A11yText, A11yValue, App, BackendStatus, Button, Column, ColumnWidthDialog, Dialog, Key, Label,
+    Menu, MenuEntry, MenuSpec, Mods, RailItem, Role, Row, SecureTextField, SideRail, Size,
+    StatusBar, TextField, Theme, Widget,
 };
 
 const RAW: &str = "A\u{202E}\u{200B}[LF]";
@@ -44,12 +44,12 @@ fn backend_name_and_recovery_have_distinct_tokens() {
     };
     let mut actual = app(failed(RAW));
     assert!(actual.render().pixels() == app(failed(PAINT)).render().pixels());
-    let value = A11yValue::Text(format!("{SPOKEN} failed. {SPOKEN}"));
+    let value = format!("{SPOKEN} failed. {SPOKEN}");
     assert!(actual
         .a11y_snapshot()
         .nodes
         .iter()
-        .any(|n| n.value.as_ref() == Some(&value)));
+        .any(|n| matches!(&n.value,Some(A11yValue::Text(s)) if s == &value)));
 }
 
 #[test]
@@ -58,12 +58,12 @@ fn connected_backend_escapes_the_height_value_text() {
         name: RAW.into(),
         block_height: 42,
     }));
-    let value = A11yValue::int(42, format!("{SPOKEN} connected, block 42"));
+    let value = format!("{SPOKEN} connected, block 42");
     assert!(actual
         .a11y_snapshot()
         .nodes
         .iter()
-        .any(|n| n.value.as_ref() == Some(&value)));
+        .any(|n| matches!(&n.value,Some(A11yValue::Int{value:Some(42), text}) if text == &value)));
 }
 
 #[test]
@@ -82,7 +82,7 @@ fn modal_title_heading_and_description_escape_once() {
     assert!(snap
         .nodes
         .iter()
-        .any(|n| n.value == Some(A11yValue::Text(SPOKEN.into()))));
+        .any(|n| matches!(&n.value,Some(A11yValue::Text(s)) if s.as_str() == SPOKEN)));
 }
 
 #[test]
@@ -159,7 +159,7 @@ fn long_blank_labels_and_short_blanks_have_identical_fallbacks() {
     }
 }
 
-fn labels(app: &App) -> Vec<(String, Option<A11yValue>, Option<String>)> {
+fn labels(app: &App) -> Vec<(A11yText, Option<A11yValue>, Option<A11yText>)> {
     app.a11y_snapshot()
         .nodes
         .into_iter()
@@ -204,12 +204,12 @@ fn backend_folds_spaces_before_the_cap_and_preserves_hidden_breaks() {
     let mut expected = backend("Core Node\n".into());
     assert_eq!(labels(&bar), labels(&expected));
     assert!(bar.render().pixels() == expected.render().pixels());
-    let value = A11yValue::Text("Core Node[LF] offline".into());
+    let value = "Core Node[LF] offline";
     assert!(bar
         .a11y_snapshot()
         .nodes
         .iter()
-        .any(|n| n.value.as_ref() == Some(&value)));
+        .any(|n| matches!(&n.value,Some(A11yValue::Text(s)) if s.as_str() == value)));
 }
 
 fn shortcut_app(c: char) -> App {
@@ -264,8 +264,8 @@ fn a_modified_accent_does_not_attach_to_the_separator_in_speech() {
             .find(|n| n.role == Role::MenuItem)
             .unwrap();
         assert_eq!(
-            item.description,
-            Some(format!("Shortcut Ctrl+Shift+{expected}"))
+            item.description.as_deref(),
+            Some(format!("Shortcut Ctrl+Shift+{expected}").as_str())
         );
     }
 }

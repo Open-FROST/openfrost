@@ -202,7 +202,7 @@ impl DialogSheet {
         Some(live)
     }
 
-    fn emit_modal_inner(&self, b: &mut A11yBuilder, title: &str) -> Option<NodeId> {
+    fn emit_modal_inner(&self, b: &mut A11yBuilder, title: &crate::A11yText) -> Option<NodeId> {
         let mut desc_id = None;
         b.with_clip(self.geom.viewport_rect, |b| {
             let origin = self.scroll_origin();

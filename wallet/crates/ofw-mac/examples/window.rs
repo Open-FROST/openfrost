@@ -92,7 +92,7 @@ impl FocusBox {
         if self.text.is_empty() && self.preedit.is_empty() {
             format!("Focus me ({})", self.presses)
         } else {
-            format!("{}{}", self.text, self.preedit)
+            ofw_ui::display_safe(&format!("{}{}", self.text, self.preedit), usize::MAX)
         }
     }
 
@@ -216,14 +216,14 @@ impl Widget for FocusBox {
             "Sample input",
             builder.bounds(self.size),
         );
-        let value = format!("{}{}", self.text, self.preedit);
+        let value = ofw_ui::display_safe(&format!("{}{}", self.text, self.preedit), usize::MAX);
         let len = value.chars().count();
         node.states = States::FOCUSABLE | States::EDITABLE;
         node.actions = Actions {
             focus: true,
             ..Actions::default()
         };
-        node.value = Some(A11yValue::Text(value.clone()));
+        node.value = Some(A11yValue::Text(value.clone().into()));
         node.text = Some(TextInfo {
             value,
             selection: (len, len),

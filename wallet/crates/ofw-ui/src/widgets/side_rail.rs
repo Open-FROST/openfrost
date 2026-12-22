@@ -6,8 +6,6 @@ mod paint;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
-use crate::access_escape::paint_label;
-
 use crate::access::{
     A11yAction, A11yBuilder, A11yEvent, A11yNode, A11yResult, A11yValue, NodeId, Role, States,
 };
@@ -19,10 +17,10 @@ use crate::widget::{EventCx, LayoutCx, Widget};
 
 const DEFAULT_RAIL_NAME: &str = "Wallet sections";
 pub(super) const FALLBACK_ITEM_LABEL: &str = "Section";
-const MAX_LABEL_CHARS: usize = 160;
 const SEPARATOR: &str = ", ";
 const BADGED_LIMIT: usize = crate::access_escape::MAX_NAME_CHARS - SEPARATOR.len();
 const BASE_RAIL_WIDTH: f32 = 184.0;
+const MAX_SHARED_FRACTION: f32 = 0.5;
 pub(super) const RAIL_PAD_X: f32 = 8.0;
 pub(super) const RAIL_PAD_Y: f32 = 12.0;
 pub(super) const ITEM_GAP: f32 = 4.0;
@@ -69,9 +67,9 @@ impl RailItem {
 pub struct SideRail {
     max_width: f32,
     pub(super) id: NodeId,
-    pub(super) name: String,
+    pub(super) name: crate::A11yText,
     pub(super) items: Vec<RailItem>,
-    badges: BTreeMap<usize, String>,
+    badges: BTreeMap<usize, crate::A11yText>,
     pub(super) current: usize,
     pub(super) active: usize,
     pub(super) size: Size,
@@ -92,7 +90,7 @@ impl SideRail {
         SideRail {
             id: NodeId::next(),
             max_width: f32::MAX,
-            name: DEFAULT_RAIL_NAME.to_string(),
+            name: DEFAULT_RAIL_NAME.into(),
             items,
             badges: BTreeMap::new(),
             current: first_enabled,
@@ -205,9 +203,16 @@ impl Widget for SideRail {
 
     fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
         self.last_theme = *cx.theme();
+        // Leave room for the page beside the rail as its labels grow.
+        let available = non_neg(max.w);
+        let limit = if cx.shares_width() {
+            available * MAX_SHARED_FRACTION
+        } else {
+            available
+        };
         let w = (BASE_RAIL_WIDTH * cx.theme().text_scale)
             .min(self.max_width)
-            .min(non_neg(max.w));
+            .min(limit);
         let max_h = non_neg(max.h);
         self.item_height = (non_neg(cx.line_height(TextStyle::Strong)) + ITEM_PAD_Y * 2.0)
             .ceil()
@@ -286,14 +291,5 @@ impl Widget for SideRail {
 
     fn take_focus_request(&mut self) -> Option<Option<NodeId>> {
         self.pending_focus.take()
-    }
-}
-
-pub(super) fn sanitize_text(raw: &str, fallback: &str) -> String {
-    let safe = paint_label(raw, MAX_LABEL_CHARS);
-    if safe.trim().is_empty() {
-        fallback.to_string()
-    } else {
-        safe
     }
 }

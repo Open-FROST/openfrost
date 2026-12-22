@@ -78,3 +78,23 @@ fn width_fit_drops_the_whole_accented_letter_from_the_title() {
     assert!(render("yW") != render("WW"));
     assert!(render("y\u{301}W") == render("WW"));
 }
+
+#[test]
+fn a_leading_spacing_mark_cannot_erase_the_slot() {
+    for (slot, mark) in [
+        (2, '\u{93e}'),
+        (u16::MAX, '\u{5b0}'),
+        (1, '\u{102b}'),
+        (22, '\u{e33}'),
+        (101, '\u{1f3ff}'),
+    ] {
+        let group = NodeId::next();
+        let signer = tile(slot, &mark.to_string().repeat(200), group, NodeId::next());
+        let app = App::new(Box::new(signer), Theme::light());
+        let snap = app.a11y_snapshot();
+        let name = &snap.node(group).unwrap().name;
+        assert!(name.starts_with(&format!("Signer {slot},")), "{name}");
+        assert!(name.ends_with("[label truncated, full sanitized label available]"));
+        assert!(name.chars().count() <= 160);
+    }
+}
