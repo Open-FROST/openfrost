@@ -39,6 +39,7 @@ ofw-http = { path = "../../wallet/crates/ofw-http" }
 ofw-json = { path = "../../wallet/crates/ofw-json" }
 ofw-keyslot = { path = "../../wallet/crates/ofw-keyslot" }
 ofw-nostr = { path = "../../wallet/crates/ofw-nostr" }
+ofw-psbt = { path = "../../wallet/crates/ofw-psbt" }
 ofw-qr = { path = "../../wallet/crates/ofw-qr" }
 ofw-secret = { path = "../../wallet/crates/ofw-secret" }
 ofw-serial = { path = "../../wallet/crates/ofw-serial", features = ["fuzzing"] }
@@ -119,6 +120,13 @@ bench = false
 [[bin]]
 name = "descriptor_parse"
 path = "fuzz_targets/descriptor_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "psbt_import"
+path = "fuzz_targets/psbt_import.rs"
 test = false
 doc = false
 bench = false

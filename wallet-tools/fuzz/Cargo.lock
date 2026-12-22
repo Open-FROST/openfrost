@@ -513,6 +513,7 @@ dependencies = [
  "ofw-json",
  "ofw-keyslot",
  "ofw-nostr",
+ "ofw-psbt",
  "ofw-qr",
  "ofw-secret",
  "ofw-serial",
@@ -572,6 +573,17 @@ name = "ofw-os"
 version = "0.1.0"
 
 [[package]]
+name = "ofw-psbt"
+version = "0.1.0"
+dependencies = [
+ "bitcoin",
+ "ofw-codec",
+ "ofw-qr",
+ "ofw-select",
+ "ofw-wallet",
+]
+
+[[package]]
 name = "ofw-qr"
 version = "0.1.0"
 dependencies = [
@@ -592,6 +604,10 @@ version = "0.1.0"
 dependencies = [
  "ofw-os",
 ]
+
+[[package]]
+name = "ofw-select"
+version = "0.1.0"
 
 [[package]]
 name = "ofw-serial"
