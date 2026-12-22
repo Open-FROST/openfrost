@@ -28,7 +28,8 @@ pub(crate) struct Command {
 pub struct Link(pub(crate) SyncSender<Command>);
 
 impl Link {
-    /// Queue a request without blocking. Supply an absolute time on the worker's clock.
+    /// Queue a request without blocking. Supply the absolute reply deadline.
+    /// CLOSE has no reply deadline. A stale request expires without a write.
     /// A successful enqueue does not imply delivery. Settle outstanding work on disconnect.
     pub fn send(&self, message: Client<'_>, due: Duration) -> Result<(), Error> {
         let request = Prepared::new(message).map_err(Error::Protocol)?;

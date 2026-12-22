@@ -30,17 +30,33 @@ fn deadline(clock: &dyn Fn() -> Duration, due: Option<Duration>, cap: Instant) -
 
 // Sample once for both checks. If an earlier request is due, retire it
 // before starting the new write's budget.
-fn write_deadline(
-    clock: &dyn Fn() -> Duration,
-    session: &Session,
-    due: Duration,
-) -> Option<Instant> {
+fn write_window(clock: &dyn Fn() -> Duration, session: &Session) -> Option<(Duration, Instant)> {
     let anchor = Instant::now();
     let now = clock();
     if session.next_deadline().is_some_and(|when| when <= now) {
         return None;
     }
-    Some(anchor + due.saturating_sub(now).min(FRAME_LIMIT))
+    Some((now, anchor + FRAME_LIMIT))
+}
+
+enum Dispatch {
+    Write(ofw_nostr::Text),
+    Expired(Timeout),
+}
+
+fn dispatch(session: &mut Session, cmd: Command, now: Duration) -> Result<Dispatch, Error> {
+    if cmd.due <= now {
+        if let Some(timeout) = session
+            .unsent_timeout(&cmd.request)
+            .map_err(Error::Protocol)?
+        {
+            return Ok(Dispatch::Expired(timeout));
+        }
+    }
+    session
+        .send_prepared(cmd.request, cmd.due, MAX_PENDING)
+        .map(Dispatch::Write)
+        .map_err(Error::Protocol)
 }
 
 fn expired<'a>(
@@ -128,20 +144,19 @@ impl Pump<'_> {
     }
 
     fn outgoing(&mut self, cmd: Command) -> Result<(), Error> {
-        let end = loop {
+        let (now, end) = loop {
             if self.control.stopped() || self.session.redundant_close(&cmd.request) {
                 return Ok(());
             }
-            if let Some(end) = write_deadline(self.clock, &self.session, cmd.due) {
-                break end;
+            if let Some(window) = write_window(self.clock, &self.session) {
+                break window;
             }
             self.expire()?;
         };
-        let frame = self
-            .session
-            .send_prepared(cmd.request, cmd.due, MAX_PENDING)
-            .map_err(Error::Protocol)?;
-        self.connection.send(&frame, end)?;
+        match dispatch(&mut self.session, cmd, now)? {
+            Dispatch::Write(frame) => self.connection.send(&frame, end)?,
+            Dispatch::Expired(timeout) => self.control.expired(timeout, false)?,
+        }
         self.expire()
     }
 

@@ -37,7 +37,9 @@ The WebSocket client bounds each message to 1,024 frames, including leading cont
 
 Call `Worker::start` with the endpoint and a fast monotonic clock returning a `Duration`.
 Wait for `Update::Connected` with `recv_timeout`. Use the included `Link` for this connection only.
-Call `Link::send` with a client message and its absolute deadline on that clock.
+Call `Link::send` with a client message and its absolute reply deadline on that clock.
+A request already due at dispatch expires locally. An unsent replacement leaves
+the old subscription open. CLOSE has no reply deadline.
 A successful enqueue leaves delivery and acceptance open. Use fresh subscription ids.
 Read `Reply` and `Expired` updates in order. The worker sends CLOSE for expired subscriptions.
 It checks timeouts before accepting a reply and skips late or unrelated replies.
@@ -52,7 +54,7 @@ An expiry notice that cannot fit or would overtake a waiting reply increments
 If it rises, check outstanding requests against their deadlines. Drain updates promptly.
 Any terminal error follows the buffered updates.
 The session holds at most 64 open subscriptions, count requests and publications in total.
-A malformed reply, conflicting request, missed send deadline or session overflow ends the connection.
+A malformed reply, conflicting request, transport timeout or session overflow ends the connection.
 Binary data gives `Error::Binary`. Oversized frames and messages give `Error::TooLarge`.
 Treat outstanding work as unsettled on disconnect.
 
@@ -63,7 +65,8 @@ A partial TLS record or WebSocket message has at most two seconds to finish.
 The next session deadline shortens the idle wait. A quiet timeout wakes the worker to
 expire due requests. Once a record or frame starts, its own deadline covers the rest
 of the message and any pong replies.
-A queued send has its own deadline on the caller's clock and a two-second maximum.
+A write gets up to two seconds from dispatch, independent of the reply deadline.
+A request can expire while its frame is on the way to the relay.
 The worker checks for expired requests before and after writing.
 Automatic CLOSE messages share one two-second budget across an expiry pass.
 Requests that become due while the worker sends those messages join the same pass.

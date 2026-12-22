@@ -73,6 +73,21 @@ impl Session {
         matches!(&request.operation, Operation::Close(id) if !self.queries.contains_key(id))
     }
 
+    /// Report an expired queued request without registering or sending it.
+    /// Discard the included CLOSE for an unsent REQ. A previous subscription
+    /// with the same id stays open. A queued CLOSE has no reply timer.
+    pub fn unsent_timeout(&self, request: &Prepared) -> Result<Option<Timeout>> {
+        if self.conflicts(&request.operation) {
+            return Err(Error::Unexpected);
+        }
+        Ok(match &request.operation {
+            Operation::Publish(id) => Some(Timeout::Publish(*id)),
+            Operation::Count(id) => Some(Timeout::Count(id.clone())),
+            Operation::Subscribe(id) => Some(Timeout::Subscription(id.clone(), close_frame(id))),
+            Operation::Close(_) => None,
+        })
+    }
+
     fn conflicts(&self, operation: &Operation) -> bool {
         match operation {
             Operation::Publish(id) => self.pending(id),

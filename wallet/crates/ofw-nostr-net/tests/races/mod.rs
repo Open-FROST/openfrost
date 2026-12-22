@@ -83,20 +83,31 @@ fn redundant_close_after_expiry_preserves_the_session() {
 }
 
 #[test]
-fn an_expired_queued_send_cannot_write_a_tls_alert() {
+fn an_expired_queued_request_stays_local_and_the_next_count_succeeds() {
     let (ep, task) = serve(|tls| {
         upgrade(tls);
-        assert!(tls.read_some(&mut [0]).is_err());
+        assert!(request(tls, 1).starts_with(br#"["COUNT","keep","#));
+        text(tls, r#"["COUNT","keep",{"count":4}]"#);
+        assert_eq!(request(tls, 8), 1000u16.to_be_bytes());
     });
     let mut worker = Worker::start(ep, || Duration::ZERO).unwrap();
     let tx = link(&mut worker);
     let c = ChannelSecret::from_bytes(&[2; 16]).channel(Scope::Protocol);
     tx.send(Client::Count("expired", Filter::new(&c)), Duration::ZERO)
         .unwrap();
-    assert_eq!(
-        worker.recv_timeout(WAIT).err(),
-        Some(ofw_nostr_net::Error::TimedOut)
+    tx.send(Client::Req("stale", Filter::new(&c)), Duration::ZERO)
+        .unwrap();
+    tx.send(Client::Count("keep", Filter::new(&c)), WAIT)
+        .unwrap();
+    assert!(matches!(next(&mut worker), Update::Expired(Timeout::Count(id)) if id == "expired"));
+    assert!(
+        matches!(next(&mut worker), Update::Expired(Timeout::Subscription(id, _)) if id == "stale")
     );
+    assert!(matches!(
+        next(&mut worker),
+        Update::Reply(Relay::Count(_, 4, _))
+    ));
+    worker.stop().unwrap();
     task.join().unwrap();
 }
 
@@ -157,33 +168,31 @@ fn an_on_time_count_is_ignored_if_the_session_expires_before_delivery() {
 }
 
 #[test]
-fn a_delayed_clock_sample_cannot_extend_a_queued_send() {
-    let (release, ready) = std::sync::mpsc::sync_channel(1);
-    let (ep, task) = serve(|tls| {
+fn a_request_expiring_during_its_write_does_not_end_the_connection() {
+    use std::sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    };
+    let sent = Arc::new(AtomicBool::new(false));
+    let mark = sent.clone();
+    let (ep, task) = serve(move |tls| {
         upgrade(tls);
-        assert!(tls.read_some(&mut [0]).is_err());
+        assert!(request(tls, 1).starts_with(br#"["COUNT","soon","#));
+        mark.store(true, Ordering::Release);
+        text(tls, r#"["NOTICE","after"]"#);
+        assert_eq!(request(tls, 8), 1000u16.to_be_bytes());
     });
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    let calls = AtomicUsize::new(0);
-    let mut worker = Worker::start(ep, move || {
-        match calls.fetch_add(1, Ordering::Relaxed) {
-            0 => ready.recv_timeout(WAIT).unwrap(),
-            1 => std::thread::sleep(Duration::from_millis(80)),
-            _ => return WAIT,
-        }
-        Duration::ZERO
-    })
-    .unwrap();
+    let clock = move || WAIT * u32::from(sent.load(Ordering::Acquire));
+    let mut worker = Worker::start(ep, clock).unwrap();
     let tx = link(&mut worker);
     let c = ChannelSecret::from_bytes(&[1; 16]).channel(Scope::Protocol);
-    let due = Duration::from_millis(20);
+    // One tick is too short even to enter the transport.
+    let due = Duration::from_nanos(1);
     tx.send(Client::Count("soon", Filter::new(&c)), due)
         .unwrap();
-    release.send(()).unwrap();
-    assert_eq!(
-        worker.recv_timeout(WAIT).err(),
-        Some(ofw_nostr_net::Error::TimedOut)
-    );
+    assert!(matches!(next(&mut worker), Update::Expired(Timeout::Count(id)) if id == "soon"));
+    assert!(matches!(next(&mut worker), Update::Reply(Relay::Notice(_))));
+    worker.stop().unwrap();
     task.join().unwrap();
 }
 

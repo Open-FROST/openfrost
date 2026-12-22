@@ -175,3 +175,21 @@ fn conflicts_take_precedence_over_capacity() {
     assert!(!s.redundant_close(&Prepared::new(Client::Close("x")).unwrap()));
     assert_eq!(s.tick(DUE).len(), 3);
 }
+
+#[test]
+fn unsent_timeouts_do_not_register_requests_or_retire_an_open_subscription() {
+    use crate::session::Prepared;
+    let mut s = Session::default();
+    let c = channel();
+    let f = Filter::new(&c);
+    let e = signed(4, 1, "");
+    s.send(Client::Req("old", f), DUE).unwrap();
+    let stale = |msg| s.unsent_timeout(&Prepared::new(msg).unwrap()).unwrap();
+    assert!(matches!(stale(Client::Count("x", f)), Some(Timeout::Count(id)) if id=="x"));
+    assert!(matches!(stale(Client::Event(&e)), Some(Timeout::Publish(id)) if id==e.id()));
+    assert!(matches!(stale(Client::Req("old", f)), Some(Timeout::Subscription(id,_)) if id=="old"));
+    assert!(stale(Client::Close("old")).is_none());
+    assert_eq!(s.eose("old"), Some(false));
+    assert!(!s.pending(&e.id()));
+    assert_eq!(s.tick(DUE).len(), 1);
+}

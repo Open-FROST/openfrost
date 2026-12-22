@@ -17,13 +17,12 @@ fn only_the_idle_poll_waits_for_an_unrelated_pending_count() {
     let start = Instant::now();
     let wake = deadline(&clock, session.next_deadline(), cap);
     assert!(wake >= start + soon && wake <= Instant::now() + soon);
-    assert!(write_deadline(&clock, &session, Duration::MAX).unwrap() >= cap);
+    assert!(write_window(&clock, &session).unwrap().1 >= cap);
     let due = || soon;
     assert!(deadline(&due, session.next_deadline(), cap) <= Instant::now());
-    assert_eq!(write_deadline(&due, &session, Duration::MAX), None);
+    assert_eq!(write_window(&due, &session), None);
     assert_eq!(session.tick(soon).len(), 1);
-    assert!(write_deadline(&due, &session, Duration::MAX).unwrap() >= cap);
-    assert!(write_deadline(&clock, &session, soon / 2).unwrap() <= Instant::now() + soon / 2);
+    assert!(write_window(&due, &session).unwrap().1 >= cap);
 }
 
 #[test]
@@ -35,8 +34,11 @@ fn clock_sampling_cost_comes_out_of_the_budget() {
         std::thread::sleep(left * 2);
         now
     };
-    let end = write_deadline(&clock, &session, now + left).unwrap();
-    assert!(end <= Instant::now());
+    let start = Instant::now();
+    let (sample, end) = write_window(&clock, &session).unwrap();
+    assert_eq!(sample, now);
+    assert!(end >= start + FRAME_LIMIT);
+    assert!(end <= Instant::now() + FRAME_LIMIT - left);
 }
 
 #[test]
@@ -87,4 +89,24 @@ fn newly_due_work_joins_the_batch_without_shortening_its_write_budget() {
     assert_eq!(second, end);
     assert!(matches!(batch.next(),Some((Timeout::Count(id),_)) if id=="third"));
     assert!(batch.next().is_none());
+}
+
+#[test]
+fn stale_count_skips_the_wire_and_leaves_capacity_for_the_next_command() {
+    use ofw_nostr::session::Prepared;
+    let mut session = Session::default();
+    let c = ChannelSecret::from_bytes(&[1; 16]).channel(Scope::Protocol);
+    let due = Duration::from_secs(1);
+    let count = |id| Command {
+        request: Prepared::new(Client::Count(id, Filter::new(&c))).unwrap(),
+        due,
+    };
+    assert!(matches!(dispatch(&mut session, count("late"), due),
+        Ok(Dispatch::Expired(Timeout::Count(id))) if id == "late"));
+    assert_eq!(session.next_deadline(), None);
+    assert!(matches!(
+        dispatch(&mut session, count("next"), Duration::ZERO),
+        Ok(Dispatch::Write(_))
+    ));
+    assert_eq!(session.next_deadline(), Some(due));
 }
