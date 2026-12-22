@@ -77,6 +77,8 @@ mod tests_create_modes;
 #[cfg(all(test, unix))]
 mod tests_draws;
 #[cfg(all(test, unix))]
+mod tests_duplicates;
+#[cfg(all(test, unix))]
 mod tests_erase;
 #[cfg(all(test, unix))]
 mod tests_erase_copies;

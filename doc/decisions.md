@@ -571,7 +571,10 @@ couldn't read. Two crash sweeps under a restrictive umask tested those fixes, an
 are gone.
 
 Erase is plain. It deletes the store's `pwslot` items once a live item opens the keyring at or
-above the floor. It always deletes the folder's own staging item, and never another folder's
+above the floor. The macOS delete query requests every exact match across the search list.
+Erase and rollback check each deletion by name before wiping files. They retain the record
+if any match remains or the check fails. Erase deletes only its own folder's staging item.
+It never deletes another folder's
 staging item. Erase keeps no registry of folders. Every copy of a store shares the store's
 items, so erasing one copy costs every other copy its keychain unlock. A copy without a fallback
 password then no longer opens. `WalletProbe::erase_warning` names this loss, and the app shows the

@@ -106,7 +106,7 @@ pub trait KeychainBackend {
         value: &[u8],
     ) -> Result<(), KeychainError>;
 
-    /// Deletes `(domain, account)`, returning `Ok(())` when the item is already absent.
+    /// Deletes every matching `(domain, account)` item, returning `Ok(())` when the item is already absent.
     fn delete(&mut self, domain: KeychainDomain, account: &str) -> Result<(), KeychainError>;
 
     /// Reports whether the item for `(domain, account)` exists, without reading the item's value.

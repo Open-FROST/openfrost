@@ -205,8 +205,8 @@ The rollback is an erase whose proof of ownership is the session that made the s
 
 | Step | Calls | Sync (or why none) | Durable after the step | Next call after a crash or power loss |
 | --- | --- | --- | --- | --- |
-| 1. Delete the store's orphaned items and then its live item | `kc.list`, `kc.delete` | Keychain calls (rule 8); orphans go before the live item. | No `pwslot` item of the store | Erase finishes the rollback. |
-| 2. Delete the folder's staging item | `kc.delete` | Keychain call (rule 8). | No staging item of the folder | Erase finishes the rollback. |
+| 1. Delete the store's orphaned items and then its live item | `kc.list`, `kc.delete`, `kc.has` | Keychain calls (rule 8); orphans go before the live item. | No `pwslot` item of the store | Erase finishes the rollback. |
+| 2. Delete the folder's staging item | `kc.delete`, `kc.has` | Keychain call (rule 8). | No staging item of the folder | Erase finishes the rollback. |
 | 3. Wipe the files | `readdir.erase`, `fstatat`, `wipe`, `sync`, `unlink`, `rmdir`, `sync` | Required `sync` on each wiped file (`keyring` zeroes and syncs its 4-byte magic before wiping and syncing the rest, rules 2 and 3), required `sync` on each state dir before `rmdir` (rule 4) and required final `sync` on wallet dir after the last entry removal before step 4 (rules 4 and 6). | No wallet file or state directory | Erase finishes the rollback. |
 | 4. Delete the record | `unlink`, `sync` | Tolerated `sync` on wallet dir; every wallet entry is already durably gone, so a power loss at worst brings `erase` back in an empty folder (rule 7). | An empty directory | Probe sees `Empty` (create runs) or `ErasePending` (erase removes the record, then create runs). |
 | 5. Remove a made directory | `rmdir`, `sync` | Tolerated `sync` on parent dir; a power loss at worst leaves an empty made folder or `erase` in an empty folder. | No directory | Probe sees `Empty` or `ErasePending`. |
@@ -301,8 +301,8 @@ bit, except for a process with root's file access.
 | 2. Read and parse `keyring` | `read` | None; read-only. | Nothing new | Erase runs again. |
 | 3. Write the erase record on a fresh erase | `unlink`, `create`, `write`, `sync`, `sync`, `rename`, `sync` | Required `sync` on `erase.tmp` (rule 2), pre-rename `sync` on wallet dir (rule 4) and post-rename `sync` on wallet dir (rule 4). | `erase` holding `OFERASE1` | Before `rename`: wallet stays whole, probe sees `Locked`. After `rename`: erase resumes. |
 | 4. Prove ownership | `kc.get` and `Store::open` (with `sync`, `sync`, `readdir.states`) per live `pwslot` item | Open step 3's `sync` on `keyring` and wallet dir, erase-only housekeeping cleanup syncs and keychain floor raise (rules 2, 4 and 8); proof itself stays in memory. | Raised `floor.<store>` (if missing or lower) and any cleaned obsolete states | Erase resumes. |
-| 5. With the proof, delete the orphaned items and then the live items | `kc.list`, `kc.delete` | Keychain calls (rule 8); orphans go before live items so a retry keeps its proof. | No `pwslot` item of the store | Erase resumes. |
-| 6. Delete the folder's staging item | `kc.delete` | Keychain call (rule 8). | No staging item of the folder | Erase resumes. |
+| 5. With the proof, delete the orphaned items and then the live items | `kc.list`, `kc.delete`, `kc.has` | Keychain calls (rule 8); orphans go before live items so a retry keeps its proof. | No `pwslot` item of the store | Erase resumes. |
+| 6. Delete the folder's staging item | `kc.delete`, `kc.has` | Keychain call (rule 8). | No staging item of the folder | Erase resumes. |
 | 7. Wipe the files | `readdir.erase`, `fstatat`, `wipe`, `sync`, `unlink`, `rmdir`, `sync` | Required `sync` on each wiped file (`keyring` zeroes and syncs its 4-byte magic before wiping and syncing the rest, rules 2 and 3), required `sync` on each state dir before `rmdir` (rule 4) and required final `sync` on wallet dir after the last entry removal before step 8 (rules 4 and 6). | No wallet file or state directory | Erase resumes. |
 | 8. Delete the record | `unlink`, `sync` | Tolerated `sync` on wallet dir; all wallet entries are already durably gone, so a power loss at worst brings `erase` back in an empty folder (rule 7). | An empty directory | Probe sees `Empty` (create runs) or `ErasePending` (erase removes the record again). |
 
@@ -320,6 +320,11 @@ Erase reports success once the record's `unlink` succeeds. A failed directory sy
   deletes only the folder's staging item.
 - **Unknown.** A keychain error, a failed floor read, a failed sync or a failed floor raise stops
   erase. The record stays, and the next erase tries again.
+
+The macOS delete query requests all matches for the exact service and account. A listing can
+collapse duplicate names across file keychains. Erase and rollback check each deletion with
+`kc.has`. Any match or query error stops the operation with its record intact. These checks
+cover the current search list. They cannot revoke an offline keychain or prevent a later restore.
 
 Step 5 deletes the live items after the orphaned items, so a crash between the deletions leaves
 the proof for the resumed erase. Every copy of the store shares the deleted items, as invariant 3

@@ -195,7 +195,9 @@ locked or unavailable keychain fails closed rather than bypassing rollback check
   live in macOS's legacy file-based login keychain, protected by the login-keychain password and
   ACLs. On that legacy keychain, `Security.framework` ignores `kSecAttrAccessible`, so
   `ThisDeviceOnly` non-migration waits for signed `kSecUseDataProtectionKeychain` builds. Queries
-  also search the user's keychain search list.
+  also search the user's keychain search list. Deletion requests every match for the exact
+  service and account. Erase and rollback verify absence by name before wiping files. A remaining
+  duplicate or failed check keeps the record for retry.
 - **Runtime type checks and listing caps.** `mac_cf.rs` checks `CFGetTypeID` before every `CFData`,
   `CFString`, `CFArray` and `CFDictionary` read. `cf_data_to_secret` borrows `CfTypeRef` and copies
   bytes straight into a bounded `ofw_secret::Secret`, while `MacKeychain::get` drops `CfOwned` to

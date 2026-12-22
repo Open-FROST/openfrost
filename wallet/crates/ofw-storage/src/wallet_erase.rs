@@ -132,7 +132,18 @@ fn delete_unlock_items(
     if let Some(owned) = owned {
         delete_store_items(owned, keychain)?;
     }
-    Ok(keychain.delete(KeychainDomain::UnlockSecret, staging)?)
+    delete_verified(keychain, staging)
+}
+
+/// A file keychain search can find the same account in several keychains. A successful
+/// delete alone does not establish that the last match is gone.
+fn delete_verified(kc: &mut dyn KeychainBackend, account: &str) -> Result<(), StorageError> {
+    let domain = KeychainDomain::UnlockSecret;
+    kc.delete(domain, account)?;
+    if kc.contains(domain, account)? {
+        return Err(StorageError::Keychain(crate::KeychainError::DuplicateItem));
+    }
+    Ok(())
 }
 
 /// Deletes the store's orphaned items, then its live items. The live items go last, because they
@@ -148,11 +159,8 @@ fn delete_store_items(
     let mut accounts = keychain.list_accounts(KeychainDomain::UnlockSecret)?;
     accounts.retain(|acct| acct.starts_with(&prefix));
     let (live, orphans): (Vec<_>, Vec<_>) = accounts.into_iter().partition(|a| live.contains(a));
-    for acct in orphans {
-        keychain.delete(KeychainDomain::UnlockSecret, &acct)?;
-    }
-    for acct in &live {
-        keychain.delete(KeychainDomain::UnlockSecret, acct)?;
+    for acct in orphans.iter().chain(&live) {
+        delete_verified(keychain, acct)?;
     }
     Ok(())
 }
