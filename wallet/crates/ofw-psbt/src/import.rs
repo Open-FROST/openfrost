@@ -67,16 +67,23 @@ impl Review {
 
     fn rate(&mut self, p: &Psbt, prevouts: &[bitcoin::TxOut]) -> Result<()> {
         let mut tx = p.unsigned_tx.clone();
+        for (input, map) in tx.input.iter_mut().zip(&p.inputs) {
+            input.script_sig = map.final_script_sig.clone().unwrap_or_default();
+            input.witness = map.final_script_witness.clone().unwrap_or_default();
+        }
         for &vin in &self.owned_inputs {
             let input = tx.input.get_mut(vin).ok_or(Error::WalletInput(vin))?;
             input.witness.push([0; crate::SIGNATURE_BYTES]);
         }
-        // Check the weight with our signatures before asking for them.
+        // Include final fields in structural checks only. Their size is untrusted.
         let signed = ofw_wallet::verify_raw_tx(&bitcoin::consensus::serialize(&tx), None)
             .map_err(|_| Error::Transaction)?;
         self.vbytes = if self.owned_inputs.len() == p.inputs.len() {
             signed.vsize()
         } else {
+            if self.owned_inputs.is_empty() {
+                self.warnings.push(Warning::UnverifiedFee);
+            }
             self.warnings.push(Warning::OtherInputsNotChecked);
             self.warnings.push(Warning::EstimatedRate);
             weight::estimated_vbytes(&p.unsigned_tx, prevouts)?

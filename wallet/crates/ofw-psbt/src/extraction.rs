@@ -3,10 +3,12 @@ use ofw_wallet::VerifiedTx;
 
 use crate::{Error, Result};
 
-/// Only the ready variant provides a broadcastable transaction.
+/// Extraction checks signatures on wallet inputs and raw transaction structure.
 #[must_use = "mixed transactions must pass testmempoolaccept before broadcast"]
 pub enum Extraction {
-    /// Every input belongs to the wallet.
+    /// Every input belongs to the wallet. The fee guard passed. Before
+    /// broadcast the caller must still check current spendability, address
+    /// use and relay policy, including dust and standard weight limits.
     Ready(Finalized),
     /// Other inputs were not checked. Test this exact transaction first.
     NeedsMempoolTest(NeedsMempoolTest),

@@ -68,7 +68,8 @@ pub struct Review {
     pub recipients: Vec<Payment>,
     /// At most one verified change output.
     pub change: Option<Change>,
-    /// Exact total inputs less outputs. Wallet signatures bind every amount.
+    /// Stated inputs less outputs. Wallet signatures bind every amount.
+    /// Without wallet inputs the fee is unverified. See [`Warning::UnverifiedFee`].
     pub fee: u64,
     /// Expected signed size. See [`Warning::EstimatedRate`].
     pub vbytes: u64,
@@ -87,6 +88,8 @@ pub enum Warning {
     ForeignInput(usize),
     /// Show “Other inputs not checked” once for the transaction.
     OtherInputsNotChecked,
+    /// No wallet signature will bind the stated prevout amounts.
+    UnverifiedFee,
     /// The fee rate uses standard input sizes for other parties' inputs.
     EstimatedRate,
     /// Number of global extended keys, proprietary fields and unknown fields.

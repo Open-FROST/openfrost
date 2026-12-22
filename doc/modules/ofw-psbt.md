@@ -79,7 +79,7 @@ general network tag. Scripts alone cannot identify a network. Only the caller
 can bind a packet to the correct wallet and chain.
 
 The unsigned transaction and the transaction with placeholders for the wallet's
-signatures both go through `ofw_wallet::verify_raw_tx` before signing. Every input
+signatures and any final fields from other parties both go through `ofw_wallet::verify_raw_tx` before signing. Every input
 needs a witness UTXO or a previous transaction that passes the wallet checks
 and matches the outpoint. When both appear they must agree. The reader checks
 the money supply bounds on both totals and rejects a negative fee.
@@ -145,7 +145,8 @@ signatures. The fee in satoshis is exact for a transaction the wallet signs.
 A [BIP 341](https://bips.dev/341/#common-signature-message) key-path signature
 with `SIGHASH_DEFAULT` commits to every input amount and scriptPubKey and
 to all outputs. If a stated prevout is wrong, the wallet signature will
-fail against the real one. A foreign-only packet has no such assurance.
+fail against the real one. For a foreign-only packet, show
+`UnverifiedFee`. Its fee is based on reported amounts alone.
 
 The fee rate is the fee times 1,000 divided by signed virtual bytes, rounded
 down. With wallet inputs only, the size includes one default signature per
@@ -193,7 +194,11 @@ A foreign-only packet supports review only.
 Extraction retains the Bitcoin library's fee guard and runs the wallet's raw
 transaction checks on the actual bytes. Handle both variants of `Extraction`.
 
-- `Ready` gives a `Finalized` immediately when the wallet owns all inputs.
+- `Ready` gives a `Finalized` when all inputs belong to the wallet. The
+  signatures, raw structure and fee guard passed. Before broadcast, check
+  current spendability, address use and node relay policy. An imported
+  transaction can still contain dust, exceed standard weight or use
+  nonstandard outputs. The caller can test acceptance with its node.
 - `NeedsMempoolTest` requires the caller to run Bitcoin Core's
   [testmempoolaccept](https://bitcoincore.org/en/doc/30.0.0/rpc/rawtransactions/testmempoolaccept/)
   before broadcast. Use `test_mempool_accept` with a callback that submits the

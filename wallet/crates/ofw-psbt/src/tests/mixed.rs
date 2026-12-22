@@ -136,3 +136,47 @@ fn missing_rejected_or_different_witness_results_never_release_the_transaction()
     assert_eq!(test(false, false), refused);
     assert_eq!(test(true, true), refused);
 }
+
+#[test]
+fn foreign_final_fields_count_toward_transaction_limits_before_signing() {
+    let data = fixture(&finalize::signing_wallet(1), Some(12));
+    let snapshot = coins();
+    let reader = data.reader(&snapshot[1..]);
+    let mut p = mixed();
+    p.unsigned_tx.output[0].script_pubkey = ScriptBuf::from_bytes(vec![0; 950_000]);
+    assert!(reader.parse(&p.serialize()).is_ok());
+    p.inputs[0].final_script_sig = Some(ScriptBuf::from_bytes(vec![0; 60_000]));
+    assert!(p.serialize().len() < crate::MAX_PSBT_BYTES);
+    assert_eq!(reader.parse(&p.serialize()).err(), Some(Error::Transaction));
+}
+
+#[test]
+fn foreign_final_script_cannot_create_a_forbidden_base_size() {
+    let data = fixture(&finalize::signing_wallet(1), None);
+    let mut p = packet(2);
+    p.inputs.pop();
+    p.unsigned_tx.input.pop();
+    p.outputs.pop();
+    p.unsigned_tx.output.pop();
+    p.unsigned_tx.output[0].value = bitcoin::Amount::from_sat(9_000);
+    p.unsigned_tx.output[0].script_pubkey = ScriptBuf::from_bytes(vec![1]);
+    assert_eq!(p.unsigned_tx.base_size(), 61);
+    p.inputs[0].final_script_sig = Some(ScriptBuf::from_bytes(vec![1; 3]));
+    assert_eq!(
+        data.reader(&[]).parse(&p.serialize()).err(),
+        Some(Error::Transaction)
+    );
+}
+
+#[test]
+fn a_foreign_only_review_has_no_signature_binding_the_fee() {
+    let foreign = read(&packet(2), &[]);
+    let partial = read(&mixed(), &coins()[1..]);
+    let ours = read(&packet(1), &coins());
+    for (reviewed, unverified) in [(foreign, true), (partial, false), (ours, false)] {
+        assert_eq!(
+            reviewed.review().warnings.contains(&Warning::UnverifiedFee),
+            unverified
+        );
+    }
+}
