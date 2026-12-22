@@ -1,5 +1,10 @@
 # Focus
 
+**Status: draft (Dan, 2026-12-22).** Three review rounds found exact event sequences that this
+design does not yet handle, such as a deferred reveal replayed during pointer capture, a locked
+publish that overwrites a return target, and an ineligible top modal. The build turns each sequence
+into a regression test and must pass all of them. The design changes where a test shows it is wrong.
+
 This note specifies keyboard focus management for `ofw-ui`. It builds on
 [../modules/ofw-ui.md](../modules/ofw-ui.md), [wallet-accessibility.md](wallet-accessibility.md),
 [decision 47](../decisions.md#47-the-toolkit-places-every-widget-and-routes-input-by-publisher) and
