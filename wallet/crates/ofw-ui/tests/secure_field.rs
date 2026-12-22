@@ -257,3 +257,27 @@ fn secure_field_direct_event_call_rejected_by_runs_for() {
     let (handled, _) = app.handle_event(Event::Text("1234".into()));
     assert_eq!(handled, Handled::No);
 }
+
+#[test]
+fn read_back_limits_the_name_separately_and_never_speaks_the_secret() {
+    let mut ids = NodeIdMap::new();
+    let id = ids.id_for_key(A11yKey::widget("readback-limit"));
+    let raw = "[".repeat(11);
+    let field = SecureTextField::new(32).with_id(id).with_name(&raw);
+    let mut app = make_app(field, id, ids);
+    app.handle(Event::Text("private".into()));
+    let snap = app.a11y_snapshot();
+    assert_eq!(snap.node(id).unwrap().name, "[U+005B]".repeat(11));
+    let action = A11yAction::Custom("read_back".into());
+    let (result, effects) = app.perform_a11y(id, action, None);
+    assert_eq!(result, A11yResult::Handled);
+    let name = ofw_ui::sanitize_live_arg(&raw);
+    let expected = ofw_ui::Announcement::polite(format!("{name} has 7 characters."));
+    assert!(effects.contains(&AppEffect::Announce(expected.clone())));
+    let events = app.take_a11y_events();
+    assert!(events.contains(&A11yEvent::Announcement(expected)));
+    assert!(!events_hold_secret(&events, "private"));
+    assert!(!effects
+        .iter()
+        .any(|e| matches!(e, AppEffect::Announce(a) if a.text.contains("private"))));
+}

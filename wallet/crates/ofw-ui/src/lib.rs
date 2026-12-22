@@ -63,6 +63,7 @@ pub use access::{
     LiveRelevant, NodeId, NodeIdMap, Politeness, Priority, Relations, Role, SetInfo, SortDirection,
     States, TableInfo, TextAttributeRun, TextInfo, MAX_LIVE_ARG_CHARS,
 };
+pub use access_escape::is_label_content;
 pub use app::App;
 pub use event::{
     wipe_string, AppEffect, Cursor, Event, Handled, Key, MenuEntry, MenuSpec, Mods, MouseButton,
@@ -70,6 +71,7 @@ pub use event::{
 pub use focus::FocusManager;
 pub use geometry::{Padding, Point, Rect, Size};
 pub use layout::{Column, CrossAlign, Row};
+pub use menu_spec::SubmenuSpec;
 pub use ofw_font::{Font, GlyphCache};
 pub use ofw_raster::{Canvas, Color, Path};
 pub use render::{Fonts, PaintCx};

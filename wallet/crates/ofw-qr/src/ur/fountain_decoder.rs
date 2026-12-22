@@ -179,7 +179,6 @@ impl FountainDecoder {
         Ok(FountainOutcome::Complete(message))
     }
 
-    #[cfg(test)]
     pub(super) fn mixed_len(&self) -> usize {
         self.mixed_parts.len()
     }

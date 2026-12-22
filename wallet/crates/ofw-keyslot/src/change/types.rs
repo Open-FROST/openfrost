@@ -27,6 +27,8 @@ pub enum NewFactor<'a> {
     PhonePin,
     /// This variant enrolls a Class 3 biometric StrongBox key and is allowed only on the phone.
     Fingerprint,
+    /// Draw a native desktop factor and deposit it through [`crate::DesktopKeystore`].
+    Keychain,
     /// This variant enrolls an app or wallet password from two separate user entries.
     Password {
         /// This field holds the user's first password entry used to derive the new key pair.
@@ -40,6 +42,7 @@ pub enum NewFactor<'a> {
 impl fmt::Debug for NewFactor<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            NewFactor::Keychain => f.write_str("NewFactor::Keychain"),
             NewFactor::PhonePin => f.write_str("NewFactor::PhonePin"),
             NewFactor::Fingerprint => f.write_str("NewFactor::Fingerprint"),
             NewFactor::Password { .. } => f.write_str("NewFactor::Password(..)"),

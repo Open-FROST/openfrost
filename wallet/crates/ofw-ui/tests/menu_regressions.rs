@@ -135,7 +135,7 @@ fn hover_on_submenu_opener_preserves_submenu_and_padding_never_hits_parent() {
     };
     let sub = MenuEntry::Submenu {
         title: "More".into(),
-        spec: sub_spec,
+        spec: sub_spec.with_submenu_id(1),
     };
     let menu = Menu::new(
         "Ctx",

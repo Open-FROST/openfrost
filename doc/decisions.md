@@ -362,7 +362,8 @@ inspect. FROST signing still needs support for the OpenFROST fields. The signer 
 nonces in nonce streams, so signing needs no separate nonce exchange. The core refuses used nonce
 indices and saves nonce state before a signature share leaves.
 
-Animated QR uses UR `crypto-psbt`, and files use `.psbt`. The FROST fields follow the shape of
+Animated QR uses UR `psbt`, and readers also accept the deprecated `crypto-psbt` that the
+Frostsnap app writes (amended 2026-12-18 by FROST PSBT Draft 0.3). Files use `.psbt`. The FROST fields follow the shape of
 BIP 373's MuSig2 fields. They use proprietary type `0xFC` with the `openfrost` prefix while no
 FROST PSBT standard exists. The planned open spec, `doc/protocol/frost-psbt.md`, will include
 vectors. The spec will give other manufacturers a path to a shared FROST PSBT standard. Signers
@@ -508,7 +509,105 @@ replaces unsafe combining marks with `◊`, and `ofw-font` centres each mapped z
 ink over a preceding base glyph. The `ofw-font` outline, metrics and GPOS tests now audit the
 bundled Inter faces.
 
-## 50. Save the watch-only wallet in one bounded snapshot
+## 49. Storage erase, ownership and recovery rules
+
+Dan answered eleven questions about desktop wallet storage on 2026-12-14, and he accepted every
+recommendation. [modules/ofw-storage-protocol.md](modules/ofw-storage-protocol.md) states the
+resulting rules step by step.
+
+Review rounds 5 to 7 then found 14, 14 and 9 Important issues, so the fix loop didn't converge.
+Most issues came from three rule sets: the folder registry, create on a found folder, and mode
+repairs. On 2026-12-14 Dan accepted the smaller rules of decision section 10, option 1. Erase
+became plain, create takes only an absent or empty folder, create refuses a narrowing umask, and
+storage no longer repairs owner bits. Each smaller rule removes a class of findings with its code.
+
+Create takes only an absent or empty folder. A regular `erase.tmp` from a crashed record write
+passes too. Create checks the entries, fixes the mode and sets the Time Machine exclusion. It then
+writes the erase record, and it deletes the record as its last step. Every failure while the record
+exists rolls the new wallet back under the record. A crash before the record's removal leaves the
+record, and the next erase removes the new wallet, which held nothing yet. Create hands out the
+wallet only after the record's removal is durable. Otherwise a power loss could bring the record
+back over a wallet that the user had filled. A failed sync after the removal returns
+`CreateNotDurable` and writes nothing more. The folder then holds the record or the whole wallet,
+and the probe tells the two apart. An earlier fix wrote the record back, and each failure order of
+that extra I/O left another state. The earlier rules adopted a found folder's leftovers and restored
+its mode. Those rules caused most findings about found folders, and five `CreatedIncomplete`
+outcomes that the app had to tell apart. A failed create that rolls back now keeps a found folder
+empty, at `0700` and, once the exclusion succeeded, out of backups. Of the reported failures, only
+`CreateNotDurable` leaves the whole wallet.
+
+Create, slot changes and state writes refuse a umask that clears an owner bit of a new entry,
+with `RestrictiveUmask`. An owner guard's error, such as `BelowFloor`, wins over that report. New
+folders and files get their exact modes from `mkdir` and `open`, and storage never adds an owner
+bit. The earlier
+mode fixes ran after each new entry, so a crash before a fix left an entry that the next call
+couldn't read. Two crash sweeps under a restrictive umask tested those fixes, and both sweeps
+are gone.
+
+Erase is plain. It deletes the store's `pwslot` items once a live item opens the keyring at or
+above the floor. It always deletes the folder's own staging item, and never another folder's
+staging item. Erase keeps no registry of folders. Every copy of a store shares the store's
+items, so erasing one copy costs every other copy its keychain unlock. A copy without a fallback
+password then no longer opens. `WalletProbe::erase_warning` names this loss, and the app shows the
+warning before the erase. The registry that kept the items for other copies had two races, and a
+moved folder defeated the registry. Plain erase removes the registry with both residuals.
+
+Erase keeps `floor.<store>`, so a restored archive of an erased store can't open below its last
+generation. A rolled-back create keeps its floor item too, and the item holds no secret. Each
+floor raise reads the floor back and raises the floor again while the stored value is
+lower. Another copy can change the floor during an open or a change, so both read the floor once
+more at the end. A higher floor refuses the stale copy and locks a changed session. A missing floor
+on open needs the user's consent again.
+
+Open, probe and erase refuse a wallet folder whose permission and special bits aren't exactly
+`0700`, with `PermissionsChanged`. The error names the user's fix, `chmod 700`. Storage never
+adds an owner bit. After the user's consent, `repair_wallet_permissions` clears only group, other
+and special bits, through the locked descriptor. It only takes bits away, so it needs no proof of
+a wallet. The earlier repair also added owner bits, so it needed `O_SEARCH`, a proof of a wallet
+and a way to put the old mode back. Those parts caused most findings about modes.
+
+Desktop storage re-keys only on an explicit change, such as a password replacement. The automatic
+monthly re-key stays on the phone.
+
+Probe checks each item by name and reads no secret. It reports the fallback password as unknown
+unless every password slot has its keychain item. `ofw-keyslot` now supports a native keychain
+factor. Probe can distinguish the two kinds once the wallet switches to that factor. Every
+listing of a keychain service returns at most 4,096 accounts. Above that cap, open's sweep
+reports the failure, and erase stops with its record kept.
+
+Storage names each random draw in a registry, `StorageDraw`, like the registry in `ofw-keyslot`.
+Tests trace the draws, so a new draw can't appear without a name.
+
+A moved folder's staging item survives an erase of the moved folder. The item opens the store
+only from its old path.
+
+## 52. Ordinary text fields validate the whole proposed edit
+
+The wallet refuses private key formats in ordinary text. An edit can complete
+a key started in an earlier edit. A payment link or a label file can also
+introduce a key when its escapes are decoded. A check in a view cannot see
+every edit path, and a check on the latest piece can miss the assembled value.
+
+The toolkit’s `TextField` owns the edit. It knows the selection, marked range
+and character limit. It checks the proposed text and each registered decoding
+before changing the buffer, notifying the form or publishing the result.
+When the limit would shorten an insertion, it checks both the full proposal
+and the value that fits. A refusal preserves accepted text, cancels composition,
+wipes owned copies and reports the error on the field.
+
+The application supplies the policy. Every new ordinary wallet field uses
+the shared constructor, including fields inside dialogs. A wrapper that
+builds its own field must forward the validator and decoders. A new input
+format that decodes text must register its decoding and test split edits.
+Public wallet operations still check arguments that can arrive without a view.
+
+A native input method asks the focused field to preview the same edit before
+buffering text or dispatching a replacement. On refusal it discards the mark
+and pending input, preserving the offsets of the committed text. The field
+also checks the delivered edit because focus or text can change between
+preview and delivery.
+
+## 53. Save the watch-only wallet in one bounded snapshot
 
 The tip, headers, transaction history, derivation cursors and labels describe one wallet at
 one point in time. Saving them separately could leave a new tip paired with old history after

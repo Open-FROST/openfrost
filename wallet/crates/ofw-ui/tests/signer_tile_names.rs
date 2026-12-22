@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
-//! A signer's accessible names tell a nickname apart from the escaper's own tokens and notice. A
-//! tile rebuilt on the same ids with a look-alike nickname therefore announces its new names.
+//! A signer group distinguishes a literal token from a generated one. A rename
+//! changes the group name while the slot keeps the same selection control.
 
 use std::any::Any;
 
@@ -10,9 +10,9 @@ use ofw_ui::{
     SignerTransport, Size, Theme,
 };
 
-fn tile(nickname: &str, group: NodeId, check: NodeId) -> SignerTile {
+fn tile(slot: u16, nickname: &str, group: NodeId, check: NodeId) -> SignerTile {
     let info = SignerInfo {
-        slot: 2,
+        slot,
         nickname: nickname.into(),
         manufacturer: "OpenFROST".into(),
         device_id_short: "ab02..ef02".into(),
@@ -30,17 +30,17 @@ fn rename_events(from: &str, to: &str) -> (Vec<A11yEvent>, NodeId, NodeId) {
     let mut ids = NodeIdMap::new();
     let group = ids.id_for_key(A11yKey::widget("tile"));
     let check = ids.id_for_key(A11yKey::widget("check"));
-    let mut app = App::with_id_map(Box::new(tile(from, group, check)), Theme::light(), ids);
+    let mut app = App::with_id_map(Box::new(tile(2, from, group, check)), Theme::light(), ids);
     app.resize(Size::new(500.0, 120.0), 1.0);
     let _ = app.take_a11y_events();
     let _ = app.update_root(|root, _| {
-        *(root as &mut dyn Any).downcast_mut::<SignerTile>().unwrap() = tile(to, group, check);
+        *(root as &mut dyn Any).downcast_mut::<SignerTile>().unwrap() = tile(2, to, group, check);
     });
     (app.take_a11y_events(), group, check)
 }
 
 #[test]
-fn renaming_between_look_alike_nicknames_announces_the_new_names() {
+fn renaming_between_look_alike_nicknames_changes_only_the_group_name() {
     let a94 = "a".repeat(94);
     let pairs = [
         (
@@ -59,8 +59,22 @@ fn renaming_between_look_alike_nicknames_announces_the_new_names() {
             "group: {to}"
         );
         assert!(
-            events.contains(&A11yEvent::NameChanged(check)),
+            !events.contains(&A11yEvent::NameChanged(check)),
             "check box: {to}"
         );
     }
+}
+
+#[test]
+fn width_fit_drops_the_whole_accented_letter_from_the_title() {
+    // The title has 76 points. Kerning fits "Signer 1, y…" but the mark blocks that pair.
+    const WIDTH: f32 = 146.0;
+    let render = |nickname: &str| {
+        let signer = tile(1, nickname, NodeId::next(), NodeId::next());
+        let mut app = App::new(Box::new(signer), Theme::light());
+        app.resize(Size::new(WIDTH, 200.0), 1.0);
+        app.render().pixels().to_vec()
+    };
+    assert!(render("yW") != render("WW"));
+    assert!(render("y\u{301}W") == render("WW"));
 }

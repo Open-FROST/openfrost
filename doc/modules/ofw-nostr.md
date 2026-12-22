@@ -1,0 +1,204 @@
+# ofw-nostr
+
+[`ofw-nostr`](../../wallet/crates/ofw-nostr/) reads and writes the
+[Nostr Coordination Protocol, Draft 0.1](../protocol/nostr-coordination.md).
+This is stage 1 of remote wallet support. It handles one message at a time.
+It opens no connection and keeps no database, clock or protocol state.
+
+## Keys and dependencies
+
+The [wallet design](../design/wallet.md#modules) names `schnorr_fun` for NIP-01.
+The wallet hasn't vendored that crate. The wallet uses libsecp256k1's BIP-340
+signatures and ECDH through `secp256k1`, under the same
+[crypto exception](../design/wallet.md#dependencies). RustCrypto supplies
+SHA-256, HMAC, HKDF and ChaCha20. The wallet uses [`ofw-codec`](ofw-codec.md)
+for strict hex and Base64 and `ofw-json` for parsing and canonical JSON.
+
+Pass a fallible CSPRNG such as `ofw_os::random_bytes` to each send. It must
+fill the whole slice on success. An entropy failure stops the operation.
+
+## Secrets in memory
+
+Keep links, access structure ids, root keys, sign tasks and decrypted events
+out of logs. `ofw_secret::Secret` wipes its entire fixed heap allocation on
+drop. `Temporary` guards stack arrays and the original heap buffer in
+`Text::from(String)`. Both use volatile writes on normal return, errors
+and panic unwinding.
+
+| Secret | Storage and lifetime |
+| --- | --- |
+| Nostr identity key | `Identity` owns a 32-byte `Secret` for its lifetime. A throwaway identity lasts for one signature. Signing also holds 32 auxiliary random bytes in a `Secret` for that call. |
+| Channel secret | `ChannelSecret` owns a 16-byte `Secret`, including inside a `Link`. Signing derivation guards the full 32-byte digest with `Temporary` until it copies the first half. |
+| Invitation | `Link::encode` returns the secret link text in a `Secret`. `parse_secret` drops its input on every exit. An opened invite holds its plaintext in a `Secret` until it derives the subchannel. |
+| Channel shared secret | `Temporary` guards the 32-byte hash during derivation. The channel uses a copy directly as its NIP-44 conversation key. A `ConversationKey` owns that `Secret` until the channel drops. |
+| Invite conversation key | ECDH and HKDF produce a 64-byte point and a 32-byte extracted key. Separate `Temporary` guards wipe both when `ecdh` exits. The returned `ConversationKey` holds a `Secret` for the invite operation or until its caller drops the key. |
+| Root polynomial | The coefficients grant access to the channel. `RootPolynomial` holds them in a `Secret` until the creation drops, including on a later decode failure. |
+| Recovery share image | `SharePoint` owns a 33-byte `Secret` until the share image drops. |
+| Master application key | `MasterAppKey` owns a 65-byte `Secret` for the point and chain code in each local transaction input or output. Dropping the owner wipes the copy. |
+| Access structure id | `Temporary` guards the 32-byte digest until `access_structure_id` returns a copy in a `Secret`. The signing derivation, wallet check or external caller drops that copy. `Wallet` keeps only a comparison hash for its lifetime. |
+| Coordinator randomness | A signing request owns 32 bytes in a `Randomness` backed by a `Secret`. That copy lasts until the request drops. Encodings and decrypted events have separate copies. |
+| NIP-44 message keys | Each encryption or decryption expands one 76-byte `Secret` for the call. It holds a 32-byte ChaCha20 key, a 12-byte nonce and a 32-byte HMAC key. ChaCha20 wipes its state and stream buffer on drop. |
+
+### Plaintext copies
+
+At threshold one, the recovery share image gives the entire root polynomial.
+The master application point gives the entire application polynomial. Either
+point lets its holder derive the access structure id and signing channel
+secret. During access id derivation, `Temporary` wipes the serialized
+application point after the hash borrows its bytes.
+The decoder copies these fields directly into wiping storage, even
+when a later field fails. Use `from_bytes` to import either field and
+`as_bytes` to borrow its contents.
+
+`Wire::encode` returns binary `Encoded` data. `Wire::content`, `Draft::content`
+and `Event::json` use `Text`. Both wrappers own a `Secret`, redact debug
+output and omit ordinary equality outside unit tests. The parser streams
+event content into wiping storage. [`ofw-json`](ofw-json.md) wipes the
+scratch bytes for each decoded escape. Hashing and serialization borrow fields.
+The Base64 decoder checks the entire text before writing message bytes
+directly into a `Secret`. Even padded endings need no temporary arrays.
+Each temporary encoding lasts for its operation. Each returned buffer
+lasts until the caller drops the buffer or its enclosing event.
+Converting an owned `String` to `Text` wipes the full source allocation,
+including spare capacity that can hold truncated text.
+
+NIP-44 keeps the padded plaintext in a `Secret` for one call. Decryption
+returns a separate unpadded `Secret`. Channel decryption drops that copy
+after it parses the inner event. A direct caller owns the returned copy.
+
+### Limits
+
+- The vendored HKDF, HMAC and SHA-256 implementations can retain keyed
+  bytes after drop. Their APIs give no way to wipe the internal states,
+  hash buffers or intermediate HKDF output blocks.
+- Drop guards borrow the temporary secp256k1 keypairs and the ECDH secret
+  scalar. They call `non_secure_erase` after use and during unwinding. This
+  cannot cover library internals, register copies or stack moves. A process
+  abort skips drop guards.
+- The application tweak calculation wipes its HMAC-SHA-512 output and
+  left half. Public point and scalar temporaries and the wallet comparison
+  hash have no wipe guarantee.
+- Callers must wipe borrowed inputs and any copies they make. Ordinary
+  decoded fields such as profile names, memos and transaction data can
+  remain in memory.
+
+## Use
+
+1. Pass an owned `Secret` to `Link::parse_secret` to wipe it on every exit.
+   `Link::parse` and `Link::parse_for` borrow UTF-8 from the caller. Borrow it
+   from a `Secret` and wipe the source after use. Use `Link::channel`
+   to keep the host or creation pin. A local wallet starts with
+   `ChannelSecret::signing` and `Scope::Signing(None)`.
+2. Construct an `Inner` and pass it to `Channel::sign_inner`. References are
+   inner ids. Use `Author::Throwaway` for signing-channel creation. Only a
+   generated identity can send a profile. `Channel::seal` wraps the signed
+   event under a fresh outer key. Pass the current Unix time in seconds.
+3. Use `Channel::receive` to verify both events, decrypt, check the channel
+   and interpret the message. For an existing wallet, supply `Wallet::new`
+   with its trusted access structure id, purpose and owner expectations.
+   Creators use `Owners::Exact` to check every share index and its owner.
+   Other members use `Owners::Known` to check their saved assignments.
+   Coordinators without shares do not affect either comparison. Repeated
+   keys or share indices invalidate the list.
+   Without a wallet, signing-channel creation requires a matching pin.
+4. A relay reader can parse an `Event`, check `Channel::expiration`, then call
+   `Channel::decrypt` and `Channel::read_inner`. Expiration is advisory. A
+   relay can sign a new envelope around the same ciphertext. Deduplicate on
+   the returned inner id and retain the first accepted creation during replay.
+
+### Receive outcomes for replay
+
+- Skip `Error::Ignored` for unrelated kinds and rejected creations. A verified
+  signing creation with unreadable content or a failed pin or wallet check
+  also gives this outcome. Supplying neither wallet nor pin for a signing
+  creation is a caller error (`Error::Event`).
+- A malformed peer message gives an error and cannot cancel recovery.
+- `KeygenCreation(None)` still establishes a lobby. Only a verified leader's
+  `RecoveryCreation(None)` signals cancellation for unreadable metadata.
+- `InvalidStart` retains the verified event with its id, author and time. Check
+  the host and creation time, then count distinct host start ids for equivocation
+  before rejecting the bad references. Never open an invite from that event.
+  Neither unreadable metadata nor an invalid start can be sent.
+- Profile fields accept JSON null as absent. In a channel, the verified author
+  supplies the identity even if the metadata carries a conflicting public key.
+  Senders omit the public key.
+
+A successful wire decode does not authorize a signer, transaction or task.
+
+## Bounds and compatibility
+
+- Event JSON has a local limit of 128 KiB, 32,768 values and three container
+  levels. The parser requires the seven NIP-01 fields. The outer event needs
+  at least one matching `h` tag. Unknown tags and extra elements are ignored.
+  Expiration never blocks decryption. The advisory helper uses the first
+  `expiration` value made of ASCII digits that fits in a `u64`. It skips
+  malformed values and ignores later tags. The `nostr` 0.44.8 reader tries
+  only the first tag with that name, requires exactly two elements and
+  accepts a leading plus sign.
+- Channel sends allow 1 through 65,408 plaintext bytes. Receivers allow the
+  full two-byte NIP-44 length through 65,535. They recognize a leading `#`
+  as an unsupported version and check the 132 to 87,472 byte Base64 range
+  before decoding, then the 99 to 65,603 raw bytes, version, MAC,
+  padding and UTF-8. A channel uses the shared secret directly. An invite uses
+  the ECDH conversation key and raw binary plaintext.
+- `Wire` implements bincode 2 standard encoding by hand. It caps depth at 24
+  and charges encoded bytes and collection elements against a 1 MiB budget.
+  It checks counts before allocation and rejects zero-length byte arrays.
+  A root polynomial needs a nonzero constant and valid points. Later
+  coefficients may be zero. Standalone signer labels must meet the same
+  field limits as announcements. The reader checks both borrowed fields
+  before allocating strings. `decode` reports bytes consumed.
+  Readers ignore later fields, except the two optional signer extensions.
+  Only a top-level message can carry labels. A discarded extension changes
+  neither the consumed length nor the budget. Valid hardware labels survive
+  an invalid neighbor. App keys never receive manufacturer labels.
+- The wallet rejects overlong varints, including after zigzag encoding.
+  Each keygen proof of possession needs a valid x-only nonce and a
+  response below the curve order. The response may be zero. Stage 2
+  must verify the proof against its message and key.
+  `UnsignedEvent` needs a 64-character lowercase hex id, an x-only curve point
+  and 32 hash bytes. The reader checks each length prefix before it
+  reads the corresponding field. Stage 2 must recompute the event hash and
+  authorize the key.
+- The [wire vectors](../protocol/vectors/README.md) use some synthetic ids.
+  Like Frostsnap, the roster reader treats a coordinator key as 32 opaque
+  bytes. It rejects duplicate keys and duplicate share indices, including
+  repeats within a single `ParticipantShares`. Signing keys and link hosts must
+  parse as curve points. Stage 2 must validate registration ids, membership,
+  invite selection, proof validity, tasks and wallet ownership before use.
+- The receiver checks version 2, zero padding and normal address indices
+  below 2³¹. Chat replies use only the first `e` tag and require its id
+  to use lowercase hex. See the
+  [compatibility notes](../protocol/nostr-coordination.md#12-compatibility)
+  for the differences from Frostsnap at `6d2173fd`.
+
+## Coverage by section
+
+| Section | Status | Scope |
+| --- | --- | --- |
+| 1. Overview | Covered | The four channel scopes select keys, lifetimes and inner kinds. |
+| 2. Channels | Covered | Random and derived secrets, host binding, application polynomial and access structure id. |
+| 3. Links | Covered | Exact prefixes, validated hosts, creation pins and lower-case emission. |
+| 4. Transport | Covered | Filter, signed envelopes, expiration and NIP-44 v2. Relay delivery waits for stage 2. |
+| 5. Inner events | Covered | Verification, dispatch, tags, payloads, extensions, profiles and creation checks. Replay and publication timing wait for stage 2. |
+| 6. Keygen | Stage 2 | The wire types and encrypted invites are covered. Lobby selection, devices and DKG rounds remain. |
+| 7. Signing | Stage 2 | The wire types, creation checks, chat and addresses are covered. Task authorization, nonce storage, blinding, session ids and signing rounds remain. |
+| 8. Recovery | Stage 2 | Metadata, posts and references are covered. The pool, search and newest Finish rule remain. |
+| 9. Other manufacturers | Covered | Optional labels on Register and Share. The signer announcement supplies the fields in stage 2. |
+| 10. History | Stage 2 | Relay reads, retries, replay, deduplication and persistence. |
+| 11. Security | Stage 2 | Input bounds, signature checks and secret redaction are covered. Sealed storage, signer checks and protocol guarantees remain. |
+| 12. Compatibility | Stage 2 | The draft's stricter checks are covered. Live Frostsnap interoperability remains. |
+| 13. Open questions | Not planned | No speculative wire changes. Secret redaction and the receiver checks apply now. |
+| 14. Vectors | Covered | All channel, link, message and profile cases. |
+
+## Tests
+
+The crate reads the repository vectors in place. It compares decoded fields,
+bytes consumed, re-encoded bytes and Base64. The public NIP-44 v2 fixture is
+[`nip44.vectors.json`](../../wallet/crates/ofw-nostr/tests/nip44.vectors.json),
+SHA-256 `269ed0f69e4c192512cc779e78c555090cebc7c785b609e338a62afc3ce25040`.
+Local tests cover tampering, entropy failures, sizes, owner checks, signer
+extensions, the derived channel for the published polynomial, wiping during
+unwind and decode failures, and the Bitcoin and Nostr task layouts that lack upstream vectors.
+The [fuzz workspace](../../wallet-tools/fuzz/README.md#targets) has
+`nostr_link`, `nostr_outer` and `nostr_message`.

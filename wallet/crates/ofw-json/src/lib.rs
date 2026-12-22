@@ -27,7 +27,9 @@ mod value;
 
 use std::fmt;
 
-pub use parse::parse;
+pub use cursor::decode_escape;
+pub use parse::{parse, parse_extract};
+pub use print::Quoted;
 pub use value::{Number, Value};
 
 /// This is the default for [`Limits::max_bytes`], 16 MiB.

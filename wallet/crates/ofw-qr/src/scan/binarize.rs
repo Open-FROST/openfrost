@@ -1,6 +1,7 @@
 //! Adaptive local-mean binarization using an integer integral image.
 
 use super::frame::WorkImage;
+use zeroize::Zeroizing;
 
 const MIN_HALF_WINDOW: usize = 4;
 const MAX_HALF_WINDOW: usize = 120;
@@ -11,7 +12,7 @@ const MIN_BIAS: u32 = 8;
 pub(crate) struct BinaryImage {
     pub(crate) width: usize,
     pub(crate) height: usize,
-    pub(crate) dark: Vec<u8>,
+    pub(crate) dark: Zeroizing<Vec<u8>>,
 }
 
 impl BinaryImage {
@@ -65,11 +66,11 @@ fn despeckle_row(above: &[u8], mid: &[u8], below: &[u8], dst: &mut [u8]) {
 
 /// Builds a `(w + 1) x (h + 1)` summed-area table. The working image holds at most
 /// `1_920 * 1_080` pixels, so the maximum sum is `528_768_000 < u32::MAX`.
-fn build_integral(img: &WorkImage<'_>) -> Vec<u32> {
+fn build_integral(img: &WorkImage<'_>) -> Zeroizing<Vec<u32>> {
     let w = img.width();
     let h = img.height();
     let sat_w = w + 1;
-    let mut sat = vec![0u32; sat_w * (h + 1)];
+    let mut sat = Zeroizing::new(vec![0u32; sat_w * (h + 1)]);
     for y in 0..h {
         let Some(row) = img.row(y) else {
             continue;
@@ -115,7 +116,7 @@ pub(crate) fn binarize(img: &WorkImage<'_>) -> BinaryImage {
     let sat = build_integral(img);
     let sat_w = w + 1;
     let half = (w.min(h) / 16).clamp(MIN_HALF_WINDOW, MAX_HALF_WINDOW);
-    let mut dark = vec![0u8; w * h];
+    let mut dark = Zeroizing::new(vec![0u8; w * h]);
     for y in 0..h {
         let Some(in_row) = img.row(y) else {
             continue;
@@ -138,6 +139,25 @@ pub(crate) fn binarize(img: &WorkImage<'_>) -> BinaryImage {
 mod tests {
     use super::*;
     use crate::scan::frame::Frame;
+
+    #[test]
+    fn full_frame_copies_have_wipe_guards() {
+        fn guarded(_: &impl zeroize::ZeroizeOnDrop) {}
+
+        let pixels = vec![70; 2_000];
+        let frame = Frame::new(&pixels, 2_000, 1, 2_000).unwrap();
+        let work = WorkImage::from_frame(&frame);
+        let WorkImage::Owned { pixels, .. } = &work else {
+            panic!("expected a downsampled copy");
+        };
+        guarded(pixels);
+        let sums = build_integral(&work);
+        assert!(sums.iter().any(|&value| value > 0));
+        guarded(&sums);
+        let binary = binarize(&work);
+        guarded(&binary.dark);
+        guarded(&binary.despeckle_3x3().dark);
+    }
 
     #[test]
     fn flat_frames_produce_no_dark_noise() {

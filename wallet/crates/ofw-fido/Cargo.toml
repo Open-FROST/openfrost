@@ -1,0 +1,27 @@
+[package]
+name = "ofw-fido"
+description = "A CTAP 2.1 client for security keys, with PIN protocol 2 and hmac-secret, as a keyslot factor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+# aes and cbc make PIN protocol 2's AES-256-CBC. Their zeroize features wipe the key schedule and
+# the chaining block on drop.
+aes = { version = "0.8.4", default-features = false, features = ["zeroize"] }
+cbc = { version = "0.1.2", default-features = false, features = ["zeroize"] }
+hkdf = { version = "0.12.4", default-features = false }
+# reset lets an HMAC finish in place, so its keyed state never moves out of its wiping guard.
+hmac = { version = "0.12.1", default-features = false, features = ["reset"] }
+ofw-keyslot = { path = "../ofw-keyslot" }
+ofw-secret = { path = "../ofw-secret" }
+# ecdh makes the key agreement, and ecdsa verifies the assertion's ES256 signature.
+p256 = { version = "0.13.2", default-features = false, features = ["ecdh", "ecdsa"] }
+sha2 = { version = "0.10.9", default-features = false }
+zeroize = { version = "1.9.2", default-features = false }
+
+[dev-dependencies]
+ofw-codec = { path = "../ofw-codec" }
+# The unit tests check each secret's wipe through ofw-secret's test-only drop hook.
+ofw-secret = { path = "../ofw-secret", features = ["drop-hook"] }

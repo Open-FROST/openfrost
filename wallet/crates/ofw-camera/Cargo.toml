@@ -1,0 +1,11 @@
+[package]
+name = "ofw-camera"
+description = "Captures grayscale frames on macOS and scans animated QR replies"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+ofw-qr = { path = "../ofw-qr" }
+ofw-secret = { path = "../ofw-secret" }

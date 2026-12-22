@@ -56,6 +56,7 @@ pub use header_chain::{
     PRIOR_TIMES_LEN,
 };
 pub use network::WalletNetwork;
+pub use screen::{refuse_secret as screen_plain_input, screen_input, INPUT_DECODERS};
 pub use state::{
     AnchorProvenance, Balance, StoredTx, TxAnchor, TxSummary, WalletState, WalletStore, WalletUtxo,
     MAX_SNAPSHOT_BYTES, SNAPSHOT_VERSION,

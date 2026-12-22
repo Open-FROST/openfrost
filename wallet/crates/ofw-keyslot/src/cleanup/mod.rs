@@ -47,11 +47,11 @@ pub enum CleanupError {
     Sync(IoError),
     /// Listing or erasing obsolete `state-*` directories failed.
     Io(IoError),
-    /// Listing or deleting obsolete phone keystore aliases failed.
+    /// Listing or deleting obsolete factor items or hardware keys failed.
     Keystore(KeyError),
     /// An obsolete `state-*` directory remained when checked after erasure.
     StateStillPresent,
-    /// An obsolete phone keystore alias remained when checked after deletion.
+    /// An obsolete factor item or hardware alias remained when checked after deletion.
     AliasStillPresent,
     /// Reading or raising the desktop version floor failed, and the store session locked.
     Floor(FloorError),
@@ -74,7 +74,7 @@ impl fmt::Display for CleanupError {
                 f.write_str("an obsolete state directory remained after cleanup")
             }
             CleanupError::AliasStillPresent => {
-                f.write_str("an obsolete hardware key alias remained after cleanup")
+                f.write_str("an obsolete factor item or hardware alias remained after cleanup")
             }
             CleanupError::Floor(err) => err.fmt(f),
         }
@@ -106,7 +106,7 @@ impl Store {
         self.require_disk_for_cleanup(env)?;
         env.root.sync_keyring().map_err(CleanupError::Sync)?;
         env.root.sync_root().map_err(CleanupError::Sync)?;
-        let delete_err = match run_cleanup_deletions(self, env) {
+        let delete_err = match run_cleanup_deletions(self, env, &mut None) {
             PlanStep::Abort(err) => {
                 self.lock();
                 return Err(err);
@@ -179,11 +179,16 @@ pub(crate) fn list_cleanup_plan(
     Ok(CleanupPlan::from_listings(keyring, &states, &aliases))
 }
 
-pub(crate) fn run_cleanup_deletions(store: &Store, env: &mut Env<'_>) -> PlanStep {
-    let plan = match list_cleanup_plan(store.keyring(), env) {
-        Ok(plan) => plan,
-        Err(err) => return PlanStep::Done(Some(err)),
-    };
+pub(crate) fn run_cleanup_deletions(
+    store: &Store,
+    env: &mut Env<'_>,
+    retired: &mut Option<crate::keychain::ItemId>,
+) -> PlanStep {
+    // The authenticated old slot identifies the retired item even if listing states fails.
+    let plan = list_cleanup_plan(store.keyring(), env);
+    if let (Err(err), None) = (&plan, *retired) {
+        return PlanStep::Done(Some(*err));
+    }
     match store.check_desktop_floor(env) {
         Ok(()) => {}
         Err(FloorCheckError::Unreadable(err)) => return PlanStep::Abort(CleanupError::Floor(err)),
@@ -194,7 +199,14 @@ pub(crate) fn run_cleanup_deletions(store: &Store, env: &mut Env<'_>) -> PlanSte
         Ok(false) => return PlanStep::Abort(CleanupError::KeyringChanged),
         Err(err) => return PlanStep::Abort(CleanupError::Io(err)),
     }
-    PlanStep::Done(apply_and_verify_plan(env, &plan))
+    let mut issue = plan.map_or_else(Some, |plan| apply_and_verify_plan(env, &plan));
+    if let Some((id, slot, salt)) = *retired {
+        match crate::keychain_names(id, slot, salt).delete_verified(env.keystore) {
+            Ok(()) => *retired = None,
+            Err(err) => record_err(&mut issue, err),
+        }
+    }
+    PlanStep::Done(issue)
 }
 
 /// Applies `plan` in design 24's order (states, root sync, binding keys, factor keys) and verifies.

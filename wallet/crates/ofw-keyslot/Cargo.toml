@@ -23,6 +23,6 @@ zeroize = { version = "1.9.2", default-features = false }
 
 [dev-dependencies]
 # The test keystore computes HMAC-SHA256 answers for fake hardware keys.
-hmac = { version = "0.12.1", default-features = false }
+hmac = { version = "0.12.1", default-features = false, features = ["reset"] }
 # The unit tests check each secret's wipe through ofw-secret's test-only drop hook.
 ofw-secret = { path = "../ofw-secret", features = ["drop-hook"] }

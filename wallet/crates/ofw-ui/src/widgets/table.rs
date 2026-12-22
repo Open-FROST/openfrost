@@ -5,6 +5,7 @@
 mod a11y;
 mod a11y_actions;
 mod a11y_rows;
+mod horizontal;
 mod input;
 mod model;
 mod nav;
@@ -19,7 +20,7 @@ mod width;
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 
-use ofw_font::display_safe;
+use crate::access_escape::paint_label;
 
 use self::a11y_actions::A11yTarget;
 use self::a11y_rows::A11yCellCache;
@@ -37,6 +38,7 @@ use crate::render::PaintCx;
 use crate::theme::{TextStyle, DEFAULT_TARGET_SIZE, MIN_TARGET_SIZE};
 use crate::widget::{EventCx, LayoutCx, Widget};
 
+const MAX_DIALOG_ROWS: usize = 12;
 const DEFAULT_TABLE_NAME: &str = "Table";
 const HEADER_VERTICAL_PAD: f32 = 14.0;
 const ROW_VERTICAL_PAD: f32 = 12.0;
@@ -51,9 +53,10 @@ pub struct Table {
     id: NodeId,
     header_row_id: NodeId,
     name: String,
-    status: Option<String>,
+    status: Option<(String, String)>,
     columns: Vec<Column>,
     active_header: usize,
+    horizontal: horizontal::Horizontal,
     model: Box<dyn TableModel>,
     sort: Option<(usize, SortDirection)>,
     last_layout_sort: Option<(usize, SortDirection)>,
@@ -68,6 +71,7 @@ pub struct Table {
     a11y_targets: RefCell<BTreeMap<NodeId, A11yTarget>>,
     a11y_cells: RefCell<A11yCellCache>,
     window_origin: Cell<Point>,
+    relayout_on_input: bool,
     on_activate: Option<ActivateFn>,
     on_context_menu: Option<ContextMenuFn>,
     on_header_width_request: Option<HeaderWidthFn>,
@@ -77,7 +81,6 @@ impl Table {
     /// `new` constructs a table over `columns` and `model`.
     pub fn new(columns: Vec<Column>, model: Box<dyn TableModel>) -> Table {
         let (id, initial_rev) = (NodeId::next(), model.revision());
-        let selection = SelectionState::new(model.as_ref());
         Table {
             id,
             header_row_id: id.derived_part(),
@@ -85,12 +88,13 @@ impl Table {
             status: None,
             columns: columns.into_iter().map(Column::sanitized).collect(),
             active_header: 0,
+            horizontal: Default::default(),
+            selection: RefCell::new(SelectionState::new(model.as_ref())),
             model,
             sort: None,
             last_layout_sort: None,
             last_layout_rev: initial_rev,
             rev_active_in_view: Cell::new(None),
-            selection: RefCell::new(selection),
             scroll: ScrollPos::ZERO,
             size: Size::ZERO,
             header_height: DEFAULT_TARGET_SIZE,
@@ -99,6 +103,7 @@ impl Table {
             a11y_targets: RefCell::new(BTreeMap::new()),
             a11y_cells: RefCell::new(A11yCellCache::new(initial_rev)),
             window_origin: Cell::new(Point::ZERO),
+            relayout_on_input: false,
             on_activate: None,
             on_context_menu: None,
             on_header_width_request: None,
@@ -115,7 +120,7 @@ impl Table {
 
     /// `with_name` sets the sanitized accessible name published on the table node.
     pub fn with_name(mut self, name: impl Into<String>) -> Table {
-        let safe = display_safe(&name.into(), MAX_A11Y_NAME_CHARS);
+        let safe = crate::access_escape::a11y_label(&name.into(), "");
         if !safe.trim().is_empty() {
             self.name = safe;
         }
@@ -130,9 +135,18 @@ impl Table {
 
     /// `set_status` replaces the optional status message shown in place of body rows.
     pub fn set_status(&mut self, status: Option<String>) {
-        self.status = status
-            .map(|text| display_safe(&text, MAX_A11Y_NAME_CHARS))
-            .filter(|text| !text.trim().is_empty());
+        self.status = status.and_then(|raw| {
+            let paint = paint_label(&raw, MAX_A11Y_NAME_CHARS);
+            let speech = crate::access_escape::a11y_label(&raw, "");
+            (!paint.trim().is_empty()).then_some((paint, speech))
+        });
+    }
+
+    /// Request layout after a handled key or pointer press, so dependent controls
+    /// can follow the selection or open a row menu. Accessibility already lays out.
+    pub fn relayout_on_input(mut self, enabled: bool) -> Self {
+        self.relayout_on_input = enabled;
+        self
     }
 
     /// `on_activate` registers the callback invoked when `Enter` activates a row.
@@ -164,14 +178,16 @@ impl Widget for Table {
             .ceil()
             .max(MIN_TARGET_SIZE);
         let max_h = non_neg(max.h);
-        let h = if max_h >= 8_192.0 {
-            let rows = self.model.rows().clamp(1, 12) as f32;
+        let h = if cx.is_dialog_content() {
+            let rows = self.model.rows().clamp(1, MAX_DIALOG_ROWS) as f32;
             (self.header_height + rows * self.row_height).min(max_h)
         } else {
             max_h
         };
         self.size = Size::new(non_neg(max.w), h);
-        if self.floors_fit() || prev_geom.0.w.to_bits() != self.size.w.to_bits() {
+        if self.horizontal.enabled {
+            self.measure_columns(cx);
+        } else if self.floors_fit() || prev_geom.0.w.to_bits() != self.size.w.to_bits() {
             self.shrink_columns_to_fit();
         }
         self.apply_layout_scroll(prev_geom, active_in_view, top_row);
@@ -185,7 +201,14 @@ impl Widget for Table {
     }
 
     fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
-        self.handle_event(cx, ev)
+        let result = self.handle_event(cx, ev);
+        if self.relayout_on_input
+            && result.is_handled()
+            && matches!(ev, Event::Key { down: true, .. } | Event::MouseDown { .. })
+        {
+            cx.request_layout(self);
+        }
+        result
     }
 
     fn focusable(&self) -> bool {

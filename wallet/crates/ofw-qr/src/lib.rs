@@ -1,6 +1,7 @@
 //! This crate carries messages between OpenFROST Wallet and offline signers as animated QR codes.
 //! Every input comes from a camera or another device, so every parser checks its bounds before
-//! allocating and never panics on input. The crate holds no secret and draws no randomness.
+//! allocating and never panics on input. The crate draws no randomness. The reader wipes its
+//! full-frame working buffers on drop. Callers own the input frames and returned payloads.
 //!
 //! # Modules
 //!

@@ -1,5 +1,6 @@
 //! External independent test-vector suite (design 24).
 
+mod keychain;
 mod keyrings;
 mod negative;
 mod primitives;

@@ -2,10 +2,11 @@
 
 use std::collections::BTreeMap;
 
-use super::a11y_nodes::{build_leaf_node, build_submenu_node, entry_key_tag, safe_title};
+use super::a11y_nodes::{build_leaf_node, build_submenu_node, entry_key_tag};
 use super::actions::{is_selectable_at, MAX_SUBMENU_DEPTH};
 use super::Menu;
 use crate::access::{A11yBuilder, A11yKey, A11yNode, NodeId, Role, SetInfo, States};
+use crate::access_escape::a11y_label;
 use crate::event::{MenuEntry, MenuSpec};
 use crate::geometry::{Point, Rect};
 
@@ -23,7 +24,6 @@ struct EntryMeta {
 
 struct SubmenuEmit<'a> {
     raw_id: NodeId,
-    item_key: A11yKey,
     title: &'a str,
     spec: &'a MenuSpec,
 }
@@ -125,11 +125,10 @@ impl Menu {
         meta: EntryMeta,
         state: &mut EmitState,
     ) {
-        let raw_id = b.id_for_key(item_key.clone());
+        let raw_id = b.id_for_key(item_key);
         if let MenuEntry::Submenu { title, spec } = entry {
             let sub = SubmenuEmit {
                 raw_id,
-                item_key,
                 title,
                 spec,
             };
@@ -155,7 +154,7 @@ impl Menu {
     ) {
         let enabled = is_sub_enabled(sub.spec, meta.depth);
         let expanded = enabled && self.is_expanded_prefix(&state.path);
-        let safe = safe_title(sub.title, "Submenu");
+        let safe = a11y_label(sub.title, "Submenu");
         let mut node = build_submenu_node(
             sub.raw_id,
             &safe,
@@ -168,7 +167,7 @@ impl Menu {
         let d = meta.depth + 1;
         let live = b.with_node(node, |b| {
             if expanded {
-                self.emit_sub_panel(b, &sub.item_key, &safe, sub.spec, d, state);
+                self.emit_sub_panel(b, sub.raw_id, &safe, sub.spec, d, state);
             }
         });
         self.record_target(sub.raw_id, live, &state.path);
@@ -180,7 +179,7 @@ impl Menu {
     fn emit_sub_panel(
         &self,
         b: &mut A11yBuilder,
-        item_key: &A11yKey,
+        opener: NodeId,
         title: &str,
         spec: &MenuSpec,
         depth: usize,
@@ -191,7 +190,8 @@ impl Menu {
             .get(depth)
             .map_or(Rect::ZERO, |p| p.rect)
             .translate(b.origin());
-        let panel_key = item_key.clone().part("panel");
+        // Children share the opener's identity without copying its ancestry.
+        let panel_key = A11yKey::model("ofw-ui:submenu-panel", opener.raw());
         let sid = b.id_for_key(panel_key.clone());
         let sub_node = A11yNode::new(sid, Role::Menu, title, rect);
         let _ = b.with_node(sub_node, |b| {

@@ -88,18 +88,23 @@ impl<'a> Cursor<'a> {
     pub(crate) fn string(&mut self) -> Result<String, JsonError> {
         self.pos += 1;
         let mut decoded = String::with_capacity(self.raw_string_len());
+        self.string_body(&mut |part| decoded.push_str(part))?;
+        Ok(decoded)
+    }
+
+    pub(crate) fn string_body(&mut self, emit: &mut dyn FnMut(&str)) -> Result<(), JsonError> {
         loop {
             let start = self.pos;
             while self.peek().is_some_and(plain) {
                 self.pos += 1;
             }
-            decoded.push_str(self.since(start)?);
+            emit(self.since(start)?);
             match self.peek() {
                 Some(b'"') => {
                     self.pos += 1;
-                    return Ok(decoded);
+                    return Ok(());
                 }
-                Some(b'\\') => decoded.push(self.escape()?),
+                Some(b'\\') => emit_escape(self.escape()?, &mut [0; char::MAX_LEN_UTF8], emit),
                 _ => return Err(self.error(ErrorKind::Syntax)),
             }
         }
@@ -248,4 +253,40 @@ impl<'a> Cursor<'a> {
 /// character is plain.
 fn plain(byte: u8) -> bool {
     byte >= FIRST_PRINTABLE && byte != b'"' && byte != b'\\'
+}
+
+fn emit_escape(c: char, scratch: &mut [u8; char::MAX_LEN_UTF8], emit: &mut dyn FnMut(&str)) {
+    // A streaming sink can unwind while it holds plaintext from a secret field.
+    struct Scratch<'a>(&'a mut [u8]);
+    impl Drop for Scratch<'_> {
+        fn drop(&mut self) {
+            ofw_secret::wipe(self.0);
+        }
+    }
+    let guard = Scratch(scratch);
+    emit(c.encode_utf8(guard.0));
+}
+
+#[test]
+fn escape_scratch_wipes_after_delivery_and_unwind() {
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+    let mut scratch = [0; char::MAX_LEN_UTF8];
+    emit_escape('🌊', &mut scratch, &mut |s| assert_eq!(s, "🌊"));
+    assert_eq!(scratch, [0; char::MAX_LEN_UTF8]);
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        emit_escape('🌊', &mut scratch, &mut |_| panic!("sink failure"));
+    }));
+    assert!(result.is_err());
+    assert_eq!(scratch, [0; char::MAX_LEN_UTF8]);
+}
+
+/// Read one JSON string escape starting at the leading backslash.
+/// Return its scalar and byte length, or nothing for a missing or invalid escape.
+/// This lets input fields scan incomplete text without building a JSON value.
+pub fn decode_escape(input: &str) -> Option<(char, usize)> {
+    if !input.starts_with('\\') {
+        return None;
+    }
+    let mut cursor = Cursor::new(input);
+    Some((cursor.escape().ok()?, cursor.pos))
 }

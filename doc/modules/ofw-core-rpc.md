@@ -16,10 +16,12 @@ stay compatible with Bitcoin Core 24.0 through 27.0, including the older `next` 
   or dropping `RpcAuth` wipes both buffers.
 - `RpcAuth::read_cookie_file` refuses symlinks, FIFOs, and files over 512 bytes. It reads the file
   straight into one 513-byte `Secret` buffer that wipes on drop.
-- On HTTP 401 with `AuthSource::CookieFile`, `CoreRpcClient` reloads `.cookie` at most once per
-  call. Cached credentials are wiped if the retry still receives HTTP 401 or fails with an early
-  connection reset (`BrokenPipe` or `ConnectionReset`); structured RPC errors keep the refreshed
-  credentials cached.
+- With `AuthSource::CookieFile`, `CoreRpcClient` reloads `.cookie` once after HTTP 401.
+  If the reload fails, the client wipes the cached credentials and returns the error.
+  If the reload succeeds, the client retries the request once.
+  The client wipes cached credentials on `BrokenPipe` or `ConnectionReset` during the initial
+  request or the retry. A second HTTP 401 also makes the client wipe the refreshed credentials.
+  The client keeps the refreshed credentials if the retry returns a structured RPC error.
 - `RpcAuth`, `AuthSource`, `CoreRpcClient`, `ImportDescriptor`, `ListedDescriptor`,
   `WalletTxEntry`, `SinceBlock`, and `CoreUtxo` omit credentials, labels, or descriptor text from
   `fmt::Debug`. Compile-fail doctests guard `RpcAuth` against gaining `Clone` or `Display`, while
@@ -65,10 +67,18 @@ stay compatible with Bitcoin Core 24.0 through 27.0, including the older `next` 
   client `RpcLimits`.
 - `list_since_block` calls `listsinceblock` with `blockhash` (`null` for `None`),
   `target_confirmations` (`1..=i32::MAX`), `include_watchonly: true`, `include_removed`, and
-  `include_change`. Passing `include_change: true` surfaces internal change consolidations as
-  paired `send` and `receive` entries. It shares client `RpcLimits` and strict `WalletTxEntry`
-  parsing with `list_transactions`. It requires `removed` when `include_removed` is `true` and
-  refuses non-empty `removed` when `false`.
+  `include_change`. It shares client `RpcLimits` and strict `WalletTxEntry` parsing with
+  `list_transactions`.
+  - Bitcoin Core lists transactions after the cursor block or the common ancestor of a detached
+    block and the tip. At the tip, the reply can still include unconfirmed transactions.
+    Bitcoin Core sets `lastblock` to the hash of the block `target_confirmations - 1` blocks
+    back from the tip. A target of one selects the tip. A target of two selects its parent.
+    A target beyond the chain length selects the genesis block.
+  - The client requires `removed` when `include_removed` is true. Otherwise it rejects non-empty
+    `removed` arrays. A transaction from a detached block can have positive confirmations in
+    `removed` if the active chain includes the transaction again.
+  - `include_change` controls change outputs in both arrays. Bitcoin Core reports paired `send`
+    and `receive` entries for internal change consolidations.
 - `WalletTxEntry` parses `category` into `TxCategory` (`Send`, `Receive`, `Generate`, `Immature`,
   `Orphan`), plus optional `abandoned`, `replaced_by_txid`, deduplicated `wallet_conflicts` and
   `mempool_conflicts`, and `trusted`. Bitcoin Core 26.0 and newer report `abandoned` on all
@@ -98,5 +108,9 @@ stay compatible with Bitcoin Core 24.0 through 27.0, including the older `next` 
   `tests/loopback_since_block.rs`, and `tests/loopback_list_descriptors.rs` run real HTTP exchanges.
   They cover pruned watch-only flows, `TxCategory`, `abandoned`, `listsinceblock`,
   `listdescriptors`, malformed replies, and response caps.
-- `wallet-tools/fuzz` holds the `core_rpc_parse` fuzz target in a separate workspace. Run that
-  target from `wallet-tools/fuzz` with `cargo +nightly fuzz run --fuzz-dir . core_rpc_parse`.
+- `tests/loopback_mock/bounds.rs` checks the 64-header limit over TCP. It checks the request
+  reader directly to verify that the server rejects lengths above 1 MiB before reading the body.
+- `wallet-tools/fuzz` holds the `core_rpc_parse` fuzz target in a separate workspace.
+  Its library tests call the same redaction checks with addresses that contain `label:` or `desc:`.
+  Run `cargo test --locked --lib` in `wallet-tools/fuzz` to check these cases.
+  Run the target there with `cargo +nightly fuzz run --fuzz-dir . core_rpc_parse`.

@@ -1,0 +1,36 @@
+# The default hasher seeds itself from the OS, outside the one entropy path that every security
+# key draw takes. The phone signer will link this crate, so its maps and sets stay in B-trees.
+[[disallowed-types]]
+path = "std::collections::HashMap"
+reason = "use BTreeMap, because the default hasher seeds itself from the OS"
+[[disallowed-types]]
+path = "std::collections::HashSet"
+reason = "use BTreeSet, because the default hasher seeds itself from the OS"
+# Both paths name one type. Clippy reports a use under the path of the last entry.
+[[disallowed-types]]
+path = "std::collections::hash_map::RandomState"
+reason = "the default hasher seeds itself from the OS"
+[[disallowed-types]]
+path = "std::hash::RandomState"
+reason = "the default hasher seeds itself from the OS"
+# Each SecretKey method below copies or lends the secret scalar out of any guard. The crate
+# derives the platform's public key from the scalar inside its Wiped guard, in SharedSecret::agree.
+# That guarded call is the one place in shipping code that lifts a ban. Every call that lifts a ban
+# carries #[expect], so Clippy fails if a ban stops firing.
+#
+# Clippy can't ban one From impl. Five impls copy the scalar out of a SecretKey: NonZeroScalar from
+# &SecretKey and from SecretKey, p256::Scalar from &SecretKey, a Copy scalar that never wipes, and
+# ecdsa::SigningKey from &SecretKey and from SecretKey. The platform key sits in proto's
+# PlatformKey, whose field is private to proto, so only proto can reach these impls.
+[[disallowed-methods]]
+path = "elliptic_curve::secret_key::SecretKey::public_key"
+reason = "it copies the secret scalar out of any guard, so derive the point from a Wiped scalar"
+[[disallowed-methods]]
+path = "elliptic_curve::secret_key::SecretKey::to_nonzero_scalar"
+reason = "it copies the secret scalar out of any guard, so put the copy straight into a Wiped guard"
+[[disallowed-methods]]
+path = "elliptic_curve::secret_key::SecretKey::to_bytes"
+reason = "it copies the secret scalar into bytes that nothing wipes"
+[[disallowed-methods]]
+path = "elliptic_curve::secret_key::SecretKey::as_scalar_primitive"
+reason = "it lends the secret scalar as a type that is Copy and Debug"
