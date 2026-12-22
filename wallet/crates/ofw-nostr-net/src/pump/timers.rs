@@ -1,4 +1,4 @@
-use crate::{transport::WriteTimer, worker::Control, Error};
+use crate::{transport::IoTimer, worker::Control, Error};
 use ofw_nostr::{
     session::{Session, Timeout},
     Text,
@@ -108,7 +108,7 @@ impl<'a> Timers<'a> {
     }
 }
 
-impl WriteTimer for &Timers<'_> {
+impl IoTimer for &Timers<'_> {
     fn wait(&self) -> io::Result<Duration> {
         let pending = !self.control.stopped() && self.session.borrow().next_deadline().is_some();
         if !pending && self.budget.get().is_none() {

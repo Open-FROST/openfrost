@@ -82,3 +82,49 @@ fn immediate_polls_consume_ready_input_and_finish_partial_records() {
     assert_eq!(&rest, &RECORD[1..]);
     tcp.progress.finish_poll().unwrap();
 }
+
+#[test]
+fn an_implicit_tls_close_cannot_run_session_timers_after_the_deadline() {
+    struct Timer;
+    impl IoTimer for Timer {
+        fn wait(&self) -> io::Result<Duration> {
+            panic!("timer ran during teardown")
+        }
+    }
+
+    let end = Instant::now();
+    let result: io::Result<()> = attempt(end, None, false, &Timer, |_| panic!("late write"));
+    assert_eq!(result.unwrap_err().kind(), io::ErrorKind::WouldBlock);
+}
+
+#[test]
+fn a_partial_read_resumes_after_the_request_timer_fires() {
+    const REQUEST: Duration = Duration::from_millis(10);
+    const FRAME: Duration = Duration::from_secs(2);
+    struct Timer(Cell<bool>);
+    impl IoTimer for Timer {
+        fn wait(&self) -> io::Result<Duration> {
+            Ok(if self.0.replace(true) {
+                Duration::MAX
+            } else {
+                REQUEST
+            })
+        }
+    }
+
+    let mut progress = ReadProgress::default();
+    progress.idle.set(Some(Instant::now()));
+    progress.ciphertext(&RECORD[..1]);
+    let timer = Timer(Cell::new(false));
+    let mut first = true;
+    let result = progress.read_until(Instant::now() + FRAME, None, &timer, |wait| {
+        if first {
+            first = false;
+            assert!(wait <= REQUEST, "wait was {wait:?}");
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        assert!(wait > REQUEST);
+        Ok(1)
+    });
+    assert_eq!(result.unwrap(), 1);
+}

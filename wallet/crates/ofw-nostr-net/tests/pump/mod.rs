@@ -195,16 +195,23 @@ fn quiet_poll_expires_the_count_and_keeps_the_connection_usable() {
 
 #[test]
 fn a_stalled_frame_fails_only_at_its_own_deadline() {
+    const BEFORE_FRAME_TIMEOUT: Duration = Duration::from_secs(1);
     let (mut worker, task) = counting(|tls| {
         tls.write_all(&[0x81]).unwrap();
         let _ = tls.read_some(&mut [0]);
     });
     let start = Instant::now();
+    // The COUNT expires while the frame is still pending. The next
+    // receive must see the frame timeout, with no duplicate expiry.
+    assert!(matches!(
+        worker.recv_timeout(BEFORE_FRAME_TIMEOUT),
+        Ok(Some(Update::Expired(Timeout::Count(id)))) if id == "soon"
+    ));
     assert_eq!(
         worker.recv_timeout(WAIT).err(),
         Some(ofw_nostr_net::Error::TimedOut)
     );
-    assert!(start.elapsed() >= Duration::from_secs(1));
+    assert!(start.elapsed() >= BEFORE_FRAME_TIMEOUT);
     assert!(start.elapsed() < WAIT);
     task.join().unwrap();
 }

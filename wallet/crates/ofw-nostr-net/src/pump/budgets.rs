@@ -1,5 +1,5 @@
 use super::*;
-use crate::{transport::WriteTimer, Worker};
+use crate::{transport::IoTimer, Worker};
 use ofw_nostr::{
     channel::{ChannelSecret, Scope},
     relay::{Client, Filter},

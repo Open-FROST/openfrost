@@ -1,4 +1,4 @@
-use crate::transport::{remaining, Stop, Tcp, Wire, WriteTimer};
+use crate::transport::{remaining, IoTimer, Stop, Tcp, Wire};
 use crate::{Endpoint, Error};
 use ofw_nostr::{relay::MAX_FRAME, Text};
 use ofw_tls::TlsConfig;
@@ -24,7 +24,7 @@ pub fn connect(endpoint: &Endpoint, deadline: Instant) -> Result<Connection, Err
     connect_until(endpoint, deadline, None, ()).map(Connection)
 }
 
-pub(crate) fn connect_until<W: WriteTimer>(
+pub(crate) fn connect_until<W: IoTimer>(
     endpoint: &Endpoint,
     deadline: Instant,
     stop: Option<Stop>,
@@ -33,7 +33,7 @@ pub(crate) fn connect_until<W: WriteTimer>(
     connect_with_backend(endpoint, deadline, stop, timer, cfg!(target_os = "macos"))
 }
 
-fn connect_with_backend<W: WriteTimer>(
+fn connect_with_backend<W: IoTimer>(
     endpoint: &Endpoint,
     deadline: Instant,
     stop: Option<Stop>,
@@ -53,7 +53,7 @@ fn connect_with_backend<W: WriteTimer>(
     }
 }
 
-fn open<W: WriteTimer>(
+fn open<W: IoTimer>(
     endpoint: &Endpoint,
     deadline: Instant,
     stop: Option<Stop>,
@@ -94,7 +94,7 @@ impl Connection {
     }
 }
 
-impl<W: WriteTimer> Socket<W> {
+impl<W: IoTimer> Socket<W> {
     pub(crate) fn poll(&mut self, deadline: Instant, idle: Instant) -> Result<Option<Text>, Error> {
         let mut socket = self.socket.take().ok_or(Error::Closed)?;
         socket.get_ref().until(deadline);

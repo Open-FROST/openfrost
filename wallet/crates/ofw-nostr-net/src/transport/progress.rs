@@ -1,5 +1,10 @@
 //! Track record boundaries for scheduling. TLS still validates and decodes all records.
-use std::{cell::Cell, io, time::Instant};
+use super::{attempt, IoTimer, Stop};
+use std::{
+    cell::Cell,
+    io,
+    time::{Duration, Instant},
+};
 
 // The TLS record header has a type, two version bytes and a two-byte length.
 const HEADER: usize = 5;
@@ -42,6 +47,19 @@ impl ReadProgress {
 
     pub(super) fn idle_deadline(&self) -> Option<Instant> {
         self.idle.get().filter(|_| !self.partial())
+    }
+
+    pub(super) fn read_until(
+        &self,
+        end: Instant,
+        stop: Option<&Stop>,
+        timer: &impl IoTimer,
+        read: impl FnMut(Duration) -> io::Result<usize>,
+    ) -> io::Result<usize> {
+        let idle = self.idle_deadline();
+        // A session timer can wake a partial read. Only the frame deadline
+        // may end it with a timeout visible to TLS or WebSocket framing.
+        attempt(idle.unwrap_or(end), stop, idle.is_none(), timer, read)
     }
 
     pub(super) fn plaintext(&self) {

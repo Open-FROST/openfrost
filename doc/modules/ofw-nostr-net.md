@@ -64,7 +64,9 @@ A standalone ping or pong also gives the command queue another turn.
 A partial TLS record or WebSocket message has at most two seconds to finish.
 The next session deadline shortens the idle wait. A quiet timeout wakes the worker to
 expire due requests. Once a record or frame starts, its own deadline covers the rest
-of the message and any pong replies.
+of the message and any pong replies. A pending request can expire during
+a partial read. The worker reports the expiry and continues reading the
+same frame. If the frame stalls, the connection timeout follows that update.
 A write gets up to two seconds from dispatch, independent of the reply deadline.
 A request can expire while its frame is on the way to the relay.
 The worker checks for expired requests before and after writing and
