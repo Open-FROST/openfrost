@@ -22,6 +22,9 @@ Other platforms return `Error::Unsupported` before starting TCP.
    A missed deadline gives `Error::Unreachable`. Synchronous system trust calls can return late.
    The driver rejects late results before publishing the connection.
 
+The [URL fuzz target](../../wallet-tools/fuzz/fuzz_targets/nostr_url.rs) checks that
+normalization preserves the host, port, path and TLS name. It also checks literal IP matching.
+
 Each `Connection` operation takes one absolute deadline. The transport updates socket
 timeouts before each read, write and flush. This covers WebSocket replies to control frames.
 The driver also checks buffered TLS reads. An implicit drop disables TLS writes.
