@@ -1,5 +1,6 @@
 mod inputs;
 mod outputs;
+mod weight;
 
 use bitcoin::absolute::LockTime;
 use bitcoin::{transaction::Version, Psbt, Sequence};
@@ -63,25 +64,20 @@ impl Review {
 
     fn rate(&mut self, p: &Psbt, prevouts: &[bitcoin::TxOut]) -> Result<()> {
         let mut tx = p.unsigned_tx.clone();
-        let mut estimate = false;
-        for (vin, ((txin, map), prev)) in
-            tx.input.iter_mut().zip(&p.inputs).zip(prevouts).enumerate()
-        {
-            if crate::spending::complete(map, prev) {
-                txin.script_sig = map.final_script_sig.clone().unwrap_or_default();
-                txin.witness = map.final_script_witness.clone().unwrap_or_default();
-            } else {
-                txin.witness.push([0; crate::SIGNATURE_BYTES]);
-                estimate |= self.owned_inputs.binary_search(&vin).is_err();
-            }
+        for &vin in &self.owned_inputs {
+            let input = tx.input.get_mut(vin).ok_or(Error::WalletInput(vin))?;
+            input.witness.push([0; crate::SIGNATURE_BYTES]);
         }
-        if estimate {
+        // Check the weight with our signatures before asking for them.
+        let signed = ofw_wallet::verify_raw_tx(&bitcoin::consensus::serialize(&tx), None)
+            .map_err(|_| Error::Transaction)?;
+        self.vbytes = if self.owned_inputs.len() == p.inputs.len() {
+            signed.vsize()
+        } else {
+            self.warnings.push(Warning::OtherInputsNotChecked);
             self.warnings.push(Warning::EstimatedRate);
-        }
-        // Catch forbidden base sizes and excess weight before signing.
-        self.vbytes = ofw_wallet::verify_raw_tx(&bitcoin::consensus::serialize(&tx), None)
-            .map_err(|_| Error::Transaction)?
-            .vsize();
+            weight::estimated_vbytes(&p.unsigned_tx, prevouts)?
+        };
         self.check_fee()
     }
 

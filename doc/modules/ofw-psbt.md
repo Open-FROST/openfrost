@@ -65,8 +65,8 @@ extended key needs one path step per level of depth. A PSBT has no
 general network tag. Scripts alone cannot identify a network. Only the caller
 can bind a packet to the correct wallet and chain.
 
-The unsigned transaction and the expected signed transaction both go
-through `ofw_wallet::verify_raw_tx` before signing. Every input
+The unsigned transaction and the transaction with placeholders for the wallet's
+signatures both go through `ofw_wallet::verify_raw_tx` before signing. Every input
 needs a witness UTXO or a previous transaction that passes the wallet checks
 and matches the outpoint. When both appear they must agree. The reader checks
 the money supply bounds on both totals and rejects a negative fee.
@@ -91,11 +91,31 @@ Taproot tree stays visible as a payment. The reader checks its commitment
 and wallet derivation claims. It cannot satisfy a pinned change request.
 
 Show all `Review` payments, change, fee and warnings before asking for
-signatures. The fee rate is the fee times 1,000 divided by signed virtual
-bytes, rounded down. The size includes one default signature for each owned
-input. Completed foreign inputs contribute their actual final data.
-An unfinished foreign input uses a key-path estimate and raises
-`EstimatedRate`. Foreign amounts are untrusted. Check them independently.
+signatures. The fee in satoshis is exact for a transaction the wallet signs.
+A [BIP 341](https://bips.dev/341/#common-signature-message) key-path signature
+with `SIGHASH_DEFAULT` commits to every input amount and scriptPubKey and
+to all outputs. If a stated prevout is wrong, the wallet signature will
+fail against the real one. A foreign-only packet has no such assurance.
+
+The fee rate is the fee times 1,000 divided by signed virtual bytes, rounded
+down. With wallet inputs only, the size includes one default signature per
+input. With any other input, show **Other inputs not checked**
+(`OtherInputsNotChecked`) and label the rate as estimated (`EstimatedRate`).
+Each `ForeignInput` identifies an input by position. The estimate uses only
+the stated prevout scripts. Final scriptSig and witness bytes cannot change it.
+The Bitcoin library's `predict_weight` accounts for counts, outputs and
+witness framing. It rounds the total weight up to whole virtual bytes.
+
+| Stated input type | Size assumption | Prediction constant |
+| --- | --- | --- |
+| P2TR | One 64-byte signature | `P2TR_KEY_DEFAULT_SIGHASH` |
+| P2WPKH | 72-byte signature and compressed key | `P2WPKH_MAX` |
+| P2SH | Wrapped P2WPKH with a 23-byte scriptSig | `P2SH_P2WPKH` |
+| P2WSH | Two 72-byte signatures and a 105-byte 2-of-3 script | `P2WSH_TWO_OF_THREE` |
+| P2PKH | 107-byte scriptSig | `P2PKH_COMPRESSED_MAX` |
+| Pay-to-anchor | Empty spending data | `ANCHOR` |
+| Other | Same estimate as P2PKH | `UNKNOWN` |
+
 The review also flags unexpected transaction settings, extra globals, input
 or output extensions, existing key signatures and high fees. The fee
 warning compares the fee with the amount paid to recipients. For a
@@ -115,22 +135,27 @@ must match the supplied signatures at handoff or finalization.
 
 `finalize` performs the same checks, writes each one-item `final_script_witness`
 and removes the wallet input's temporary signing fields. It preserves UTXOs,
-extensions and foreign maps. Foreign inputs need final spending data.
-Review and extraction use the same structural checks. Legacy inputs need
-a push-only scriptSig and empty witness. [Pay-to-anchor](https://bips.dev/433/)
-inputs need both fields empty. Native witness spends need an empty
-scriptSig. A wrapped witness program must be the only push, minimally encoded,
-and match the P2SH hash. The checks cover public key hash pairs, witness
-script hashes and Taproot signature shapes or control block commitments.
-Missing, unsupported or malformed spending data triggers `EstimatedRate`
-and blocks extraction. The caller and node still need to verify foreign
-signatures, execute scripts and check chain state. A foreign-only packet
-supports review only.
+extensions and foreign maps. Each foreign input must have
+`final_script_sig`, `final_script_witness` or both. An explicitly empty field
+counts. The wallet neither interprets these fields nor judges their shape.
+A foreign-only packet supports review only.
 
 Extraction retains the Bitcoin library's fee guard and runs the wallet's raw
-transaction checks again. `Finalized::transaction().raw_bytes()` gives the
-network bytes. `Finalized::psbt()` gives the finalized packet. Any error leaves
-the reviewed packet intact.
+transaction checks on the actual bytes. Handle both variants of `Extraction`.
+
+- `Ready` gives a `Finalized` immediately when the wallet owns all inputs.
+- `NeedsMempoolTest` requires the caller to run Bitcoin Core's
+  [testmempoolaccept](https://bitcoincore.org/en/doc/30.0.0/rpc/rawtransactions/testmempoolaccept/)
+  before broadcast. Use `test_mempool_accept` with a callback that submits the
+  exact bytes to a trusted node and returns its `MempoolResult`. Return `None`
+  on failure or missing fields. Only an explicit `allowed` result with the
+  same witness transaction ID releases a `Finalized`. The callback is the
+  caller's responsibility. The crate has no node connection.
+
+Broadcast only the tested bytes for a mixed transaction. Recheck the final
+fee rate and current wallet state first. `Finalized::transaction().raw_bytes()`
+gives the network bytes. `Finalized::psbt()` gives the finalized packet.
+Any error leaves the reviewed packet intact.
 
 ## Export
 

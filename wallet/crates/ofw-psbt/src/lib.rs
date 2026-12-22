@@ -6,8 +6,8 @@
 //! Show every [`Warning`] and payment in [`Review`] before requesting signatures.
 //!
 //! [`Reviewed::finalize`] verifies default-sighash wallet signatures and
-//! extracts the transaction. Foreign prevouts and scripts need independent
-//! validation. This crate holds no signing keys and never broadcasts.
+//! returns an [`Extraction`]. Mixed transactions require a mempool acceptance
+//! test before broadcast. This crate holds no signing keys and never broadcasts.
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs, clippy::disallowed_types)]
@@ -38,17 +38,17 @@ use ofw_wallet::{verify_raw_tx, KeychainKind, MAX_MONEY};
 mod build;
 mod error;
 mod export;
+mod extraction;
 mod finalize;
 mod import;
 mod keys;
 mod review;
-mod spending;
 mod wire;
 
 pub use build::build;
 pub use error::Error;
 pub use export::Export;
-pub use finalize::Finalized;
+pub use extraction::{Extraction, Finalized, MempoolResult, NeedsMempoolTest};
 pub use review::{Change, Import, Payment, Review, Reviewed, Warning};
 pub use wire::{MAX_BASE64_BYTES, MAX_PSBT_BYTES};
 

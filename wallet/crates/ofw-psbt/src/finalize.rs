@@ -4,28 +4,9 @@ use bitcoin::secp256k1::{Message, Secp256k1, XOnlyPublicKey};
 use bitcoin::sighash::{Prevouts, SighashCache};
 use bitcoin::{taproot, Psbt};
 use bitcoin::{TapSighashType, TxOut, Witness};
-use ofw_wallet::{verify_raw_tx, VerifiedTx};
+use ofw_wallet::verify_raw_tx;
 
-use crate::spending::complete;
-use crate::{Error, Result, Reviewed, SIGNATURE_BYTES};
-
-/// A finalized PSBT and the transaction extracted from it.
-pub struct Finalized {
-    psbt: Psbt,
-    transaction: VerifiedTx,
-}
-
-impl Finalized {
-    /// The PSBT retains the UTXOs, extension maps and final spending data.
-    pub fn psbt(&self) -> &Psbt {
-        &self.psbt
-    }
-
-    /// The network transaction and exact serialized bytes after structural checks.
-    pub fn transaction(&self) -> &VerifiedTx {
-        &self.transaction
-    }
-}
+use crate::{Error, Extraction, Result, Reviewed, SIGNATURE_BYTES};
 
 impl Reviewed {
     /// Verify one 64-byte BIP-340 signature for each wallet input in
@@ -74,20 +55,24 @@ impl Reviewed {
     /// Verify the wallet signatures, finalize wallet inputs and extract the
     /// transaction. Foreign inputs must already have final data. Their scripts
     /// are not executed here. Failure leaves this reviewed PSBT unchanged.
-    pub fn finalize(&self, signatures: &[[u8; SIGNATURE_BYTES]]) -> Result<Finalized> {
+    pub fn finalize(&self, signatures: &[[u8; SIGNATURE_BYTES]]) -> Result<Extraction> {
         let mut psbt = self.with_signatures(signatures)?;
         for &vin in &self.review.owned_inputs {
             let map = psbt.inputs.get_mut(vin).ok_or(Error::WalletInput(vin))?;
             finalize_input(map, vin)?;
         }
-        for (vin, (map, prev)) in psbt.inputs.iter().zip(self.prevouts()).enumerate() {
-            if !complete(map, prev) {
+        for (vin, map) in psbt.inputs.iter().enumerate() {
+            if map.final_script_sig.is_none() && map.final_script_witness.is_none() {
                 return Err(Error::IncompleteInput(vin));
             }
         }
         let tx = psbt.clone().extract_tx().map_err(|_| Error::Extraction)?;
         let transaction = verify_raw_tx(&serialize(&tx), None).map_err(|_| Error::Transaction)?;
-        Ok(Finalized { psbt, transaction })
+        Ok(Extraction::new(
+            psbt,
+            transaction,
+            self.review.owned_inputs.len(),
+        ))
     }
 }
 

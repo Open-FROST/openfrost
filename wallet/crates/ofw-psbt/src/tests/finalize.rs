@@ -100,7 +100,7 @@ fn signatures_are_verified_then_replaced_by_single_item_witnesses() {
         assert_eq!(input.tap_key_sig.unwrap().to_vec(), sig);
         assert!(input.final_script_witness.is_none());
     }
-    let final_tx = reviewed.finalize(&signatures).unwrap();
+    let final_tx = ready(reviewed.finalize(&signatures).unwrap());
     for input in &final_tx.psbt().inputs {
         assert!(input.tap_key_sig.is_none() && input.sighash_type.is_none());
         assert!(input.tap_internal_key.is_none() && input.tap_key_origins.is_empty());
@@ -171,9 +171,17 @@ fn mixed_inputs_commit_to_every_prevout_and_require_foreign_completion() {
     let foreign = sign(&r, 2, 0, true);
     p.inputs[0].final_script_witness = Some(Witness::from_slice(&[foreign]));
     let r = read(&p, known);
-    let done = r.finalize(&[local]).unwrap();
-    assert_eq!(done.psbt().inputs[0], p.inputs[0]);
-    verify(done.transaction().transaction(), &r);
+    assert!(matches!(
+        r.finalize(&[local]),
+        Ok(crate::Extraction::NeedsMempoolTest(_))
+    ));
+    let prev = p.inputs[0].witness_utxo.clone();
+    p.inputs[0].witness_utxo.as_mut().unwrap().script_pubkey = payee();
+    assert_eq!(
+        read(&p, known).finalize(&[local]).err(),
+        Some(Error::Signature(1))
+    );
+    p.inputs[0].witness_utxo = prev;
     p.inputs[0].witness_utxo.as_mut().unwrap().value = bitcoin::Amount::from_sat(9_999);
     assert_eq!(
         read(&p, known).finalize(&[local]).err(),

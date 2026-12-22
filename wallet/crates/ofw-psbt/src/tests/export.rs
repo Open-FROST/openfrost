@@ -44,7 +44,7 @@ fn build_export_import_sign_finalize_extract_and_verify_each_transport() {
 
 fn finish(reviewed: &crate::Reviewed, reader: &Import<'_>) {
     let signatures = [sign(reviewed, 1, 0, true), sign(reviewed, 1, 1, true)];
-    let done = reviewed.finalize(&signatures).unwrap();
+    let done = ready(reviewed.finalize(&signatures).unwrap());
     let exported = Export::new(done.psbt()).unwrap();
     let finalized = Psbt::deserialize(exported.bytes()).unwrap();
     assert_eq!(&finalized, done.psbt());
@@ -254,7 +254,7 @@ fn sending_from_a_fixed_key_needs_no_invented_fingerprint() {
         .unwrap();
     let tweaked = pair.tap_tweak(&secp, None).to_keypair();
     let sig = secp.sign_schnorr_no_aux_rand(&Message::from(digest), &tweaked);
-    let done = r.finalize(&[sig.serialize()]).unwrap();
+    let done = ready(r.finalize(&[sig.serialize()]).unwrap());
     verify(done.transaction().transaction(), &r);
 }
 

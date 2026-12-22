@@ -45,6 +45,8 @@ pub enum Error {
     IncompleteInput(usize),
     /// Transaction extraction failed, including the library's excessive fee check.
     Extraction,
+    /// The node did not confirm acceptance of this exact transaction.
+    MempoolAcceptance,
 }
 
 impl fmt::Display for Error {

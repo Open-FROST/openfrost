@@ -3,6 +3,7 @@ mod change;
 mod export;
 mod finalize;
 mod import;
+mod mixed;
 
 use bitcoin::absolute::LockTime;
 use bitcoin::{Script, ScriptBuf};
@@ -78,4 +79,10 @@ pub(crate) fn proposal() -> bitcoin::Psbt {
     )
     .unwrap()
 }
-mod foreign;
+
+fn ready(result: crate::Extraction) -> crate::Finalized {
+    let crate::Extraction::Ready(done) = result else {
+        panic!("wallet-only transaction should be ready");
+    };
+    done
+}
