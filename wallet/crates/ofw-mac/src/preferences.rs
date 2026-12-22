@@ -28,7 +28,6 @@ pub(crate) fn update_theme(change: impl FnOnce(Theme) -> Theme) {
         }
         let before = s.app.a11y_snapshot();
         s.app.set_theme(theme);
-        s.preference_frame_pending = true;
         let step = s.finish_step(&before, Handled::Yes, Vec::new());
         let save = s
             .save_text_scale
@@ -41,6 +40,7 @@ pub(crate) fn update_theme(change: impl FnOnce(Theme) -> Theme) {
         return;
     };
     let _ = crate::app_host::finish_host_step(Some(step));
+    crate::a11y::sync_live_state();
     if let Some((view, _)) = active_handles().filter(|_| !is_headless()) {
         // SAFETY: The open window still owns its live OFWView on the main thread.
         unsafe { crate::view::request_redraw(view) };

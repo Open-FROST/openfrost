@@ -245,7 +245,6 @@ pub fn run() {
         ("bigger_keys", titles::bigger_keys),
         ("menu_titles", titles::menu_titles),
         ("window_title", titles::window_title),
-        ("posts_after_frame", reading::posts_after_frame),
         ("spoken_diff", speech::spoken_diff),
         ("custom_names", speech::custom_names),
         ("custom_actions", speech::custom_actions),

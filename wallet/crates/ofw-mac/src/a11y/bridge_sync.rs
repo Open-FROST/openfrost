@@ -34,12 +34,6 @@ impl Drop for SyncExecGuard {
     }
 }
 
-/// Intermediate preference layouts may never appear on screen.
-pub(crate) fn sync_after_frame() {
-    try_with_state_mut(|s| s.preference_frame_pending = false);
-    sync_live_state();
-}
-
 /// `sync_live_state` allocates missing proxies outside `STATE`, builds a pure Rust sync plan and
 /// executes notifications serially without overlapping reentrant plans.
 pub(crate) fn sync_live_state() {
@@ -93,7 +87,7 @@ fn queue_reentrant_sync() {
 fn prepare_next_sync_plan() -> Option<SyncPlan> {
     ensure_all_live_elements_outside_state();
     try_with_state_mut(|s| {
-        (s.window_open && (!s.preference_frame_pending || s.app.is_locked()))
+        s.window_open
             .then(|| s.a11y.prepare_sync(s.host_gen, &mut s.app))
     })
     .flatten()

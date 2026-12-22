@@ -5,7 +5,7 @@ use std::sync::{Mutex, MutexGuard, TryLockError};
 
 use ofw_ui::{App, NodeId};
 
-use crate::a11y::sync_after_frame;
+use crate::a11y::sync_live_state;
 use crate::app::{
     assert_main_thread, clear_state, has_state, install_headless_state, mark_window_closed,
     try_with_state, with_state_mut,
@@ -133,7 +133,7 @@ impl HeadlessA11y {
 
     /// `sync` reconciles the `A11yBridge` against the current snapshot and posts notifications.
     pub fn sync(&mut self) {
-        sync_after_frame();
+        sync_live_state();
     }
 
     /// `dispatch_event` routes `ev` through `app::dispatch_event` on this headless host.

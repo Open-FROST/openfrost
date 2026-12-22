@@ -110,9 +110,7 @@ fn store_app_state(mut app: App, handles: NativeHandles, headless: bool) {
     let state = AppState::new(app, handles, headless);
     let installing = crate::app_state::install_state(state);
     crate::workspace::observe_motion();
-    if headless {
-        crate::a11y::sync_after_frame();
-    }
+    crate::a11y::sync_live_state();
     std::mem::forget(installing);
 }
 
@@ -195,7 +193,9 @@ pub fn sync_viewport() {
 
 /// `render_frame` paints the current widget tree into a detached [`PixelFrame`].
 pub fn render_frame() -> Option<PixelFrame> {
-    with_state_mut(|state| PixelFrame::from_canvas(state.app.render()))
+    let frame = with_state_mut(|state| PixelFrame::from_canvas(state.app.render()));
+    crate::a11y::sync_live_state();
+    frame
 }
 
 /// `reapply_cursor` restores the active widget cursor shape when AppKit resets cursor rects.

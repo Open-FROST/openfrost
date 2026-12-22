@@ -89,13 +89,13 @@ impl PixelFrame {
 /// # Safety
 ///
 /// `ctx` must be a valid `CGContextRef` whose transform matches a flipped `NSView` (`isFlipped == YES`).
-pub unsafe fn blit_frame(ctx: CGContextRef, bounds: NSRect, frame: PixelFrame) -> bool {
+pub unsafe fn blit_frame(ctx: CGContextRef, bounds: NSRect, frame: PixelFrame) {
     if ctx.is_null() || frame.width == 0 || frame.height == 0 {
-        return false;
+        return;
     }
     let image = make_cg_image(frame);
     if image.is_null() {
-        return false;
+        return;
     }
     let dest = NSRect::new(0.0, 0.0, bounds.size.width, bounds.size.height);
     // SAFETY: `ctx` is valid by caller contract and `image` is a non-null `CGImageRef`.
@@ -109,7 +109,6 @@ pub unsafe fn blit_frame(ctx: CGContextRef, bounds: NSRect, frame: PixelFrame) -
         CGContextRestoreGState(ctx);
         CGImageRelease(image);
     }
-    true
 }
 
 fn make_data_provider(pixels: Vec<u32>) -> CGDataProviderRef {

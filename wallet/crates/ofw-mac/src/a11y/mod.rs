@@ -53,9 +53,7 @@ mod value;
 #[cfg(target_os = "macos")]
 pub(crate) use bridge::A11yBridge;
 #[cfg(target_os = "macos")]
-pub(crate) use bridge_sync::{
-    lock_teardown_live_state, sync_after_frame, sync_live_state, teardown_live_state,
-};
+pub(crate) use bridge_sync::{lock_teardown_live_state, sync_live_state, teardown_live_state};
 #[cfg(target_os = "macos")]
 pub(crate) use canvas::register_canvas_methods;
 #[cfg(target_os = "macos")]
