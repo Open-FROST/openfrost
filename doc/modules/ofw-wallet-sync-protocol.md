@@ -75,10 +75,17 @@ Every invariant below holds after every sync, poll, drain, or error call.
   - History gives a reason for every non-canonical record. Active mempool status, source
     trust and trusted wallet inputs are all necessary for local trust in pending change.
     Confirmed totals above `MAX_MONEY` fail sync and restore, even if a pending spend hides
-    the excess. If the canonical total is too high, exclude one unconfirmed, untrusted
-    canonical transaction with the largest positive wallet inflow less wallet inputs.
-    Break ties by higher txid. Repeat the pass until the balance fits. Each pass adds
-    one exclusion. Recompute the exclusion set on every rebuild and never serialize it.
+    the excess. If the canonical total is too high, order the positive untrusted
+    canonical gains (wallet inflow less wallet inputs) by descending amount and txid.
+    Exclude roots in that order until the total fits. Subtract the net value of each
+    removed canonical branch, counting shared descendants once. Repeat selection with
+    these exclusions so rivals can claim the released inputs.
+  - If the new winners still overflow, reserve the confirmed total. Allocate the remaining
+    room to positive pending gains by ascending amount and txid, including alternatives
+    that might become active. Ignore pending debits in this bound. Exclude excess gains
+    and run one final greedy pass. This can leave room unused when a rival loses, but
+    bounds each rebuild to three selections. Recompute exclusions on sync and restore.
+    Never serialize them.
 - **I8 (Bounded eviction).** Filter only incoming components unrelated to both the wallet
   and the stored index. Keep foreign evidence connected through ancestors, descendants
   and competing spends. A stored confirmation survives loss of its last wallet descendant.
@@ -207,6 +214,11 @@ retained report and compares each new decision with the independent package chec
 each pressure step. A second seeded test replaces the header suffix, changes reports and
 evicts records. It rebuilds a fresh wallet from the surviving reports after each fork and
 compares stored evidence, history and balances with the live and reloaded wallets.
+
+The bound tests count the records presented to canonical selection and the snapshot
+encoder. They cover repeated updates, oversized competing spends, growing batches and
+protected exclusions with many supporting receipts. They check the snapshot cap on
+each update.
 
 ### Pending in stage 2
 

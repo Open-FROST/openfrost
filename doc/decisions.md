@@ -775,9 +775,14 @@ as long as the proof survives. The wallet keeps the report so it can apply again
 Only impossible input indices or amounts give lasting disproof. The wallet checks pending
 spends of coinbase outputs against the current tip on every rebuild.
 
-If pending receipts push the balance over the money limit, the wallet excludes one untrusted
-gain and runs selection again. These exclusions depend on the current evidence and stay
-out of the snapshot.
+If pending receipts push the balance over the money limit, the wallet excludes the
+largest untrusted net gains first. It subtracts whole branches, including any debits,
+then repeats selection once to let rivals compete for released inputs. A server could
+supply a long sequence of oversized rivals. If the new winners still exceed the limit,
+the wallet reserves room for positive pending gains in ascending order and makes one
+final selection. This conservative fallback can exclude a payment that would fit if
+another claim lost. It bounds work even on restore. All exclusions stay out of the
+snapshot.
 
 Eviction removes evidence. It must leave every surviving report intact. The wallet runs
 selection again on the remaining records, exactly as on restore. A rival can win when a

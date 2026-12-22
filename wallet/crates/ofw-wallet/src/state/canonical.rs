@@ -91,6 +91,8 @@ impl Selection {
         excluded: &BTreeSet<Txid>,
     ) -> Result<Self, WalletError> {
         let records = &wallet.txs;
+        #[cfg(test)]
+        crate::state::bound_tests::visit(records.len());
         let mut selected = Self::default();
         selected.reject_known(wallet, edges, confirmed, excluded);
         let mut ranked: Vec<_> = records.keys().copied().collect();

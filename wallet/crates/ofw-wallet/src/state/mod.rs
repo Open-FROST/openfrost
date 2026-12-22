@@ -1,6 +1,8 @@
 //! Durable wallet data and views rebuilt from the transaction index.
 
 mod apply;
+#[cfg(test)]
+mod bound_tests;
 mod canonical;
 #[cfg(test)]
 mod canonical_tests;

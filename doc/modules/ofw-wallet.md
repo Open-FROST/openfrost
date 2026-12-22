@@ -189,9 +189,11 @@ a missing active confirmation in a server response before building this batch.
   source trust and trusted wallet inputs. Frozen outputs and immature coinbases
   contribute no spendable value.
 - `state/value.rs` checks confirmed value independently of pending spends. If total value
-  exceeds `MAX_MONEY`, it excludes the largest positive untrusted pending net gain,
-  breaking ties by higher txid. It repeats canonical selection after each exclusion.
-  A rival can now claim a released input. Exclusions are derived on sync and restore.
+  exceeds `MAX_MONEY`, it excludes the largest untrusted net gains first, breaking ties
+  by higher txid. It accounts for each excluded branch once and repeats selection to
+  release inputs to rivals. If the rivals also overflow, it reserves space for positive
+  pending gains from smallest to largest before a final selection. Sync and restore
+  derive these exclusions from the same evidence.
 - `state/eviction.rs` protects confirmed and locally trusted history, broadcasts, labels,
   output flags and their funding. Automatic protection of a live spend requires trusted
   wallet outputs for every input. Unverified pairs and mixed spends with foreign parents

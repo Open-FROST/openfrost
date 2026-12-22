@@ -112,6 +112,8 @@ impl Encoder {
     }
 
     fn record(&mut self, tx: &StoredTx) {
+        #[cfg(test)]
+        crate::state::bound_tests::visit(1);
         self.put(tx.verified.txid().as_byte_array());
         self.field(tx.verified.raw_bytes());
         let Some(anchor) = tx.anchor else {
