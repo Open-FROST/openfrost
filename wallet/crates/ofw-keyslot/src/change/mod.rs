@@ -140,7 +140,7 @@ impl Store {
     ///
     /// Callers must populate `passed_check` only with slots whose hardware keys passed the app's
     /// start-up check, because this crate has no way to verify the start-up check.
-    /// Removing a native factor requires a keychain adapter. Retain the old public names for
+    /// Removing a native factor requires its platform adapter. Retain the old public names for
     /// recovery. Deletion takes away that factor from every copy sharing the item.
     pub fn remove(
         &mut self,
@@ -234,19 +234,6 @@ impl Store {
         })
     }
 
-    fn retired_item(
-        &self,
-        env: &mut Env<'_>,
-        exclude: Option<SlotId>,
-    ) -> Result<Option<crate::keychain::ItemId>, ChangeError> {
-        let retired = exclude.and_then(|id| crate::keychain::removed_item(self.keyring(), id));
-        if retired.is_some() && env.keystore.keychain().is_none() {
-            let cause = ChangeCause::Keystore(crate::KeyError::Unavailable);
-            return Err(ChangeError::NotCommitted(cause));
-        }
-        Ok(retired)
-    }
-
     fn run_rekey_commit(
         &mut self,
         env: &mut Env<'_>,
@@ -256,7 +243,7 @@ impl Store {
         enroll_new: Option<&NewSlot<'_>>,
     ) -> Result<Option<SlotId>, ChangeError> {
         self.require_on_disk(env)?;
-        let mut retired = self.retired_item(env, exclude)?;
+        let mut retired = crate::hardware::Retired::collect(self.keyring(), env.keystore, exclude)?;
         let (_, parsed, slot_set, new_mk, state_key, new_id) = self.stage_and_commit(
             env,
             |store, env, created| {
@@ -267,11 +254,11 @@ impl Store {
         self.after_commit(|store| {
             env.states
                 .adopt(next_gen, &state_key)
-                .map_err(|err| ChangeError::Damaged(err).with_pending_item(retired))?;
+                .map_err(|err| ChangeError::Damaged(err).with_pending_item(retired.item))?;
             drop(state_key);
             store.replace_state(parsed, slot_set, Some(new_mk));
             finish_rekey_step_seven(store, env, &mut retired)
-                .map_err(|err| err.with_pending_item(retired))?;
+                .map_err(|err| err.with_pending_item(retired.item))?;
             store.set_cleanup_issue(None);
             Ok(new_id)
         })

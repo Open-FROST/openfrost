@@ -1,12 +1,12 @@
 //! Factor lookup, validation and output collection for opening a slot.
 
 use super::types::{Inputs, MissingFloor, OpenError};
-use crate::derive::{bind_message, factor_message};
+use crate::derive::bind_message;
 use crate::format::{FactorEntry, FactorKind, FactorParams, Header, Keyring, Platform, SlotRecord};
 use crate::keys::{BindingAnswer, FactorOutput, SlotId, StoreId};
 use crate::keystore_calls::{answer_checked, FILL_HIGH};
 use crate::password::derive_password_output;
-use crate::platform::{binding_alias, factor_alias, Env};
+use crate::platform::{binding_alias, Env};
 
 pub(super) fn check_floor(
     env: &mut Env<'_>,
@@ -52,15 +52,11 @@ pub(super) fn check_slot_factors(
     record: &SlotRecord,
     inputs: &Inputs<'_>,
 ) -> Result<(), OpenError> {
-    let mut needs_password = false;
-    for entry in &record.entries {
-        match entry.kind {
-            FactorKind::PhonePin | FactorKind::Fingerprint | FactorKind::Keychain => {}
-            FactorKind::Password => needs_password = true,
-            unsupported => return Err(OpenError::UnsupportedFactor(unsupported)),
-        }
-    }
-    if needs_password {
+    if record
+        .entries
+        .iter()
+        .any(|e| e.kind == FactorKind::Password)
+    {
         let pwd = inputs.password.ok_or(OpenError::MissingPassword)?;
         pwd.validate().map_err(OpenError::Password)?;
     }
@@ -73,30 +69,28 @@ pub(super) fn collect_factor_outputs(
     record: &SlotRecord,
     inputs: &Inputs<'_>,
 ) -> Result<Vec<FactorOutput>, OpenError> {
-    let store_id = keyring.header().store_id;
     let mut outputs = Vec::with_capacity(record.entries.len());
     for entry in &record.entries {
-        outputs.push(collect_one_output(env, store_id, record.id, entry, inputs)?);
+        outputs.push(collect_one_output(
+            env,
+            keyring.header(),
+            record.id,
+            entry,
+            inputs,
+        )?);
     }
     Ok(outputs)
 }
 
 fn collect_one_output(
     env: &mut Env<'_>,
-    store_id: StoreId,
+    header: &Header,
     slot_id: SlotId,
     entry: &FactorEntry,
     inputs: &Inputs<'_>,
 ) -> Result<FactorOutput, OpenError> {
+    let store_id = header.store_id;
     match entry.kind {
-        FactorKind::PhonePin | FactorKind::Fingerprint => {
-            let alias = factor_alias(slot_id, entry.kind, entry.salt);
-            let msg = factor_message(store_id, slot_id, entry.kind, entry.salt);
-            let mut out = FactorOutput::zeroed();
-            answer_checked(env.keystore, &alias, &msg, out.as_mut_bytes(), FILL_HIGH)
-                .map_err(OpenError::FactorKey)?;
-            Ok(out)
-        }
         FactorKind::Keychain => read_keychain(env, store_id, slot_id, entry),
         FactorKind::Password => {
             let pwd = inputs.password.ok_or(OpenError::MissingPassword)?;
@@ -105,7 +99,12 @@ fn collect_one_output(
             };
             derive_password_output(pwd, entry.salt, params).map_err(OpenError::Password)
         }
-        unsupported => Err(OpenError::UnsupportedFactor(unsupported)),
+        FactorKind::PhonePin
+        | FactorKind::Fingerprint
+        | FactorKind::TouchId
+        | FactorKind::SecurityKey => crate::FactorId::new(header, slot_id, entry.salt)
+            .output(env.keystore, entry, FILL_HIGH)
+            .map_err(OpenError::FactorKey),
     }
 }
 

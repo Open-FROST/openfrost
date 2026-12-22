@@ -135,16 +135,7 @@ fn enroll_slot<'a>(
     slot: &'a NewSlot<'a>,
     forbidden: &[SlotId],
 ) -> Result<(SlotMaterial, EnrollInfo<'a>), ChangeCause> {
-    let hs = header.static_bytes();
-    let enrolled = prepare_new_slot(
-        ctx.env,
-        ctx.rng,
-        header.store_id,
-        &hs,
-        slot,
-        forbidden,
-        ctx.created,
-    )?;
+    let enrolled = prepare_new_slot(ctx.env, ctx.rng, header, slot, forbidden, ctx.created)?;
     let binding = fetch_binding(
         ctx.env,
         header.platform,

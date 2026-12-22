@@ -12,7 +12,7 @@ use crate::platform::{FloorError, IoError, KeyError, StateError};
 /// This enum names why validating a [`super::NewSlot`] failed before creating any artifact.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SlotConfigError {
-    /// The factor count is zero or exceeds the 7-factor limit.
+    /// The factor count or security key count is out of bounds.
     BadFactorCount,
     /// A factor kind is not allowed on the store's platform.
     DisallowedFactor,
@@ -182,6 +182,8 @@ pub enum ChangeError {
     /// The change failed before `replace_keyring`, leaving the old store intact while rolling back
     /// created artifacts.
     NotCommitted(ChangeCause),
+    /// Nothing committed. Guarded rollback could not verify Enclave key deletion.
+    EnclaveRollback(crate::CleanupError),
     /// Nothing committed. Guarded rollback could not confirm deletion of a new item.
     /// Reconstruct its public names with [`crate::keychain_names`] for recovery.
     KeychainRollback {
@@ -228,7 +230,7 @@ pub enum ChangeError {
 
 impl fmt::Display for ChangeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let message = match self {
+        f.write_str(match self {
             Self::Locked => "the store session is locked",
             Self::StaleFresh => "the change requires a fresh unlock of the current generation",
             Self::StoreExists => "the root already holds a keyring",
@@ -242,6 +244,7 @@ impl fmt::Display for ChangeError {
             Self::FloorUnreadable(err) => return err.fmt(f),
             Self::InvalidSlot(err) => return err.fmt(f),
             Self::NotCommitted(cause) => return write!(f, "change did not commit, {cause}"),
+            Self::EnclaveRollback(e) => return write!(f, "Enclave rollback failed, {e}"),
             Self::KeychainRollback { issue, .. } => {
                 return write!(f, "no commit, keychain rollback failed, {issue}")
             }
@@ -254,8 +257,7 @@ impl fmt::Display for ChangeError {
             Self::Uncertain(err) => return write!(f, "commit state is uncertain, {err}"),
             Self::Damaged(err) => return write!(f, "committed store failed to adopt state, {err}"),
             Self::Cleanup(issue) => return write!(f, "post-commit cleanup failed, {issue}"),
-        };
-        f.write_str(message)
+        })
     }
 }
 

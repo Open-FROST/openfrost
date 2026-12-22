@@ -22,6 +22,7 @@ enum Recovery {
 /// Artifacts created during an in-progress change, subject to guarded rollback.
 #[derive(Default)]
 pub(crate) struct Created {
+    pub(crate) enclave: Vec<crate::hardware::EnclaveKey>,
     pub(crate) new_keychain: Option<crate::keychain::ItemId>,
     pub(crate) new_factor_aliases: Vec<String>,
     pub(crate) new_binding_alias: Option<String>,
@@ -80,6 +81,12 @@ impl Created {
         env: &mut Env<'_>,
         cause: Option<ChangeCause>,
     ) -> Result<(), ChangeError> {
+        let mut enclave_result = Ok(());
+        while let Some(key) = self.enclave.last() {
+            let deletion = key.delete_verified(env.keystore);
+            enclave_result = enclave_result.and(deletion);
+            self.enclave.pop();
+        }
         if let Some((store, slot, salt)) = self.new_keychain {
             crate::keychain_names(store, slot, salt)
                 .delete_verified(env.keystore)
@@ -92,7 +99,7 @@ impl Created {
                 })?;
             self.new_keychain = None;
         }
-        Ok(())
+        enclave_result.map_err(ChangeError::EnclaveRollback)
     }
 
     fn delete_files_and_aliases(&mut self, env: &mut Env<'_>) {
@@ -230,7 +237,7 @@ impl Store {
 pub(crate) fn finish_rekey_step_seven(
     store: &Store,
     env: &mut Env<'_>,
-    retired: &mut Option<crate::keychain::ItemId>,
+    retired: &mut crate::hardware::Retired,
 ) -> Result<(), ChangeError> {
     let first_err = match run_cleanup_deletions(store, env, retired) {
         PlanStep::Abort(err) => return Err(ChangeError::Cleanup(map_cleanup_issue(err))),

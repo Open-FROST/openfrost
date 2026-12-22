@@ -44,8 +44,7 @@ starting with `0x04`.
 ## Derivation (`derive/`)
 
 Every domain label consists of ASCII bytes without NUL. Every formula appends one `0x00` separator
-after the label, except `L_peer`. This crate doesn't define `L_peer` yet. A later phase will use
-that label for RFC 9380 hashing.
+after the label, except the domain tags for RFC 9380, which have no separator.
 
 - **Messages.** `factor_message` builds the 91-byte message `L_hmac || 0x00 || store_id || slot_id
   || kind || salt`. `bind_message` builds the 74-byte message `L_bind || 0x00 || store_id ||
@@ -97,6 +96,60 @@ pair repeats.
 `derive_password_output` runs Argon2id v0x13 with the pinned parameter set into a preallocated
 `FactorOutput`. Working memory lives in `GuardedBlocks`, which allocates `params.block_count()`
 blocks once and zeroizes every block on drop.
+
+## Security keys and Touch ID (`hardware/`)
+
+Pass a `HardwareKeystore` in `Env::keystore`. Its base handles the phone keystore or
+the desktop keychain. Use `NoKeystore` as the base when neither is needed. The two
+optional adapters serve all the slots in the store. Missing adapters fail closed
+with `KeyError::Unavailable`. The public `FactorId` contains the checked platform,
+store id, slot id and full salt. Everything read from a keyring is untrusted until
+the wrap and slot set open.
+
+### Security key (0x04)
+
+Use `NewFactor::SecurityKey { require_uv: true }` unless the user opts out of verification.
+Each slot can hold up to four keys. The crate sorts by salt and rejects equal salts
+before credential creation. `SecurityKey::create` returns the actual verification path
+(off, FIDO PIN or built-in), transport bits (NFC and USB), AAGUID, uncompressed P-256
+public key and credential id. The id must have 1 to 1,023 bytes. The adapter checks
+its length before copying. The crate checks all fields with restrictions before the
+first assertion or serialization. Parsing checks the exact remaining length before
+copying the id.
+
+Each `SecurityKey::assertion` must run a new CTAP 2.1 exchange. The input to
+`hmac-secret` is SHA-256 of `openfrost/keyslot/v1/fido-salt`, one zero byte, store id,
+slot id and salt, in that order. The verified 32-byte result goes straight into
+`FactorOutput`. Enrollment makes two independent assertions. The second opens
+the serialized candidate. Failed enrollment can leave an unused non-discoverable
+credential on the device.
+
+### Touch ID (0x05)
+
+Use `NewFactor::TouchId` and a `SecureEnclave` adapter. The wallet names the key with
+`FactorId::touch_id_tag()`, the same application tag as `keychain_names` uses for
+those ids and salt. Create a fresh device-only P-256 key with private key usage and
+`biometryCurrentSet`. Reject collisions. Fingerprint edits invalidate this factor.
+
+The slot stores only the 65-byte uncompressed public key as parameters. Before each
+agreement the crate checks the public key under the tag. The adapter must check
+the actual handle again. RustCrypto's vendored `p256` 0.13.2 with `hash2curve`
+computes the peer from `store_id || slot_id || salt` using RFC 9380
+`P256_XMD:SHA-256_SSWU_RO_`. The exact domain tag is
+`openfrost/keyslot/v1/touch-id-peer` with no trailing zero. The adapter prompts
+for each agreement and writes the raw ECDH x-coordinate into the 32-byte wiped
+output. A short, long or all-zero answer fails. Both enrollment passes and later
+opens compute the peer again.
+
+Rollback tracks successful inserts, including a malformed public key returned after
+insertion. A removal or replacement requires the adapter before staging. After
+commit and state adoption, step 7 uses the old authenticated tag and public key
+to delete only that key and verify absence. Every copy using the key loses access
+through that slot. A failed retirement locks the session. A rollback that cannot
+verify deletion reports `EnclaveRollback`. If keychain rollback also fails,
+`KeychainRollback` takes precedence. The adapter must keep its own recovery record
+for interrupted operations. Resolve ownership before cleanup after a crash, guard
+refusal or uncertain rename. The crate never sweeps other wallet keys by prefix.
 
 ## Desktop keychain (`keychain/`)
 
@@ -178,8 +231,7 @@ keyrings reject this kind, and phone enrollment refuses it before any draw or pl
   generations with `OpenError::BelowFloor` and missing floors with `OpenError::FloorMissing` unless
   the caller passes `MissingFloor::Accept`. Callers must pass `MissingFloor::Accept` only after the
   user confirms opening with no floor. When `env.floor` is `None`, or on the phone, no floor check
-  runs. `Store::open` locates the requested slot, refuses kinds `0x04` and `0x05` with
-  `OpenError::UnsupportedFactor`, checks that a slot with a password factor has `Inputs::password`
+  runs. `Store::open` locates the requested slot, checks that a slot with a password factor has `Inputs::password`
   and runs `Password::validate` before any keystore call (returning `OpenError::MissingPassword` or
   `OpenError::Password` before querying a factor). Before prompting any factor or querying the
   binding key, `Store::open` reads `<root>/keyring` and compares the bytes against `keyring`,
@@ -225,7 +277,7 @@ keyrings reject this kind, and phone enrollment refuses it before any draw or pl
   the user, and `validate_new_slot` validates both `typed` and `retyped` before creating any key or
   state directory. The change creates new hardware keys, collects first outputs, builds the
   candidate keyring and parses those bytes back. It then collects fresh second outputs through a
-  second phone keystore call, a keychain read or `retyped`. It opens the new slot from the
+  second hardware call, a keychain read or `retyped`. It opens the new slot from the
   parsed bytes and compares the recovered master key in constant time.
 - **Phone keystore answers.** Every phone hardware answer goes through `answer_checked`
   (`keystore_calls.rs`), which fills the buffer before the call and refuses an all-zero answer with
@@ -630,15 +682,13 @@ handle to wipe stack temporaries.
 
 Later phases extend this foundation without changing format 1.
 
-- **Security keys (`0x04`).** [`ofw-fido`](ofw-fido.md) implements CTAP 2.1 and derives
-  `salt1` with `L_fido`. Connect it to NFC and USB HID and enable enrolling and opening
-  kind `0x04` entries.
-- **Touch ID (`0x05`).** Derive the RFC 9380 peer point (`L_peer`) in Rust, perform Secure Enclave
-  ECDH on macOS and enable kind `0x05` entries.
+- **Security keys (`0x04`).** Connect the CTAP client to NFC and IOKit USB HID and
+  test on real security keys.
+- **Touch ID (`0x05`).** Implement and test the Security.framework adapter in a
+  signed build. Check tags, prompt policy, raw ECDH and verified deletion.
 - **Desktop adapters.** Connect native `0x06` to macOS data-protection keychain and Linux
   Secret Service. Add wallet recovery and erase for native items before switching the wallet
-  from password slots. Add Secure Enclave cleanup
-  when Touch ID lands.
+  from password slots.
 - **Pre-unlock entropy.** Connect the phone's `Entropy` adapter to design 21's pre-unlock entropy
   session once `signer-mobile` wires Android Keystore and NFC.
 - **Upstream `hpke`.** Propose to rust-hpke that its manifest turn off the default features of
@@ -714,6 +764,11 @@ Later phases extend this foundation without changing format 1.
   `Uncertain`, `Damaged` and `Cleanup` error classes, floor raising and session locking, and check
   that no error or secret leaks canary bytes. `src/change/tests_unreadable.rs` fails the keyring
   read at a change's entry and at the rollback guard of an `add`, a re-key and a `create`.
+- `hardware.txt` pins the combined security key and Touch ID keyring, peer point,
+  both outputs, transcript and seed. The peer comes from vendored RustCrypto. The
+  Python reference uses that point for ECDH and independently computes the CTAP
+  output and the rest of the keyring. Tests mutate lengths, points and platform
+  and exercise enrollment, removal, rollback and an uncertain rename.
 - External vectors in `tests/vectors/` (`messages.txt`, `argon2id.txt`, `derive_keypair.txt`,
   `derive.txt`, `hpke.txt`, `wrap.txt`, `slot_set.txt`, `keyrings.txt`, `rekey.txt`,
   `negative.txt`) verify exact byte-for-byte agreement and negative error rejections against an

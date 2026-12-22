@@ -1,7 +1,6 @@
 //! Keyslots that seal one master key to every slot of factors, for the wallet and the phone signer.
 //!
-//! Desktop keychain factors use a caller-supplied [`Keychain`]. This build parses security keys
-//! and Touch ID in format 1 keyrings but cannot enroll or open those two kinds.
+//! Use [`HardwareKeystore`] to add security keys and Touch ID to a phone or desktop keystore.
 
 #![cfg_attr(not(test), forbid(unsafe_code))]
 #![cfg_attr(test, deny(unsafe_code))]
@@ -16,6 +15,7 @@ mod entropy;
 #[cfg(test)]
 mod fakes;
 mod format;
+mod hardware;
 mod keychain;
 mod keys;
 mod keystore_calls;
@@ -48,6 +48,7 @@ pub use format::{
     PINNED_ARGON2_LANES, PINNED_ARGON2_MEMORY_KIB, PINNED_ARGON2_PASSES, STATIC_HEADER_LEN,
     TRANSPORT_NFC, TRANSPORT_USB, WRAP_CT_LEN,
 };
+pub use hardware::{EnclaveRole, FactorId, HardwareKeystore, SecureEnclave, SecurityKey};
 pub use keychain::{
     derive_keychain_output, enroll_keychain, keychain_names, DesktopKeystore, Keychain,
     KeychainNames,

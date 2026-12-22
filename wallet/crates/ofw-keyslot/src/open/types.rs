@@ -49,7 +49,7 @@ pub enum OpenError {
     Io(IoError),
     /// The requested slot identifier is not present in the keyring.
     SlotNotFound,
-    /// The slot holds a factor kind unsupported in this build (security key or Touch ID).
+    /// The slot holds a factor kind unsupported in this build.
     UnsupportedFactor(FactorKind),
     /// Opening this slot requires a password, while none was provided in [`Inputs`].
     MissingPassword,

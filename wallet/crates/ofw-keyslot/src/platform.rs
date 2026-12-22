@@ -157,6 +157,16 @@ impl std::error::Error for FloorError {}
 /// impl ofw_keyslot::Keystore for IncompletePhone {}
 /// ```
 pub trait Keystore {
+    /// Returns the caller's CTAP 2.1 client when configured.
+    fn security_key(&mut self) -> Option<&mut dyn crate::SecurityKey> {
+        None
+    }
+
+    /// Returns the caller's Secure Enclave adapter when configured.
+    fn enclave(&mut self) -> Option<&mut dyn crate::SecureEnclave> {
+        None
+    }
+
     /// Returns the caller's desktop factor adapter when configured.
     fn keychain(&mut self) -> Option<&mut dyn crate::Keychain> {
         None

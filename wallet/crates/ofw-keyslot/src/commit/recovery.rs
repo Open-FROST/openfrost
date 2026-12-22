@@ -13,7 +13,9 @@ impl Created {
                 Err(payload) => rollback_panic = Some(payload),
             }
         }
-        if matches!(self.recovery, Recovery::NativeOnly) && self.new_keychain.is_some() {
+        if matches!(self.recovery, Recovery::NativeOnly)
+            && (self.new_keychain.is_some() || !self.enclave.is_empty())
+        {
             // Platform cleanup may have changed who owns the pending item.
             let retry = catch_unwind(AssertUnwindSafe(|| {
                 verify_owner(env, owner)?;
