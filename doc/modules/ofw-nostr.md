@@ -197,11 +197,12 @@ every distinct matching id in it, including undecryptable events. If the
 page stays in that second, the reader doubles the limit up to 10,001.
 Reaching an earlier second closes the boundary. A short larger probe
 must repeat every known id once and add none. It must return fewer than
-500 events and fewer than the largest page of distinct events the relay
-has shown. Otherwise a cap between probe sizes could hide events.
+500 events and fewer than the largest distinct page with an `until` filter.
+The first page has no time filter and may have a higher cap.
 
-For a lone event with no larger reply, the reader asks for two events
-and checks for the same single id. After either short result it checks
+For a lone event the reader can ask for two and check for the same id.
+If only the first page held more than one event, this probe still needs
+an exact COUNT. After either accepted short result the reader checks
 that older history is empty. An older event contradicts the probe and
 leaves the read incomplete. Ambiguous ties need an exact COUNT for that
 second. A relay that always returns just one event and hides all older

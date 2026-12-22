@@ -32,7 +32,8 @@ pub(super) struct Cursor {
     oldest: Option<u64>,
     ids: BTreeMap<Id, u32>,
     repeated: bool,
-    largest_page: u32,
+    plain_size: u32,
+    largest_timed: u32,
     expect_empty: bool,
     fresh: bool,
     more: bool,
@@ -54,7 +55,8 @@ impl Cursor {
             oldest: None,
             ids: BTreeMap::new(),
             repeated: false,
-            largest_page: 0,
+            plain_size: 0,
+            largest_timed: 0,
             expect_empty: false,
             fresh: false,
             more: false,
@@ -198,8 +200,11 @@ impl Cursor {
             self.status = Status::Full;
             return;
         };
-        if !self.repeated {
-            self.largest_page = self.largest_page.max(self.received);
+        // An unfiltered first page says nothing about the cap on until.
+        if until.is_none() {
+            self.plain_size = self.received;
+        } else if !self.repeated {
+            self.largest_timed = self.largest_timed.max(self.received);
         }
         if self.oldest != until {
             self.page(Some(second), PAGE);
@@ -225,10 +230,11 @@ impl Cursor {
     fn check_short(&mut self, second: u64, limit: u32) {
         // A cap can fall between any two probe sizes. Only trust a short
         // larger page below both the base limit and demonstrated capacity.
-        if limit == SINGLETON_PROBE || self.received < PAGE.min(self.largest_page) {
+        let lone = limit == SINGLETON_PROBE && self.plain_size == 1;
+        if lone || self.received < PAGE.min(self.largest_timed) {
             self.expect_empty = true;
             self.advance(second);
-        } else if self.received == 1 {
+        } else if self.received == 1 && limit != SINGLETON_PROBE {
             // A one-event history can never demonstrate a larger capacity.
             self.page(Some(second), SINGLETON_PROBE);
         } else {
