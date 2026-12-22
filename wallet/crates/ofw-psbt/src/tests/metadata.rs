@@ -16,7 +16,7 @@ fn receive() -> Psbt {
 #[test]
 fn a_receive_origin_needs_no_internal_key_field() {
     let p = receive();
-    let r = import::check(&p).unwrap();
+    let r = review_receive(&p).unwrap();
     assert_eq!(
         r.review().recipients[0].wallet_location,
         Some((KeychainKind::External, 5))
@@ -44,7 +44,7 @@ fn check_receive_keys_and_scripts_even_without_origin_claims() {
     for edit in cases {
         let mut changed = p.clone();
         edit(&mut changed);
-        assert_eq!(import::check(&changed).err(), Some(Error::Change));
+        assert_eq!(review_receive(&changed).err(), Some(Error::Change));
     }
 }
 
@@ -55,7 +55,7 @@ fn a_foreign_fingerprint_cannot_claim_the_derived_receive_key() {
     let (key, (_, source)) = map.tap_key_origins.iter_mut().next().unwrap();
     map.tap_internal_key = Some(*key);
     source.0 = "aabbccdd".parse().unwrap();
-    assert_eq!(import::check(&p).err(), Some(Error::Change));
+    assert_eq!(review_receive(&p).err(), Some(Error::Change));
 }
 
 #[test]

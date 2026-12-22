@@ -58,7 +58,7 @@ fn a_verified_receive_path_stays_visible_as_payment() {
     p.outputs[0].tap_key_origins = receive.origins;
     p.outputs[0].tap_internal_key = Some(receive.key);
     p.unsigned_tx.output[0] = receive.output;
-    assert_eq!(parse(&p, Some(12)).unwrap().review().recipients[0].vout, 0);
+    assert_eq!(review_receive(&p).unwrap().review().recipients[0].vout, 0);
 }
 
 #[test]

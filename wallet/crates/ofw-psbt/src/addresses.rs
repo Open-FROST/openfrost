@@ -149,7 +149,7 @@ impl Import<'_> {
             KeychainKind::External => {
                 let reserved = self.history.reserved_receives.contains(&index)
                     && self.history.active(self.wallet, kind, index);
-                if duplicate || (issued(self.wallet, kind, index) && !reserved) {
+                if duplicate || !reserved {
                     return Err(Error::ReusedAddress(vout));
                 }
             }

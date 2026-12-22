@@ -121,7 +121,19 @@ fn fixture(descriptor: &WalletDescriptor, index: Option<u32>) -> Fixture {
     }
 }
 
+fn review_receive(p: &bitcoin::Psbt) -> crate::Result<crate::Reviewed> {
+    let mut data = fixture(&wallet(), Some(12));
+    data.reserve_receive();
+    data.reader(&coins()).parse(&p.serialize())
+}
+
 impl Fixture {
+    fn reserve_receive(&mut self) -> ScriptBuf {
+        let (index, _, script) = self.wallet.reveal_next(KeychainKind::External).unwrap();
+        self.history.reserved_receives.insert(index);
+        script
+    }
+
     fn reader<'a>(&'a self, coins: &'a [WalletCoin]) -> crate::Import<'a> {
         crate::Import {
             wallet: &self.wallet,

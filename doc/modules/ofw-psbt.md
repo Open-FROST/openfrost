@@ -144,6 +144,7 @@ omits or contradicts wallet metadata.
 | Outside address in `paid_before` | Warn with `PaidBefore` |
 | Outside address in `other_drafts` | Warn with `OtherDraft` |
 | Multiple outputs pay one outside address | Warn with `DuplicatePayment` on each |
+| Receive index without an active reservation for this draft | Refuse with `ReusedAddress` |
 | Duplicate or previously paid wallet address, or another draft’s wallet address | Refuse with `ReusedAddress` or `Change` |
 | Address of a wallet coin spent here | Refuse with `RetiredAddress` |
 
@@ -153,10 +154,12 @@ on both chains. The caller keeps these records across restarts and supplies
 fresh records for each review.
 
 Send a self-transfer, consolidation or CPFP child to a fresh index.
-For local self-payments, reveal and persist fresh receive indexes in
-`reserved_receives` for this draft before handing out the packet.
-A receive index at or below the last issued or used index is refused
-unless it belongs to this draft. Cancellation burns those indexes.
+A payment to a wallet receive address passes only at an index the caller
+reserved for this draft. This includes addresses in the lookahead gap.
+For a new local draft, call `reveal_next(KeychainKind::External)` and
+persist the advance and the index in this draft's `reserved_receives`.
+`Outside` stages these reservations on first review of a new payment.
+Cancellation burns the indexes.
 
 On recheck, `Import` requires exactly one output to the reserved change
 script. Without a reservation any recognized internal output fails.

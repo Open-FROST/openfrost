@@ -4,7 +4,9 @@
 //! provides file bytes, clipboard text and an animated QR encoder.
 //! [`Outside`] reserves fresh wallet outputs on first import from another app.
 //! [`Import`] checks an existing draft against the wallet's coins, address history
-//! and reservations. Repeat [`Import::check_outputs`] with current records.
+//! and reservations. A payment to a wallet receive address requires an active
+//! index reservation for this draft in [`AddressHistory::reserved_receives`].
+//! Repeat [`Import::check_outputs`] with current records.
 //! Show every [`Warning`] and payment in [`Review`] before requesting signatures.
 //!
 //! [`Reviewed::finalize`] verifies default-sighash wallet signatures and

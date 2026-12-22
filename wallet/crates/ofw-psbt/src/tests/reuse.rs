@@ -41,6 +41,11 @@ fn unmarked_receive_outputs_match_the_issued_range_and_last_gap_child() {
     }
     for index in [issued + 1, issued + data.wallet.gap_limit()] {
         p.unsigned_tx.output[0].script_pubkey = data.wallet.script_at(External, index).unwrap();
+        refuse_both(&data, &p, Error::ReusedAddress(0));
+        while data.wallet.highest_revealed(External) < Some(index) {
+            data.wallet.reveal_next(External).unwrap();
+        }
+        data.history.reserved_receives.insert(index);
         let r = review(&data, &p).unwrap();
         assert_eq!(
             r.review().recipients[0].wallet_location,
@@ -110,7 +115,7 @@ fn warn_for_each_duplicate_payee_previous_payment_and_other_draft() {
 fn current_history_is_checked_again_on_the_raw_outputs() {
     let mut data = fixture(&finalize::signing_wallet(1), Some(12));
     let mut p = finalize::packet(1);
-    let script = data.wallet.script_at(External, 5).unwrap();
+    let script = data.reserve_receive();
     p.unsigned_tx.output[0].script_pubkey = script.clone();
     let r = review(&data, &p).unwrap();
     let signatures = [0, 1].map(|vin| finalize::sign(&r, 1, vin, true));
@@ -142,9 +147,9 @@ fn a_cancelled_receive_request_cannot_become_a_self_payment() {
 
 #[test]
 fn duplicate_payments_to_a_fresh_wallet_address_are_refused() {
-    let data = fixture(&wallet(), Some(12));
+    let mut data = fixture(&wallet(), Some(12));
     let mut p = proposal();
-    p.unsigned_tx.output[0].script_pubkey = data.wallet.script_at(External, 5).unwrap();
+    p.unsigned_tx.output[0].script_pubkey = data.reserve_receive();
     let mut duplicate = p.unsigned_tx.output[0].clone();
     duplicate.value = Amount::from_sat(1);
     p.unsigned_tx.output.push(duplicate);
@@ -173,4 +178,18 @@ fn a_self_payment_can_revisit_only_its_own_active_reservation() {
     assert!(review(&data, &p).is_ok());
     data.history.reserved_receives.clear();
     refuse_both(&data, &p, Error::ReusedAddress(0));
+}
+
+#[test]
+fn an_unissued_gap_index_needs_an_active_receive_reservation() {
+    let mut data = fixture(&wallet(), Some(12));
+    let mut p = proposal();
+    let (last, _, _) = data.wallet.reveal_next(External).unwrap();
+    let next = last + 1;
+    p.unsigned_tx.output[0].script_pubkey = data.wallet.script_at(External, next).unwrap();
+    refuse_both(&data, &p, Error::ReusedAddress(0));
+    data.history.reserved_receives.insert(next);
+    refuse_both(&data, &p, Error::ReusedAddress(0));
+    assert_eq!(data.wallet.reveal_next(External).unwrap().0, next);
+    assert!(review(&data, &p).is_ok());
 }
