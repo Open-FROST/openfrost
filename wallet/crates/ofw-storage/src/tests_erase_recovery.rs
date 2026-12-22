@@ -217,3 +217,29 @@ fn copied_record_requires_both_barriers_before_any_erase_work() {
     erase_wallet(&dir, &mut kc).unwrap();
     assert_erased(&dir);
 }
+
+#[test]
+fn recorded_erase_refuses_magic_that_a_zero_wipe_cannot_make() {
+    use crate::layout::{ERASE_FILE, ERASE_RECORD, KEYRING_FILE};
+    use crate::tests_create::private_file;
+
+    let dir = TestDir::new("bad-magic");
+    let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
+    keychain_wallet(&wdir, &mut kc);
+    private_file(&wdir.join(ERASE_FILE), ERASE_RECORD);
+    let path = wdir.join(KEYRING_FILE);
+    let mut bytes = fs::read(&path).unwrap();
+    let accounts = unlock_items(&kc);
+    assert_eq!(accounts.len(), 1);
+    for head in [b"OFK2", b"O\0K2", b"\0FKO"] {
+        bytes[..head.len()].copy_from_slice(head);
+        fs::write(&path, &bytes).unwrap();
+        assert!(matches!(
+            erase_wallet(&wdir, &mut kc),
+            Err(crate::StorageError::KeyslotStart(_))
+        ));
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        assert_eq!(unlock_items(&kc), accounts);
+        assert_eq!(probe_wallet(&wdir, &kc), Ok(WalletProbe::ErasePending));
+    }
+}

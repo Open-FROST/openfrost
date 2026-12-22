@@ -109,11 +109,17 @@ fn read_keyring_for_erase(
     }
 }
 
-/// Only a recorded erase may treat a changed magic as a torn wipe. With the original magic
-/// the whole keyring must still parse, since no later byte changes before the magic sync.
+/// A torn zero write can only replace some of the original magic bytes with zeros.
+/// Any other change could be a different format with live unlock items.
 fn wipe_began(bytes: &[u8]) -> bool {
     let magic = ofw_keyslot::KEYRING_MAGIC;
-    bytes.get(..magic.len()).is_some_and(|head| head != magic)
+    bytes.get(..magic.len()).is_some_and(|head| {
+        head.contains(&0)
+            && head
+                .iter()
+                .zip(magic)
+                .all(|(&seen, old)| seen == 0 || seen == old)
+    })
 }
 
 /// Deletes the store's items when a live item proved ownership, then the folder's staging item.

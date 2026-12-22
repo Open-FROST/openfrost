@@ -552,8 +552,8 @@ secret on promotion and again just before removing the record. These reads estab
 Power-loss safety still depends on the backend persisting writes and deletions on return.
 The macOS adapter cannot verify that assumption. Under these rules, the keyring
 wipe zeroes and syncs its four-byte magic before overwriting the rest. Under an erase record,
-any changed magic counts as a wipe, even if only the last byte changed. An intact magic still
-requires a parseable keyring. `adopt_state` always syncs the active state
+a torn wipe must have at least one zero and each other byte must match its position in `OFKR`.
+An intact magic still requires a parseable keyring. `adopt_state` always syncs the active state
 directory so reopening after a poisoned live write makes the renamed state durable.
 `repair_wallet_permissions` syncs the wallet directory after `fchmod`. The crash harness
 checks the device and inode of each synced descriptor against expected paths. It derives the

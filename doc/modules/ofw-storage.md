@@ -124,8 +124,8 @@ Each desktop wallet lives inside one dedicated `0700` directory owned by the cur
   the whole wallet. After rename, power loss can still leave a locked wallet without a record
   until the directory sync. On resume, erase syncs the validated record and then its
   folder before any deletion. Either failure stops erase.
-  Resume skips ownership proof for a missing keyring or a full magic different from `OFKR`.
-  A torn wipe can change any of the four bytes. Other parse failures keep the record.
+  Resume skips ownership proof for a missing keyring or a four-byte magic with one or
+  more bytes of `OFKR` replaced by zero. Other parse failures keep the record.
   After unlink, a failed sync can let a power loss restore the record alone. Unrelated
   user files stay in the directory. Create, open, probe and erase check the record through one
   function, `read_erase_record`. The check opens `erase` like every read open, so a `0400` record

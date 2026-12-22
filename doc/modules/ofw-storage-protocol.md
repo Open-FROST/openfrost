@@ -355,15 +355,13 @@ doesn't stop erase, because step 7 wipes the files anyway.
 
 A resumed erase runs steps 1 and 2, skips step 3 and runs steps 4 to 8. A copied record may still
 have unsynced bytes. Step 1 syncs the descriptor that supplied the validated bytes, then the
-directory. Neither barrier can replace the other. A failed sync
-stops the erase before any change, and the record stays. A missing keyring or a changed four-byte
-magic
-skips steps 4 and 5 only under a record. Step 7 writes zeros over `OFKR` and syncs the file
-before touching the suffix. If none of that write persists, the entire original keyring parses.
-Any change within those four bytes signals a wipe, even when the first byte stays `O`.
-After the sync, the zero magic survives any partial suffix write. Keychain work came first.
-This rule cannot distinguish unrelated magic corruption under a record from a torn wipe.
-Any other read or parse failure stops the
+directory. Either failure stops erase before any change, and the record stays.
+Only under a record may a missing keyring or a torn wipe skip steps 4 and 5.
+Step 7 writes zeros over `OFKR` and syncs the file before touching the suffix.
+If none of that write persists, the entire original keyring parses. A torn wipe leaves
+at least one zero and every remaining byte in its original position. Corruption with
+that exact pattern is indistinguishable from a torn wipe. After the sync, the zero magic
+survives any partial suffix write. Keychain work came first. Any other read or parse failure stops the
 erase with the record kept, because the keyring may still open with a live item. A keyring in a
 newer format after a downgrade is one example. A crash before the record's `unlink` leaves the
 record, and the next erase resumes again.
