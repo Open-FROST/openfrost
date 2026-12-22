@@ -51,15 +51,16 @@ pub(crate) fn run(
         backoff: Backoff::default(),
         mark_at: Some(deadline),
     };
-    while !control.stopped() {
-        state.check_time(control)?;
+    while !control.stopped() && state.check_time(control)? {
         let error = match state.attempt(endpoint, clock, control) {
             Ok(()) => break,
             Err(_) if control.stopped() => break,
             Err(Error::Unsupported) => return Err(Error::Unsupported),
             Err(e) => e,
         };
-        state.check_time(control)?;
+        if !state.check_time(control)? {
+            break;
+        }
         let after = state.backoff.next(random)?;
         control.emit(Update::Retry { error, after })?;
         state.wait(Instant::now() + after, control)?;
@@ -88,20 +89,52 @@ impl Retry {
         result
     }
 
-    fn check_time(&mut self, control: &Control) -> Result<(), Error> {
+    // A full queue can consume the stop wakeup during delivery. Check
+    // again before starting another attempt, drawing jitter or parking.
+    fn check_time(&mut self, control: &Control) -> Result<bool, Error> {
         if self.mark_at.is_some_and(|due| Instant::now() >= due) {
             self.mark_at = None;
             control.emit(Update::Unreachable)?;
         }
-        Ok(())
+        Ok(!control.stopped())
     }
 
     fn wait(&mut self, end: Instant, control: &Control) -> Result<(), Error> {
         while !control.stopped() && Instant::now() < end {
-            self.check_time(control)?;
+            if !self.check_time(control)? {
+                break;
+            }
             let wake = self.mark_at.map_or(end, |due| due.min(end));
             thread::park_timeout(wake.saturating_duration_since(Instant::now()));
         }
         Ok(())
     }
+}
+
+#[test]
+fn stopping_during_a_blocked_unreachable_update_interrupts_backoff() {
+    use crate::{Worker, QUEUE_SIZE};
+    use std::sync::mpsc;
+    const BACKOFF: Duration = Duration::from_secs(2);
+    const SETTLE: Duration = Duration::from_millis(75);
+    const STOP_LIMIT: Duration = Duration::from_millis(500);
+    let (tx, rx) = mpsc::sync_channel(0);
+    let worker = Worker::spawn(move |control, _| {
+        for _ in 0..QUEUE_SIZE {
+            control.emit(Update::Unreachable)?;
+        }
+        let mut state = Retry {
+            backoff: Backoff::default(),
+            mark_at: Some(Instant::now()),
+        };
+        tx.send(()).unwrap();
+        state.wait(Instant::now() + BACKOFF, &control)
+    })
+    .unwrap();
+    rx.recv_timeout(BACKOFF).unwrap();
+    // Leave the queue full while the worker tries the next update.
+    thread::sleep(SETTLE);
+    let start = Instant::now();
+    worker.stop().unwrap();
+    assert!(start.elapsed() < STOP_LIMIT, "{:?}", start.elapsed());
 }
