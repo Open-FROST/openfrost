@@ -6,7 +6,7 @@ use crate::{
     inner::Body,
     Error, Result,
 };
-use std::time::Duration;
+use std::{cmp::Reverse, time::Duration};
 
 const ATTEMPTS: u8 = 6;
 const FIRST: Duration = Duration::from_secs(2);
@@ -38,6 +38,8 @@ pub struct Lookup<'a> {
     channel: &'a Channel,
     wallet: Option<&'a Wallet<'a>>,
     decision: Decision,
+    // Keep just the replay position and inner id across incomplete reads.
+    candidate: Option<((u64, Reverse<Id>), Id)>,
     attempts: u8,
     rounds: Rounds,
     delay: Duration,
@@ -60,6 +62,7 @@ impl<'a> Lookup<'a> {
             channel,
             wallet,
             decision: Decision::Ready(Duration::ZERO),
+            candidate: None,
             attempts: 0,
             rounds: Rounds::default(),
             delay: FIRST,
@@ -98,14 +101,18 @@ impl<'a> Lookup<'a> {
         if matches!(self.decision, Decision::Use(_) | Decision::Publishing) {
             return;
         }
-        if let Ok((event, inner)) = self.channel.receive(json, self.wallet) {
-            if matches!(
-                inner.body,
-                Body::KeygenCreation(_) | Body::RecoveryCreation(_) | Body::SigningCreation(_)
-            ) {
-                self.decision = Decision::Use(event.id());
-            }
+        if let Some(id) = self.creation(json) {
+            self.decision = Decision::Use(self.candidate.map_or(id, |(_, known)| known));
         }
+    }
+
+    fn creation(&self, json: &[u8]) -> Option<Id> {
+        let (event, inner) = self.channel.receive(json, self.wallet).ok()?;
+        matches!(
+            inner.body,
+            Body::KeygenCreation(_) | Body::RecoveryCreation(_) | Body::SigningCreation(_)
+        )
+        .then_some(event.id())
     }
 
     /// Take one due lookup. Only one attempt may be outstanding.
@@ -127,14 +134,19 @@ impl<'a> Lookup<'a> {
         if matches!(self.decision, Decision::Use(_)) {
             return Ok(());
         }
-        for event in batch.events() {
-            self.observe(event.as_bytes());
-            if matches!(self.decision, Decision::Use(_)) {
-                return Ok(());
+        for (&position, event) in &batch.events {
+            if self.candidate.is_some_and(|(known, _)| known <= position) {
+                break;
+            }
+            if let Some(id) = self.creation(event.as_bytes()) {
+                self.candidate = Some((position, id));
+                break;
             }
         }
         if batch.complete() || self.attempts == ATTEMPTS {
-            self.decision = Decision::Publish;
+            self.decision = self
+                .candidate
+                .map_or(Decision::Publish, |(_, id)| Decision::Use(id));
         } else {
             self.decision = Decision::Ready(now.saturating_add(self.delay));
             self.delay = backoff(self.delay);

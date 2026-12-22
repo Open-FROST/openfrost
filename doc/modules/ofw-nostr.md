@@ -224,10 +224,13 @@ A later CLOSED fails the read. A refused COUNT leaves a second unchecked.
 
 Give `Lookup::observe` local and live envelopes. Signing creators supply
 a wallet with exact assignments. When `start` succeeds, run a read and
-pass the batch to `finish`. Keep the first verified creation even on a
-partial read. A complete absence allows publication. Otherwise the delays
-are 2, 4, 8, 16 and 32 seconds. The sixth inconclusive result allows
-publication before the 60-second backoff cap would apply.
+pass the batch to `finish`. Even the event that contradicts a short probe
+can contain a valid creation. The lookup keeps the earliest verified
+candidate in replay order across attempts. It retries incomplete reads
+after 2, 4, 8, 16 and 32 seconds. A complete read or the sixth attempt
+selects the candidate. Only a search with no candidate allows publication.
+A local or live creation settles the search immediately and preserves
+any candidate already found.
 
 Pass a locally sealed event to `Publication::new`. It checks the inner
 payload and rejects receive-only outcomes. A creation requires

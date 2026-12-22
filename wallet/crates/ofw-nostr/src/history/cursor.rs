@@ -159,8 +159,10 @@ impl Cursor {
         }
         channel.check_envelope(event).map_err(|_| Fault::Filter)?;
         if self.expect_empty {
-            // The preceding short probe also covered all older seconds.
-            return Err(Fault::Unchecked);
+            // The probe was inconclusive, but this matching envelope
+            // can still establish a creation. Keep it in the partial batch.
+            self.status = Status::Failed(Fault::Unchecked);
+            return Ok(());
         }
         self.boundary(time, event.id())
     }
