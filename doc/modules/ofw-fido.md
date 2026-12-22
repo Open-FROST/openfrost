@@ -4,12 +4,34 @@ This page covers the security key crate in `wallet/crates/ofw-fido`. The crate i
 client that makes a security key a keyslot factor, kind `0x04` in `ofw-keyslot`'s format 1. It
 speaks only FIDO 2.1 with PIN/UV auth protocol 2, and the factor output comes from the
 `hmac-secret` extension. The wallet, Mac signer and phone signer can share the client.
-`ofw-keyslot` parses these entries but cannot yet enroll or open them.
+`KeyslotClient` implements `ofw_keyslot::SecurityKey` for enrollment and unlock.
 
-The crate does no I/O. It builds each request as bytes for the caller's transport, and it parses
+The caller supplies all I/O. The crate builds each request for the transport and parses
 each answer that the transport returns. NFC carries a request in `NFCCTAP_MSG`, and USB HID
 carries it in `CTAPHID_CBOR`. The caller handles framing (see [Later](#later)). The crate
 forbids unsafe code outside one test hook, like `ofw-keyslot`.
+
+## Connecting a keyslot
+
+Construct `KeyslotClient` with an `Authenticator`, a separate `PinPrompt` and a
+fallible `Entropy` source. Supply it in `ofw_keyslot::HardwareKeystore::security_key`.
+The caller selects a device for each creation or assertion. The transport keeps
+that connection for the whole exchange and bounds the reply before copying into
+the client's fixed 7,609-byte buffer. A selection with no supported transport
+in common with the entry fails before any command.
+
+The client chooses `openfrost:wallet` for the desktop wallet and `openfrost:signer`
+for the signer. It checks the PIN retry state and asks for explicit confirmation
+before the last attempt. It never retries a command on its own. The token path,
+permission, RP id and fresh key agreement belong to just that operation.
+`last_error()` preserves the protocol reason for a `KeyError::Unavailable`.
+Transport and prompt errors pass through directly.
+
+The keyslot round trip calls `create` once and `assertion` twice. Each assertion
+uses `Salt1::derive` with the full store id, slot id and factor salt. The fake
+authenticator test reproduces the security key output in the combined
+[`hardware.txt`](../../wallet/crates/ofw-keyslot/tests/vectors/hardware.txt)
+fixture and checks that the three key agreements differ.
 
 ## Unlock
 
@@ -287,8 +309,8 @@ in whole or in any 16-byte window, nor the SHA-256 of any such secret.
 - **Framing.** NFC APDUs, extended and chained, with `61 XX` and busy polling, and CTAPHID's init
   and continuation packets, `KEEPALIVE`, `CANCEL` and the init nonce. The init nonce needs its own
   draw site. The framing vectors and their fuzz targets come with that code.
-- **Keyslot.** Connect enrollment and unlock in `ofw-keyslot` to this client through a platform
-  adapter for the phone's `IsoDep` or the desktop's HID link.
+- **Platform adapters.** Connect `Authenticator` to the phone's `IsoDep` or to USB HID
+  through IOKit on macOS. Supply secure PIN prompts in each app.
 - **Hardware.** Recorded `getInfo`, `makeCredential` and `getAssertion` exchanges from YubiKey 5
   keys and another manufacturer's key, with and without UV, become vectors. Phase 3 also confirms
   that each tested key accepts the RP ids `openfrost:signer` and `openfrost:wallet`.
