@@ -80,12 +80,12 @@ impl Import<'_> {
         for out in &tx.output {
             *counts.entry(&out.script_pubkey).or_insert(0usize) += 1;
         }
-        let retired = self.snapshot_scripts()?;
+        let spent = self.spent_scripts(tx)?;
         let mut warnings = Vec::new();
         let mut found_change = false;
         for (vout, out) in tx.output.iter().enumerate() {
             let script = &out.script_pubkey;
-            if retired.contains(script) {
+            if spent.contains(script) {
                 return Err(Error::RetiredAddress(vout));
             }
             self.history.check(script, vout, &mut warnings)?;
@@ -114,10 +114,12 @@ impl Import<'_> {
         Ok(())
     }
 
-    // Every snapshot coin proves prior use even before sync updates history.
-    fn snapshot_scripts(&self) -> Result<BTreeSet<ScriptBuf>> {
+    // The spent coin itself proves prior use even before sync updates history.
+    fn spent_scripts(&self, tx: &Transaction) -> Result<BTreeSet<ScriptBuf>> {
+        let points: BTreeSet<_> = tx.input.iter().map(|i| i.previous_output).collect();
         self.coins
             .iter()
+            .filter(|c| points.contains(&crate::outpoint(c.coin)))
             .map(|c| {
                 self.wallet
                     .script_at(c.keychain, c.index)

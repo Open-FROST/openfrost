@@ -11,9 +11,7 @@ pub struct Import<'a> {
     pub history: &'a AddressHistory,
     /// All unspent wallet coins, including frozen coins. For a verified
     /// replacement also include the original wallet inputs spent only by the
-    /// conflicting payment. Exclude outputs created by the versions being
-    /// replaced. Use independently verified values and policy. Every snapshot
-    /// coin's address counts as retired.
+    /// conflicting payment. Use their independently verified values and policy.
     pub coins: &'a [WalletCoin],
     /// Warn on any other lock time.
     pub lock_time: LockTime,
