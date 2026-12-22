@@ -65,8 +65,9 @@ devices and OpenFROST's signers are signers.
 
 **Signer Protocol.** The Signer Protocol is the set of messages and rules that a signer uses to
 talk to a wallet app. [protocol.md](protocol.md) holds a copy of version 1 for USB signers.
-Section 4 of that page also specifies OpenFROST's [version 2](protocol.md#signer-protocol-v2)
-(`0x4f02`) extension for signer-owned nonce generations over USB, offline envelopes and FROST PSBTs.
+Section 4 of that page also names OpenFROST's [version 2](protocol.md#signer-protocol-v2)
+(`0x4f02`) extension for signer-owned nonce generations, whose full specification lands with the
+release that adopts it.
 
 **State directory.** A signer's state directory holds its device secret, shares, name and nonce
 slots. In the current core, the device password seals everything except the `header`. The planned

@@ -30,8 +30,9 @@ top-ups use the offline envelope, with a shared QR codec.
 OpenFROST wrote Signer Protocol v1 for Frostsnap in draft PR
 [frostsnap#696](https://github.com/frostsnap/frostsnap/pull/696), but Frostsnap hasn't merged the
 PR. OpenFROST plans no more upstream changes to Frostsnap. [protocol.md](protocol.md) holds a copy
-of v1 and specifies OpenFROST's [Signer Protocol v2](protocol.md#signer-protocol-v2) (`0x4f02`)
-extension for signer-owned nonce generations. It sets out how a wallet app finds a signer on USB,
+of v1 and names OpenFROST's [Signer Protocol v2](protocol.md#signer-protocol-v2) (`0x4f02`)
+extension for signer-owned nonce generations, whose full specification lands with the release
+that adopts it. It sets out how a wallet app finds a signer on USB,
 the framing, the handshake, versioning and every message. The protocol says what the signer and the wallet app each owe the user.
 Fixes to `frostsnap_core` and `frost_backup`, such as secret wipes in memory, go openly into the
 pinned fork.
