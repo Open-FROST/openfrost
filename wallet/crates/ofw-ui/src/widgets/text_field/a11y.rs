@@ -7,6 +7,7 @@ use crate::access::{
     A11yAction, A11yBuilder, A11yNode, A11yResult, A11yValue, NodeId, Role, States,
     TextAttributeRun, TextInfo,
 };
+use crate::access_action::ActionInput;
 use crate::fonts::measure_cells;
 use crate::geometry::Rect;
 use crate::render::Fonts;
@@ -20,7 +21,9 @@ impl TextField {
         let bounds = builder.bounds(self.size);
         let safe = self.buf.safe_display();
         let mut node = A11yNode::new(self.id, Role::TextField, &self.name, bounds);
-        if !self.hint.is_empty() {
+        if let Some(message) = self.validation_error() {
+            node.description = Some(message.into());
+        } else if !self.hint.is_empty() {
             node.description = Some(self.hint.clone());
         }
         node.value = Some(A11yValue::Text(safe.clone().into()));
@@ -48,7 +51,7 @@ impl TextField {
         if self.required {
             node.states.insert(States::REQUIRED);
         }
-        if self.invalid {
+        if self.invalid || self.validation_error().is_some() {
             node.states.insert(States::INVALID);
         }
     }
@@ -58,7 +61,7 @@ impl TextField {
             .get_or_init(Fonts::bundled)
             .for_style(TextStyle::Body);
         let line_h = font.line_metrics(self.last_font_pt).height().max(0.0);
-        let text_y = bounds.y + (bounds.h - line_h).max(0.0) * HALF;
+        let text_y = bounds.y + (self.validation.field_height - line_h).max(0.0) * HALF;
         let text_x = bounds.x + PAD_X - self.scroll_x;
         let (cells, _) = measure_cells(font, &safe, self.last_font_pt);
         let mut char_bounds = Vec::with_capacity(cells.len());
@@ -87,20 +90,21 @@ impl TextField {
         action: A11yAction,
         value: Option<A11yValue>,
     ) -> A11yResult {
+        let input = ActionInput(action, value);
         if id != self.id {
             return A11yResult::Unsupported;
         }
         if self.disabled {
             return A11yResult::Rejected;
         }
-        match action {
+        match &input.0 {
             A11yAction::Focus => A11yResult::Handled,
-            A11yAction::SetCaret(pos) => self.a11y_set_caret(pos),
-            A11yAction::SetSelection(start, end) => self.a11y_set_selection(start, end),
-            A11yAction::SetText => self.a11y_set_text(value),
-            A11yAction::InsertText { at, text } => self.a11y_insert_text(at, &text),
-            A11yAction::ReplaceText { range, text } => self.a11y_replace_text(range, &text),
-            A11yAction::DeleteText { range } => self.a11y_delete_text(range),
+            A11yAction::SetCaret(pos) => self.a11y_set_caret(*pos),
+            A11yAction::SetSelection(start, end) => self.a11y_set_selection(*start, *end),
+            A11yAction::SetText => self.a11y_set_text(input.1.as_ref()),
+            A11yAction::InsertText { at, text } => self.a11y_replace_text((*at, *at), text),
+            A11yAction::ReplaceText { range, text } => self.a11y_replace_text(*range, text),
+            A11yAction::DeleteText { range } => self.a11y_replace_text(*range, ""),
             _ => A11yResult::Unsupported,
         }
     }
@@ -123,29 +127,19 @@ impl TextField {
         A11yResult::Handled
     }
 
-    fn a11y_set_text(&mut self, value: Option<A11yValue>) -> A11yResult {
+    fn a11y_set_text(&mut self, value: Option<&A11yValue>) -> A11yResult {
         if self.read_only {
             return A11yResult::Rejected;
         }
         let Some(A11yValue::Text(text)) = value else {
             return A11yResult::Rejected;
         };
-        let len = self.buf.scalar_len();
-        self.buf.preedit = None;
-        if self.buf.replace_range((0, len), &text) {
-            self.notify_change();
-        }
-        self.sync_scroll_a11y();
-        A11yResult::Handled
-    }
-
-    fn a11y_insert_text(&mut self, at: usize, text: &str) -> A11yResult {
-        if self.read_only || at > self.buf.composed_scalar_len() {
+        if !self.accept_value(text) {
             return A11yResult::Rejected;
         }
-        let materialized = self.buf.materialize_preedit();
-        let inserted = self.buf.replace_range((at, at), text);
-        if materialized || inserted {
+        let len = self.buf.scalar_len();
+        self.buf.preedit = None;
+        if self.buf.replace_range((0, len), text) {
             self.notify_change();
         }
         self.sync_scroll_a11y();
@@ -156,6 +150,9 @@ impl TextField {
         if self.read_only || range.0 > range.1 || range.1 > self.buf.composed_scalar_len() {
             return A11yResult::Rejected;
         }
+        if !self.accept_range(range, text) {
+            return A11yResult::Rejected;
+        }
         let materialized = self.buf.materialize_preedit();
         let replaced = self.buf.replace_range(range, text);
         if materialized || replaced {
@@ -163,10 +160,6 @@ impl TextField {
         }
         self.sync_scroll_a11y();
         A11yResult::Handled
-    }
-
-    fn a11y_delete_text(&mut self, range: (usize, usize)) -> A11yResult {
-        self.a11y_replace_text(range, "")
     }
 
     pub(super) fn local_rect(&self) -> Rect {
@@ -182,11 +175,13 @@ impl TextField {
         self.clear_invalid_on_edit = clear;
     }
 
-    pub(crate) fn set_described_by(&mut self, id: Option<NodeId>) {
+    /// Link the current hint or validation message to this field.
+    pub fn set_described_by(&mut self, id: Option<NodeId>) {
         self.described_by = id;
     }
 
-    pub(crate) fn has_preedit(&self) -> bool {
+    /// Whether uncommitted text still requires a composition decision.
+    pub fn has_preedit(&self) -> bool {
         self.buf.preedit.is_some()
     }
 

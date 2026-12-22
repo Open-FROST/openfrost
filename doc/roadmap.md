@@ -24,8 +24,12 @@ in place.
 
 ## Next
 
-1. **Wallet phase 1, the toolkit.** Finish the wallet's own toolkit, `ofw-ui`, with accessibility,
-   headless PNG tests and the side-rail demo. The rasterizer and the fonts merged.
+1. **Wallet phase 1, the toolkit.** The side-rail demo covers transactions, coins, payment
+   requests, address lookup, signer status, simulated sending and settings on fake data.
+   VoiceOver can scroll to individual transaction outputs. Dan still
+   needs to walk through signing with VoiceOver. The macOS bridge still needs
+   to track text size and reduced motion preferences, expose the current rail selection
+   and expand control tokens for speech. Phase 2 brings real signet data.
 2. **Phone and tablet signers.** Build the Android signer first, then one app for iPhone and iPad,
    on one Rust core. Android uses StrongBox for Strong assurance, or TrustZone alone for Standard
    assurance. Warn against a second Standard signer in one wallet. iPhone and iPad use the Secure
@@ -34,11 +38,12 @@ in place.
    the wallet. The wallet and signers will share `ofw-keyslot` for keyrings and `ofw-fido`
    for security keys.
 3. **PSBT-style signing.** Give every offline signer one round trip for each signature, by
-   animated UR `crypto-psbt` QR codes or by `.psbt` files, like Coldcard with Sparrow. Nonces come
+   animated UR `psbt` QR codes or by `.psbt` files, like Coldcard with Sparrow. Nonces come
    from pre-committed nonce streams, so a signature needs no separate nonce exchange. The FROST data
    travels in OpenFROST PSBT fields, modelled on BIP 373's MuSig2 fields. The fields use proprietary
-   type `0xFC` with the prefix `openfrost` until a FROST PSBT standard exists. Publish the open spec
-   with vectors at `doc/protocol/frost-psbt.md`. Pairing, keygen, backups, restore and nonce
+   type `0xFC` with the prefix `openfrost` until a FROST PSBT standard exists.
+   [protocol/frost-psbt.md](protocol/frost-psbt.md) is Draft 0.6 of the open spec. Implement it
+   in the signer core and the wallet, and publish its vectors. Pairing, keygen, backups, restore and nonce
    top-ups stay in the offline envelope.
 4. **The phone setup program.** Set up each phone for one role, as a signer or as a wallet. Make
    stock Android the main path, with GrapheneOS as an option. Never create a share on the computer.
@@ -101,19 +106,29 @@ and the tree schema.
   client and OS randomness merged in [#23](https://github.com/Open-FROST/openfrost/pull/23), the
   HTTP/1.1 client in [#24](https://github.com/Open-FROST/openfrost/pull/24), and the fuzz targets
   in [#26](https://github.com/Open-FROST/openfrost/pull/26).
-- **1, the toolkit.** Phase 1 is in progress. The rasterizer merged in
+- **1, the toolkit.** The rasterizer merged in
   [#25](https://github.com/Open-FROST/openfrost/pull/25), and the fonts in
-  [#27](https://github.com/Open-FROST/openfrost/pull/27). The toolkit has an accessibility
-  tree, a macOS bridge and headless PNG tests. The bridge follows Reduce Motion and offers text
-  size controls in View. Phase 1 still needs the side-rail demo on fake data and its VoiceOver
-  walkthrough. One idea from the phone signers waits for a later phase. A widget could publish
-  nodes only when a setting is on. Phone-signer design 21,
+  [#27](https://github.com/Open-FROST/openfrost/pull/27). The toolkit includes the accessibility
+  tree, the macOS bridge and paired PNG and accessibility snapshots. The bridge follows
+  Reduce Motion and offers text size controls in the View menu.
+  [`ofw-app`](modules/ofw-app.md) runs the side-rail demo on fake data.
+  It shows Transactions, Coins with local freeze controls,
+  Receive with one address per request, and Addresses with read-only inspection and a
+  warning before copying a used address. The demo retains disputed indexes across refreshes.
+  The Signers page shows each device, its next step, manufacturer check and backup status.
+  It distinguishes a missing report from a possible backup rollback.
+  The status bar uses the same slots and opens the full backend and signer names.
+  Send uses fixture coins for payment review and simulated threshold signing.
+  Broadcast updates the fixture only. Settings previews backend and unlock options,
+  wallet exports and BIP-329 labels. It shows display preferences and bundled licenses.
+  Dan's VoiceOver walkthrough still gates phase 1.
+  A later phone-signer setting will let a widget withhold its nodes. Phone-signer design 21,
   "Accessible secret screens", describes it. The toolkit now places every widget's nodes itself,
   so the idea needs only a small addition.
 - **2, watch-only.** Phase 2 shows real signet data from Bitcoin Core or Electrum, with the
   wallet's storage key in the keychain.
 - **3, signers.** Phase 3 connects Frostsnap devices over USB and phone signers by QR, with
-  keygen, the Signers view and a restore from devices. [`ofw-serial`](modules/ofw-serial.md)
+  keygen, live signer checks and a restore from devices. [`ofw-serial`](modules/ofw-serial.md)
   finds USB serial ports, filters candidates by Frostsnap's USB ids and carries bytes on macOS
   and Linux. The wallet still needs Frostsnap framing and the signer protocol.
   [`ofw-camera`](modules/ofw-camera.md) captures frames on macOS and scans animated UR replies
@@ -123,8 +138,8 @@ and the tree schema.
   labels, RBF and CPFP. [`ofw-select`](modules/ofw-select.md) handles manual and automatic coin
   selection, send max and change for Taproot key-path spends. It accounts for signature
   operations in replacement fees. It checks package sizes and enforces the child
-  version and size limits for version 3 parents. The send view and wallet
-  engine still need to call `ofw-select`.
+  version and size limits for version 3 parents. The demo uses `ofw-select` on
+  fixture coins. The wallet engine still needs to connect it to real payments.
 - **5, remote.** Phase 5 finishes the animated QR codes and wallet-side files for offline
   signers, if phase 3 leaves any of that work. Signatures use PSBTs, and setup and recovery use the
   offline envelope. [`ofw-nostr`](modules/ofw-nostr.md) implements the Draft 0.1 wire format for

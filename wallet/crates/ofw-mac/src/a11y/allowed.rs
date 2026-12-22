@@ -149,7 +149,9 @@ fn action_selector_allowed(node: &A11yNode, in_scope: bool, selector: Sel) -> Op
     let can_press = node.actions.press
         || node.actions.toggle
         || (node.role == Role::RadioButton && node.actions.select);
-    let has_custom = !node.actions.custom.is_empty() || (node.actions.press && node.actions.toggle);
+    let has_custom = node.actions.scroll_to
+        || !node.actions.custom.is_empty()
+        || (node.actions.press && node.actions.toggle);
     let pairs: &[(&CStr, bool)] = &[
         (c"accessibilityPerformPress", can_press),
         (c"accessibilityPerformConfirm", node.actions.press),

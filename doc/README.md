@@ -49,6 +49,8 @@ These docs are for developers of wallet apps that coordinate FROST signers.
 - [protocol/nostr-coordination.md](protocol/nostr-coordination.md) is Draft 0.1 of the Nostr
   Coordination Protocol. Wallet apps at different sites use it for keygen, signatures and recovery
   over Nostr relays. [protocol/vectors/](protocol/vectors/README.md) holds its wire vectors.
+- [protocol/frost-psbt.md](protocol/frost-psbt.md) is Draft 0.6 of the FROST PSBT fields. An
+  offline signer uses them to sign every input of a spend in one PSBT round trip.
 
 ## Design
 
@@ -129,6 +131,8 @@ These docs are for developers who work on this repository's code.
   its Keychain and password unlock, and its resumable erase.
 - [modules/ofw-storage-protocol.md](modules/ofw-storage-protocol.md) lists each step of the
   desktop wallet's create, create rollback and erase, with the state after a crash at each step.
+- [modules/ofw-app.md](modules/ofw-app.md) describes the wallet window, its demo data and
+  the keyboard commands for Transactions and Coins.
 - [modules/ofw-ui.md](modules/ofw-ui.md) describes the wallet's headless widget core, layout,
   events, focus, theme, widgets and accessibility tree.
 - [modules/ofw-mac.md](modules/ofw-mac.md) describes the macOS AppKit window layer, input

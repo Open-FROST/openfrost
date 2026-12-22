@@ -60,7 +60,7 @@ impl PaintCx<'_> {
 
     /// `shows_whole` reports whether the active clip and the canvas show all of `rect`, given in
     /// local points. A painter checks it before drawing a value that a cut would change.
-    pub(crate) fn shows_whole(&self, rect: Rect) -> bool {
+    pub fn shows_whole(&self, rect: Rect) -> bool {
         if !(self.scale.is_finite() && self.scale > 0.0) {
             return false;
         }

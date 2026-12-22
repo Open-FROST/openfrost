@@ -38,7 +38,9 @@ impl Assurance {
 pub enum SignerTransport {
     /// The signer connects over USB.
     Usb,
-    /// The signer exchanges PSBTs over QR codes or files.
+    /// The signer exchanges files.
+    File,
+    /// The signer exchanges QR codes.
     Qr,
     /// The signer communicates over Nostr relays.
     Nostr,
@@ -49,6 +51,7 @@ impl SignerTransport {
     pub const fn label(self) -> &'static str {
         match self {
             SignerTransport::Usb => "USB",
+            SignerTransport::File => "File",
             SignerTransport::Qr => "QR",
             SignerTransport::Nostr => "Nostr",
         }

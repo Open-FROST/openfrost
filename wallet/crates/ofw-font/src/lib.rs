@@ -59,7 +59,7 @@ pub use cache::{Glyph, GlyphCache};
 pub use layout::{ellipsize, layout_line, wrap, Line, PositionedGlyph};
 pub use ofw_raster::{Mask, Path};
 pub use parse::{Font, FontError, GlyphId, LineMetrics};
-pub use safe::display_safe;
+pub use safe::{display_safe, display_safe_chars, is_label_content};
 pub use secret::{SecretGlyphCache, SecretRun, SecretTextError, MAX_SECRET_BYTES, MAX_SECRET_PX};
 
 /// This is Inter Regular 4.1, the face for body text.

@@ -15,11 +15,27 @@ pub const SET_COLUMN_WIDTH_ACTION: &str = "set_column_width";
 const EMPTY_TABLE_STATUS: &str = "No rows";
 
 impl Table {
+    /// Return the live selection size without allocating a list of keys.
+    pub fn selection_count(&self) -> usize {
+        self.reconcile_model();
+        self.selection.borrow().selected_len()
+    }
+
     /// `on_header_width_request` registers a callback receiving column index and width in logical
     /// points when `Menu`, `Shift+F10` or `set_column_width` requests resizing.
     pub fn on_header_width_request(mut self, callback: impl FnMut(usize, f32) + 'static) -> Table {
         self.on_header_width_request = Some(Box::new(callback));
         self
+    }
+
+    /// Install a width editor on a table already mounted in a window.
+    pub fn set_header_width_request(&mut self, callback: impl FnMut(usize, f32) + 'static) {
+        self.on_header_width_request = Some(Box::new(callback));
+    }
+
+    /// The measured column, including the current width and resize floor.
+    pub fn column(&self, col: usize) -> Option<&super::Column> {
+        self.columns.get(col)
     }
 
     /// `active_header` returns the active column header index, or `0` when the table has no
@@ -114,7 +130,7 @@ impl Table {
         }
         let col = self.active_header();
         self.invoke_header_width_request(col);
-        cx.request_redraw(self);
+        cx.request_layout(self);
         Handled::Yes
     }
 

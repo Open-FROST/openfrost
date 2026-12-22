@@ -25,6 +25,7 @@ pub(crate) struct EventOutcome {
     pub(crate) pointer_capture: Option<Option<PointerCapture>>,
     pub(crate) needs_layout: bool,
     pub(crate) wipe_event: bool,
+    pub(crate) refused_edit: bool,
 }
 
 /// `EventCx` collects side effects, focus requests and accessibility events during input handling.
@@ -45,6 +46,7 @@ pub struct EventCx<'a> {
     pointer_capture: Option<Option<PointerCapture>>,
     needs_layout: bool,
     wipe_event: bool,
+    refused_edit: bool,
 }
 
 impl<'a> EventCx<'a> {
@@ -73,6 +75,7 @@ impl<'a> EventCx<'a> {
             pointer_capture: None,
             needs_layout: false,
             wipe_event: false,
+            refused_edit: false,
         }
     }
 
@@ -268,6 +271,14 @@ impl<'a> EventCx<'a> {
         }
     }
 
+    // A cancelled preedit must never generate a composition commit.
+    pub(crate) fn refuse_edit(&mut self, caller: &dyn Widget) {
+        if self.runs_for(caller) {
+            self.wipe_event = true;
+            self.refused_edit = true;
+        }
+    }
+
     pub(crate) fn into_outcome(self) -> EventOutcome {
         EventOutcome {
             effects: self.effects,
@@ -276,6 +287,7 @@ impl<'a> EventCx<'a> {
             pointer_capture: self.pointer_capture,
             needs_layout: self.needs_layout,
             wipe_event: self.wipe_event,
+            refused_edit: self.refused_edit,
         }
     }
 }

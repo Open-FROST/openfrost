@@ -112,6 +112,14 @@ impl Table {
         self.selection.borrow().selected.keys().copied().collect()
     }
 
+    /// Return the sole selected key without copying a multi-selection.
+    pub fn single_selected_key(&self) -> Option<u64> {
+        self.reconcile_model();
+        let state = self.selection.borrow();
+        let keys = &state.selected;
+        keys.keys().next().copied().filter(|_| keys.len() == 1)
+    }
+
     pub(super) fn reconcile_model(&self) -> bool {
         let rev = self.model.revision();
         if self.selection.borrow().reconciled_rev == rev {

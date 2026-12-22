@@ -3,7 +3,8 @@
 
 use super::publish::Change;
 use super::App;
-use crate::access::{A11yAction, A11yKey, A11yResult, A11ySnapshot, A11yValue, NodeId, NodeIdMap};
+use crate::access::{A11yKey, A11yResult, A11ySnapshot, NodeId, NodeIdMap};
+use crate::access_action::ActionInput;
 use crate::access_diff::DiffResult;
 use crate::action_scope::{ActionMeta, ActionScopeGuard};
 use crate::app_queues::push_redraw;
@@ -240,8 +241,7 @@ impl App {
         &mut self,
         id: NodeId,
         origin: Point,
-        action: A11yAction,
-        value: Option<A11yValue>,
+        input: ActionInput,
     ) -> A11yResult {
         let Some(record) = self.build.records.publisher(id) else {
             return A11yResult::Unsupported;
@@ -261,7 +261,7 @@ impl App {
             &self.build.records,
             &path,
             target,
-            (action, value),
+            input,
         )
     }
 

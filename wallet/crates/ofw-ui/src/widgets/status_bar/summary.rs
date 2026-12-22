@@ -33,6 +33,9 @@ impl StatusBar {
     /// that follows it, such as `connected, block 890,000`. The painter keeps the state's first
     /// word beside the name, so the name gives way first when room runs out.
     pub(super) fn backend_parts(&self) -> (String, String) {
+        if let Some(notice) = self.notice {
+            return (String::new(), paint_label(notice, MAX_TEXT_CHARS));
+        }
         let (name, state) = self.format_backend(|s| paint_label(s, MAX_TEXT_CHARS).into());
         (name.into_string(), state.into_string())
     }
@@ -65,6 +68,10 @@ impl StatusBar {
     /// `backend_summary` returns the full summary text and the accessible value, which carries
     /// the block height while connected or syncing.
     pub(super) fn backend_summary(&self) -> (crate::A11yText, A11yValue) {
+        if let Some(notice) = self.notice {
+            let text = crate::access_escape::a11y_label(notice, "");
+            return (text.clone(), A11yValue::Text(text));
+        }
         let (name, state) = self.format_backend(|s| crate::access_escape::a11y_label(s, ""));
         let text = crate::A11yText::join([name, state], " ");
         let height = match &self.backend {

@@ -175,3 +175,17 @@ pub enum A11yResult {
     /// The target rejected the action due to disabled, inaccessible or invalid state.
     Rejected,
 }
+
+/// Keep owned text guarded through early returns and validator unwinds.
+pub(crate) struct ActionInput(pub A11yAction, pub Option<crate::A11yValue>);
+
+impl Drop for ActionInput {
+    fn drop(&mut self) {
+        // Text values wipe their shared buffer when the last A11yText drops.
+        if let A11yAction::InsertText { text, .. } | A11yAction::ReplaceText { text, .. } =
+            &mut self.0
+        {
+            crate::wipe_string(text);
+        }
+    }
+}

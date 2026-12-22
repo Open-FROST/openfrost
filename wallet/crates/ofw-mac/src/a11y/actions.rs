@@ -16,6 +16,10 @@ use crate::objc::{
     YES,
 };
 
+#[cfg(test)]
+#[path = "scroll_tests.rs"]
+mod scroll_tests;
+
 const ACTION_METHODS: &[(&CStr, *const c_void, &CStr)] = &[
     (
         c"accessibilityPerformPress",
@@ -205,6 +209,10 @@ fn register_node_actions(
         kinds.push(CustomActionKind::ToggleSelection);
         labels.push(SYNTHETIC_TOGGLE_LABEL.to_string());
     }
+    if node.actions.scroll_to {
+        kinds.push(CustomActionKind::ScrollTo);
+        labels.push("Scroll to visible".into());
+    }
     let tokens = bridge.sync_node_custom_actions(node.id, &kinds);
     labels.into_iter().zip(tokens).collect()
 }
@@ -244,6 +252,10 @@ fn resolve_custom_action(
         return None;
     }
     match kind {
+        CustomActionKind::ScrollTo => node
+            .actions
+            .scroll_to
+            .then_some((node.id, A11yAction::ScrollTo)),
         CustomActionKind::ToggleSelection => {
             (node.actions.press && node.actions.toggle).then_some((node.id, A11yAction::Toggle))
         }

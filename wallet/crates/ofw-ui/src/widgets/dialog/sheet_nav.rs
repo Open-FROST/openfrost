@@ -3,7 +3,7 @@
 
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 
-use super::scroll::{is_descendant_or_self, scroll_to_keep_visible, Reveal};
+use super::scroll::{is_descendant_or_self, reflowed, scroll_to_keep_visible, Reveal, EDGE_SLACK};
 use super::sheet::DialogSheet;
 use crate::access::{A11ySnapshot, NodeId, NodeIdMap};
 use crate::action_scope::run_with_action_cx;
@@ -11,9 +11,6 @@ use crate::event::{Event, Handled, Key, Mods};
 use crate::event_cx::Entry;
 use crate::geometry::{Point, Rect};
 use crate::widget::EventCx;
-
-/// `EDGE_SLACK` absorbs float rounding when a target sits exactly on a viewport edge.
-const EDGE_SLACK: f32 = 0.5;
 
 /// `FocusSeen` remembers where the last publish found the focus target, in content space, and
 /// whether the viewport showed all of it.
@@ -88,7 +85,7 @@ impl DialogSheet {
         };
         let seen = self.focus_seen;
         let fresh = seen.is_none_or(|s| s.id != id);
-        let reflowed = seen.is_some_and(|s| s.id == id && s.shown && s.rect != target);
+        let reflowed = seen.is_some_and(|s| s.id == id && s.shown && reflowed(s.rect, target));
         let before = self.scroll_y;
         if reveal.scrolls(fresh, reflowed) {
             let vp_h = self.geom.viewport_rect.h;

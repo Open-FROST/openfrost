@@ -10,6 +10,11 @@ pub use speech::spoken_text;
 pub use text::A11yText;
 use text::Escape;
 
+/// True when a scalar can supply visible content on its own in a required label.
+pub fn is_label_content(c: char) -> bool {
+    ofw_font::is_label_content(c) && !marks::contains(c)
+}
+
 use ofw_font::display_safe;
 
 pub(crate) const MAX_NAME_CHARS: usize = 160;
@@ -147,6 +152,47 @@ fn push_piece(text: &mut String, c: char, shown: char) -> usize {
     }
     .expect("writing to a String cannot fail");
     text.len() - start
+}
+
+/// A page groups a base or generated token with any marks that follow it.
+#[derive(Clone, Default)]
+pub(crate) struct LabelPiece {
+    pub text: String,
+    token: Option<(char, usize)>,
+}
+
+impl LabelPiece {
+    pub fn clear(&mut self) {
+        self.text.clear();
+        self.token = None;
+    }
+
+    pub fn push(&mut self, c: char, shown: char) {
+        let width = push_piece(&mut self.text, c, shown);
+        if width > 1 {
+            self.token = Some((c, width));
+        }
+    }
+
+    pub fn escaped_mark(c: char) -> Self {
+        let text = format!("[U+{:04X}]", u32::from(c));
+        Self {
+            token: Some((c, text.len())),
+            text,
+        }
+    }
+
+    pub fn page(pieces: &[Self]) -> A11yText {
+        let mut text = String::new();
+        let mut escapes = Vec::new();
+        for piece in pieces {
+            if let Some((c, len)) = piece.token {
+                escapes.push(Escape::new(text.len(), text.len() + len, Some(c)));
+            }
+            text.push_str(&piece.text);
+        }
+        A11yText::new(text, escapes)
+    }
 }
 
 #[cfg(test)]

@@ -104,28 +104,62 @@ const MAX_MARKS: usize = 1;
 /// text.
 pub fn display_safe(text: &str, max_chars: usize) -> String {
     let mut shown = String::new();
-    // A mark at the start or after whitespace has no character to sit on, so it counts as one
-    // mark too many.
-    let mut marks = MAX_MARKS;
-    for (count, c) in text.chars().enumerate() {
+    for (count, c) in display_safe_chars(text).enumerate() {
         if count == max_chars {
             if shown.pop().is_some() {
                 shown.push(ELLIPSIS);
             }
             return shown;
         }
+        shown.push(c);
+    }
+    shown
+}
+
+/// Apply the replacements of [`display_safe`] without truncation or a second text buffer.
+pub fn display_safe_chars(text: &str) -> impl Iterator<Item = char> + '_ {
+    // A mark at the start or after whitespace has no character to sit on, so it counts as one
+    // mark too many.
+    let mut marks = MAX_MARKS;
+    text.chars().map(move |c| {
         marks = match (within(COMBINING, c), c.is_whitespace()) {
             (true, _) => marks + 1,
             (false, true) => MAX_MARKS,
             (false, false) => 0,
         };
-        let replaced =
-            c.is_control() || within(HIDDEN, c) || within(UNSHOWN, c) || marks > MAX_MARKS;
-        shown.push(if replaced { LOZENGE } else { c });
-    }
-    shown
+        let replaced = replaced_by_default(c) || marks > MAX_MARKS;
+        if replaced {
+            LOZENGE
+        } else {
+            c
+        }
+    })
 }
 
 fn within(ranges: &[RangeInclusive<char>], c: char) -> bool {
     ranges.iter().any(|range| range.contains(&c))
+}
+
+fn replaced_by_default(c: char) -> bool {
+    c.is_control() || within(HIDDEN, c) || within(UNSHOWN, c)
+}
+
+/// A mandatory label needs a visible base character in its source.
+/// Replacements and marks without a base cannot supply one.
+pub fn is_label_content(c: char) -> bool {
+    !c.is_whitespace() && !replaced_by_default(c) && !within(COMBINING, c)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_hidden_range_supplies_a_label() {
+        for range in HIDDEN.iter().chain(UNSHOWN) {
+            assert!(!range.clone().any(is_label_content));
+        }
+        assert!(is_label_content(LOZENGE));
+        assert!(is_label_content('Z'));
+    }
 }

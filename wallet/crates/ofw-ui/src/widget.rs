@@ -34,6 +34,10 @@ pub trait Widget: std::any::Any {
     /// `event` handles one input event and reports whether routing should stop.
     fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled;
 
+    /// The root can remember the last live focus for landmark navigation.
+    /// Called after a change to the published focus. Keep the tree unchanged.
+    fn root_focus_changed(&mut self, _focused: Option<NodeId>) {}
+
     /// `focusable` reports whether Tab focus traversal can land on this widget.
     fn focusable(&self) -> bool {
         false

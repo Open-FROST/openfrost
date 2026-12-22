@@ -6,8 +6,6 @@ mod paint;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
-use crate::access_escape::paint_label;
-
 use crate::access::{
     A11yAction, A11yBuilder, A11yEvent, A11yNode, A11yResult, A11yValue, NodeId, Role, States,
 };
@@ -19,7 +17,8 @@ use crate::widget::{EventCx, LayoutCx, Widget};
 
 const DEFAULT_RAIL_NAME: &str = "Wallet sections";
 pub(super) const FALLBACK_ITEM_LABEL: &str = "Section";
-const MAX_LABEL_CHARS: usize = 160;
+const SEPARATOR: &str = ", ";
+const BADGED_LIMIT: usize = crate::access_escape::MAX_NAME_CHARS - SEPARATOR.len();
 const BASE_RAIL_WIDTH: f32 = 184.0;
 const MAX_SHARED_FRACTION: f32 = 0.5;
 pub(super) const RAIL_PAD_X: f32 = 8.0;
@@ -66,9 +65,11 @@ impl RailItem {
 /// `SideRail` renders the dark navy section rail with single-stop Tab focus and `active_descendant`
 /// tracking.
 pub struct SideRail {
+    max_width: f32,
     pub(super) id: NodeId,
     pub(super) name: crate::A11yText,
     pub(super) items: Vec<RailItem>,
+    badges: BTreeMap<usize, crate::A11yText>,
     pub(super) current: usize,
     pub(super) active: usize,
     pub(super) size: Size,
@@ -88,8 +89,10 @@ impl SideRail {
         let first_enabled = items.iter().position(|item| item.enabled).unwrap_or(0);
         SideRail {
             id: NodeId::next(),
+            max_width: f32::MAX,
             name: DEFAULT_RAIL_NAME.into(),
             items,
+            badges: BTreeMap::new(),
             current: first_enabled,
             active: first_enabled,
             size: Size::ZERO,
@@ -104,6 +107,12 @@ impl SideRail {
         }
     }
 
+    /// Cap the scaled rail width to leave room for the main content.
+    pub fn max_width(mut self, points: f32) -> Self {
+        self.max_width = non_neg(points);
+        self
+    }
+
     /// `with_id` assigns an explicit [`NodeId`] to this navigation rail.
     pub fn with_id(mut self, id: NodeId) -> SideRail {
         self.id = id;
@@ -114,6 +123,27 @@ impl SideRail {
     pub fn with_name(mut self, name: impl Into<String>) -> SideRail {
         self.name = crate::access_escape::a11y_label(&name.into(), DEFAULT_RAIL_NAME);
         self
+    }
+
+    /// Mark one item with an alert badge. Its button name includes the reason.
+    /// A blank reason or an out-of-range index leaves the rail unchanged.
+    pub fn with_badge(mut self, index: usize, reason: &str) -> Self {
+        self.set_badge(index, Some(reason));
+        self
+    }
+
+    /// Replace or remove a badge while keeping the rail's active item.
+    pub fn set_badge(&mut self, index: usize, reason: Option<&str>) {
+        self.badges.remove(&index);
+        let Some((item, reason)) = self.items.get(index).zip(reason) else {
+            return;
+        };
+        let label = crate::access_escape::a11y_label(&item.label, FALLBACK_ITEM_LABEL);
+        let reserve = label.chars().count().min(BADGED_LIMIT / 2);
+        let text = crate::access_escape::a11y_name("", reason, BADGED_LIMIT - reserve);
+        if !text.trim().is_empty() {
+            self.badges.insert(index, text);
+        }
     }
 
     /// `current` sets the initially active destination index.
@@ -180,7 +210,9 @@ impl Widget for SideRail {
         } else {
             available
         };
-        let w = (BASE_RAIL_WIDTH * cx.theme().text_scale).min(limit);
+        let w = (BASE_RAIL_WIDTH * cx.theme().text_scale)
+            .min(self.max_width)
+            .min(limit);
         let max_h = non_neg(max.h);
         self.item_height = (non_neg(cx.line_height(TextStyle::Strong)) + ITEM_PAD_Y * 2.0)
             .ceil()
@@ -259,14 +291,5 @@ impl Widget for SideRail {
 
     fn take_focus_request(&mut self) -> Option<Option<NodeId>> {
         self.pending_focus.take()
-    }
-}
-
-pub(super) fn sanitize_text(raw: &str, fallback: &str) -> String {
-    let safe = paint_label(raw, MAX_LABEL_CHARS);
-    if safe.trim().is_empty() {
-        fallback.to_string()
-    } else {
-        safe
     }
 }

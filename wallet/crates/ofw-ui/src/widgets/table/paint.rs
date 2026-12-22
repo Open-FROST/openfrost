@@ -4,7 +4,8 @@ use crate::access_escape::paint_label;
 use ofw_font::layout_line;
 
 use super::paint_marks::{
-    draw_aligned_text, paint_check_mark, paint_focus_mark, paint_sort_arrow, CELL_PAD_X, HALF,
+    cell_ink, draw_aligned_text, paint_check_mark, paint_focus_mark, paint_sort_arrow, CELL_PAD_X,
+    HALF,
 };
 use super::{Align, Column, Table};
 use crate::access::SortDirection;
@@ -15,7 +16,7 @@ use crate::theme::{FocusRingStyle, TextStyle};
 
 pub(super) const MAX_CELL_CHARS: usize = 512;
 const DIVIDER_WIDTH: f32 = 1.0;
-const SELECTION_BORDER_WIDTH: f32 = 2.0;
+pub(super) const SELECTION_BORDER_WIDTH: f32 = 2.0;
 const ARROW_RESERVE: f32 = 14.0;
 const CHECK_TEXT_RESERVE: f32 = 10.0;
 const CLIPPED_HEADER_MARK_WIDTH: f32 = 6.0;
@@ -112,10 +113,12 @@ impl Table {
         let row_rect = Rect::new(0.0, row_y, self.size.w, self.row_height);
         let selected = self.is_row_selected(row);
         paint_row_background(cx, row_rect, row, selected);
-        if selected {
+        if selected && self.horizontal.offset == 0.0 {
             self.paint_row_check_mark(cx, row_rect);
         }
+        super::paint_marks::clip_content(cx, row_rect, focused, selected);
         self.paint_row_cells(cx, row, row_y, body_rect, selected);
+        cx.pop_clip();
         if focused {
             paint_focus_mark(cx, row_rect);
         }
@@ -147,13 +150,15 @@ impl Table {
         for (col_idx, col) in self.columns.iter().enumerate() {
             let cell_rect = Rect::new(self.column_x(x), row_y, col.width, self.row_height);
             if cell_rect.intersect(body_rect).is_some() {
-                let raw = self.model.cell(row, col_idx);
-                let extra_left = if selected && col_idx == 0 {
-                    CHECK_TEXT_RESERVE
-                } else {
-                    0.0
-                };
-                paint_body_cell(cx, cell_rect, col.align, extra_left, &raw);
+                let raw = self.model.display_cell(row, col_idx);
+                let extra_left = f32::from(selected && col_idx == 0) * CHECK_TEXT_RESERVE;
+                let count = self.model.confirmations(row, col_idx);
+                let extra_left =
+                    extra_left + super::paint_marks::confirmation(cx, cell_rect, count);
+                let integer = count.is_some() || self.model.cell_integer(row, col_idx).is_some();
+                let warning = self.model.cell_warning(row, col_idx).is_some();
+                let ink = cell_ink(cx, cell_rect, extra_left, selected, warning);
+                paint_body_cell(cx, cell_rect, col.align, extra_left, &raw, integer, ink);
             }
             x += f64::from(col.width);
         }
@@ -177,6 +182,12 @@ fn header_focus_mark_rect(cell: Rect, header_rect: Rect) -> Rect {
     }
     match cell.intersect(header_rect) {
         Some(visible) if visible.w >= CLIPPED_HEADER_MARK_WIDTH => visible,
+        _ if cell.x < header_rect.x => Rect::new(
+            header_rect.x,
+            header_rect.y,
+            CLIPPED_HEADER_MARK_WIDTH.min(header_rect.w),
+            header_rect.h,
+        ),
         _ => right_edge_focus_rect(header_rect),
     }
 }
@@ -195,7 +206,15 @@ fn paint_header_cell(cx: &mut PaintCx, rect: Rect, col: &Column, sort: Option<So
     let text_w = (rect.w - CELL_PAD_X * 2.0 - reserve).max(0.0);
     let inner = Rect::new(rect.x + CELL_PAD_X, rect.y, text_w, rect.h);
     let safe = paint_label(&col.title, MAX_CELL_CHARS);
-    draw_aligned_text(cx, inner, col.align, TextStyle::Strong, &safe);
+    draw_aligned_text(
+        cx,
+        inner,
+        col.align,
+        TextStyle::Strong,
+        &safe,
+        cx.theme().ink,
+        false,
+    );
     if let Some(dir) = sort {
         paint_sort_arrow(cx, rect, dir);
     }
@@ -205,7 +224,15 @@ fn paint_header_cell(cx: &mut PaintCx, rect: Rect, col: &Column, sort: Option<So
     cx.pop_clip();
 }
 
-fn paint_body_cell(cx: &mut PaintCx, rect: Rect, align: Align, extra_left: f32, raw: &str) {
+fn paint_body_cell(
+    cx: &mut PaintCx,
+    rect: Rect,
+    align: Align,
+    extra_left: f32,
+    raw: &str,
+    integer: bool,
+    ink: ofw_raster::Color,
+) {
     if rect.is_empty() {
         return;
     }
@@ -214,14 +241,30 @@ fn paint_body_cell(cx: &mut PaintCx, rect: Rect, align: Align, extra_left: f32, 
     let safe = paint_label(raw, MAX_CELL_CHARS);
     let pad_left = CELL_PAD_X + extra_left;
     let inner_w = (rect.w - pad_left - CELL_PAD_X).max(0.0);
+    let text = cell_text(cx, raw, &safe, integer, inner_w);
     draw_aligned_text(
         cx,
         Rect::new(rect.x + pad_left, rect.y, inner_w, rect.h),
         align,
         TextStyle::Body,
-        &safe,
+        text,
+        ink,
+        integer,
     );
     cx.pop_clip();
+}
+
+fn cell_text<'a>(cx: &PaintCx, raw: &str, safe: &'a str, integer: bool, width: f32) -> &'a str {
+    if !integer {
+        return safe;
+    }
+    let pt = cx.theme().font_size(TextStyle::Body);
+    let font = cx.fonts().for_style(TextStyle::Body);
+    if raw.chars().nth(MAX_CELL_CHARS).is_some() || layout_line(font, safe, pt).width > width {
+        "…"
+    } else {
+        safe
+    }
 }
 
 fn paint_status(cx: &mut PaintCx, body_rect: Rect, status: &str) {
@@ -246,4 +289,12 @@ fn paint_status(cx: &mut PaintCx, body_rect: Rect, status: &str) {
         TextStyle::Body,
         cx.theme().muted_text,
     );
+}
+
+#[test]
+fn offscreen_header_mark_follows_the_active_side() {
+    let viewport = Rect::new(0.0, 0.0, 300.0, 40.0);
+    let mark = |x| header_focus_mark_rect(Rect::new(x, 0.0, 100.0, 40.0), viewport);
+    assert_eq!(mark(-110.0).x, viewport.x);
+    assert_eq!(mark(350.0).right(), viewport.right());
 }

@@ -6,6 +6,7 @@ mod buffer;
 mod input;
 mod paint;
 mod pointer;
+mod screen;
 mod words;
 
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
@@ -13,6 +14,7 @@ use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use crate::access_escape::paint_label;
 
 use self::buffer::TextBuffer;
+pub use self::screen::{TextDecoder, TextValidator};
 use crate::access::{A11yAction, A11yBuilder, A11yResult, A11yValue, NodeId};
 use crate::event::{Event, Handled};
 use crate::geometry::{non_neg, Size};
@@ -36,6 +38,7 @@ pub struct TextField {
     placeholder: String,
     hint: crate::A11yText,
     buf: TextBuffer,
+    validation: screen::Validation,
     preferred_width: Option<f32>,
     fill_width: bool,
     read_only: bool,
@@ -49,6 +52,7 @@ pub struct TextField {
     dragging: bool,
     last_font_pt: f32,
     edit_epoch: u64,
+    committed_preedit: bool,
     on_change: Option<ChangeHandler>,
 }
 
@@ -61,6 +65,7 @@ impl TextField {
             placeholder: String::new(),
             hint: Default::default(),
             buf: TextBuffer::new(),
+            validation: screen::Validation::default(),
             preferred_width: Some(DEFAULT_WIDTH),
             fill_width: false,
             read_only: false,
@@ -74,6 +79,7 @@ impl TextField {
             dragging: false,
             last_font_pt: Theme::light().font_size(TextStyle::Body),
             edit_epoch: 0,
+            committed_preedit: false,
             on_change: None,
         }
     }
@@ -101,7 +107,7 @@ impl TextField {
     /// `max_chars` caps the stored text length in Unicode scalar values. New fields default to
     /// 4,096 characters and clamp explicit limits at 65,536 characters.
     pub fn max_chars(mut self, max: usize) -> TextField {
-        self.buf.set_max_chars(max);
+        self.change_limit(max);
         self
     }
 
@@ -151,14 +157,6 @@ impl TextField {
         self
     }
 
-    /// `set_value` replaces the committed text, clears active preedit and moves the caret to the
-    /// end.
-    pub fn set_value(&mut self, value: impl Into<String>) {
-        self.buf.set_text(&value.into());
-        self.scroll_x = 0.0;
-        let _ = self.bump_edit();
-    }
-
     /// `value` returns the raw committed UTF-8 string stored in this field.
     pub fn value(&self) -> &str {
         &self.buf.committed
@@ -193,8 +191,8 @@ impl TextField {
     /// `end_composition` counts the end of a composition as an edit, whatever path ended it and
     /// whether or not the committed text changed, so state tied to the composition clears. It
     /// returns whether it cleared the invalid state.
-    fn end_composition(&mut self, was_composing: bool) -> bool {
-        was_composing && !self.has_preedit() && self.bump_edit()
+    fn end_composition(&mut self, was_composing: bool, before: u64) -> bool {
+        was_composing && !self.has_preedit() && self.edit_epoch == before && self.bump_edit()
     }
 
     pub(super) fn notify_change(&mut self) -> bool {
@@ -233,7 +231,7 @@ impl Widget for TextField {
             self.preferred_width.unwrap_or(DEFAULT_WIDTH).min(max_w)
         };
         let h = (line_h + PAD_Y * 2.0).max(DEFAULT_TARGET_SIZE).min(max_h);
-        self.size = Size::new(w, h);
+        self.size = self.layout_error(cx, w, h, max_h);
         let font = cx.fonts().for_style(TextStyle::Body);
         self.sync_scroll(font, self.last_font_pt);
         self.size
@@ -245,8 +243,10 @@ impl Widget for TextField {
 
     fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
         let composing = self.has_preedit();
+        let before = self.edit_epoch;
         let handled = self.handle_event(cx, ev);
-        if self.end_composition(composing) {
+        // The form can replace an error with a longer privacy hint before paint.
+        if self.end_composition(composing, before) || (self.invalid && self.edit_epoch != before) {
             cx.request_layout(self);
         }
         handled
@@ -257,6 +257,9 @@ impl Widget for TextField {
     }
 
     fn build_a11y(&self, builder: &mut A11yBuilder) -> Option<NodeId> {
+        // Publication follows the event drain. A prefill made by layout
+        // can leave an error, but its speech must not escape into the next event.
+        self.clear_pending_refusal();
         Some(self.build_a11y_node(builder))
     }
 
@@ -267,9 +270,18 @@ impl Widget for TextField {
         value: Option<A11yValue>,
     ) -> A11yResult {
         let composing = self.has_preedit();
+        let before = self.edit_epoch;
         let result = self.perform_a11y_action(id, action, value);
-        let _ = self.end_composition(composing);
+        let _ = self.end_composition(composing, before);
         result
+    }
+
+    fn take_effects(&mut self) -> Vec<crate::AppEffect> {
+        self.take_refusal()
+    }
+
+    fn take_a11y_events(&mut self) -> Vec<crate::A11yEvent> {
+        self.take_refusal_event()
     }
 
     fn children(&self) -> Vec<&dyn Widget> {

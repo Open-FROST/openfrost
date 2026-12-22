@@ -99,6 +99,17 @@ fn matches_target(snap: &A11ySnapshot, origin: Option<NodeId>, want_sec: bool) -
 
 /// `TextInputHost` connects platform-free IME and key batching to [`App`] or native `AppState`.
 pub trait TextInputHost {
+    /// Ask the focused field to check the complete edit before buffering text.
+    /// A refusal cancels the field's preedit and reports its error. Hosts without
+    /// validated fields can use the default.
+    fn refuse_ime_edit(
+        &mut self,
+        _text: &str,
+        _range: Option<(usize, usize)>,
+        _marked: bool,
+    ) -> bool {
+        false
+    }
     /// `snapshot` returns the latest published accessibility snapshot.
     fn snapshot(&self) -> A11ySnapshot;
     /// `focus` returns the currently focused node identifier.
@@ -131,6 +142,12 @@ pub trait TextInputHost {
 }
 
 impl TextInputHost for App {
+    fn refuse_ime_edit(&mut self, text: &str, range: Option<(usize, usize)>, marked: bool) -> bool {
+        App::refuse_ime_edit(self, text, range, marked)
+            .map(WipeEffects)
+            .is_some()
+    }
+
     fn snapshot(&self) -> A11ySnapshot {
         self.a11y_snapshot()
     }

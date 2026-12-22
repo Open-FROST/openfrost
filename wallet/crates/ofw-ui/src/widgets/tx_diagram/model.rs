@@ -18,8 +18,19 @@ pub(super) const MAX_LABEL_CHARS: usize = 160;
 /// characters one identifier node of `Linear details` holds.
 pub(super) const MAX_SCRIPT_CHARS: usize = 65_536;
 
+macro_rules! redacted {
+ ($($name:ident),*)=>{$(
+ impl std::fmt::Debug for $name {
+ fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{
+ f.write_str(concat!(stringify!($name),"([redacted])"))
+ }
+ }
+ )*}
+}
+redacted!(TxInput, TxOutput, TxModel);
+
 /// `TxInput` describes one transaction input rendered in [`super::TxDiagram`].
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct TxInput {
     /// This text holds the `txid:vout` outpoint string.
     pub outpoint: String,
@@ -36,7 +47,7 @@ pub struct TxInput {
 }
 
 /// `TxOutput` describes one transaction output rendered in [`super::TxDiagram`].
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct TxOutput {
     /// This zero-based index identifies the output inside the transaction.
     pub index: usize,
@@ -64,7 +75,7 @@ pub enum TxFee {
 }
 
 /// `TxModel` holds the validated transaction data rendered by [`super::TxDiagram`].
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct TxModel {
     /// This field holds the transaction version number.
     pub version: i32,

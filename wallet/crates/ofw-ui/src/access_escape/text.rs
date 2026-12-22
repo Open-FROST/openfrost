@@ -27,6 +27,13 @@ struct Content {
     escapes: Vec<Escape>,
 }
 
+// SetText can carry a rejected edit. Only the last owner can wipe its buffer.
+impl Drop for Content {
+    fn drop(&mut self) {
+        crate::wipe_string(&mut self.text);
+    }
+}
+
 impl A11yText {
     pub(super) fn new(mut text: String, mut escapes: Vec<Escape>) -> Self {
         text.shrink_to_fit();
@@ -74,7 +81,7 @@ impl A11yText {
     /// `into_string` takes the text without any speech substitutions.
     pub fn into_string(self) -> String {
         match Arc::try_unwrap(self.0) {
-            Ok(inner) => inner.text,
+            Ok(mut inner) => std::mem::take(&mut inner.text),
             Err(shared) => shared.text.clone(),
         }
     }
@@ -110,14 +117,14 @@ impl From<String> for A11yText {
         // without interpreting any of the surrounding text as token syntax.
         let mut escapes = Vec::new();
         if !text.bytes().all(|b| b.is_ascii_graphic() || b == b' ') {
-            let shown = ofw_font::display_safe(&text, usize::MAX);
-            for ((start, c), s) in text.char_indices().zip(shown.chars()) {
+            for ((start, c), s) in text.char_indices().zip(ofw_font::display_safe_chars(&text)) {
                 if c != s {
                     escapes.push(Escape::new(start, start + c.len_utf8(), Some(c)));
                 }
             }
         }
-        Self::new(text, escapes)
+        // Shrinking an incoming edit can release its original buffer before the wipe.
+        Self(Arc::new(Content { text, escapes }))
     }
 }
 
@@ -155,6 +162,12 @@ impl std::fmt::Display for A11yText {
 impl std::fmt::Debug for A11yText {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         self.0.text.fmt(f)
+    }
+}
+
+impl PartialEq<str> for A11yText {
+    fn eq(&self, other: &str) -> bool {
+        self.0.text == other
     }
 }
 
