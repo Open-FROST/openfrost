@@ -40,8 +40,9 @@ in place.
 3. **PSBT-style signing.** Give every offline signer one round trip for each signature, by
    animated UR `psbt` QR codes or by `.psbt` files, like Coldcard with Sparrow. Nonces come
    from pre-committed nonce streams. A signature needs no separate nonce exchange when one
-   unreserved live stream already holds enough usable nonces. A restart or a spend of 31 to 90
-   inputs needs an extra hello scan or nonce sync. The FROST data
+   unreserved live stream already holds enough usable nonces. After a restart, signing needs an
+   extra hello scan or nonce sync. When one signer must sign 31 to 90 inputs, the wallet first
+   syncs a wide window. The FROST data
    travels in OpenFROST PSBT fields, modelled on BIP 373's MuSig2 fields. The fields use proprietary
    type `0xFC` with the prefix `openfrost` until a FROST PSBT standard exists.
    [protocol/frost-psbt.md](protocol/frost-psbt.md) is Draft 0.6 of the open spec. Implement it

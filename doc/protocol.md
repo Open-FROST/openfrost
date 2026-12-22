@@ -6,16 +6,16 @@
 > branch holds draft PR [frostsnap#696](https://github.com/frostsnap/frostsnap/pull/696).
 > OpenFROST reworded that v1 copy in plain English and changed no v1 rule. The draft PR file at
 > that commit stays the source of truth for v1. This copy can fall behind the PR, so check the PR
-> before you rely on a v1 detail. [Section 4](#signer-protocol-v2) adds OpenFROST's Signer
-> Protocol v2 (`0x4f02`) specification. Paths on this page are relative to the frostsnap
+> before you rely on a v1 detail. [Section 4](#signer-protocol-v2) gives the status of OpenFROST's
+> Signer Protocol v2 (`0x4f02`). Paths on this page are relative to the frostsnap
 > repository. To update the v1 copy, copy the file again from a newer commit. Then change the
 > commit named in this note.
 
 Sections 1 to 3, 5 to 7 and 9 describe Signer Protocol v1, apart from the v2 entries marked in
 section 5. Section 8 describes the v1 threat model and notes how v2 addresses nonce rollback.
-Section 4 keeps v1's versioning rules and adds [Signer Protocol v2](#signer-protocol-v2)
-(`0x4f02`). That extension defines signer-owned nonce generations over USB, offline envelopes and
-FROST PSBTs. Frostsnap devices and third-party v1 signers speak v1 over USB, so one wallet can
+Section 4 keeps v1's versioning rules and gives the status of
+[Signer Protocol v2](#signer-protocol-v2) (`0x4f02`), an extension for signer-owned nonce
+generations over USB, offline envelopes and FROST PSBTs. Frostsnap devices and third-party v1 signers speak v1 over USB, so one wallet can
 hold shares from different manufacturers.
 
 The Rust types that this document names are the authority. Where this document gives bytes, a test
@@ -295,10 +295,9 @@ port that sends them after the handshake, and starts a new handshake.
 
 A protocol version is a `frostsnap_comms::signer_protocol::SignerProtocolVersion`, a `u16` value
 that displays as `v{n}`. Draft PR [frostsnap#696](https://github.com/frostsnap/frostsnap/pull/696)
-defined v1 only, and upstream Frostsnap has not merged that PR. OpenFROST specifies
-[Signer Protocol v2](#signer-protocol-v2) (`0x4f02`) below, and OpenFROST's Frostsnap fork adds
-v2 to `SUPPORTED_SIGNER_PROTOCOLS` for coordinators that enable v2. The Frostsnap app accepts v1
-only. OpenFROST's signers (`signer-core`) and OpenFROST Wallet will adopt v2 in a coming release.
+defined v1 only, and upstream Frostsnap has not merged that PR. OpenFROST names
+[Signer Protocol v2](#signer-protocol-v2) (`0x4f02`) below, and OpenFROST's Frostsnap fork
+implements it in `frostsnap_core`. The Frostsnap app and its coordinator accept v1 only. OpenFROST's signers (`signer-core`) and OpenFROST Wallet will adopt v2 in a coming release.
 Frostsnap devices stay on v1, and OpenFROST Wallet will talk v1 to Frostsnap devices without
 change.
 
@@ -392,7 +391,8 @@ can't collide with it.
 
 **Status.** v2 is not specified here yet. Its design is OpenFROST design 23, nonce-stream
 generations: the signer owns every nonce stream and opens streams in random generations, so a
-restored or copied signer never reuses a nonce. OpenFROST's Frostsnap fork implements it in
+restored or copied signer never reuses a nonce, as long as each start draws fresh, independent
+randomness (a cloned virtual machine can repeat it; see the laptop-signer design). OpenFROST's Frostsnap fork implements it in
 `frostsnap_core` and pins its wire vectors in `frostsnap_comms/tests/generation_protocol.rs`,
 `frostsnap_core/tests/generation_wire.rs` and `frostsnap_core/tests/generations.rs`. The full v2
 specification and its published byte vectors land in this document with the OpenFROST release
@@ -400,7 +400,7 @@ that adopts v2 in `signer-core` and the wallet, written from that final code
 ([decision 51](decisions.md#51-the-signer-names-its-nonce-streams-in-generations)).
 
 Until then, nothing in OpenFROST's signers or wallet enforces v2. Frostsnap devices and the
-Frostsnap app stay on v1, and OpenFROST Wallet talks v1 to Frostsnap devices without change.
+Frostsnap app stay on v1, and OpenFROST Wallet will talk v1 to Frostsnap devices without change.
 
 ## 5. Catalog
 

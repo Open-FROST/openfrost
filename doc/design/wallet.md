@@ -105,8 +105,8 @@ test harnesses. The Frostsnap app from the pinned fork still serves the parked l
   the deprecated `crypto-psbt`. For pairing, keygen, backups, restore and `SyncNonceStreams`
   top-ups, it uses `ur:frost-envelope` QR codes. Signing with the OpenFROST PSBT fields takes one
   round trip when one unreserved live stream holds enough usable precommitted nonces
-  ([Signer Protocol v2](../protocol.md#signer-protocol-v2)). Spends of 31 to 90 inputs need a
-  wide-window sync first. After a restart, signing needs one extra hello scan, or one refusal
+  ([Signer Protocol v2](../protocol.md#signer-protocol-v2)). When one signer must sign 31 to 90
+  inputs, the wallet first syncs a wide window. After a restart, signing needs one extra hello scan, or one refusal
   exchange when the user skips the hello.
   [The signing exchange](phone-signer.md#signing-exchange) defines the validation requirements.
   File exchanges use `.psbt` for signing and `.frost` for envelopes.

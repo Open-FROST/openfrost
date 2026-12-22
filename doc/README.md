@@ -32,7 +32,7 @@ These docs are for manufacturers who build a signer.
 - [manufacturers.md](manufacturers.md) tells you how to build a signer, on `signer-core` or with
   your own code, and the rules it must keep.
 - [protocol.md](protocol.md) holds a copy of Signer Protocol v1, which OpenFROST wrote for
-  Frostsnap in frostsnap#696, and specifies OpenFROST's Signer Protocol v2 extension. Frostsnap
+  Frostsnap in frostsnap#696, and gives the status of OpenFROST's Signer Protocol v2 extension. Frostsnap
   hasn't merged the v1 PR.
 - [The signer-core README](../crates/signer-core/README.md) shows the crate's API and its security
   rules.
@@ -44,8 +44,8 @@ These docs are for developers of wallet apps that coordinate FROST signers.
 - [design/adoption.md](design/adoption.md) is the gap report for wallet apps, such as Electrum and
   Sparrow, that want to coordinate Frostsnap-compatible signers. It covers byte-level gaps in the
   spec, BIP 445 and ChillDKG, PSBT fields, bindings and links.
-- [protocol.md](protocol.md) specifies Signer Protocol v1 for USB signers and OpenFROST's Signer
-  Protocol v2 extension for signer-owned nonce generations.
+- [protocol.md](protocol.md) specifies Signer Protocol v1 for USB signers and gives the status of
+  OpenFROST's Signer Protocol v2 extension for signer-owned nonce generations.
 - [design/wallet.md](design/wallet.md) is the design of OpenFROST Wallet, the reference desktop
   wallet app, which coordinates signers from any manufacturer.
 - [protocol/nostr-coordination.md](protocol/nostr-coordination.md) is Draft 0.1 of the Nostr

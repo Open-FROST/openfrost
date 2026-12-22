@@ -78,9 +78,9 @@ A Signer Protocol v1 signer is a USB CDC-ACM serial device with the product stri
 The wallet app sends its magic bytes. The signer replies with `AnnounceSigner`, which names its
 manufacturer, model, protocol version and software version. After the ack, both sides exchange
 `frostsnap_core` messages in frames. The Rust types are the authority, so a signer in another
-language must match their bincode bytes. OpenFROST specifies
-[Signer Protocol v2](protocol.md#signer-protocol-v2) (`0x4f02`) in the same document to replace
-wallet-named streams with signer-owned nonce generations.
+language must match their bincode bytes. The same document names
+[Signer Protocol v2](protocol.md#signer-protocol-v2) (`0x4f02`), which replaces wallet-named
+streams with signer-owned nonce generations, and records its adoption status.
 
 ### Envelope
 
