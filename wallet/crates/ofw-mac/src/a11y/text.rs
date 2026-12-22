@@ -96,7 +96,15 @@ pub(crate) fn with_plain_text<R>(
             return None;
         }
         let info = node.text.as_ref()?;
-        Some(f(snap, node, info, state.view))
+        // Keep scalar offsets stable. Line queries use the original CR and LF
+        // positions, but every UTF-16 offset refers to the filtered string.
+        let safe = ofw_ui::display_safe(&info.value, usize::MAX);
+        if safe == info.value {
+            return Some(f(snap, node, info, state.view));
+        }
+        let mut filtered = info.clone();
+        filtered.value = safe;
+        Some(f(snap, node, &filtered, state.view))
     })
     .flatten()
 }
@@ -231,8 +239,9 @@ extern "C" fn on_visible_range(this: Id, _cmd: Sel) -> NSRange {
 
 extern "C" fn on_caret_line(this: Id, _cmd: Sel) -> isize {
     catch_panic(0, || {
-        with_plain_text(this, |_, _, info, _| {
-            line_number_at_scalar(&info.value, info.caret.min(info.scalar_len()))
+        with_plain_text(this, |_, node, info, _| {
+            let lines = &node.text.as_ref().expect("plain text").value;
+            line_number_at_scalar(lines, info.caret.min(info.scalar_len()))
         })
         .unwrap_or(0)
     })
@@ -254,13 +263,13 @@ extern "C" fn on_line_for_index(this: Id, _cmd: Sel, index: isize) -> isize {
         if index < 0 {
             return 0;
         }
-        with_plain_text(this, |_, _, info, _| {
+        with_plain_text(this, |_, node, info, _| {
             let idx = index as usize;
             if idx > utf16_len(&info.value) {
                 return 0;
             }
             let scalar = utf16_offset_to_scalar(&info.value, idx);
-            line_number_at_scalar(&info.value, scalar)
+            line_number_at_scalar(&node.text.as_ref().expect("plain text").value, scalar)
         })
         .unwrap_or(0)
     })
@@ -271,8 +280,8 @@ extern "C" fn on_range_for_line(this: Id, _cmd: Sel, line: isize) -> NSRange {
         if line < 0 {
             return NOT_FOUND_RANGE;
         }
-        with_plain_text(this, |_, _, info, _| {
-            let spans = line_spans_scalars(&info.value);
+        with_plain_text(this, |_, node, info, _| {
+            let spans = line_spans_scalars(&node.text.as_ref()?.value);
             let &span = spans.get(line as usize)?;
             Some(to_ns_range(scalar_range_to_utf16(&info.value, span)))
         })

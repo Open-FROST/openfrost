@@ -104,25 +104,36 @@ const MAX_MARKS: usize = 1;
 /// text.
 pub fn display_safe(text: &str, max_chars: usize) -> String {
     let mut shown = String::new();
-    // A mark at the start or after whitespace has no character to sit on, so it counts as one
-    // mark too many.
-    let mut marks = MAX_MARKS;
-    for (count, c) in text.chars().enumerate() {
+    for (count, c) in display_safe_chars(text).enumerate() {
         if count == max_chars {
             if shown.pop().is_some() {
                 shown.push(ELLIPSIS);
             }
             return shown;
         }
+        shown.push(c);
+    }
+    shown
+}
+
+/// Apply the replacements of [`display_safe`] without truncation or a second text buffer.
+pub fn display_safe_chars(text: &str) -> impl Iterator<Item = char> + '_ {
+    // A mark at the start or after whitespace has no character to sit on, so it counts as one
+    // mark too many.
+    let mut marks = MAX_MARKS;
+    text.chars().map(move |c| {
         marks = match (within(COMBINING, c), c.is_whitespace()) {
             (true, _) => marks + 1,
             (false, true) => MAX_MARKS,
             (false, false) => 0,
         };
         let replaced = replaced_by_default(c) || marks > MAX_MARKS;
-        shown.push(if replaced { LOZENGE } else { c });
-    }
-    shown
+        if replaced {
+            LOZENGE
+        } else {
+            c
+        }
+    })
 }
 
 fn within(ranges: &[RangeInclusive<char>], c: char) -> bool {

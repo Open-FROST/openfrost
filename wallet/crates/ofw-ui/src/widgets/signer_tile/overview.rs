@@ -12,7 +12,7 @@ const LEADING: f32 = 3.;
 /// A signer card with a single button or selection control.
 pub struct SignerOverview {
     id: NodeId,
-    name: String,
+    name: crate::A11yText,
     row: Row,
     size: Size,
 }

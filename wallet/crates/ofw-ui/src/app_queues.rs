@@ -35,7 +35,7 @@ fn reserve_and_build(
     size: Size,
 ) -> (A11ySnapshot, BuildRecord) {
     reserve_widget_ids(root, id_map);
-    build_raw_snapshot(root, id_map, DEFAULT_TITLE, size, INITIAL_REVISION)
+    build_raw_snapshot(root, id_map, &DEFAULT_TITLE.into(), size, INITIAL_REVISION)
 }
 
 /// `drain_widget_queues` takes the effects, accessibility events and focus request each widget

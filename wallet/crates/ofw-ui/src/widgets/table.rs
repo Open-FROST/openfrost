@@ -52,8 +52,8 @@ type HeaderWidthFn = Box<dyn FnMut(usize, f32)>;
 pub struct Table {
     id: NodeId,
     header_row_id: NodeId,
-    name: String,
-    status: Option<(String, String)>,
+    name: crate::A11yText,
+    status: Option<(String, crate::A11yText)>,
     columns: Vec<Column>,
     active_header: usize,
     horizontal: horizontal::Horizontal,
@@ -84,7 +84,7 @@ impl Table {
         Table {
             id,
             header_row_id: id.derived_part(),
-            name: DEFAULT_TABLE_NAME.to_string(),
+            name: DEFAULT_TABLE_NAME.into(),
             status: None,
             columns: columns.into_iter().map(Column::sanitized).collect(),
             active_header: 0,

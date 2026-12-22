@@ -70,7 +70,7 @@ fn meta_names_both_device_fields_and_keeps_assurance() {
     assert!(snap
         .nodes
         .iter()
-        .any(|n| n.value == Some(A11yValue::Text(text.clone()))));
+        .any(|n| matches!(&n.value, Some(A11yValue::Text(s)) if s == &text)));
 }
 
 #[test]

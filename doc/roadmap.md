@@ -112,8 +112,10 @@ and the tree schema.
 - **1, the toolkit.** The rasterizer merged in
   [#25](https://github.com/Open-FROST/openfrost/pull/25), and the fonts in
   [#27](https://github.com/Open-FROST/openfrost/pull/27). The toolkit includes the accessibility
-  tree, the macOS bridge and paired PNG and accessibility snapshots. [`ofw-app`](modules/ofw-app.md) runs the
-  side-rail demo on fake data. It shows Transactions, Coins with local freeze controls,
+  tree, the macOS bridge and paired PNG and accessibility snapshots. The bridge follows
+  Reduce Motion and offers text size controls in the View menu.
+  [`ofw-app`](modules/ofw-app.md) runs the side-rail demo on fake data.
+  It shows Transactions, Coins with local freeze controls,
   Receive with one address per request, and Addresses with read-only inspection and a
   warning before copying a used address. The demo retains disputed indexes across refreshes.
   The Signers page shows each device, its next step, manufacturer check and backup status.

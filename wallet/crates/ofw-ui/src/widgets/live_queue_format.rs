@@ -62,6 +62,6 @@ fn format_warning(kind: WarningKind, detail: &str) -> Announcement {
     if safe.trim().is_empty() {
         Announcement::assertive(prefix)
     } else {
-        Announcement::assertive(format!("{prefix} {safe}"))
+        Announcement::assertive(safe.surround(&format!("{prefix} "), ""))
     }
 }

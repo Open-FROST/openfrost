@@ -99,7 +99,7 @@ impl Widget for Outpoint {
             b.bounds(self.size),
         );
         node.states.insert(States::READ_ONLY);
-        node.value = Some(A11yValue::Text(self.value.clone()));
+        node.value = Some(A11yValue::Text(self.value.clone().into()));
         node.text = Some(TextInfo {
             value: self.value.clone(),
             char_bounds: self.cells.iter().map(|r| r.translate(b.origin())).collect(),

@@ -37,7 +37,7 @@ const KEY_SCROLL_STEP: f32 = 36.0;
 /// stack when narrow, enlarged or when exact amounts do not fit.
 pub struct TxDiagram {
     id: NodeId,
-    name: String,
+    name: crate::A11yText,
     model: TxModel,
     warning_keys: Vec<String>,
     force_linear: bool,
@@ -52,7 +52,7 @@ impl TxDiagram {
     pub fn new(model: TxModel) -> TxDiagram {
         TxDiagram {
             id: NodeId::next(),
-            name: DEFAULT_NAME.to_string(),
+            name: DEFAULT_NAME.into(),
             warning_keys: a11y_details::warning_keys(&model),
             model,
             force_linear: false,

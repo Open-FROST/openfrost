@@ -8,7 +8,7 @@ use crate::a11y::element::{has_value_description, uses_title};
 use crate::a11y::map;
 use crate::a11y::objc_ext::ENC_BOOL_SEL;
 use crate::a11y::runtime::{add_methods, with_live_node};
-use crate::a11y::tree::in_modal_scope;
+use crate::a11y::tree::{in_modal_scope, EffectiveTree};
 use crate::a11y::value::is_checkable_role;
 use crate::objc::{catch_panic, from_ns_string, sel, Bool, Class, Id, Sel, ENC_BOOL_1, NO, YES};
 
@@ -137,7 +137,7 @@ fn selector_allowed_for(snap: &A11ySnapshot, node: &A11yNode, selector: Sel) -> 
     let in_scope = in_modal_scope(snap, node.id);
     action_selector_allowed(node, in_scope, selector)
         .or_else(|| text_selector_allowed(node, in_scope, selector))
-        .or_else(|| table_selector_allowed(node, selector))
+        .or_else(|| table_selector_allowed(snap, node, selector))
         .or_else(|| value_selector_allowed(node, in_scope, selector))
         .unwrap_or_else(|| misc_selector_allowed(node, selector))
 }
@@ -187,7 +187,16 @@ fn text_selector_allowed(node: &A11yNode, in_scope: bool, selector: Sel) -> Opti
     None
 }
 
-fn table_selector_allowed(node: &A11yNode, selector: Sel) -> Option<bool> {
+fn table_selector_allowed(snap: &A11ySnapshot, node: &A11yNode, selector: Sel) -> Option<bool> {
+    // Ordinary push buttons have no selection. Both the current rail item
+    // and its siblings must answer so the highlight can move independently.
+    if node.role == Role::Button && selector == sel(c"isAccessibilitySelected") {
+        return Some(
+            EffectiveTree::build(snap)
+                .rail_parent(snap, node.id)
+                .is_some(),
+        );
+    }
     if TABLE_SELECTORS.iter().any(|name| selector == sel(name)) {
         return Some(node.role == Role::Table);
     }
@@ -197,7 +206,7 @@ fn table_selector_allowed(node: &A11yNode, selector: Sel) -> Option<bool> {
     if selector == sel(c"accessibilitySelectedChildren") {
         return Some(matches!(
             node.role,
-            Role::List | Role::Table | Role::Menu | Role::Group
+            Role::List | Role::Table | Role::Menu | Role::Group | Role::Navigation
         ));
     }
     row_cell_selector_allowed(node, selector)
@@ -280,3 +289,7 @@ fn misc_selector_allowed(node: &A11yNode, selector: Sel) -> bool {
         .find_map(|&(name, ok)| (selector == sel(name)).then_some(ok))
         .unwrap_or_else(|| CORE_READ_SELECTORS.iter().any(|name| selector == sel(name)))
 }
+
+#[cfg(test)]
+#[path = "rail_tests.rs"]
+mod rail_tests;

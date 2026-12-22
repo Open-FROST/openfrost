@@ -25,7 +25,7 @@ use receiver::CmdReceiver;
 fn active_name(app: &App) -> String {
     let snap = app.a11y_snapshot();
     let active = snap.active_descendant.expect("active");
-    snap.node(active).unwrap().name.clone()
+    snap.node(active).unwrap().name.to_string()
 }
 
 fn open_layer(app: &mut App, opener: NodeId) {

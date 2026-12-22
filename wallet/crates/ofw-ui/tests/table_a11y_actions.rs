@@ -56,7 +56,7 @@ fn cell_text(snap: &A11ySnapshot, row: usize, col: usize) -> String {
     let row_node = row_node_at(snap, row);
     let cell = snap.node(row_node.children[col]).expect("cell node");
     match cell.value.as_ref() {
-        Some(A11yValue::Text(t)) => t.clone(),
+        Some(A11yValue::Text(t)) => t.to_string(),
         _ => panic!("missing text value on row {row} col {col}"),
     }
 }

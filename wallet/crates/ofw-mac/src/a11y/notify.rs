@@ -91,7 +91,7 @@ pub(crate) fn post_announcement(announcement: &Announcement) {
     }
     let key_text = ns_string_autoreleased(AX_ANNOUNCEMENT_KEY);
     let key_prio = ns_string_autoreleased(AX_PRIORITY_KEY);
-    let val_text = ns_string_autoreleased(&announcement.text);
+    let val_text = ns_string_autoreleased(&ofw_ui::spoken_text(&announcement.text));
     let val_prio = ns_number_i64(map::announcement_priority(announcement.priority));
     let notif = ns_string(AX_ANNOUNCEMENT_REQUESTED);
     // SAFETY: Every key and value is a live autoreleased Foundation object, and `ns_app` is live.

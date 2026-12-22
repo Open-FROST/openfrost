@@ -129,7 +129,7 @@ pub(super) fn tile_group_name(info: &SignerInfo) -> String {
 
 /// `tile_a11y_name` names the tile for accessibility. Each character the title paints as `◊`
 /// gets its own token there, so a listener can tell the characters apart.
-pub(super) fn tile_a11y_name(info: &SignerInfo) -> String {
+pub(super) fn tile_a11y_name(info: &SignerInfo) -> crate::A11yText {
     signer_name(info.slot, &info.nickname)
 }
 
@@ -154,13 +154,10 @@ fn device_fields(info: &SignerInfo, render: impl Fn(&str) -> String) -> String {
         .join(", ")
 }
 
-pub(super) fn meta_summary(info: &SignerInfo) -> String {
-    let dev = device_fields(info, |raw| a11y_label(raw, ""));
-    if dev.is_empty() {
-        info.assurance.label().to_string()
-    } else {
-        format!("{dev}, {}", info.assurance.label())
-    }
+pub(super) fn meta_summary(info: &SignerInfo) -> crate::A11yText {
+    let fields = [&info.manufacturer, &info.device_id_short].map(|s| a11y_label(s, ""));
+    let parts = fields.into_iter().filter(|s| !s.is_empty());
+    crate::A11yText::join(parts.chain([info.assurance.label().into()]), ", ")
 }
 
 pub(super) fn status_summary(info: &SignerInfo) -> String {
@@ -208,19 +205,17 @@ pub(super) fn state_value_text(state: &SignerTileState) -> String {
     }
 }
 
-pub(super) fn state_description(state: &SignerTileState) -> String {
+pub(super) fn state_description(state: &SignerTileState) -> crate::A11yText {
     match state {
-        SignerTileState::Ready => "Ready to participate in signing.".to_string(),
-        SignerTileState::PlugIn => "Connect this signer over USB to continue.".to_string(),
-        SignerTileState::ShowQr => {
-            "Open the QR view or use file and clipboard transfer.".to_string()
-        }
+        SignerTileState::Ready => "Ready to participate in signing.".into(),
+        SignerTileState::PlugIn => "Connect this signer over USB to continue.".into(),
+        SignerTileState::ShowQr => "Open the QR view or use file and clipboard transfer.".into(),
         SignerTileState::AskedOverNostr { .. } => {
-            "Waiting for a response from the configured Nostr relay.".to_string()
+            "Waiting for a response from the configured Nostr relay.".into()
         }
-        SignerTileState::Waiting => "Waiting for the signer to respond.".to_string(),
-        SignerTileState::Signed => SIGNED_DESCRIPTION.to_string(),
-        SignerTileState::Offline => "This signer is offline.".to_string(),
+        SignerTileState::Waiting => "Waiting for the signer to respond.".into(),
+        SignerTileState::Signed => SIGNED_DESCRIPTION.into(),
+        SignerTileState::Offline => "This signer is offline.".into(),
         SignerTileState::Error { recovery } => a11y_label(recovery, ERROR_FALLBACK),
     }
 }

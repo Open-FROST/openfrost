@@ -43,7 +43,7 @@ fn header_publishes_sanitized_heading_network_badge_exact_balance_and_action() {
     assert_eq!(snap.node(hid).unwrap().role, Role::Header);
     let heading = snap.nodes.iter().find(|n| n.role == Role::Heading).unwrap();
     assert_eq!(heading.name, "Treasury[U+202E RLO]Vault");
-    let badge = Some(A11yValue::Text("Signet network".to_string()));
+    let badge = Some(A11yValue::Text("Signet network".into()));
     assert!(snap.nodes.iter().any(|n| n.value == badge));
     let bal = snap
         .nodes
@@ -77,7 +77,7 @@ fn header_hides_mainnet_badge_without_dev_mode_and_reports_unknown_balance() {
     assert!(dev_snap
         .nodes
         .iter()
-        .any(|n| { n.value == Some(A11yValue::Text("Mainnet network".to_string())) }));
+        .any(|n| { n.value == Some(A11yValue::Text("Mainnet network".into())) }));
 }
 
 fn sample_status_bar(sid: NodeId) -> StatusBar {

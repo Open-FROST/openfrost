@@ -125,7 +125,7 @@ impl Widget for TestField {
             set_text: !self.read_only,
             ..Actions::default()
         };
-        node.value = Some(A11yValue::Text(self.text.clone()));
+        node.value = Some(A11yValue::Text(self.text.clone().into()));
         node.text = Some(TextInfo {
             value: self.text.clone(),
             selection: self.selection,
