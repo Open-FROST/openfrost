@@ -100,7 +100,8 @@ Each desktop wallet lives inside one dedicated `0700` directory owned by the cur
      the floor, and a missing floor counts as confirmed. The keyring header isn't authenticated,
      so a forged keyring never costs another wallet its unlock item. With the proof, delete the
      store's `pwslot.<store>.*` items. Every copy of the store shares the items, so the app shows
-     `WalletProbe::erase_warning` first (ADR 49). Then delete the folder's own `staging.<hash>`
+     `WalletProbe::erase_warning` before asking for confirmation (ADR 49). Every pending record
+     receives the warning too. A copy taken during enrollment may share the only unlock item. Then delete the folder's own `staging.<hash>`
      item. A keychain error or another failure that can pass stops erase with the record kept.
      Orphaned items go first and the authenticating items last, so a retry can authenticate again.
   3. Zero-wipe (up to 32 MiB per file) and unlink only `state-<16 hex>/{state,state.tmp}`,

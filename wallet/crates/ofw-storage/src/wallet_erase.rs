@@ -58,18 +58,19 @@ impl fmt::Display for EraseWarning {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::OtherCopiesLoseKeychainUnlock => {
-                "other copies of this wallet lose their keychain unlock"
+                "other copies may lose keychain unlock and become inaccessible without a fallback password"
             }
         })
     }
 }
 
 impl WalletProbe {
-    /// Returns the warning that the app shows before it erases this wallet. A wallet with a
-    /// keychain unlock gets [`EraseWarning::OtherCopiesLoseKeychainUnlock`].
+    /// Show this warning before a fresh or resumed erase. A pending record might be a copy
+    /// taken after promotion, so it warrants a warning even before ownership is known.
     pub fn erase_warning(&self) -> Option<EraseWarning> {
         match self {
-            Self::Locked {
+            Self::ErasePending
+            | Self::Locked {
                 has_keychain_unlock: true,
                 ..
             } => Some(EraseWarning::OtherCopiesLoseKeychainUnlock),

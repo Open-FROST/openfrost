@@ -578,7 +578,9 @@ It never deletes another folder's
 staging item. Erase keeps no registry of folders. Every copy of a store shares the store's
 items, so erasing one copy costs every other copy its keychain unlock. A copy without a fallback
 password then no longer opens. `WalletProbe::erase_warning` names this loss, and the app shows the
-warning before the erase. Open never promotes a leftover `staging` item (and probe never counts it
+warning before asking for consent to erase. Every pending record gets the same warning, even
+before ownership is known. A snapshot taken after promotion can revoke the original wallet's
+only credential on resumed erase. Open never promotes a leftover `staging` item (and probe never counts it
 as keychain unlock), because create always writes and verifies the live `pwslot` item under its
 erase record before removing the record. Erasing one copy therefore keeps keychain unlock gone on
 every other copy even when staging deletion failed at create. The registry that kept the items for

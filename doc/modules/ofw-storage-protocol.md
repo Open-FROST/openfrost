@@ -91,7 +91,8 @@ these checks.
    the items, so every other copy loses its keychain unlock. A copy without a fallback password
    then no longer opens. Open never promotes a leftover `staging` item, so a failed staging
    deletion at create can't bring keychain unlock back after another copy is erased. The app shows
-   `WalletProbe::erase_warning` before the erase.
+   `WalletProbe::erase_warning` before fresh and resumed erase. A pending record always warns.
+   It might come from a snapshot taken after promotion, while another copy still relies on that item.
 4. **Floor.** No call deletes `floor.<store>`. A restored archive of an erased store thus can't
    open below its last generation. A rolled-back create keeps its floor item too, and the item
    holds no secret. A floor raise reads the floor back and raises the floor again while the stored
@@ -113,7 +114,7 @@ these checks.
    after the record's `unlink`. Create reports success only after the `unlink` and its sync.
 7. **Recovery.** Every crash or power loss leaves a state that the app's next call finishes. The
    probe reports `Empty`, and create runs. The probe reports `Locked`, and open or erase runs. The
-   probe reports `ErasePending`, and erase runs. The probe reports `PermissionsChanged` for a found
+   probe reports `ErasePending`, and erase runs after the warning and user confirmation. The probe reports `PermissionsChanged` for a found
    folder that create didn't reach with its mode fix. The repair then clears the extra bits, and
    create runs. A crash under a narrowing umask can leave a folder that needs the user (residual 7).
 8. **No secret outlives its proof.** Erase deletes every unlock item of the store once a live

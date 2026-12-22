@@ -212,3 +212,29 @@ fn erasing_a_copy_blocks_keychain_unlock_even_after_a_failed_staging_delete() {
     open_with_password(&fallback.join("a"), &pass, &mut kc, MissingFloor::Refuse)
         .expect("fallback password still opens the original");
 }
+
+#[test]
+fn a_copy_taken_during_promotion_warns_before_resuming_erase() {
+    let tmp = TestDir::new("pending-copy");
+    let (original, copy) = (tmp.wallet(), tmp.0.join("copy"));
+    let (from, to) = (original.clone(), copy.clone());
+    let staging = |op, _, acct: &str| op == Op::Delete && acct.starts_with("staging.");
+    let snapshot = move || {
+        copy_wallet(&from, &to);
+        Fault::Pass
+    };
+    let mut kc = FaultyKeychain::new(MemoryKeychain::new(), on_nth(1, staging, snapshot));
+    drop(create_wallet(&original, CreateAuth::Keychain, &mut kc, T0).unwrap());
+    let mut kc = kc.inner;
+    drop(open_with_keychain(&original, &mut kc, MissingFloor::Refuse).unwrap());
+    let probe = probe_wallet(&copy, &kc).unwrap();
+    assert_eq!(probe, WalletProbe::ErasePending);
+    assert_eq!(
+        probe.erase_warning(),
+        Some(EraseWarning::OtherCopiesLoseKeychainUnlock)
+    );
+
+    erase_wallet(&copy, &mut kc).unwrap();
+    let reopened = open_with_keychain(&original, &mut kc, MissingFloor::Refuse);
+    assert_eq!(reopened.err(), Some(StorageError::NoKeychainSlot));
+}
