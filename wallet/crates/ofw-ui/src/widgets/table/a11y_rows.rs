@@ -16,7 +16,7 @@ const A11Y_PROXY_MARGIN: usize = 64;
 /// This limit matches the 64 KiB imported label limit in the wallet accessibility design.
 const MAX_A11Y_CELL_BYTES: usize = 64 * 1024;
 
-type CellCacheMap = BTreeMap<(usize, u64, usize, bool), String>;
+type CellCacheMap = BTreeMap<(usize, u64, usize, bool), crate::A11yText>;
 
 pub(super) struct A11yCellCache {
     revision: u64,
@@ -119,11 +119,10 @@ impl Table {
         chosen
     }
 
-    fn emit_status_row(&self, b: &mut A11yBuilder, status: &str) {
+    fn emit_status_row(&self, b: &mut A11yBuilder, safe: crate::A11yText) {
         let raw_id = b.id_for_key(self.status_a11y_key());
         let row_h = self.row_height.min(self.body_height());
         let bounds = Rect::new(0.0, self.header_height, self.size.w, row_h).translate(b.origin());
-        let safe = status.to_string();
         let mut node = A11yNode::new(raw_id, Role::Row, safe.clone(), bounds);
         node.value = Some(A11yValue::Text(safe));
         b.add_leaf(node);
@@ -137,7 +136,7 @@ impl Table {
         full: bool,
         emit: &mut RowEmitCx<'_>,
     ) -> NodeId {
-        let cells: Vec<String> = (0..self.columns.len())
+        let cells: Vec<crate::A11yText> = (0..self.columns.len())
             .map(|col| self.cached_cell_text(emit, row, key, col, full))
             .collect();
         let row_key = self.row_a11y_key(key);
@@ -159,7 +158,7 @@ impl Table {
         key: u64,
         col: usize,
         full: bool,
-    ) -> String {
+    ) -> crate::A11yText {
         let cache_key = (row, key, col, full);
         if let Some(text) = emit.prev.remove(&cache_key) {
             emit.next.insert(cache_key, text.clone());
@@ -181,7 +180,7 @@ impl Table {
         row: usize,
         row_y: f32,
         row_key: &A11yKey,
-        cells: Vec<String>,
+        cells: Vec<crate::A11yText>,
         header_ids: &[NodeId],
     ) {
         let (rows, cols) = (self.model.rows(), self.columns.len());
@@ -204,7 +203,7 @@ impl Table {
         }
     }
 
-    fn warning_description(&self, row: usize, col: usize) -> Option<String> {
+    fn warning_description(&self, row: usize, col: usize) -> Option<crate::A11yText> {
         if let Some(n) = self.model.confirmations(row, col).filter(|n| *n > 0) {
             let unit = if n == 1 {
                 "confirmation"
@@ -216,7 +215,7 @@ impl Table {
             } else {
                 "payment"
             };
-            return Some(format!("This {noun} has {n} {unit}."));
+            return Some(format!("This {noun} has {n} {unit}.").into());
         }
         let raw = self.model.cell_warning(row, col)?;
         Some(crate::access_escape::a11y_label(raw, "Warning"))

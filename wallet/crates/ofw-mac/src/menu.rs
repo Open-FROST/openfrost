@@ -20,6 +20,12 @@ pub const CMD_PASTE: u32 = 10;
 pub const CMD_SELECT_ALL: u32 = 11;
 /// This constant identifies the Help item in the Help menu.
 pub const CMD_HELP: u32 = 15;
+/// This constant identifies the Bigger item (`⌘+` or `⌘=`) in the View menu.
+pub const CMD_BIGGER: u32 = 16;
+/// This constant identifies the Smaller item (`⌘−`) in the View menu.
+pub const CMD_SMALLER: u32 = 17;
+/// This constant identifies the Actual Size item (`⌘0`) in the View menu.
+pub const CMD_ACTUAL_SIZE: u32 = 18;
 
 const CMD: Mods = Mods {
     shift: false,
@@ -99,7 +105,7 @@ impl StandardAction {
 pub enum MenuAction {
     /// This variant invokes a built-in AppKit selector on `NSApp` or the responder chain.
     Standard(StandardAction),
-    /// This variant dispatches a built-in menu bar command through [`menu_command_event`].
+    /// The host handles text size directly and routes widget commands via [`menu_command_event`].
     MenuBar(u32),
     /// This variant delivers [`Event::MenuCommand`] for an entry in a caller's [`MenuSpec`].
     Context(u32),

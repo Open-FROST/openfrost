@@ -69,8 +69,10 @@ unsafe fn decode_ns_value(val_obj: Id, plan: SetValuePlan) -> Option<A11yValue> 
     // SAFETY: `val_obj` is live by caller contract and responds to `isKindOfClass:`.
     let is_num = unsafe { is_kind_of(val_obj, c"NSNumber") };
     match plan {
-        // SAFETY: `is_str` verified `val_obj` is an `NSString`.
-        SetValuePlan::Text if is_str => unsafe { from_ns_string(val_obj) }.map(A11yValue::Text),
+        SetValuePlan::Text if is_str => {
+            // SAFETY: `is_str` verified `val_obj` is an `NSString`.
+            unsafe { from_ns_string(val_obj) }.map(|text| A11yValue::Text(text.into()))
+        }
         // SAFETY: `is_num` verified `val_obj` is an `NSNumber`.
         SetValuePlan::Range { min, max, step } if is_num => unsafe {
             decode_range_number(val_obj, min, max, step)
@@ -80,7 +82,7 @@ unsafe fn decode_ns_value(val_obj: Id, plan: SetValuePlan) -> Option<A11yValue> 
             let n = unsafe { ns_number_i64_value(val_obj) };
             Some(A11yValue::Int {
                 value: Some(n),
-                text: String::new(),
+                text: Default::default(),
             })
         }
         SetValuePlan::Bool if is_num => {
@@ -115,7 +117,7 @@ unsafe fn decode_range_number(val_obj: Id, min: f64, max: f64, step: f64) -> Opt
         min,
         max,
         step,
-        text: String::new(),
+        text: Default::default(),
     })
 }
 

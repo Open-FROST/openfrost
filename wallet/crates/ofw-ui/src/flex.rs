@@ -9,6 +9,13 @@ use crate::layout::CrossAlign;
 use crate::render::PaintCx;
 use crate::widget::{EventCx, LayoutCx, Widget};
 
+fn clamp_child(axis: Axis, size: Size, main: f32, cross: f32) -> Size {
+    axis.size(
+        non_neg(axis.main(size)).min(main),
+        non_neg(axis.cross(size)).min(cross),
+    )
+}
+
 struct Child {
     widget: Box<dyn Widget>,
     flex: f32,
@@ -19,7 +26,7 @@ pub(crate) struct Linear {
     pub(crate) gap: f32,
     pub(crate) padding: Padding,
     pub(crate) align: CrossAlign,
-    pub(crate) role: Option<(Role, String)>,
+    pub(crate) role: Option<(Role, crate::A11yText)>,
     children: Vec<Child>,
     pub(crate) size: Size,
     pub(crate) rects: Vec<Rect>,
@@ -107,18 +114,21 @@ impl Linear {
         sizes: &mut [Size],
         slots: &mut [f64],
     ) -> (f64, f64) {
+        let shares_width =
+            matches!(axis, Axis::Horizontal) && self.children.iter().any(|child| child.flex > 0.0);
+        let mut fixed = cx.for_fixed_child(shares_width);
         let mut total_flex = 0.0_f64;
         for (idx, child) in self.children.iter_mut().enumerate() {
             if child.flex > 0.0 {
                 total_flex += f64::from(child.flex);
             } else {
                 let limit_main = remaining.min(f64::from(f32::MAX)) as f32;
-                let sz = child.widget.layout(cx, axis.size(limit_main, inner_cross));
-                let clamped_main = non_neg(axis.main(sz)).min(limit_main);
-                let clamped_cross = non_neg(axis.cross(sz)).min(inner_cross);
-                sizes[idx] = axis.size(clamped_main, clamped_cross);
-                slots[idx] = f64::from(clamped_main);
-                remaining = (remaining - f64::from(clamped_main)).max(0.0);
+                let sz = child
+                    .widget
+                    .layout(&mut fixed, axis.size(limit_main, inner_cross));
+                sizes[idx] = clamp_child(axis, sz, limit_main, inner_cross);
+                slots[idx] = f64::from(axis.main(sizes[idx]));
+                remaining = (remaining - slots[idx]).max(0.0);
             }
         }
         (remaining, total_flex)
@@ -140,8 +150,7 @@ impl Linear {
         }
         let scale = cx.scale();
         let last = self.children.iter().rposition(|child| child.flex > 0.0);
-        let mut cum_flex = 0.0_f64;
-        let mut prev_edge = 0.0_f64;
+        let (mut cum_flex, mut prev_edge) = (0.0_f64, 0.0_f64);
         for (idx, child) in self.children.iter_mut().enumerate() {
             if child.flex > 0.0 {
                 cum_flex += f64::from(child.flex);
@@ -151,9 +160,7 @@ impl Linear {
                 prev_edge = next_edge;
                 let share_f32 = share.min(f64::from(f32::MAX)) as f32;
                 let sz = child.widget.layout(cx, axis.size(share_f32, inner_cross));
-                let clamped_main = non_neg(axis.main(sz)).min(share_f32);
-                let clamped_cross = non_neg(axis.cross(sz)).min(inner_cross);
-                sizes[idx] = axis.size(clamped_main, clamped_cross);
+                sizes[idx] = clamp_child(axis, sz, share_f32, inner_cross);
                 slots[idx] = share;
             }
         }
@@ -171,8 +178,7 @@ impl Linear {
         sizes: &[Size],
         slots: &[f64],
     ) {
-        let max_main = f64::from(axis.main(max));
-        let max_cross = f64::from(axis.cross(max));
+        let (max_main, max_cross) = (f64::from(axis.main(max)), f64::from(axis.cross(max)));
         let cross_space = resolved_cross(self.align, axis, inner_cross, sizes);
         let (pad_main_start, pad_cross_start) = axis.pad_start(pad);
         // Each child starts exactly where the one before it ends, so neighbours share one edge
@@ -186,12 +192,8 @@ impl Linear {
             let offset = f64::from(cross_offset(self.align, cross_space, child_cross, scale));
             let cross_pos = (cross_origin + offset).min(max_cross);
             let clamped_cross = f64::from(child_cross).min((max_cross - cross_pos).max(0.0));
-            self.rects[idx] = axis.rect(
-                cursor as f32,
-                cross_pos as f32,
-                child_main as f32,
-                clamped_cross as f32,
-            );
+            let (x, y) = (cursor as f32, cross_pos as f32);
+            self.rects[idx] = axis.rect(x, y, child_main as f32, clamped_cross as f32);
             cursor = (cursor + slot + gap).min(max_main);
         }
     }

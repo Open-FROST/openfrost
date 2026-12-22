@@ -52,11 +52,15 @@ mod menu_mac;
 #[cfg(target_os = "macos")]
 mod menu_target;
 #[cfg(target_os = "macos")]
+mod native_title;
+#[cfg(target_os = "macos")]
 mod objc;
 #[cfg(target_os = "macos")]
 mod objc_msg;
 #[cfg(target_os = "macos")]
 mod objc_str;
+#[cfg(target_os = "macos")]
+mod preferences;
 #[cfg(target_os = "macos")]
 mod secure_mac;
 #[cfg(target_os = "macos")]
@@ -71,6 +75,8 @@ mod view;
 mod view_input;
 #[cfg(target_os = "macos")]
 mod window;
+#[cfg(target_os = "macos")]
+mod workspace;
 
 /// `run` shows `app` in a native macOS window titled `title` with minimum content size `min_size`.
 ///
@@ -78,7 +84,7 @@ mod window;
 /// this call panics because AppKit exists only on macOS.
 #[cfg(target_os = "macos")]
 pub fn run(app: App, title: &str, min_size: Size) -> ! {
-    app::run(app, title, min_size)
+    run_with_text_scale(app, title, min_size, |_| {})
 }
 
 /// `run` shows `app` in a native macOS window titled `title` with minimum content size `min_size`.
@@ -88,4 +94,26 @@ pub fn run(app: App, title: &str, min_size: Size) -> ! {
 #[cfg(not(target_os = "macos"))]
 pub fn run(_app: App, _title: &str, _min_size: Size) -> ! {
     panic!("ofw-mac runs only on macOS")
+}
+
+/// Run as in [`run`], calling `save` on the main thread after each change to the View text size.
+///
+/// The caller owns storage. Pass the saved factor to [`ofw_ui::TextSizeAction::Restore`]
+/// and apply it with [`ofw_ui::Theme::with_text_size_action`] before constructing the app.
+/// Like [`run`], this panics outside macOS.
+pub fn run_with_text_scale(
+    app: App,
+    title: &str,
+    min_size: Size,
+    save: impl Fn(f32) + 'static,
+) -> ! {
+    #[cfg(target_os = "macos")]
+    {
+        app::run(app, title, min_size, save)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, title, min_size, save);
+        panic!("ofw-mac runs only on macOS")
+    }
 }

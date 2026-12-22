@@ -37,7 +37,7 @@ fn refused_edits_release_no_unwiped_text() {
         app.perform_a11y(
             id,
             A11yAction::SetText,
-            Some(A11yValue::Text(secret_string())),
+            Some(A11yValue::Text(secret_string().into())),
         );
         field().set_value(secret_string());
         assert!(!secret_is_live());
@@ -50,7 +50,7 @@ fn refused_edits_release_no_unwiped_text() {
 fn direct_accessibility_refusals_also_wipe_on_early_returns() {
     let mut input = field().read_only(true);
     let leaked = frees_unwiped_secret(|| {
-        let value = Some(A11yValue::Text(secret_string()));
+        let value = Some(A11yValue::Text(secret_string().into()));
         input.perform_a11y(input.id(), A11yAction::SetText, value);
         let action = A11yAction::ReplaceText {
             range: (0, 0),
@@ -101,7 +101,7 @@ fn irrelevant_accessibility_payloads_are_wiped() {
         app.perform_a11y(
             id,
             A11yAction::Focus,
-            Some(A11yValue::Text(secret_string())),
+            Some(A11yValue::Text(secret_string().into())),
         );
     }));
 }

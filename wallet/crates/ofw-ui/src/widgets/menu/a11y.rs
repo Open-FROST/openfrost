@@ -180,7 +180,7 @@ impl Menu {
         &self,
         b: &mut A11yBuilder,
         opener: NodeId,
-        title: &str,
+        title: &crate::A11yText,
         spec: &MenuSpec,
         depth: usize,
         state: &mut EmitState,

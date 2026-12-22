@@ -22,9 +22,10 @@ use crate::{app_ime, menu_mac, menu_target, view, window};
 const ACTIVATION_POLICY_REGULAR: isize = 0;
 
 /// `run` opens a native macOS window running `app` and enters the AppKit main run loop.
-pub fn run(app: App, title: &str, min_size: Size) -> ! {
+pub fn run(app: App, title: &str, min_size: Size, save: impl Fn(f32) + 'static) -> ! {
     assert_main_thread("ofw_mac::run");
     let ns_app = setup_application(app, title, min_size);
+    crate::preferences::on_text_scale_changed(save);
     // SAFETY: `ns_app` is the live shared `NSApplication` instance on the main thread.
     unsafe { send_void_0(ns_app, sel(c"run")) };
     std::process::exit(0);
@@ -99,18 +100,25 @@ fn alloc_window_parts(title: &str, size: Size, min_size: Size) -> (OwnedObj, Own
 }
 
 // `handles.view` and `handles.window` borrow live objects owned inside `handles.owned`.
-fn store_app_state(app: App, handles: NativeHandles, headless: bool) {
+fn store_app_state(mut app: App, handles: NativeHandles, headless: bool) {
     let _ = crate::a11y::enable_protected_content();
+    let theme = *app.theme();
+    let reading = theme.with_text_size_action(ofw_ui::TextSizeAction::Restore(theme.text_scale));
+    if reading != theme {
+        app.set_theme(reading);
+    }
     let state = AppState::new(app, handles, headless);
-    crate::app_state::install_state(state);
+    let installing = crate::app_state::install_state(state);
+    crate::workspace::observe_motion();
     crate::a11y::sync_live_state();
+    std::mem::forget(installing);
 }
 
-pub(crate) fn install_headless_state(app: App, owned_view: OwnedObj) {
+pub(crate) fn install_headless_state(app: App, owned_view: OwnedObj, follow_motion: bool) {
     let handles = NativeHandles {
         view: owned_view.as_ptr(),
         window: NIL,
-        app_delegate: None,
+        app_delegate: follow_motion.then(create_app_delegate),
         menu_target: None,
         owned: vec![owned_view],
     };
@@ -267,6 +275,7 @@ pub fn discard_active_composition() {
 /// `mark_window_closed` stops further event delivery, invalidates IME and secure-key state and
 /// disables secure input on close.
 pub fn mark_window_closed() {
+    crate::workspace::stop_observing();
     with_state_mut(|state| {
         state.window_open = false;
         state.bump_lifecycle();

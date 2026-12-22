@@ -48,7 +48,7 @@ pub(super) const DEFAULT_TITLE: &str = "OpenFROST Wallet";
 pub struct App {
     root: Box<dyn Widget>,
     theme: Theme,
-    title: String,
+    title: crate::A11yText,
     fonts: Fonts,
     glyphs: GlyphCache,
     canvas: Canvas,
@@ -86,6 +86,7 @@ impl App {
     /// `with_id_map` builds an application reusing pre-allocated persistent identifiers in
     /// `id_map`.
     pub fn with_id_map(mut root: Box<dyn Widget>, theme: Theme, mut id_map: NodeIdMap) -> App {
+        let theme = theme.with_text_scale(theme.text_scale);
         let size = Size::new(DEFAULT_WIDTH, DEFAULT_HEIGHT);
         let fonts = Fonts::bundled();
         let (focus, snapshot, build) =
@@ -93,7 +94,7 @@ impl App {
         App {
             root,
             theme,
-            title: DEFAULT_TITLE.to_string(),
+            title: DEFAULT_TITLE.into(),
             fonts,
             glyphs: GlyphCache::new(),
             canvas: allocate_canvas(size, DEFAULT_SCALE),

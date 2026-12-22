@@ -153,7 +153,7 @@ impl SignerTile {
             b,
             "ofw-ui:signer-status",
             self.geom.status_rect,
-            status_summary(&self.info),
+            status_summary(&self.info).into(),
         );
         if self.action_visible() {
             if let Some(btn) = &self.action_btn {
@@ -164,7 +164,13 @@ impl SignerTile {
         }
     }
 
-    fn emit_text_leaf(&self, b: &mut A11yBuilder, tag: &'static str, rect: Rect, text: String) {
+    fn emit_text_leaf(
+        &self,
+        b: &mut A11yBuilder,
+        tag: &'static str,
+        rect: Rect,
+        text: crate::A11yText,
+    ) {
         let id = b.id_for_key(A11yKey::model(tag, self.id.raw()));
         let mut node = A11yNode::new(id, Role::Text, String::new(), rect.translate(b.origin()));
         node.value = Some(A11yValue::Text(text));
@@ -215,7 +221,7 @@ impl Widget for SignerTile {
             tile_a11y_name(&self.info),
             builder.bounds(self.geom.size),
         );
-        group.value = Some(A11yValue::Text(state_value_text(&self.info.state)));
+        group.value = Some(A11yValue::Text(state_value_text(&self.info.state).into()));
         group.description = Some(state_description(&self.info.state));
         if self.disabled {
             group.states.insert(States::DISABLED);

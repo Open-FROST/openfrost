@@ -4,8 +4,8 @@ use ofw_ui::{Key, Mods};
 
 use crate::events::{key_to_equivalent, mods_to_flags};
 use crate::menu::{
-    MacMenuItem, MenuAction, StandardAction, CMD_COPY, CMD_CUT, CMD_HELP, CMD_PASTE,
-    CMD_SELECT_ALL, CMD_SETTINGS,
+    MacMenuItem, MenuAction, StandardAction, CMD_ACTUAL_SIZE, CMD_BIGGER, CMD_COPY, CMD_CUT,
+    CMD_HELP, CMD_PASTE, CMD_SELECT_ALL, CMD_SETTINGS, CMD_SMALLER,
 };
 
 const CMD: Mods = Mods {
@@ -39,14 +39,7 @@ pub(crate) fn build_default_menu_bar(app_name: &str) -> Vec<MacMenuItem> {
             )],
         ),
         submenu("Edit", edit_menu_items()),
-        submenu(
-            "View",
-            vec![std_item(
-                "Enter Full Screen",
-                Some((Key::Char('f'), CTRL_CMD)),
-                StandardAction::FullScreen,
-            )],
-        ),
+        submenu("View", view_menu_items()),
         submenu("Window", window_menu_items()),
         submenu(
             "Help",
@@ -87,6 +80,21 @@ fn edit_menu_items() -> Vec<MacMenuItem> {
         bar_item("Copy", Some((Key::Char('c'), CMD)), CMD_COPY),
         bar_item("Paste", Some((Key::Char('v'), CMD)), CMD_PASTE),
         bar_item("Select All", Some((Key::Char('a'), CMD)), CMD_SELECT_ALL),
+    ]
+}
+
+fn view_menu_items() -> Vec<MacMenuItem> {
+    vec![
+        bar_item("Bigger", Some((Key::Char('+'), CMD)), CMD_BIGGER),
+        bar_item("Bigger", Some((Key::Char('='), CMD)), CMD_BIGGER),
+        bar_item("Smaller", Some((Key::Char('-'), CMD)), CMD_SMALLER),
+        bar_item("Actual Size", Some((Key::Char('0'), CMD)), CMD_ACTUAL_SIZE),
+        MacMenuItem::Separator,
+        std_item(
+            "Enter Full Screen",
+            Some((Key::Char('f'), CTRL_CMD)),
+            StandardAction::FullScreen,
+        ),
     ]
 }
 

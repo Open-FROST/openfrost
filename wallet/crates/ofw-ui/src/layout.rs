@@ -268,7 +268,7 @@ impl Widget for Column {
     }
 }
 
-fn container_name(role: Role, raw: &str) -> String {
+fn container_name(role: Role, raw: &str) -> crate::A11yText {
     let fallback = match role {
         Role::Text | Role::Separator | Role::Cell => "",
         _ => role.as_str(),

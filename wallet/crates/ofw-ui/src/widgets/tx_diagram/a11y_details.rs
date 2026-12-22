@@ -94,7 +94,7 @@ fn emit_pager_details(
         let bounds = rect.translate(b.origin());
         let mut leaf = A11yNode::new(oid, Role::Button, "Additional entries", bounds);
         leaf.actions.press = true;
-        leaf.value = Some(A11yValue::Text(msg.clone()));
+        leaf.value = Some(A11yValue::Text(msg.clone().into()));
         let live = b.add_leaf(leaf);
         let mut map = targets.borrow_mut();
         map.insert(oid, DiagramTarget::NextPage);
