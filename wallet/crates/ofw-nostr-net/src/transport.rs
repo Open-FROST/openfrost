@@ -210,7 +210,9 @@ impl<W: IoTimer> Read for Wire<W> {
         remaining(self.0.get_ref().deadline.get())?;
         let n = self.0.read(buf)?;
         // TLS may have buffered these bytes during an earlier read.
-        self.0.get_ref().progress.plaintext();
+        if n > 0 {
+            self.0.get_ref().progress.plaintext();
+        }
         Ok(n)
     }
 }

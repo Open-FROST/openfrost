@@ -13,6 +13,7 @@ const LENGTH: usize = 3;
 #[derive(Default)]
 pub(super) struct ReadProgress {
     pub(super) idle: Cell<Option<Instant>>,
+    started: Cell<bool>,
     header: [u8; HEADER],
     used: usize,
     remaining: usize,
@@ -22,6 +23,9 @@ impl ReadProgress {
     // Track the byte count from the start of TCP, even across short reads.
     // An empty application record can end without delivering any plaintext.
     pub(super) fn ciphertext(&mut self, mut bytes: &[u8]) {
+        if self.idle.get().is_some() && !bytes.is_empty() {
+            self.started.set(true);
+        }
         while !bytes.is_empty() {
             if self.remaining > 0 {
                 let n = self.remaining.min(bytes.len());
@@ -46,7 +50,9 @@ impl ReadProgress {
     }
 
     pub(super) fn idle_deadline(&self) -> Option<Instant> {
-        self.idle.get().filter(|_| !self.partial())
+        self.idle
+            .get()
+            .filter(|_| !self.started.get() && !self.partial())
     }
 
     pub(super) fn read_until(
@@ -67,9 +73,10 @@ impl ReadProgress {
     }
 
     pub(super) fn finish_poll(&self) -> io::Result<()> {
-        // read_step can report idle before the first WebSocket byte even
-        // when TLS timed out in the middle of a record.
-        if self.idle.take().is_some() && self.partial() {
+        // TLS may consume empty records until the frame deadline. Only
+        // a poll with no incoming bytes can return to the idle wait.
+        let started = self.started.take();
+        if self.idle.take().is_some() && (started || self.partial()) {
             return Err(io::ErrorKind::TimedOut.into());
         }
         Ok(())

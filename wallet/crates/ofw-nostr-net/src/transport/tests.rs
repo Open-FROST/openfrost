@@ -19,22 +19,19 @@ fn partial_ciphertext_keeps_the_original_io_deadline() {
 }
 
 #[test]
-fn a_complete_message_control_or_empty_record_can_end_at_the_deadline() {
-    for plaintext in [true, false] {
-        for split in 0..=RECORD.len() {
-            let mut progress = ReadProgress::default();
-            let expired = Instant::now();
-            progress.idle.set(Some(expired));
-            progress.ciphertext(&RECORD[..split]);
-            progress.ciphertext(&[&RECORD[split..], RECORD].concat());
-            assert_eq!(progress.idle_deadline(), Some(expired));
-            if plaintext {
-                progress.plaintext();
-                assert_eq!(progress.idle_deadline(), None);
-            }
-            progress.finish_poll().unwrap();
-            assert_eq!(progress.idle_deadline(), None);
-        }
+fn a_complete_message_or_control_can_end_at_the_deadline() {
+    for split in 0..=RECORD.len() {
+        let mut progress = ReadProgress::default();
+        let expired = Instant::now();
+        progress.idle.set(Some(expired));
+        progress.ciphertext(&RECORD[..split]);
+        progress.ciphertext(&[&RECORD[split..], RECORD].concat());
+        assert_eq!(progress.idle_deadline(), None);
+        progress.plaintext();
+        progress.finish_poll().unwrap();
+        progress.idle.set(Some(expired));
+        assert_eq!(progress.idle_deadline(), Some(expired));
+        progress.finish_poll().unwrap();
     }
 }
 
@@ -80,6 +77,10 @@ fn immediate_polls_consume_ready_input_and_finish_partial_records() {
     let mut rest = [0; RECORD.len() - 1];
     tcp.read_exact(&mut rest).unwrap();
     assert_eq!(&rest, &RECORD[1..]);
+    // This test bypasses Wire. Model the plaintext it would return
+    // after TLS finishes the record.
+    assert_eq!(tcp.progress.idle_deadline(), None);
+    tcp.progress.plaintext();
     tcp.progress.finish_poll().unwrap();
 }
 
@@ -127,4 +128,20 @@ fn a_partial_read_resumes_after_the_request_timer_fires() {
         Ok(1)
     });
     assert_eq!(result.unwrap(), 1);
+}
+
+#[test]
+fn ciphertext_without_plaintext_cannot_restart_the_idle_wait() {
+    // TLS can consume a whole authenticated record without returning a byte.
+    for split in 0..=RECORD.len() {
+        let mut progress = ReadProgress::default();
+        progress.idle.set(Some(Instant::now()));
+        progress.ciphertext(&RECORD[..split]);
+        progress.ciphertext(&RECORD[split..]);
+        assert_eq!(progress.idle_deadline(), None);
+        assert_eq!(
+            progress.finish_poll().unwrap_err().kind(),
+            io::ErrorKind::TimedOut
+        );
+    }
 }

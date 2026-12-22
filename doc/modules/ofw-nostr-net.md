@@ -80,7 +80,8 @@ Both the caller's clock and the transport clock limit the batch. A clock advance
 can use up the remaining budget between writes or during a retry.
 The driver samples the transport clock first. A slow caller clock can only shorten the budget.
 A timeout during a partial TLS record or WebSocket frame ends the connection.
-The driver tracks TLS record lengths to distinguish incomplete records from quiet waits.
+The first incoming TLS bytes start the frame wait. Empty records cannot restart
+the idle wait. If no plaintext arrives by the frame deadline, the worker disconnects.
 A complete message or control frame leaves the connection usable at the deadline.
 The worker retires expired requests before it delivers replies.
 Call `request_stop` to signal shutdown. `stop` and drop also join the thread.
