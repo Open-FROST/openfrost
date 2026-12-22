@@ -110,7 +110,10 @@ fn fixture(descriptor: &WalletDescriptor, index: Option<u32>) -> Fixture {
     });
     Fixture {
         wallet,
-        history: Default::default(),
+        history: crate::AddressHistory {
+            reserved_change: index,
+            ..Default::default()
+        },
         change,
     }
 }
@@ -127,3 +130,4 @@ impl Fixture {
     }
 }
 mod metadata;
+mod reservations;

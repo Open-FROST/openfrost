@@ -12,7 +12,8 @@ use crate::{add, fee, inventory, outpoint, signed_weight, Error, Result, WalletC
 ///
 /// Supply the actual recipient scripts in payment order. The snapshot can also
 /// contain unselected coins. When the draft includes change, supply the
-/// index of its [`crate::ChangeReservation`].
+/// index of its [`crate::ChangeReservation`]. Review the result with
+/// [`crate::Import`] against current history before handing out the draft.
 pub fn build(
     descriptor: &WalletDescriptor,
     selection: &Selection,

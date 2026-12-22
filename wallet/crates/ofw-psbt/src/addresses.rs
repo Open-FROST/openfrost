@@ -5,7 +5,7 @@ use ofw_wallet::{DerivationState, KeychainKind};
 
 use crate::{Error, Import, Result, Warning};
 
-/// Current wallet records keyed by decoded scriptPubKey, independent of labels.
+/// Trusted issuance and payment records for one draft, independent of labels.
 /// Supply the complete sets for this draft, including spent and evicted payments.
 #[derive(Default)]
 pub struct AddressHistory {
@@ -13,6 +13,12 @@ pub struct AddressHistory {
     pub retired: BTreeSet<ScriptBuf>,
     /// Wallet addresses reserved by open payment requests.
     pub open_requests: BTreeSet<ScriptBuf>,
+    /// The change index still reserved for this payment in the issuance record.
+    pub reserved_change: Option<u32>,
+    /// For a payment with live versions, the intersection of their input sets.
+    /// Include every version that could still confirm. An empty intersection
+    /// requires fresh addresses. Use None only for a new draft without live versions.
+    pub common_inputs: Option<BTreeSet<bitcoin::OutPoint>>,
     /// Active receive indexes reserved for this draft's self-payments only.
     pub reserved_receives: BTreeSet<u32>,
     /// Recipients of earlier payments by this wallet.
@@ -29,11 +35,32 @@ pub struct ChangeReservation {
 
 impl ChangeReservation {
     /// Advance the issuing wallet once. Persist this advance before using the
-    /// draft. Cancellation burns the index. Retain the reservation for rechecks.
+    /// draft. Set [`AddressHistory::reserved_change`] to the returned index.
+    /// Clear the active record on cancellation and keep the cursor advanced.
     pub fn reserve(wallet: &mut DerivationState) -> Result<Self> {
         let (index, _, script) = wallet
             .reveal_next(KeychainKind::Internal)
             .map_err(|_| Error::Change)?;
+        Ok(Self { index, script })
+    }
+
+    /// Recover the active reservation from this wallet's durable issuance record.
+    /// Never take the index from a packet. Restore the issuance cursors first.
+    pub fn restore(wallet: &DerivationState, history: &AddressHistory) -> Result<Self> {
+        let index = history.reserved_change.ok_or(Error::Change)?;
+        let kind = KeychainKind::Internal;
+        if !history.active(wallet, kind, index) {
+            return Err(Error::Change);
+        }
+        let script = wallet.script_at(kind, index).map_err(|_| Error::Change)?;
+        if wallet.locate_script(&script) != Some((kind, index))
+            || history.retired.contains(&script)
+            || history.open_requests.contains(&script)
+            || history.paid_before.contains(&script)
+            || history.other_drafts.contains(&script)
+        {
+            return Err(Error::Change);
+        }
         Ok(Self { index, script })
     }
 
@@ -45,8 +72,10 @@ impl ChangeReservation {
 
 impl Import<'_> {
     /// Recheck the address rules with current records before signing or raw
-    /// broadcast. Show the returned warnings. This checks only the outputs.
+    /// broadcast. Show the returned warnings. Input outpoints are used for
+    /// replacement conflicts and address reuse. This does not verify spends.
     pub fn check_outputs(&self, tx: &Transaction) -> Result<Vec<Warning>> {
+        self.check_binding(tx)?;
         let mut counts = BTreeMap::new();
         for out in &tx.output {
             *counts.entry(&out.script_pubkey).or_insert(0usize) += 1;
@@ -71,6 +100,18 @@ impl Import<'_> {
             return Err(Error::Change);
         }
         Ok(warnings)
+    }
+
+    fn check_binding(&self, tx: &Transaction) -> Result<()> {
+        if self.change.map(ChangeReservation::index) != self.history.reserved_change {
+            return Err(Error::Change);
+        }
+        if let Some(shared) = &self.history.common_inputs {
+            if !tx.input.iter().any(|i| shared.contains(&i.previous_output)) {
+                return Err(Error::Change);
+            }
+        }
+        Ok(())
     }
 
     // The spent coin itself proves prior use even before sync updates history.
@@ -106,7 +147,8 @@ impl Import<'_> {
                 *found_change = true;
             }
             KeychainKind::External => {
-                let reserved = self.history.reserved_receives.contains(&index);
+                let reserved = self.history.reserved_receives.contains(&index)
+                    && self.history.active(self.wallet, kind, index);
                 if duplicate || (issued(self.wallet, kind, index) && !reserved) {
                     return Err(Error::ReusedAddress(vout));
                 }
@@ -124,13 +166,22 @@ impl Import<'_> {
         self.change
             .is_some_and(|r| r.index == index && r.script == *script)
             && self
-                .wallet
-                .highest_revealed(KeychainKind::Internal)
-                .is_some_and(|last| index <= last)
+                .history
+                .active(self.wallet, KeychainKind::Internal, index)
     }
 }
 
 impl AddressHistory {
+    // Later activity can hide an older pending reservation below either cursor.
+    // The draft record and complete retirement history disambiguate those indexes.
+    fn active(&self, wallet: &DerivationState, kind: KeychainKind, index: u32) -> bool {
+        let eligible = match &self.common_inputs {
+            Some(shared) => !shared.is_empty(),
+            None => wallet.highest_used(kind) != Some(index),
+        };
+        eligible && issued(wallet, kind, index)
+    }
+
     fn check(&self, script: &Script, vout: usize, warnings: &mut Vec<Warning>) -> Result<()> {
         if self.retired.contains(script) {
             return Err(Error::RetiredAddress(vout));

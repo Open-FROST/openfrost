@@ -15,7 +15,8 @@ pub struct Import<'a> {
     pub coins: &'a [WalletCoin],
     /// Warn on any other lock time.
     pub lock_time: LockTime,
-    /// Require this draft's reservation for change. None forbids change.
+    /// Match the active index in [`AddressHistory::reserved_change`].
+    /// None forbids change.
     pub change: Option<&'a ChangeReservation>,
 }
 

@@ -14,9 +14,11 @@ Call `build` with the wallet descriptor, an
 recipient scripts, the optional reserved change index and the chosen lock time.
 For a draft with change, call `ChangeReservation::reserve` on the issuing
 wallet's current `DerivationState`. It reveals the next internal child.
-Persist the advance before using `reservation.index()` in the draft.
+Persist the advance and `reservation.index()` together under this draft
+before use. Set `AddressHistory::reserved_change` from that record.
 Keep the reservation for import and later checks of this payment.
-Cancelling or abandoning a draft burns its index.
+On cancellation, abandonment or completion, remove the active reservation.
+Keep the issuance cursor advanced. Never assign that index to a new draft.
 Each wallet coin pairs a selector coin with its receive or change branch and
 child index. The wallet supplies the actual payment scripts in recipient order.
 The selector knows only their lengths and classes. The caller must bind each
@@ -106,8 +108,9 @@ looks up the exact script in this descriptor cache. The match appears in
 Scripts beyond the cache can go unrecognized, so keep the issuance record
 current. A claimed change path outside the cache fails.
 
-Supply `AddressHistory` as sets of decoded output scripts. The checks apply
-even if the packet omits or contradicts wallet metadata.
+Supply the current draft's issuance record in `AddressHistory`. Key the
+payment history sets by decoded script. Checks apply even when the packet
+omits or contradicts wallet metadata.
 
 | Set or condition | Review result |
 | --- | --- |
@@ -137,11 +140,22 @@ key-path outputs. Receive outputs remain visible as payments. An alternate Tapro
 even with the same internal key. The reader checks its commitment and
 wallet claims and keeps the payment visible.
 
-Keep each reservation with its own draft. Only the caller knows which
-versions replace the same payment. Reuse a reservation for a replacement
-only after verifying a common input across every live version. Exclude
-only that same payment from the history for the review, including its
-own reserved change. Every other transfer needs a fresh address.
+After a restart, restore both issuance cursors and the wallet's used indexes.
+Call `ChangeReservation::restore(&wallet, &history)` for a draft with an
+active change index. It derives the script again without moving a cursor.
+A later payment may have advanced past that draft on either branch.
+Only the trusted issuance record identifies which older indexes are still
+reserved. Never reconstruct the record from a PSBT or a cursor alone.
+
+For a new draft, leave `common_inputs` as `None`. To keep a reservation
+when the payment has live versions, set it to `Some` with the intersection
+of the input outpoints of **every** live version. Include earlier versions
+that could still confirm. Compute this from independently verified records.
+Both import and raw checks require the candidate to spend at least one
+of those outpoints. An empty intersection or no match requires a new
+draft with fresh addresses. Exclude only this same conflicting payment
+from history for the check, including its own change. Keep the full
+retirement record in storage.
 
 Repeat `Import::check_outputs` with current records on the reviewed
 transaction before signing and on the extracted transaction before
