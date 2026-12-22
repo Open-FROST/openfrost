@@ -4,6 +4,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bitcoin::{BlockHash, OutPoint, Script, TxOut};
 
+use super::canonical::{heights, Heights};
+use super::relations::{inputs, Relations};
 use crate::{StoredTx, TxAnchor, WalletError, WalletState, COINBASE_MATURITY, MAX_MONEY};
 
 #[derive(Default)]
@@ -38,27 +40,52 @@ impl Blocks {
 }
 
 impl WalletState {
-    pub(super) fn validate_index(&self) -> Result<(), WalletError> {
+    pub(super) fn check_batch(&mut self, previous: &Self) -> Result<(), WalletError> {
+        let edges = Relations::new(&self.txs)?;
+        let confirmed = heights(&self.txs, &edges)?;
+        self.check_orphans(previous, &confirmed, &edges)?;
+        self.invalidate_stale_spends(previous, &confirmed);
+        self.validate_index(&confirmed, &edges)?;
+        self.expand_scripts()?;
+        self.filter_incoming(previous, edges);
+        Ok(())
+    }
+
+    pub(super) fn validate_index(
+        &self,
+        confirmed: &Heights,
+        edges: &Relations,
+    ) -> Result<(), WalletError> {
         let mut blocks = Blocks::from_chain(self)?;
         let mut positions = BTreeSet::new();
-        for record in self.txs.values() {
-            self.validate_status(record, &mut blocks, &mut positions)?;
+        let mut spent = BTreeSet::new();
+        for (id, record) in &self.txs {
+            let known = confirmed.contains_key(id);
+            self.validate_status(record, known, &mut blocks, &mut positions)?;
+            if known
+                && (record.disproved
+                    || record.server_conflicted
+                    || inputs(record).any(|op| !spent.insert(op)))
+            {
+                return Err(WalletError::InvalidTransaction);
+            }
             if !record.server_conflicted && !record.disproved && !record.verified.is_coinbase() {
-                self.validate_inputs(record)?;
+                self.validate_inputs(record, confirmed)?;
             }
         }
-        self.validate_positions()
+        self.validate_positions(confirmed, edges)
     }
 
     fn validate_status(
         &self,
         record: &StoredTx,
+        confirmed: bool,
         blocks: &mut Blocks,
         positions: &mut BTreeSet<(u64, u64)>,
     ) -> Result<(), WalletError> {
         let coinbase = record.verified.is_coinbase();
         let Some(anchor) = record.anchor else {
-            if (coinbase && !record.server_conflicted)
+            if (coinbase && !confirmed && !record.server_conflicted)
                 || (record.server_conflicted && (record.source_trusted || record.active_mempool))
             {
                 return Err(WalletError::InvalidTransaction);
@@ -103,7 +130,7 @@ impl WalletState {
             .get(op.vout as usize)
     }
 
-    fn validate_inputs(&self, record: &StoredTx) -> Result<(), WalletError> {
+    fn validate_inputs(&self, record: &StoredTx, confirmed: &Heights) -> Result<(), WalletError> {
         let mut known = true;
         let mut sum = 0u64;
         let tx = record.verified.transaction();
@@ -113,7 +140,7 @@ impl WalletState {
                 known = false;
                 continue;
             };
-            self.check_parent(record, parent)?;
+            self.check_parent(record, parent, confirmed)?;
             let out = self.output(op).ok_or(WalletError::InvalidTransaction)?;
             sum = sum
                 .checked_add(out.value.to_sat())
@@ -126,19 +153,47 @@ impl WalletState {
         Ok(())
     }
 
+    fn check_orphans(
+        &mut self,
+        previous: &Self,
+        confirmed: &Heights,
+        edges: &Relations,
+    ) -> Result<(), WalletError> {
+        for &id in &edges.parents_first {
+            let record = &self.txs[&id];
+            if !record.verified.is_coinbase() || confirmed.contains_key(&id) {
+                continue;
+            }
+            // A fork can disconnect the only child implying this reward.
+            if previous
+                .txs
+                .get(&id)
+                .is_some_and(|old| !old.server_conflicted)
+            {
+                self.txs.get_mut(&id).expect("stored coinbase").disconnect();
+            }
+            for child in edges.children.get(&id).into_iter().flatten() {
+                if !previous.txs.contains_key(child) && !self.txs[child].server_conflicted {
+                    return Err(WalletError::InvalidTransaction);
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// A newly discovered parent may disprove an older receipt. Keep the invalid record
     /// as conflict evidence. Fresh live claims still have to pass the full index check.
-    pub(super) fn invalidate_stale_spends(&mut self, previous: &Self) {
+    fn invalidate_stale_spends(&mut self, previous: &Self, confirmed: &Heights) {
         let mut stale = Vec::new();
         for (&id, child) in &self.txs {
-            if child.anchor.is_some()
+            if confirmed.contains_key(&id)
                 || child.disproved
                 || child.verified.is_coinbase()
-                || !previous.txs.contains_key(&id)
+                || (!child.server_conflicted && !previous.txs.contains_key(&id))
             {
                 continue;
             }
-            if self.validate_inputs(child).is_err() {
+            if self.validate_inputs(child, confirmed).is_err() {
                 stale.push(id);
             }
         }
@@ -147,19 +202,29 @@ impl WalletState {
         }
     }
 
-    fn check_parent(&self, child: &StoredTx, parent: &StoredTx) -> Result<(), WalletError> {
-        let Some(anchor) = parent.anchor else {
-            if child.anchor.is_some() || parent.verified.is_coinbase() {
+    fn check_parent(
+        &self,
+        child: &StoredTx,
+        parent: &StoredTx,
+        confirmed: &Heights,
+    ) -> Result<(), WalletError> {
+        if let (Some(before), Some(after)) = (parent.anchor, child.anchor) {
+            if !before.precedes(after) {
                 return Err(WalletError::InvalidTransaction);
             }
-            return Ok(());
-        };
-        let spend_height = child.anchor.map_or(self.tip.0 + 1, |a| a.height);
-        if spend_height < anchor.height
-            || child.anchor.is_some_and(|a| !anchor.precedes(a))
-            || (parent.verified.is_coinbase() && spend_height - anchor.height < COINBASE_MATURITY)
-        {
-            return Err(WalletError::InvalidTransaction);
+        }
+        if parent.verified.is_coinbase() {
+            let Some(height) = confirmed.get(&parent.verified.txid()) else {
+                // Orphans propagate a conflict. Only a known height can prove immaturity.
+                return Ok(());
+            };
+            let spend = confirmed
+                .get(&child.verified.txid())
+                .copied()
+                .unwrap_or(self.tip.0 + 1);
+            if spend.saturating_sub(*height) < COINBASE_MATURITY {
+                return Err(WalletError::InvalidTransaction);
+            }
         }
         Ok(())
     }

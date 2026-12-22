@@ -1,11 +1,16 @@
 //! Durable wallet data and views rebuilt from the transaction index.
 
 mod apply;
+mod canonical;
+#[cfg(test)]
+mod canonical_tests;
 mod eviction;
-mod graph;
 mod history;
 mod index;
 mod positions;
+#[cfg(test)]
+mod property_tests;
+mod relations;
 mod snapshot;
 #[cfg(test)]
 mod tests;
@@ -19,6 +24,7 @@ use bitcoin::{BlockHash, OutPoint, Txid};
 
 use crate::{Checkpoint, DerivationState, HeaderChain, LabelStore, WalletError, WalletNetwork};
 
+pub use canonical::NonCanonicalReason;
 pub use snapshot::{WalletStore, MAX_SNAPSHOT_BYTES, SNAPSHOT_VERSION};
 pub use tx::{AnchorProvenance, StoredTx, TxAnchor};
 
@@ -61,9 +67,11 @@ pub struct TxSummary {
     pub received_sats: u64,
     /// Total value spent from known wallet outputs.
     pub spent_sats: u64,
-    /// Number of confirmations at the committed tip.
+    /// Minimum confirmations at the committed tip, including implied confirmations.
     pub confirmations: u64,
-    /// Whether this transaction lost a conflict or descends from a loser.
+    /// The reason this record is history only. Canonical transactions have no reason.
+    pub reason: Option<NonCanonicalReason>,
+    /// Whether the record is outside the canonical set.
     pub conflicted: bool,
     /// Whether this transaction is confirmed or locally trusted.
     pub trusted: bool,

@@ -43,10 +43,7 @@ impl WalletState {
         if let Some(chain) = update.headers.take() {
             next.headers = chain;
         }
-        next.invalidate_stale_spends(self);
-        next.validate_index()?;
-        next.expand_scripts()?;
-        next.filter_relevant();
+        next.check_batch(self)?;
         if spv {
             next.headers.compact(update.max_reorg_depth)?;
         } else {
@@ -101,7 +98,8 @@ impl WalletState {
                 return Err(WalletError::InvalidTransaction);
             }
             let previous = self.txs.get(&id);
-            record.disproved = record.anchor.is_none() && previous.is_some_and(StoredTx::disproved);
+            record.disproved = record.anchor.is_none()
+                && (record.disproved || previous.is_some_and(StoredTx::disproved));
             let old = previous.and_then(|t| t.anchor);
             if let Some(anchor) = old {
                 preserve_anchor(anchor, &mut record, self.headers.checkpoint().height())?;

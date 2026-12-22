@@ -31,9 +31,10 @@ impl WalletState {
         if !input.0.is_empty() || (suffix && wallet.tip != wallet.headers.tip()) {
             return Err(InvalidSnapshot);
         }
-        wallet.validate_index()?;
+        let edges = crate::state::relations::Relations::new(&wallet.txs)?;
+        let confirmed = crate::state::canonical::heights(&wallet.txs, &edges)?;
+        wallet.validate_index(&confirmed, &edges)?;
         wallet.expand_scripts()?;
-        wallet.filter_relevant();
         // This also rejects alternate encodings, inconsistent cursors and reordered records.
         if wallet.to_snapshot_bytes() != bytes {
             return Err(InvalidSnapshot);

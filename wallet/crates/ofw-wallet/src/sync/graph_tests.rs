@@ -124,7 +124,7 @@ fn i7_a_higher_priority_spend_can_wait_for_an_extra_parent() {
 }
 
 #[test]
-fn i7_a_child_cannot_raise_its_parent_above_a_better_spend() {
+fn i7_a_strong_child_pulls_in_its_lower_ranked_parent() {
     let parent = received(1);
     let rival = payment(&[prev(1)], 90, own(), 0);
     let child = payment(&[first(&parent)], 80, own(), 0);
@@ -135,8 +135,8 @@ fn i7_a_child_cannot_raise_its_parent_above_a_better_spend() {
     ];
     let mut state = wallet();
     state.apply_sync_update(core(1, batch)).unwrap();
-    assert!(roundtrip(&state).transactions()[&child.txid()].conflicted);
-    assert_eq!(state.balance().untrusted_pending_sats, 90);
+    assert!(!roundtrip(&state).transactions()[&child.txid()].conflicted);
+    assert_eq!(state.balance().untrusted_pending_sats, 80);
 }
 
 #[test]

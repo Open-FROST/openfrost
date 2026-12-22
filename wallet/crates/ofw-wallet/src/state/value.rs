@@ -1,82 +1,63 @@
-//! Bound pending claims without letting them prevent confirmed payments from committing.
+//! Recompute canonical membership after each exclusion. Exclusions never enter the snapshot.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use bitcoin::Txid;
 
+use super::canonical::{heights, Selection};
+use super::relations::Relations;
 use super::{TxSummary, Views, WalletState};
 use crate::{WalletError, MAX_MONEY};
 
-fn net(summary: &TxSummary) -> i128 {
-    i128::from(summary.received_sats) - i128::from(summary.spent_sats)
+pub(super) struct Resolution {
+    pub views: Views,
+    pub selected: Selection,
+    pub excluded: BTreeSet<Txid>,
 }
 
 impl WalletState {
-    /// Summing net flows counts each unspent coin once. Wide signed totals also cover
-    /// batches of unbacked claims that could overflow a u64 before the limit check.
-    pub(super) fn excess_value(&self, views: &Views) -> Result<BTreeSet<Txid>, WalletError> {
-        let limit = i128::from(MAX_MONEY);
-        let active = views.summaries.values().filter(|s| !s.conflicted);
-        let confirmed: i128 = active
-            .clone()
-            .filter(|s| s.confirmations > 0)
-            .map(net)
-            .sum();
-        if confirmed > limit {
-            return Err(WalletError::AmountOutOfRange);
-        }
-        let total: i128 = active.map(net).sum();
-        Ok(self.quarantine(views, total - limit))
-    }
-
-    /// Prefer smaller receipts. Exclude the largest unsupported gain and its live
-    /// descendants first. A suspect child must not invalidate its parents.
-    fn quarantine(&self, views: &Views, mut over: i128) -> BTreeSet<Txid> {
+    pub(super) fn resolve(&self) -> Result<Resolution, WalletError> {
+        let edges = Relations::new(&self.txs)?;
+        let confirmed = heights(&self.txs, &edges)?;
         let mut excluded = BTreeSet::new();
-        if over <= 0 {
-            return excluded;
+        loop {
+            let selected = Selection::choose(&self.txs, &edges, &confirmed, &excluded)?;
+            let views = self.summarize(&edges, &confirmed, &selected);
+            let Some(next) = excess(&views)? else {
+                return Ok(Resolution {
+                    views,
+                    selected,
+                    excluded,
+                });
+            };
+            // Only a canonical record can be chosen, so this set grows on each pass.
+            excluded.insert(next);
         }
-        let mut gains = BTreeSet::new();
-        let mut children = BTreeMap::<Txid, Vec<Txid>>::new();
-        for (&id, summary) in &views.summaries {
-            if summary.trusted || summary.conflicted {
-                continue;
-            }
-            if net(summary) > 0 {
-                gains.insert((net(summary), id));
-            }
-            for input in &self.txs[&id].verified.transaction().input {
-                children
-                    .entry(input.previous_output.txid)
-                    .or_default()
-                    .push(id);
-            }
-        }
-        for (_, id) in gains.into_iter().rev() {
-            if over <= 0 {
-                break;
-            }
-            over -= exclude_branch(id, views, &mut children, &mut excluded);
-        }
-        excluded
     }
 }
 
-fn exclude_branch(
-    id: Txid,
-    views: &Views,
-    children: &mut BTreeMap<Txid, Vec<Txid>>,
-    excluded: &mut BTreeSet<Txid>,
-) -> i128 {
-    let mut removed = 0;
-    let mut todo = vec![id];
-    while let Some(next) = todo.pop() {
-        if excluded.insert(next) {
-            removed += net(&views.summaries[&next]);
-            if let Some(spends) = children.remove(&next) {
-                todo.extend(spends);
-            }
-        }
+fn net(tx: &TxSummary) -> i128 {
+    i128::from(tx.received_sats) - i128::from(tx.spent_sats)
+}
+
+fn excess(views: &Views) -> Result<Option<Txid>, WalletError> {
+    let limit = i128::from(MAX_MONEY);
+    let active = views.summaries.iter().filter(|(_, tx)| !tx.conflicted);
+    let confirmed: i128 = active
+        .clone()
+        .filter(|(_, tx)| tx.confirmations > 0)
+        .map(|(_, tx)| net(tx))
+        .sum();
+    if confirmed > limit {
+        return Err(WalletError::AmountOutOfRange);
     }
-    removed
+    if active.clone().map(|(_, tx)| net(tx)).sum::<i128>() <= limit {
+        return Ok(None);
+    }
+    active
+        .filter(|(_, tx)| !tx.trusted && net(tx) > 0)
+        .map(|(&id, tx)| (net(tx), id))
+        .max()
+        .map(|(_, id)| Some(id))
+        .ok_or(WalletError::AmountOutOfRange)
 }

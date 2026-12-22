@@ -1,19 +1,27 @@
 //! Check whether the same-block ancestors fit before every proved position.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use bitcoin::Txid;
 
+use super::canonical::{maturity, Heights};
+use super::relations::{inputs, Relations};
 use crate::{WalletError, WalletError::InvalidTransaction, WalletState};
 
 impl WalletState {
-    pub(super) fn validate_positions(&self) -> Result<(), WalletError> {
+    pub(super) fn validate_positions(
+        &self,
+        latest: &Heights,
+        edges: &Relations,
+    ) -> Result<(), WalletError> {
+        let fixed = self.fixed_heights(latest, edges)?;
         let mut entries = Vec::new();
-        for (&id, record) in &self.txs {
-            if let Some(anchor) = record.anchor {
-                let position = anchor.position(record.verified.is_coinbase());
-                entries.push((anchor.height, position, id));
-            }
+        for (&id, &height) in &fixed {
+            let record = &self.txs[&id];
+            let position = record
+                .anchor
+                .and_then(|a| a.position(record.verified.is_coinbase()));
+            entries.push((height, position, id));
         }
         // Place the ancestors with the tightest deadline first. Unconstrained
         // transactions can use remaining gaps or follow the last proved position.
@@ -21,26 +29,37 @@ impl WalletState {
         for block in entries.chunk_by(|a, b| a.0 == b.0) {
             let mut order = BlockOrder::new();
             for &(height, _, id) in block {
-                order.place(self, height, id)?;
+                order.place(self, &fixed, height, id)?;
             }
         }
         Ok(())
     }
 
-    fn block_parents(&self, height: u64, id: Txid) -> impl Iterator<Item = Txid> + '_ {
-        self.txs[&id]
-            .verified
-            .transaction()
-            .input
-            .iter()
-            .filter(|input| !input.previous_output.is_null())
-            .map(|input| input.previous_output.txid)
-            .filter(move |parent| {
-                self.txs
-                    .get(parent)
-                    .and_then(|tx| tx.anchor)
-                    .is_some_and(|a| a.height == height)
-            })
+    // A bound from a child is not itself a block position. Only force a
+    // missing anchor into that block when its ancestors leave no earlier choice.
+    fn fixed_heights(&self, latest: &Heights, edges: &Relations) -> Result<Heights, WalletError> {
+        let mut earliest = Heights::new();
+        for &id in &edges.parents_first {
+            let Some(&upper) = latest.get(&id) else {
+                continue;
+            };
+            let tx = &self.txs[&id];
+            let mut lower = tx
+                .anchor
+                .map_or(u64::from(!tx.verified.is_coinbase()), |a| a.height);
+            for op in inputs(tx) {
+                if let Some(&height) = earliest.get(&op.txid) {
+                    let delay = maturity(&self.txs[&op.txid]);
+                    lower = lower.max(height.checked_add(delay).ok_or(InvalidTransaction)?);
+                }
+            }
+            if lower > upper {
+                return Err(InvalidTransaction);
+            }
+            earliest.insert(id, lower);
+        }
+        earliest.retain(|id, height| latest[id] == *height);
+        Ok(earliest)
     }
 }
 
@@ -58,30 +77,31 @@ impl BlockOrder {
         }
     }
 
-    fn place(&mut self, wallet: &WalletState, height: u64, root: Txid) -> Result<(), WalletError> {
+    fn place(
+        &mut self,
+        wallet: &WalletState,
+        fixed: &Heights,
+        height: u64,
+        root: Txid,
+    ) -> Result<(), WalletError> {
         // An explicit stack keeps long chains independent of the call stack.
         let mut stack = vec![(root, false)];
-        let mut visiting = BTreeSet::new();
         while let Some((id, ready)) = stack.pop() {
             if self.placed.contains_key(&id) {
                 continue;
             }
-            let parents = wallet.block_parents(height, id);
+            let record = &wallet.txs[&id];
+            let parents = inputs(record)
+                .map(|op| op.txid)
+                .filter(|id| fixed.get(id) == Some(&height));
             if !ready {
-                if !visiting.insert(id) {
-                    return Err(InvalidTransaction);
-                }
                 stack.push((id, true));
                 stack.extend(parents.map(|parent| (parent, false)));
                 continue;
             }
-            let record = &wallet.txs[&id];
             let coinbase = record.verified.is_coinbase();
-            let fixed = record
-                .anchor
-                .expect("same-block transaction")
-                .position(coinbase);
-            self.reserve(id, self.minimum(coinbase, parents)?, fixed)?;
+            let slot = record.anchor.and_then(|a| a.position(coinbase));
+            self.reserve(id, self.minimum(coinbase, parents)?, slot)?;
         }
         Ok(())
     }

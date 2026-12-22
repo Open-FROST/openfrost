@@ -1,55 +1,54 @@
-//! Resolve parents before their children. Confirmed transactions claim inputs first.
-
-use std::collections::BTreeSet;
-
-use super::graph::Order;
+//! Derive trust in parent order after canonical membership is fixed.
 
 use bitcoin::{OutPoint, Txid};
 
+use super::canonical::{Heights, Selection};
+use super::relations::Relations;
+use super::value::Resolution;
 use super::{Balance, TxSummary, Views, WalletState, WalletUtxo};
 use crate::{WalletError, COINBASE_MATURITY, MAX_MONEY};
 
 impl WalletState {
     pub(super) fn rebuild(&mut self) -> Result<(), WalletError> {
-        let (views, spent) = self.resolve()?;
-        // A pending spend can mask an impossible confirmed total in the live coins.
-        // A committed snapshot must already satisfy the same limits as sync.
-        if !self.excess_value(&views)?.is_empty() {
-            return Err(WalletError::AmountOutOfRange);
-        }
-        self.finish(views, &spent)
+        self.finish(self.resolve()?)
     }
 
-    pub(super) fn resolve(&self) -> Result<(Views, BTreeSet<OutPoint>), WalletError> {
+    pub(super) fn summarize(
+        &self,
+        edges: &Relations,
+        confirmed: &Heights,
+        selected: &Selection,
+    ) -> Views {
         let mut views = Views::default();
-        let mut spent = BTreeSet::new();
-        let mut order = Order::new(self);
-        while let Some(id) = order.next(self) {
-            let summary = self.summarize(id, &views, &mut spent)?;
+        for &id in &edges.parents_first {
+            let record = &self.txs[&id];
+            let reason = selected.reasons[&id];
+            let mut summary = TxSummary {
+                confirmations: confirmed.get(&id).map_or(0, |h| self.tip.0 - h + 1),
+                conflicted: reason.is_some(),
+                reason,
+                trusted: record.source_trusted && record.active_mempool,
+                received_sats: self.received_sats(id),
+                spent_sats: 0,
+            };
+            for input in &record.verified.transaction().input {
+                self.account_input(&mut summary, input.previous_output, &views);
+            }
+            summary.trusted = !summary.conflicted && (summary.confirmations > 0 || summary.trusted);
             views.summaries.insert(id, summary);
         }
-        if views.summaries.len() != self.txs.len() {
-            return Err(WalletError::InvalidTransaction);
-        }
-        Ok((views, spent))
+        views
     }
 
-    pub(super) fn finish(
-        &mut self,
-        mut views: Views,
-        spent: &BTreeSet<OutPoint>,
-    ) -> Result<(), WalletError> {
-        self.collect_coins(&mut views, spent)?;
+    pub(super) fn finish(&mut self, resolved: Resolution) -> Result<(), WalletError> {
+        let mut views = resolved.views;
+        self.collect_coins(&mut views, &resolved.selected)?;
         views.summaries.retain(|id, _| self.relevant(&self.txs[id]));
         self.views = views;
         Ok(())
     }
 
-    fn collect_coins(
-        &self,
-        views: &mut Views,
-        spent: &BTreeSet<OutPoint>,
-    ) -> Result<(), WalletError> {
+    fn collect_coins(&self, views: &mut Views, selected: &Selection) -> Result<(), WalletError> {
         for (&id, summary) in &views.summaries {
             if summary.conflicted {
                 continue;
@@ -62,7 +61,7 @@ impl WalletState {
                 .enumerate()
             {
                 let op = OutPoint::new(id, n as u32);
-                if !spent.contains(&op)
+                if !selected.claims.contains_key(&op)
                     && self.derivation.locate_script(&out.script_pubkey).is_some()
                 {
                     let coin = self.coin(op, out.value.to_sat(), summary);
@@ -72,34 +71,6 @@ impl WalletState {
             }
         }
         Ok(())
-    }
-
-    fn summarize(
-        &self,
-        id: Txid,
-        views: &Views,
-        spent: &mut BTreeSet<OutPoint>,
-    ) -> Result<TxSummary, WalletError> {
-        let record = &self.txs[&id];
-        let tx = record.verified.transaction();
-        let mut s = TxSummary {
-            confirmations: record.anchor.map_or(0, |a| self.tip.0 - a.height + 1),
-            conflicted: record.server_conflicted || record.disproved,
-            trusted: record.source_trusted && record.active_mempool,
-            ..TxSummary::default()
-        };
-        for input in &tx.input {
-            self.account_input(&mut s, input.previous_output, views, spent);
-        }
-        if record.anchor.is_some() && s.conflicted {
-            return Err(WalletError::InvalidTransaction);
-        }
-        if !s.conflicted && !tx.is_coinbase() {
-            spent.extend(tx.input.iter().map(|i| i.previous_output));
-        }
-        s.trusted = !s.conflicted && (record.anchor.is_some() || s.trusted);
-        s.received_sats = self.received_sats(id);
-        Ok(s)
     }
 
     fn received_sats(&self, id: Txid) -> u64 {
@@ -113,21 +84,14 @@ impl WalletState {
             .sum()
     }
 
-    fn account_input(
-        &self,
-        summary: &mut TxSummary,
-        op: OutPoint,
-        views: &Views,
-        spent: &BTreeSet<OutPoint>,
-    ) {
+    fn account_input(&self, summary: &mut TxSummary, op: OutPoint, views: &Views) {
         let parent = views.summaries.get(&op.txid);
-        summary.conflicted |= spent.contains(&op) || parent.is_some_and(|p| p.conflicted);
         let owned = self
             .output(op)
             .filter(|o| self.derivation.locate_script(&o.script_pubkey).is_some());
         summary.trusted &= owned.is_some() && parent.is_some_and(|p| p.trusted);
         if let Some(out) = owned {
-            // Quarantined history can include inconsistent input sums.
+            // Disproved history can include inconsistent input sums.
             summary.spent_sats = summary.spent_sats.saturating_add(out.value.to_sat());
         }
     }

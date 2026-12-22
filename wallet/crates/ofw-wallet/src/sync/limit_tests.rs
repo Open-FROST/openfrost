@@ -43,7 +43,7 @@ fn i8_eviction_cannot_revive_a_labeled_descendant_of_a_conflict() {
         .apply_sync_update(limited(vec![parent, pending(child.clone())]))
         .unwrap();
     let loaded = roundtrip(&state);
-    assert_eq!(loaded.txs().len(), 1);
+    assert_eq!(loaded.txs().len(), 2);
     assert!(loaded.transactions()[&child.txid()].conflicted);
     assert_eq!(loaded.balance(), Balance::default());
 }
@@ -104,7 +104,7 @@ fn i7_a_pending_claim_cannot_block_a_later_confirmed_or_pending_payment() {
 }
 
 #[test]
-fn i7_quarantine_a_pending_branch_without_reactivating_its_rival() {
+fn i7_a_value_exclusion_reopens_the_input_to_a_valid_rival() {
     let root = payment(&[prev(1)], MAX_MONEY, own(), 0);
     let child = payment(&[first(&root)], MAX_MONEY - 1, own(), 0);
     let rival = StoredTx::pending(received(1), false, false);
@@ -118,19 +118,19 @@ fn i7_quarantine_a_pending_branch_without_reactivating_its_rival() {
     state.apply_sync_update(core(2, batch)).unwrap();
     let loaded = roundtrip(&state);
     assert_eq!(loaded.balance().confirmed_sats, 100);
-    assert_eq!(loaded.balance().untrusted_pending_sats, 0);
+    assert_eq!(loaded.balance().untrusted_pending_sats, 100);
     assert_eq!(
         loaded
             .transactions()
             .values()
             .filter(|s| s.conflicted)
             .count(),
-        3
+        2
     );
 }
 
 #[test]
-fn i8_remove_over_budget_bytes_before_summing_pending_value() {
+fn i8_report_eviction_of_an_excess_claim() {
     let fake = payment(&[prev(1)], MAX_MONEY, own(), 0);
     let mut state = wallet();
     let update = limited(vec![confirmed(received(2), 1), pending(fake)]);
@@ -155,7 +155,7 @@ fn i7_impossible_confirmed_value_still_fails_closed() {
 }
 
 #[test]
-fn i7_a_large_child_claim_does_not_quarantine_a_valid_parent() {
+fn i7_excluding_a_large_child_keeps_a_valid_parent() {
     let parent = received(1);
     let fake = payment(&[first(&parent), prev(3)], MAX_MONEY, own(), 0);
     let mut state = wallet();
@@ -195,7 +195,7 @@ fn i8_a_broadcast_loser_with_no_change_keeps_its_wallet_reference() {
     let loser = payment(&[first(&parent), prev(3)], 80, ScriptBuf::new(), 0);
     let mut state = wallet();
     let batch = vec![
-        pending(parent),
+        pending(parent.clone()),
         StoredTx::pending(loser.clone(), false, false),
         pending(received(3)),
     ];
@@ -203,5 +203,7 @@ fn i8_a_broadcast_loser_with_no_change_keeps_its_wallet_reference() {
     update.broadcast_txids.insert(loser.txid());
     state.apply_sync_update(update).unwrap();
     let loaded = roundtrip(&state);
+    assert!(loaded.txs().contains_key(&parent.txid()));
+    assert_eq!(loaded.transactions()[&loser.txid()].spent_sats, 100);
     assert!(loaded.transactions()[&loser.txid()].conflicted);
 }
