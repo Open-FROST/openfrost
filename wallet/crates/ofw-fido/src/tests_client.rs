@@ -114,4 +114,75 @@ fn bad_signature_never_returns_a_factor_output() {
     assert_eq!(prompts.pins, 1);
 }
 
+struct LockedUv(FakeKey);
+
+impl Authenticator for LockedUv {
+    fn select(&mut self, id: FactorId, params: Option<&SecurityKeyParams>) -> Result<u8, KeyError> {
+        self.0.select(id, params)
+    }
+
+    fn transmit(&mut self, request: &Request, out: &mut [u8]) -> Result<usize, KeyError> {
+        let len = self.0.transmit(request, out)?;
+        if out[..len] == [crate::ctap::ERR_UV_INVALID] {
+            out[0] = crate::ctap::ERR_UV_BLOCKED;
+        }
+        Ok(len)
+    }
+}
+
+fn builtin_credential(
+    id: FactorId,
+    prompts: &mut Prompts,
+    rng: &mut ScriptedEntropy,
+) -> (LockedUv, SecurityKeyParams) {
+    let spec = InfoSpec::pin_key()
+        .option("uv", Some(true))
+        .option("clientPin", Some(false));
+    let mut key = LockedUv(FakeKey::new(spec, Some(PIN)));
+    let mut client = KeyslotClient::new(&mut key, prompts, rng);
+    let params = client.create(id, true).unwrap();
+    assert_eq!(params.uv, FidoUv::BuiltIn);
+    key.0.builtin_uv = false;
+    (key, params)
+}
+
+#[test]
+fn uv_lockout_starts_a_fresh_pin_exchange() {
+    let id = factor(Platform::Phone);
+    let (mut prompts, mut rng) = (Prompts::default(), ScriptedEntropy::new());
+    let (mut key, params) = builtin_credential(id, &mut prompts, &mut rng);
+    // The key gained a PIN after enrollment.
+    key.0.info = InfoSpec::pin_key().option("uv", Some(true));
+    let mut client = KeyslotClient::new(&mut key, &mut prompts, &mut rng);
+    client.assertion(id, &params).unwrap();
+    assert_eq!(prompts.pins, 1);
+    let agreements = rng
+        .log()
+        .iter()
+        .filter(|(d, _)| *d == Draw::FidoKeyAgreement)
+        .count();
+    assert_eq!(agreements, 3);
+}
+
+#[test]
+fn uv_lockout_without_pin_and_failed_uv_with_pin_end_the_exchange() {
+    let id = factor(Platform::Phone);
+    let (mut prompts, mut rng) = (Prompts::default(), ScriptedEntropy::new());
+    let (mut key, params) = builtin_credential(id, &mut prompts, &mut rng);
+    let mut client = KeyslotClient::new(&mut key, &mut prompts, &mut rng);
+    assert!(client.assertion(id, &params).is_err());
+    assert_eq!(
+        client.last_error(),
+        Some(FidoError::Status(Status::UvBlocked))
+    );
+    key.0.info = InfoSpec::pin_key().option("uv", Some(true));
+    let mut client = KeyslotClient::new(&mut key.0, &mut prompts, &mut rng);
+    assert!(client.assertion(id, &params).is_err());
+    assert_eq!(
+        client.last_error(),
+        Some(FidoError::Status(Status::UvInvalid))
+    );
+    assert_eq!(prompts.pins, 0);
+}
+
 mod store;

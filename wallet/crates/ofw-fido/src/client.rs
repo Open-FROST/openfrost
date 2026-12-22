@@ -202,7 +202,27 @@ impl<'a> KeyslotClient<'a> {
                 Some(UvPath::Pin)
             }
         };
-        let exchange = self.exchange(&info, rp, Permission::GetAssertion, path, pin)?;
+        match self.assert_once(id, params, &info, path, pin) {
+            Err(Failure::Protocol(FidoError::Status(Status::UvBlocked)))
+                if path == Some(UvPath::BuiltIn) && info.pin_path_usable() =>
+            {
+                let pin = self.pin()?;
+                self.assert_once(id, params, &info, Some(UvPath::Pin), Some(pin))
+            }
+            other => other,
+        }
+    }
+
+    fn assert_once(
+        &mut self,
+        id: FactorId,
+        params: &SecurityKeyParams,
+        info: &Info,
+        path: Option<UvPath>,
+        pin: Option<FidoPin>,
+    ) -> Result<FactorOutput, Failure> {
+        let rp = relying_party(id);
+        let exchange = self.exchange(info, rp, Permission::GetAssertion, path, pin)?;
         let salt = Salt1::derive(id.store, id.slot, id.salt);
         let (request, assertion) = exchange.assertion(params, rp, &salt, self.rng)?;
         drop(salt);

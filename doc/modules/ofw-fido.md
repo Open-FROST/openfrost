@@ -22,9 +22,10 @@ in common with the entry fails before any command.
 
 The client chooses `openfrost:wallet` for the desktop wallet and `openfrost:signer`
 for both signers, including the optional Mac profile. It checks the PIN retry
-state and asks for explicit confirmation before the last attempt. It never retries a command
-on its own. The token path, permission, RP id and fresh key agreement belong
-to just that operation.
+state and asks for explicit confirmation before the last attempt. It never
+retries a PIN. If built-in verification locks during unlock and the key can
+verify a PIN, the client prompts for it and starts a new exchange. Each
+exchange has its own token path, permission, RP id and fresh key agreement.
 `last_error()` preserves the protocol reason for a `KeyError::Unavailable`.
 Transport and prompt errors pass through directly.
 
