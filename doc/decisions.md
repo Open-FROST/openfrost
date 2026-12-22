@@ -523,9 +523,14 @@ storage no longer repairs owner bits. Each smaller rule removes a class of findi
 
 Create takes only an absent or empty folder. A regular `erase.tmp` from a crashed record write
 passes too. Create checks the entries, fixes the mode and sets the Time Machine exclusion. It then
-writes the erase record, and it deletes the record as its last step. Every failure while the record
-exists rolls the new wallet back under the record. A crash before the record's removal leaves the
-record, and the next erase removes the new wallet, which held nothing yet. Create hands out the
+writes the erase record, and it deletes the record as its last step. Before the record's `rename`,
+no record exists: a crash leaves the folder empty (or with `erase.tmp`), and a failure after the
+lock only removes a made folder. From the record's `rename` through its `unlink`, failures roll the
+new wallet back under the record, except that a failed record write followed by a failed record
+read skips rollback and returns `ErasePending`, leaving the folder (possibly without a record,
+holding at most `erase.tmp`) for the probe to pick the next call. A crash between the record's
+`rename` and its `unlink` leaves the record, and the next erase removes the new wallet, which held
+nothing yet. Create hands out the
 wallet only after the record's removal is durable. Otherwise a power loss could bring the record
 back over a wallet that the user had filled. A failed sync after the removal returns
 `CreateNotDurable` and writes nothing more. The folder then holds the record or the whole wallet,
@@ -535,6 +540,17 @@ its mode. Those rules caused most findings about found folders, and five `Create
 outcomes that the app had to tell apart. A failed create that rolls back now keeps a found folder
 empty, at `0700` and, once the exclusion succeeded, out of backups. Of the reported failures, only
 `CreateNotDurable` leaves the whole wallet.
+
+The protocol page states the ten-rule durability model that governs every step table: atomic
+renames, file-byte `fsync`, arbitrary partial persistence by sector before `fsync`, directory
+`fsync` for entries and metadata (`fchmod` and `fsetxattr`), cross-object ordering barriers,
+unknown state after a failed sync and keychain durability on return. Under that model, the keyring
+wipe zeroes and syncs its 4-byte `OFKR` magic before overwriting the remaining bytes so partial
+sector persistence cannot strand a resumed erase; `adopt_state` always syncs the active state
+directory so reopening after a poisoned live write makes the renamed state durable;
+`repair_wallet_permissions` syncs the wallet directory after `fchmod`; and the crash harness
+declares every step's required syncs independently from the durability model rather than deriving
+them from the implementation's trace.
 
 Create, slot changes and state writes refuse a umask that clears an owner bit of a new entry,
 with `RestrictiveUmask`. An owner guard's error, such as `BelowFloor`, wins over that report. New
@@ -549,8 +565,12 @@ above the floor. It always deletes the folder's own staging item, and never anot
 staging item. Erase keeps no registry of folders. Every copy of a store shares the store's
 items, so erasing one copy costs every other copy its keychain unlock. A copy without a fallback
 password then no longer opens. `WalletProbe::erase_warning` names this loss, and the app shows the
-warning before the erase. The registry that kept the items for other copies had two races, and a
-moved folder defeated the registry. Plain erase removes the registry with both residuals.
+warning before the erase. Open never promotes a leftover `staging` item (and probe never counts it
+as keychain unlock), because create always writes and verifies the live `pwslot` item under its
+erase record before removing the record. Erasing one copy therefore keeps keychain unlock gone on
+every other copy even when staging deletion failed at create. The registry that kept the items for
+other copies had two races, and a moved folder defeated the registry. Plain erase removes the
+registry with both residuals.
 
 Erase keeps `floor.<store>`, so a restored archive of an erased store can't open below its last
 generation. A rolled-back create keeps its floor item too, and the item holds no secret. Each
@@ -578,8 +598,12 @@ reports the failure, and erase stops with its record kept.
 Storage names each random draw in a registry, `StorageDraw`, like the registry in `ofw-keyslot`.
 Tests trace the draws, so a new draw can't appear without a name.
 
-A moved folder's staging item survives an erase of the moved folder. The item opens the store
-only from its old path.
+Design 24 still describes the older keychain schema. A proposed amendment brings design 24's names,
+cleanup and erase rules to this schema. Dan reviews the amendment and commits the amendment in the
+studio repository, because the phone-signer machine shares that design.
+
+A moved folder's staging item survives an erase of the moved folder. Open never promotes a staging
+item, so the surviving item can never unlock the store, even from its old path.
 
 ## 51. The signer names its nonce streams in generations
 

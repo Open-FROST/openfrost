@@ -113,8 +113,9 @@ fn read_keyring_for_erase(
     }
 }
 
-/// Reports whether erase's wipe reached the keyring. The wipe writes zeros from the first byte,
-/// and every keyring starts with the nonzero magic `OFKR`.
+/// Reports whether erase's wipe reached the keyring. The keyring wipe zeroes and syncs the magic
+/// `OFKR` before writing any later byte, so a power loss never leaves a zeroed later sector while
+/// the first byte stays nonzero.
 fn wipe_began(bytes: &[u8]) -> bool {
     bytes.first() == Some(&0)
 }

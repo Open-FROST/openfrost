@@ -25,7 +25,7 @@ Each desktop wallet lives inside one dedicated `0700` directory owned by the cur
   state-<state_gen:016x>/         (mode 0700, active generation directory)
     state                         (sealed OFWS v1 file rewritten whole, mode 0600)
     state.tmp                     (atomic staging file for state, mode 0600)
-  erase                           (erase-pending record "OFERASE1", only while erasing)
+  erase                           (erase-pending record "OFERASE1", during create and erase)
   erase.tmp                       (atomic staging file for the record, mode 0600)
 ```
 
@@ -38,7 +38,7 @@ Each desktop wallet lives inside one dedicated `0700` directory owned by the cur
   read. It then opens `<wallet_dir>` with `O_DIRECTORY | O_NOFOLLOW | O_NONBLOCK` and checks the
   mode again. The error names the user's fix, `chmod 700`. Storage never adds an owner bit. After
   the user confirms, `repair_wallet_permissions` clears the group, other and special bits through
-  the locked descriptor. A folder without an owner bit keeps its mode, and the repair returns
+  the locked descriptor and syncs the directory so the `0700` mode survives a power loss. A folder without an owner bit keeps its mode, and the repair returns
   `PermissionsChanged` again. Open takes a non-blocking exclusive `flock` and anchors the canonical
   path. A second opener fails with `StorageError::InUse`. `Drop` calls `unlock` before closing the
   descriptor. `HardenedRoot::open_existing` performs zero writes, so `probe_wallet` stays free of
@@ -60,8 +60,10 @@ Each desktop wallet lives inside one dedicated `0700` directory owned by the cur
   create returns `RestrictiveUmask`. A slot change reports `RestrictiveUmask` only for a change
   that never committed. An owner guard's error, such as `BelowFloor`, keeps its own report. A
   failure before the lock leaves the directory, because another session may hold the lock. A
-  later failure before the record removes a made directory. It leaves a found directory with at
-  most the `0700` fix and the backup exclusion.
+  later failure before the record's `rename` removes a made directory (except when a failed record
+  write is followed by a failed record read, which leaves the folder to the probe with
+  `ErasePending`). It leaves a found directory with at most the `0700` fix and the backup
+  exclusion.
 - **Ownership, link and identity checks.** Every read open checks `symlink_metadata` before the
   open and `fstat` after the open. The file must be regular with `nlink == 1`,
   `uid == geteuid()` and `mode & 0o077 == 0`, and its `(dev, ino)` must not change. A new file
@@ -76,7 +78,9 @@ Each desktop wallet lives inside one dedicated `0700` directory owned by the cur
   `create_new(true)` and mode `0o600`, then run `file.sync_all()`. Next come pre-rename
   `dir_fd.sync_all()`, `rename` and post-rename `dir_fd.sync_all()`. Pre-rename failures roll back
   memory and leave disk untouched. Post-rename `sync_all` failures align memory with disk and
-  poison further writes until reopen. `States::adopt` removes any leftover `state.tmp` file.
+  poison further writes until reopen. `States::adopt` removes any leftover `state.tmp` file and
+  always syncs the active state directory so an unsynced `state` rename from a poisoned live write
+  or crash is durable before open hands out the wallet.
   Every removal of `keyring.tmp`, `state.tmp` or a `state-<16 hex>` directory runs through `*at`
   calls on the locked descriptor. A state directory loses only `state` and `state.tmp`, and any
   other entry makes the final `unlinkat` fail. No removal follows a path or descends further.
@@ -94,15 +98,18 @@ Each desktop wallet lives inside one dedicated `0700` directory owned by the cur
      item. A keychain error or another failure that can pass stops erase with the record kept.
      Orphaned items go first and the authenticating items last, so a retry can authenticate again.
   3. Zero-wipe (up to 32 MiB per file) and unlink only `state-<16 hex>/{state,state.tmp}`,
-     `keyring.tmp`, `keyring` and `erase.tmp` through `*at` calls on the locked descriptor.
-     Hard-linked files are unlinked without changes to their targets.
+     `keyring.tmp`, `keyring` and `erase.tmp` through `*at` calls on the locked descriptor, ending
+     with a required directory `sync_all` before removing the record. For `keyring`, the wipe
+     zeroes and syncs the 4-byte `OFKR` magic before overwriting and syncing the remaining bytes,
+     so a power loss never leaves a zeroed later sector next to an intact magic. Hard-linked files
+     are unlinked without changes to their targets.
   4. Delete the record, last. The directory stays, because erase can't prove that the wallet
      made the directory. The caller can remove the empty directory.
 
   While the record exists, `probe_wallet` reports `WalletProbe::ErasePending`, and every open and
   create refuses with `StorageError::ErasePending`. A failure before the record's `rename` leaves
-  the whole wallet. A failure after that leaves the record, and the next `erase_wallet` call
-  resumes. A resumed erase first syncs the folder, because a crash can leave the record in the
+  the whole wallet. A failure from the record's `rename` through its `unlink` leaves the record,
+  and the next `erase_wallet` call resumes. A resumed erase first syncs the folder, because a crash can leave the record in the
   page cache only. A failed sync stops the erase before any change. A resumed erase skips the
   proof of ownership only for a missing keyring, or one whose first byte is zero because the wipe
   began. Any other unparseable keyring stops the resumed erase with the record kept. Unrelated
@@ -193,31 +200,41 @@ locked or unavailable keychain fails closed rather than bypassing rollback check
   first enrollment pass uses the secret in memory, and the second pass uses the readback. After
   `Store::create` commits, the secret goes to `pwslot.<store_id>.<slot_id>`. The staging item is
   deleted only after the promoted item reads back equal in constant time. A failed deletion shows
-  in `OpenedWallet::keychain_cleanup_issue`. Staged-secret recovery at open uses the same verified
-  promotion, and the open's sweep reports a failed deletion of the staging item. Create hands out
-  the wallet only after its last step deletes the record and syncs the directory.
+  in `OpenedWallet::keychain_cleanup_issue`. Open never promotes a leftover staging item—create
+  always writes and verifies the live `pwslot` item under its erase record before removing the
+  record, so a wallet without an erase record never holds an unfinished enrollment. Open's sweep
+  deletes any leftover staging item (and a failed keychain open deletes it too) so a plain erase
+  of a copy permanently removes keychain unlock. Create hands out the wallet only after its last
+  step deletes the record and syncs the directory.
 - **Failed creation (`new_wallet.rs`).** Create writes the erase record right after its entry check,
   its mode fix and its backup exclusion. It deletes the record as its last step, after the fallback
-  password. Every failure while the record exists rolls the new wallet back, `Uncertain`, `Damaged`
-  and `Cleanup` included. The rollback runs `erase_entries` under the record. The session that made
-  the store proves ownership, so the rollback deletes the store's `pwslot` items and then the
-  folder's staging item. It then wipes the files, deletes the record and removes a directory that
-  create made. It keeps the floor item, like every erase. After a rollback, a found directory stays
-  empty, at `0700` and excluded once the exclusion succeeded. A rollback that keeps its record
-  returns `ErasePending`, and the next erase finishes the rollback. Otherwise create returns the
-  failure that started the rollback. A failed removal of the record keeps the record and rolls back.
-  A failed sync after the removal writes nothing more and returns `CreateNotDurable`. After a power
-  loss the folder holds the record or the whole wallet, so the app probes the folder again. A crash
-  before the record's `unlink` leaves the record, so the probe reports `ErasePending`, and erase
-  removes the new wallet. A crash after the `unlink` leaves the whole wallet, or the record after a
-  power loss. Stale `staging.<hash>` items are swept on password-only creation, on keychain opens
-  that no password slot can match and on verified opens. Every create reports a failed staging
+  password. Every failure after the record write completes, while the record exists, rolls the new
+  wallet back, `Uncertain`, `Damaged` and `Cleanup` included. If the record write itself fails,
+  create reads the record to tell whether the rename happened: with the record, rollback runs;
+  without it, only a made directory goes; if that follow-up read also fails, no rollback runs and
+  create returns `ErasePending`, leaving the folder (with or without a record, holding at most
+  `erase.tmp`) for `probe_wallet` to pick the next call. The rollback runs `erase_entries` under
+  the record. The session that made the store proves ownership, so the rollback deletes the store's
+  `pwslot` items and then the folder's staging item. It then wipes the files, syncs the wallet
+  directory, deletes the record and removes a directory that create made. It keeps the floor item,
+  like every erase. After a rollback, a found directory stays empty, at `0700` and excluded once
+  the exclusion succeeded. A rollback that keeps its record returns `ErasePending`, and the next
+  erase finishes the rollback. Otherwise create returns the failure that started the rollback. A
+  failed removal of the record keeps the record and rolls back. A failed sync after the removal
+  writes nothing more and returns `CreateNotDurable`. After a power loss the folder holds the
+  record or the whole wallet, so the app probes the folder again. A crash before the record's
+  `rename` leaves no record (probe returns `Empty` for a private folder, and create can retry). A
+  crash between the record's `rename` and its `unlink` leaves the record, so the probe reports
+  `ErasePending`, and erase removes the new wallet. A crash after the `unlink` leaves the whole
+  wallet, or the record after a power loss. Stale `staging.<hash>` items are swept on password-only
+  creation, on failed keychain opens and on verified opens. Every create reports a failed staging
   deletion through `keychain_cleanup_issue`.
-- **Probe.** `probe_wallet` reads nothing secret. It checks each `pwslot` item and the folder's
-  staging item by name with `KeychainBackend::contains`, so a probe needs no keychain unlock and
-  lists no service. Keychain secrets and user passwords are both password slots. Probe therefore
-  reports `has_fallback_password` as `None` unless every password slot has its item. A keyring
-  without password slots reports no keychain unlock.
+- **Probe.** `probe_wallet` reads nothing secret. It checks each password slot's live `pwslot` item
+  by name with `KeychainBackend::contains`, so a probe needs no keychain unlock and lists no
+  service. A leftover `staging.<hash>` item never counts as keychain unlock. Keychain secrets and
+  user passwords are both password slots. Probe therefore reports `has_fallback_password` as `None`
+  unless every password slot has its live item. A keyring without password slots reports no
+  keychain unlock.
 - **Re-keys and orphan sweeps.** Desktop storage re-keys only on an explicit change, such as
   `replace_password_slot` (ADR 49). `replace_password_slot` sweeps orphaned `pwslot.*` items only
   after a verified commit while the session stays unlocked. After each committed change, the
@@ -284,16 +301,19 @@ that this crate cannot safely wipe.
 
 ## Tests and fuzz targets
 
-- **Unit tests (`wallet/crates/ofw-storage/src/`).** Default `cargo test` runs 138 deterministic
+- **Unit tests (`wallet/crates/ofw-storage/src/`).** Default `cargo test` runs 147 deterministic
   tests on macOS with zero live OS keychain writes. `StorageDraw` names every random draw, and a
   test traces the draws. `FaultyKeychain` wraps
   `MemoryKeychain` and fails, drops or replaces single calls, so tests reach every create, erase
   and sweep failure path. `FloorRace` lets another copy change the floor item before a floor
-  read. The crash harness in `tests_crash.rs` and `tests_crash_erase.rs` fails
-  or crashes every numbered call of create, rollback and erase, as
+  read. The crash harness in `tests_crash.rs`, `tests_crash_erase.rs` and `tests_crash_syncs.rs`
+  declares each protocol step's required syncs from the durability model and fails or crashes every
+  numbered call of create, rollback and erase, as
   [ofw-storage-protocol.md](ofw-storage-protocol.md) describes. Each sweep runs in one thread.
-  The default run sweeps four representative operations in about a minute on three cores. Run
-  `cargo test -p ofw-storage -- --include-ignored every_call_of` for all 17 sweeps. Child
+  The default run sweeps five representative operations in about a minute on three cores. Run
+  `cargo test -p ofw-storage -- --include-ignored every_call_of` for all 19 sweeps (including
+  resumed-erase fixtures with populated temporary files). `tests_erase_wipe.rs` tests partial
+  sector persistence during the keyring wipe. Child
   processes run create and the slot changes of an open wallet under the umasks `0477`, `0277` and
   `0177`. Create and a replacement expect `RestrictiveUmask` under each umask, because both make
   a folder. An add makes only a `0600` file, so the add expects `RestrictiveUmask` under `0477`
