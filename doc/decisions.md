@@ -585,54 +585,33 @@ only from its old path.
 
 `App` in `ofw-ui` owns keyboard focus and resolves every focus change through one ordered rule set
 once per publish. Focus runs after layout, overlay settlement, snapshot build, secure sealing, modal
-isolation, fallback headings and focus-order collection. `doc/design/focus-and-reveal.md` records
-the full model, the reveal dialog for truncated or escaped labels and the build steps.
+isolation, fallback headings and focus-order collection. `doc/design/focus.md` records the focus
+rules and build steps. The full-label reveal view gets its own design later, building on the paged
+sanitized-name inspector already in `ofw-app`.
 
-The chrome review of PR #56 found eight focus defects across separate code paths. Closing an
-overlay without an opener queued `Some(None)` as a primary request. That clear suppressed a new
-dialog's initial focus and defocused open modals. A covered dialog burned `needs_initial_focus`
-while hidden and forced a scroll reset on the active dialog above the cover. Pre-layout popup
-settlement missed a `MenuLayer` revealed during layout. A single held opener slot resurrected an
-earlier named return stop across an A, B, A opener switch. Withdrawing a fallback heading offer or
-losing a dialog's focus stop left the open dialog unfocused. Tab entering a wheel-scrolled
-composite left the active item out of view. Fixing each defect separately did not converge because
-no single priority order governed overlays and focus entry.
+The chrome review of PR #56 found eight focus defects across separate code paths. Closing a
+no-opener overlay queued `Some(None)` as a primary request, suppressing new dialogs and defocusing
+open modals. A covered dialog burned `needs_initial_focus` while hidden and snapped the active
+upper dialog's wheel scroll. Pre-layout popup settlement missed a `MenuLayer` revealed during
+layout, and one held opener slot resurrected an older stop across an A, B, A switch. Losing a
+dialog's focused stop left the modal unfocused, and `Tab` left scrolled composite items out of view.
 
-The ordered rule set assigns each focus intent a distinct kind and total order. A window lock
-clears focus, drops queued intents from the ambiguous build, preserves `prev_modals` and clears
-`prev_modal` while keeping `needs_initial_focus` intact. Explicit requests from `App::set_focus`,
-`A11yAction::Focus`, `EventCx::request_focus`, queued `Tab` traversal and authorized
-`Widget::take_focus_request` calls apply in strict priority order before overlay rules. Rejected
-explicit targets fall through without clearing `needs_initial_focus`.
+The ordered rule set assigns each intent a distinct kind and strict priority order. A window lock
+clears focus, drops locked-build intents, keeps `prev_modals` and `needs_initial_focus`, and clears
+`prev_modal`. Explicit requests from `App::set_focus`, `A11yAction::Focus`,
+`EventCx::request_focus`, queued `Tab` traversal and authorized `Widget::take_focus_request` calls
+run before overlay rules. Overlays track live node id and opening generation, anchor close restores
+to the last published opening and verify widget ownership for plain popup restores. Only a
+participating active modal (`DialogSheet` or `MenuLayer`) runs automatic initial focus or
+continuity recovery. Custom `States::MODAL` hosts keep universal modal isolation without automatic
+child focus. `MenuLayer` replays a FIFO transition log before drains, before layout and after
+layout. Composite focus entry reveals active items and rebuilds geometry before dialog and pane
+reveal, while live pointer capture defers reveal until release.
 
-Overlays track modal identity by live node id and opening generation, anchoring each close restore
-to the last published opening. Closing overlays above the surviving active modal restore valid
-targets top to bottom, while covered closes and reopened modals discard stale restores. Plain
-popup restores check widget ownership so an impostor widget id never focuses another publisher's
-control. Only a participating active modal (`DialogSheet` or `MenuLayer`) resolves
-`needs_initial_focus`, keeping the flag armed while the focus order stays empty. An explicit `None`
-return target from `MenuLayer::open_at_with_focus` clears focus only on a plain screen with no
-active modal.
-
-A participating active modal recovers focus when its focused stop leaves the order without a
-deliberate clear. A vanished control moves focus to the next surviving stop, while uncovered,
-unlocked and withdrawn-heading modals focus their entry stop. Background state changes leave
-surviving focus untouched and emit no focus speech. Plain reconcile clears vanished focus outside
-participating modals. Custom `States::MODAL` hosts keep universal modal isolation without automatic
-child focus. Composite focus entry reveals active items and rebuilds geometry before dialog scroll,
-while live pointer capture defers reveal until release.
-
-`MenuLayer` keeps a FIFO transition log settled before layout, after layout and before close
-drains. Settlement syncs menu close flags before replay and visits closed dialogs and hidden header
-actions. Every interactive button carries fixed trusted wording with zero untrusted text. Every
-truncated or escaped label pairs with a read-only modal `LabelDetailsDialog` reached through
-`AppEffect::OpenLabelDetails` under the same focus rules.
-
-This decision replaces the untyped `Option<Option<NodeId>>` pair in `apply_focus_pair`,
-dispatch-time `Tab` mutation in `app_keyboard.rs` and unconditional
-`DialogSheet::resolve_initial_focus`. The new model also replaces `MenuLayer::layout` initial
-focus, the single-slot `Held` field in `LayerState`, and silent focus loss inside open modals
-during `FocusManager::reconcile`.
+This decision replaces `apply_focus_pair`, dispatch-time `Tab` mutation in `app_keyboard.rs` and
+unconditional `DialogSheet::resolve_initial_focus`. It also replaces `MenuLayer::layout` initial
+focus, the single-slot `Held` field in `LayerState` and silent focus loss inside open modals during
+`FocusManager::reconcile`.
 
 ## 52. Ordinary text fields validate the whole proposed edit
 

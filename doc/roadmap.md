@@ -96,9 +96,8 @@ earlier implementation.
 OpenFROST Wallet is the reference desktop wallet app, and
 [design/wallet.md](design/wallet.md#phases) describes its phases.
 [design/wallet-accessibility.md](design/wallet-accessibility.md) sets out the accessibility design
-and the tree schema. [design/focus-and-reveal.md](design/focus-and-reveal.md) sets out the ordered
-focus rules and the truncated-label details view
-([decision 50](decisions.md#50-focus-moves-by-one-ordered-rule-set)).
+and the tree schema. [design/focus.md](design/focus.md) sets out the ordered focus rules for
+`ofw-ui` ([decision 50](decisions.md#50-focus-moves-by-one-ordered-rule-set)).
 
 - **0, the foundation.** The wallet's design and its locked workspace in `wallet/`, with
   `wallet/allowed-crates.txt` and `ofw-lockcheck`, merged in
@@ -125,9 +124,8 @@ focus rules and the truncated-label details view
   A later phone-signer setting will let a widget withhold its nodes. Phone-signer design 21,
   "Accessible secret screens", describes it. The toolkit now places every widget's nodes itself,
   so the idea needs only a small addition.
-  A follow-up `ofw-ui` hardening build implements
-  [design/focus-and-reveal.md](design/focus-and-reveal.md) with ordered overlay focus rules and
-  popup transition settlement.
+  A follow-up `ofw-ui` hardening build implements [design/focus.md](design/focus.md) with ordered
+  overlay focus rules and popup transition settlement.
 - **2, watch-only.** Phase 2 shows real signet data from Bitcoin Core or Electrum, with the
   wallet's storage key in the keychain.
 - **3, signers.** Phase 3 connects Frostsnap devices over USB and phone signers by QR, with
