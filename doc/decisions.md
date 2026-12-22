@@ -618,10 +618,31 @@ Balances and spendable outputs are rebuilt on restore.
 Rewriting the whole snapshot costs more as history grows. The wallet caps the encoded bytes
 at 16 MiB before sealing. Sync measures the complete candidate before publishing it.
 A server can send enough untrusted unconfirmed transactions to fill that space. Sync therefore
-limits their eligible raw bytes to 2 MiB by default. It evicts eligible transactions in ascending
-txid order until both limits hold and reports how many it removed.
+limits their eligible raw bytes to 2 MiB by default. It considers eligible roots in ascending
+txid order and removes each with its descendants. Decision 54 explains which evidence must
+stay. The wallet reports the total number of records removed.
 
 If protected history alone exceeds the cap, sync returns `SnapshotFull` and keeps the last
 committed wallet. The [sync protocol](modules/ofw-wallet-sync-protocol.md) specifies which
 records survive eviction. The [roadmap](roadmap.md) tracks separate storage for raw transactions
 so larger wallets can keep their history.
+
+## 54. Wallet conflicts use a greedy canonical order
+
+A child can outrank a transaction competing with its parent. Sorting by both parent order and
+spend priority can then create a cycle. Breaking that cycle can change the winner on another
+input. The wallet uses the same model as BDK's canonicalization. It visits transactions in
+rank order and admits each with all the stored ancestors it still needs. Each pass decides
+each record once. No priority edges can form cycles.
+
+A confirmed child implies confirmation of its stored parents. The wallet derives the latest
+height each could have used. It keeps local disproof separate from the server's report.
+If pending receipts push the balance over the money limit, the wallet excludes one untrusted
+gain and runs selection again. These exclusions depend on the current evidence and stay
+out of the snapshot.
+
+Eviction must preserve the result for every retained transaction. It removes a transaction
+with its descendants. A protected descendant keeps all of its funding. When an evicted
+child gave an ancestor priority, a retained rival must stay conflicted. The wallet checks
+that removing evidence cannot revive a value-excluded receipt. These checks cost extra
+work under storage pressure. They let a reload reproduce the same spend decisions.

@@ -170,28 +170,33 @@ a missing active confirmation in a server response before building this batch.
 - `state/positions.rs` checks that every proved position leaves enough distinct slots for
   its same-block ancestors. It starts with the earliest proved position and works back through
   any Core confirmations. These temporary positions never enter the snapshot.
-- `state/graph.rs` retains foreign ancestors and competing spends as evidence. These entries
-  stay out of the wallet history view. A late parent can invalidate an old unconfirmed claim
-  without stopping sync. Its record then serves only as conflict evidence.
-- `state/history.rs` processes parents before children. Contenders for one input wait for
-  higher-ranked spends even when those spends still need parents. Confirmation, active mempool
-  status, source trust and descending txid determine the order.
-  A conflicted transaction passes the conflict to its children. Local trust in pending change
-  requires active mempool status, source trust and only trusted wallet inputs. Frozen outputs
-  and immature coinbases contribute no spendable value.
-- `state/eviction.rs` applies I8. It protects confirmed and locally trusted entries, live wallet spends,
-  broadcast txids, transactions with transaction, input, output or address labels, and explicit
-  output flags. It retains funding records needed to identify protected spends. A conflicted
-  spend has no automatic protection. Before removing a winner or parent the wallet records
-  any conflict a retained transaction would lose. It counts eligible raw bytes and the exact
-  bytes of the whole wallet.
-  It removes transactions in ascending txid order, rebuilds the views and reports one
-  `SyncWarning::EvictedUntrusted` with the count. If protected history still exceeds 16 MiB,
-  the update fails with `WalletError::SnapshotFull` and leaves the previous state intact.
-- `state/value.rs` sums net flows in signed 128-bit integers after byte eviction. An impossible
-  confirmed balance fails the batch. If pending claims push the wallet over `MAX_MONEY`, the
-  wallet marks the largest untrusted net gains and their descendants conflicted until the
-  balance fits. Their parents remain eligible for credit. It then rechecks the byte budgets.
+- `state/relations.rs` indexes parents, children and input contenders. It filters only
+  incoming components disconnected from both the wallet and stored records. Foreign
+  evidence stays out of the wallet history view.
+- `state/canonical.rs` derives upper bounds on ancestor heights from confirmed children,
+  including the maturity delay for coinbases. A confirmation count for an implied parent
+  is a lower bound. The wallet never fills in a missing anchor.
+  The resolver visits records in descending order of confirmation, active mempool status,
+  source trust and txid. A candidate and its undecided ancestors enter together if they
+  can claim every input. A losing candidate takes its descendants out of contention.
+  A strong child can thus give a weaker parent priority.
+- `state/history.rs` rebuilds balances and UTXOs from canonical records. The
+  `TxSummary::reason` field is empty for a canonical transaction. Otherwise
+  `NonCanonicalReason` identifies a competing spend, disproof, value exclusion,
+  server conflict or rejected ancestor. Pending change needs active mempool status,
+  source trust and trusted wallet inputs. Frozen outputs and immature coinbases
+  contribute no spendable value.
+- `state/value.rs` checks confirmed value independently of pending spends. If total value
+  exceeds `MAX_MONEY`, it excludes the largest positive untrusted pending net gain,
+  breaking ties by higher txid. It repeats canonical selection after each exclusion.
+  A rival can now claim a released input. Exclusions are derived on sync and restore.
+- `state/eviction.rs` protects confirmed and locally trusted history, live wallet spends,
+  broadcasts, labels, output flags and every funding ancestor. It removes eligible
+  transactions with all their descendants. When a winning package loses its priority,
+  retained rivals stay conflicted. A protected value exclusion keeps any evidence it needs.
+  The wallet measures whole snapshots with the encoder and checks retained decisions after
+  eviction. One `SyncWarning::EvictedUntrusted` counts every removal. If protected history
+  exceeds 16 MiB, `WalletError::SnapshotFull` leaves the committed wallet unchanged.
 
 ## Snapshot format, version 1
 
@@ -225,6 +230,7 @@ Restore rejects inputs over 16 MiB before parsing. It bounds the transaction cou
 left for records and checks the label export limits before JSON decoding. Restore checks
 the network, replays headers and calls `verify_raw_tx` with each transaction's stored txid.
 It rechecks the index, imports the labels and requires an identical snapshot re-encoding.
+It derives implied confirmations, the canonical set and any value exclusions again.
 It checks the confirmed total before rebuilding balances and UTXOs. Stored
 checkpoint data, historical proof results and backend observations rely on authentication.
 The snapshot omits Merkle branches, session caches and unfinished work.

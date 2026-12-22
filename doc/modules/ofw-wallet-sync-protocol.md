@@ -15,7 +15,7 @@ ephemeral wallet-bound session state (`CoreSession`, `ElectrumSession`).
 
 | Owner | State | Durable | Writer |
 | --- | --- | --- | --- |
-| `WalletState` | `tip` (`tip_height`, `tip_hash`), `HeaderChain` (`checkpoint`, `prior_times`, headers), `DerivationState`, `txs` (raw bytes, `TxAnchor` with provenance and `tx_index`, conflict, mempool, and trust flags), `LabelStore`, derived views (`utxos`, `summaries`, `balance`), canonical snapshot | Yes (`<= 16 MiB`) | Atomic commit only (`I5`) |
+| `WalletState` | `tip` (`tip_height`, `tip_hash`), `HeaderChain` (`checkpoint`, `prior_times`, headers), `DerivationState`, `txs` (raw bytes, `TxAnchor` with provenance and `tx_index`, conflict, disproof, mempool and trust flags), `LabelStore`, derived views (`utxos`, `summaries`, `balance`), canonical snapshot | Yes (`<= 16 MiB`) | Atomic commit only (`I5`) |
 | `CoreSession` | `bound_wallet`, `wallet_ready`, `imported_range_end`, `pending_rescan_from`, `pending_clamped_from`, `pruned_horizon`, `last_tip`, immutable `raw_cache` | No | `CoreSync` |
 | `ElectrumSession` | `bound_wallet`, `headers_subscribed`, committed `subscribed`, `statuses`, `histories`, `broadcast_txids`, `pending_tip`, `pending_dirty`, resumable `staged_chain`, `staged_fork`, `staged_probe`, `staged_histories` | No | `ElectrumSync` |
 
@@ -48,36 +48,49 @@ Every invariant below holds after every sync, poll, drain, or error call.
 - **I6 (Wallet-bound resumable staging).** Multi-pass catch-up headers, candidate forks, partial gap
   probes, pending rescans, and prune warnings live in session state bound to
   `(network, canonical_descriptor, birthday_height)`. Switching wallets clears session state.
-- **I7 (Consensus and reorg accounting).** Unconfirmed transactions reject coinbases, immature
-  coinbase parents, out-of-bounds known-parent `vout` values, `MAX_MONEY` overflow, and known-input
-  inflation before relevance filtering. Local trust requires `active_mempool == true`. Reorg-cleared
-  anchors become `server_conflicted = true`, `active_mempool = false`, and `source_trusted = false`
-  unless restored in the same commit. Retain foreign parent and rival evidence for wallet
-  transactions. A late parent can disprove a stored pending receipt even if the server repeats
-  the receipt. Quarantine it as conflicted history and propagate that conflict to descendants.
-  Fresh invalid live claims still fail the batch. Historical conflicts never claim inputs.
-  For each contested input, consider confirmed spends first, then active mempool status,
-  source trust and descending txid. A lower-ranked spend waits for the stronger spend and
-  its parents. A loser on one input releases its other inputs. If ranking and ancestry form
-  a cycle, relax only the ranking constraints on that cycle. Keep every parent before its
-  children and take the strongest eligible spend first.
-  Local trust in pending change requires source trust, active mempool status and only trusted
-  wallet inputs. Sync and restore both reject confirmed value above `MAX_MONEY`, even when
-  pending spends bring the unspent balance below the limit. If untrusted claims take
-  the total over the limit, quarantine the largest positive net claim first, breaking ties by
-  descending txid. Include its live descendants and repeat until the balance fits. This is
-  a deterministic policy for inconsistent claims. Only later evidence can establish which
-  receipts are genuine.
-- **I8 (Snapshot-cap survivability).** Sync limits the raw bytes of untrusted, unconfirmed
-  transactions eligible for eviction (default `2 MiB`). Keep locally trusted history, live
-  wallet spends, broadcasts, labeled records and explicit output flags. Retain the funding
-  evidence needed to identify protected spends. A source trust flag alone gives no protection.
-  A losing spend is eligible unless independently protected. Before removing a winner or parent,
-  persist any resulting conflict that a retained record would otherwise lose. This also applies
-  when quarantining excess value. Evict eligible transactions in ascending
-  `txid` order until both the raw byte budget and the exact `16 MiB` snapshot cap hold. Report the
-  number evicted in a `SyncReport` warning. If the snapshot still exceeds the cap, return
-  `SnapshotFull` and leave the wallet unchanged.
+- **I7 (Canonical transactions and value).** Only canonical records claim inputs and
+  contribute coins. Every stored ancestor of an anchored transaction is implied confirmed.
+  Its latest possible height is bounded by each confirmed child. For a coinbase, subtract
+  the maturity interval from the child's height. Reject contradictory confirmed spends,
+  impossible heights and unconfirmed live coinbases. Never invent a proof or a block hash.
+  - Check known input indices, maturity, input sums and conservation before filtering.
+    Fresh invalid claims fail the batch. If new evidence disproves a stored claim, keep the
+    `disproved` bit through pending updates and reload. Only an anchor for that transaction
+    clears the bit. A fork clears disconnected anchors, trust and mempool flags and sets
+    `server_conflicted` unless the update restores the confirmation. An orphaned coinbase
+    alone cannot prove that an input is permanently invalid.
+  - Start a greedy pass with the disproved, server-conflicted and value-excluded records
+    and their descendants outside the canonical set. Visit undecided transactions in
+    descending order of confirmation, active mempool status, source trust and txid.
+    Consider each with its undecided stored ancestors as a package. If a required ancestor
+    lost, an input was already claimed or two package members spend one input, reject the
+    candidate and its descendants. Otherwise accept the whole package and reject all
+    other spenders of its inputs and their descendants. Each decision is final for the pass.
+  - History gives a reason for every non-canonical record. Active mempool status, source
+    trust and trusted wallet inputs are all necessary for local trust in pending change.
+    Confirmed totals above `MAX_MONEY` fail sync and restore, even if a pending spend hides
+    the excess. If the canonical total is too high, exclude one unconfirmed, untrusted
+    canonical transaction with the largest positive wallet inflow less wallet inputs.
+    Break ties by higher txid. Repeat the pass until the balance fits. Each pass adds
+    one exclusion. Recompute the exclusion set on every rebuild and never serialize it.
+- **I8 (Stable eviction).** Filter only incoming components unrelated to both the wallet
+  and the stored index. Keep foreign evidence connected through ancestors, descendants
+  and competing spends. A stored confirmation survives loss of its last wallet descendant.
+  - Limit eligible raw bytes to `2 MiB` by default. Protect confirmed and locally trusted
+    transactions, live wallet spends, broadcasts, labeled records and explicit output flags.
+    Protect all their ancestors, even for a losing spend with change. A source trust flag
+    alone gives no protection.
+  - Consider eligible roots in ascending txid order. Remove a root only with all its
+    descendants. A losing branch claims no inputs. For a winning branch, persist
+    `server_conflicted` on retained rivals of the inputs claimed by its packages.
+    This includes a parent's input when the removed child gave that parent priority.
+  - A retained value exclusion may depend on a smaller receipt. Check proposed removals
+    against the derived value decisions. If needed, prefer removing an eligible excluded
+    branch first. Keep evidence needed to preserve a protected exclusion.
+  - Measure whole candidates with the snapshot encoder. Recompute the canonical set
+    after removal. Every retained decision must agree. Count all removals, including
+    descendants, in one `EvictedUntrusted` warning. If the encoded wallet still exceeds
+    `16 MiB`, return `SnapshotFull` and leave the committed state untouched.
 - **I9 (Liveness).** Stale or unworkable push tips clear `pending_tip` immediately. Resumable
   session staging guarantees multi-pass headers, forks, and gap discovery advance on retry. Pending
   Core rescans re-clamp against advancing `prune_height`.
@@ -97,8 +110,8 @@ Every invariant below holds after every sync, poll, drain, or error call.
 1. Stage backend responses and verify proofs and consensus on clones while `WalletState` stays untouched.
 2. Apply reorg clears, transaction updates (preserving `tx_index`), and derivation expansion to the cloned `WalletState`.
 3. Compact `HeaderChain` for Electrum or reset post-checkpoint headers while keeping `prior_times` for Core, then resolve conflicts and local trust.
-4. Apply I8 before summing pending value. Quarantine excess claims under I7 and recheck I8
-   if protection changed. Rebuild coins and balances and verify the exact snapshot size.
+4. Complete the I7 value passes. Apply I8 to complete branches and repeat I7 after removal.
+   Verify the exact snapshot size and rebuild coins and balances.
 5. Swap `*wallet = candidate`, commit adapter caches (`CoreSession` or `ElectrumSession`), clear delivered warnings and notifications, and return `SyncReport`.
 
 ### Core RPC commit rule (`C1` to `C5`)
@@ -177,6 +190,14 @@ fails call `k` with a recoverable error. A second run crashes right after point 
 1. `to_snapshot_bytes().len() <= MAX_SNAPSHOT_BYTES` and `from_snapshot_bytes` round-trips (`I1`).
 2. `WalletState` equals either the pre-call or post-call state with no partial commit (`I5`).
 3. Repeating sync against a healthy mock finishes in bounded calls without looping (`I9`).
+
+### Canonical set properties
+
+The seeded test compares 2,000 stores with up to 40 transactions over up to 12 input
+outpoints. It shuffles and splits updates, compares the selected set to an independent
+package check and verifies input uniqueness and canonical ancestry. It repeats disproved
+claims, evicts both winning and losing branches and reloads snapshots. It checks every
+retained decision and the removal count after each pressure step.
 
 ### Pending in stage 2
 
