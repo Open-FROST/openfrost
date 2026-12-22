@@ -10,7 +10,8 @@ pub struct Export(Vec<u8>);
 impl Export {
     /// Serialize a wallet-built or reviewed v0 PSBT, including a signed or
     /// finalized one. Omit all global extended keys on every transport.
-    /// Use [`crate::Import`] first for outside packets.
+    /// Review an outside packet with [`crate::Outside`] first, and use
+    /// [`crate::Import`] for later reviews of the same packet.
     pub fn new(psbt: &Psbt) -> Result<Self> {
         let size = preflight(psbt)?;
         crate::output_total(&psbt.unsigned_tx)?;
