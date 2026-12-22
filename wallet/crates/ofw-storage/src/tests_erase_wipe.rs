@@ -2,7 +2,8 @@
 
 #![forbid(unsafe_code)]
 
-use std::fs;
+use std::fs::{self, File};
+use std::io::Read;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
@@ -81,8 +82,7 @@ fn recover_partial_wipe(
     let kr = wdir.join(KEYRING_FILE);
     let current = fs::read(&kr).unwrap();
     assert_eq!(current.len(), durable.len());
-    let mut mixed = durable[..split].to_vec();
-    mixed.extend_from_slice(&current[split..]);
+    let mixed = mixed_keyring(durable, &current, split);
     fs::write(&kr, &mixed).unwrap();
     fs::set_permissions(&kr, fs::Permissions::from_mode(0o600)).unwrap();
 
@@ -90,17 +90,38 @@ fn recover_partial_wipe(
     assert_erased(wdir);
 }
 
+/// Before the first sync only magic bytes may differ. At the second sync every later byte
+/// must already be zero in the cache. Restore a prefix from the last durable image.
+fn mixed_keyring(durable: &[u8], current: &[u8], split: usize) -> Vec<u8> {
+    let magic = KEYRING_MAGIC.len();
+    assert_eq!(&current[..magic], &[0; KEYRING_MAGIC.len()]);
+    let mut mixed = durable.to_vec();
+    mixed[split..].copy_from_slice(&current[split..]);
+    if durable.starts_with(&KEYRING_MAGIC) {
+        assert_eq!(&current[magic..], &durable[magic..]);
+        assert_eq!(mixed, durable);
+    } else {
+        assert_eq!(&durable[..magic], &[0; KEYRING_MAGIC.len()]);
+        assert!(current[magic..].iter().all(|&b| b == 0));
+        assert_eq!(&mixed[..split], &durable[..split]);
+        assert!(mixed[split..].iter().all(|&b| b == 0));
+    }
+    mixed
+}
+
 /// Captures the durable keyring bytes right after the sync at `done_sync` by crashing at the next
 /// call, then runs a resumed erase crashing at its last keyring wipe sync to test partial
 /// persistence of the second wipe phase.
 fn check_later_wipe_sync(dir: &TestDir, label: &str, done_sync: usize, split: usize) {
     let wdir = dir.0.join(label);
-    let (mut kc, _) = three_slot_wallet(&wdir);
+    let (mut kc, orig) = three_slot_wallet(&wdir);
     plan::arm_watching(Some((done_sync + 1, Mode::Crash)), Some(wdir.clone()));
     assert!(erase_wallet(&wdir, &mut kc).is_err());
     plan::disarm_calls();
     let durable = fs::read(wdir.join(KEYRING_FILE)).unwrap();
 
+    let magic = KEYRING_MAGIC.len();
+    assert_eq!(&durable[magic..], &orig[magic..]);
     let twin = dir.0.join(format!("{label}-twin"));
     let (mut twin_kc, _) = three_slot_wallet(&twin);
     plan::arm_watching(Some((done_sync + 1, Mode::Crash)), Some(twin.clone()));
@@ -194,5 +215,33 @@ fn every_torn_magic_resumes_only_under_a_record() {
         private_file(&dir.join(ERASE_FILE), ERASE_RECORD);
         assert_eq!(erase_wallet(&dir, &mut kc), Ok(()), "mask {mask:04b}");
         assert_erased(&dir);
+    }
+}
+
+/// Unlink removes the name, so keep descriptors to verify the bytes of each individual file.
+#[test]
+fn both_temporary_fixtures_wipe_every_populated_file_before_unlink() {
+    use crate::layout::{ERASE_TEMP_FILE, KEYRING_TEMP_FILE};
+    use crate::tests_crash_fixtures::{start_wallet, Erase};
+    use crate::tests_crash_targets::TEMP;
+
+    for start in [Erase::InterruptedCreateTemps, Erase::ResumedWithTemps] {
+        let mut case = start_wallet(start);
+        let mut files = case.files();
+        let erase_temp = case.dir.join(ERASE_TEMP_FILE);
+        files.insert(erase_temp.clone(), fs::read(&erase_temp).unwrap());
+        for temp in [TEMP, KEYRING_TEMP_FILE, ERASE_TEMP_FILE] {
+            assert!(files.contains_key(&case.dir.join(temp)));
+        }
+        files.remove(&case.dir.join(crate::layout::ERASE_FILE));
+        let held: Vec<_> = files.keys().map(|path| File::open(path).unwrap()).collect();
+        erase_wallet(&case.dir, &mut case.kc).unwrap();
+        for ((path, before), mut fd) in files.into_iter().zip(held) {
+            let mut bytes = Vec::new();
+            fd.read_to_end(&mut bytes).unwrap();
+            assert!(before.iter().any(|&b| b != 0));
+            assert_eq!(bytes.len(), before.len(), "{path:?}");
+            assert!(bytes.iter().all(|&b| b == 0), "{path:?}");
+        }
     }
 }
