@@ -79,7 +79,7 @@ pub(super) fn details(
         Rect::new(origin.x, origin.y, 0.0, 0.0),
     );
     TextInfo {
-        value,
+        value: value.into_string(),
         char_bounds,
         ..TextInfo::default()
     }

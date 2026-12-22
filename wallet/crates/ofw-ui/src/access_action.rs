@@ -6,7 +6,7 @@ pub struct CustomAction {
     /// This field holds a stable programmatic identifier such as `"show_qr"`.
     pub id: String,
     /// This field holds the visible spoken name announced by screen readers.
-    pub name: String,
+    pub name: crate::A11yText,
 }
 
 /// `Actions` lists the standard and custom actions supported by an accessibility node.
@@ -181,9 +181,7 @@ pub(crate) struct ActionInput(pub A11yAction, pub Option<crate::A11yValue>);
 
 impl Drop for ActionInput {
     fn drop(&mut self) {
-        if let Some(crate::A11yValue::Text(text)) = &mut self.1 {
-            crate::wipe_string(text);
-        }
+        // Text values wipe their shared buffer when the last A11yText drops.
         if let A11yAction::InsertText { text, .. } | A11yAction::ReplaceText { text, .. } =
             &mut self.0
         {

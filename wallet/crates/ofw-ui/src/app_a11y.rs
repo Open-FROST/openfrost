@@ -65,7 +65,7 @@ impl BuildRecord {
 pub(crate) fn build_raw_snapshot(
     root: &dyn Widget,
     id_map: &mut NodeIdMap,
-    title: &str,
+    title: &crate::A11yText,
     size: Size,
     revision: u64,
 ) -> (A11ySnapshot, BuildRecord) {
@@ -92,7 +92,7 @@ fn settle(
     root: &dyn Widget,
     mut done: FinishedBuild,
     id_map: &mut NodeIdMap,
-    title: &str,
+    title: &crate::A11yText,
     size: Size,
 ) -> Result<(NodeId, Vec<A11yNode>, BuildRecord), Records> {
     if done.ambiguous || !done.records.stops_stay_below() {
@@ -121,7 +121,7 @@ fn settle(
 /// as secure. It keeps the build's `records`.
 fn locked_snapshot(
     id_map: &mut NodeIdMap,
-    title: &str,
+    title: &crate::A11yText,
     size: Size,
     revision: u64,
     records: Records,
@@ -139,7 +139,7 @@ fn locked_snapshot(
 }
 
 /// `window` builds a window root under `id` that covers `size`.
-fn window(id: NodeId, title: &str, size: Size) -> A11yNode {
+fn window(id: NodeId, title: &crate::A11yText, size: Size) -> A11yNode {
     A11yNode::new(
         id,
         Role::Window,
@@ -176,7 +176,7 @@ fn normalize_snapshot_nodes(
 fn ensure_window_root(
     nodes: &mut Vec<A11yNode>,
     id_map: &mut NodeIdMap,
-    title: &str,
+    title: &crate::A11yText,
     size: Size,
 ) -> NodeId {
     if let Some(id) = published_root(nodes) {

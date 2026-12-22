@@ -195,7 +195,7 @@ impl Widget for ReceivingAddress {
         }
         let mut node = A11yNode::new(self.id, Role::Text, self.name, b.bounds(self.size));
         node.states.insert(ofw_ui::States::READ_ONLY);
-        node.value = Some(A11yValue::Text(self.value.clone()));
+        node.value = Some(A11yValue::Text(self.value.clone().into()));
         node.text = Some(TextInfo {
             value: self.value.clone(),
             char_bounds: self.cells.iter().map(|c| c.translate(b.origin())).collect(),

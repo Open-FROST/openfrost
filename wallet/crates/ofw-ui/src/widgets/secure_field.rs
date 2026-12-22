@@ -48,8 +48,8 @@ const PAD_Y: f32 = 6.0;
 /// ```
 pub struct SecureTextField {
     id: NodeId,
-    name: String,
-    live_name: String,
+    name: crate::A11yText,
+    live_name: crate::A11yText,
     placeholder: String,
     buf: SecureBuffer,
     allow_paste: bool,
@@ -73,8 +73,8 @@ impl SecureTextField {
     pub fn new(capacity: usize) -> SecureTextField {
         SecureTextField {
             id: NodeId::next(),
-            name: FALLBACK_NAME.to_string(),
-            live_name: FALLBACK_NAME.to_string(),
+            name: FALLBACK_NAME.into(),
+            live_name: FALLBACK_NAME.into(),
             placeholder: String::new(),
             buf: SecureBuffer::new(capacity),
             allow_paste: false,
@@ -105,7 +105,7 @@ impl SecureTextField {
         self.name = crate::access_escape::a11y_label(&raw, FALLBACK_NAME);
         self.live_name = crate::sanitize_live_arg(&raw);
         if self.live_name.trim().is_empty() {
-            self.live_name = FALLBACK_NAME.to_string();
+            self.live_name = FALLBACK_NAME.into();
         }
         self
     }

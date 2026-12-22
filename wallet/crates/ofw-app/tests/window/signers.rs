@@ -38,7 +38,7 @@ fn lines(app: &App, slot: u16) -> Vec<String> {
         .children
         .into_iter()
         .filter_map(|id| match &snap.node(id)?.value {
-            Some(A11yValue::Text(s)) => Some(s.clone()),
+            Some(A11yValue::Text(s)) => Some(s.to_string()),
             _ => None,
         })
         .collect()

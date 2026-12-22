@@ -16,7 +16,7 @@ impl SecureTextField {
         let bounds = builder.bounds(self.size);
         let mut node = A11yNode::new(self.id, Role::SecureTextField, &self.name, bounds);
         // Never publish value or text. Expose only the character count in description.
-        node.description = Some(count_phrase(self.buf.char_count()));
+        node.description = Some(count_phrase(self.buf.char_count()).into());
         if self.disabled {
             node.states.insert(States::DISABLED);
         } else {
@@ -29,7 +29,7 @@ impl SecureTextField {
             }
             node.actions.custom.push(CustomAction {
                 id: READ_BACK_ID.to_string(),
-                name: READ_BACK_NAME.to_string(),
+                name: READ_BACK_NAME.into(),
             });
         }
         if self.required {
@@ -78,7 +78,11 @@ impl SecureTextField {
 
     fn a11y_read_back(&mut self) -> A11yResult {
         let phrase = count_phrase(self.buf.char_count());
-        let announcement = Announcement::polite(format!("{} has {phrase}.", self.live_name));
+        let announcement = Announcement::polite(
+            self.live_name
+                .clone()
+                .surround("", &format!(" has {phrase}.")),
+        );
         self.pending_effects
             .push(AppEffect::Announce(announcement.clone()));
         self.pending_a11y

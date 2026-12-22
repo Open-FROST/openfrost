@@ -184,7 +184,7 @@ fn clipboard_copy_cut_and_hostile_bidi_paste_preserve_raw_value() {
     snap.validate().expect("bidi snapshot validates");
     let node = snap.node(id).expect("field node");
     let safe = ofw_font::display_safe(raw, usize::MAX);
-    assert_eq!(node.value, Some(A11yValue::Text(safe.clone())));
+    assert_eq!(node.value, Some(A11yValue::Text(safe.clone().into())));
     assert_eq!(node.text.as_ref().unwrap().value, safe);
 
     // Cmd+A then Cmd+C copies raw value; Cmd+X cuts it.

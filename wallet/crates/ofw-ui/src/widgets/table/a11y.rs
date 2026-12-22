@@ -36,7 +36,7 @@ impl Table {
             node.states.insert(States::FOCUSABLE);
         }
         node.actions.scroll_to = self.rows_actionable();
-        node.description = self.accessible_status().map(str::to_string);
+        node.description = self.accessible_status();
         node.table_info = Some(make_table_info(
             self.model.rows(),
             self.columns.len(),
@@ -96,7 +96,7 @@ impl Table {
         if visible && self.on_header_width_request.is_some() {
             node.actions.custom.push(CustomAction {
                 id: SET_COLUMN_WIDTH_ACTION.to_string(),
-                name: "Set column width".to_string(),
+                name: "Set column width".into(),
             });
         }
         node.value = col.sortable.then(|| sort_value(sort_dir)).flatten();
@@ -119,11 +119,11 @@ impl Table {
         A11yKey::model(kind, self.id.raw()).part(format!("col-{col}"))
     }
 
-    pub(super) fn accessible_status(&self) -> Option<&str> {
+    pub(super) fn accessible_status(&self) -> Option<crate::A11yText> {
         self.status
             .as_ref()
-            .map(|(_, text)| text.as_str())
-            .or_else(|| self.active_status())
+            .map(|(_, text)| text.clone())
+            .or_else(|| self.active_status().map(Into::into))
     }
 
     pub(super) fn status_a11y_key(&self) -> A11yKey {
@@ -154,10 +154,10 @@ pub(super) fn make_table_info(
     }
 }
 
-fn header_label(raw: &str, col_idx: usize) -> String {
+fn header_label(raw: &str, col_idx: usize) -> crate::A11yText {
     let safe = crate::access_escape::a11y_label(raw, "");
     if safe.trim().is_empty() {
-        format!("Column {}", col_idx + 1)
+        format!("Column {}", col_idx + 1).into()
     } else {
         safe
     }
@@ -165,8 +165,8 @@ fn header_label(raw: &str, col_idx: usize) -> String {
 
 fn sort_value(sort: Option<SortDirection>) -> Option<A11yValue> {
     match sort {
-        Some(SortDirection::Ascending) => Some(A11yValue::Text("sort_ascending".to_string())),
-        Some(SortDirection::Descending) => Some(A11yValue::Text("sort_descending".to_string())),
+        Some(SortDirection::Ascending) => Some(A11yValue::Text("sort_ascending".into())),
+        Some(SortDirection::Descending) => Some(A11yValue::Text("sort_descending".into())),
         None => None,
     }
 }

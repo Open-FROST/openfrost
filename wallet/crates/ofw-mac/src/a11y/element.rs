@@ -2,7 +2,7 @@
 
 use std::ffi::{c_void, CStr};
 
-use ofw_ui::{A11yNode, A11yValue, Role, States};
+use ofw_ui::{spoken_text, A11yNode, A11yValue, Role, States};
 
 use crate::a11y::element_set::on_set_value;
 use crate::a11y::map;
@@ -110,13 +110,17 @@ extern "C" fn on_subrole(this: Id, _cmd: Sel) -> Id {
     })
 }
 
+fn speech_string(sanitized: &ofw_ui::A11yText) -> Id {
+    ns_string_autoreleased(&spoken_text(sanitized))
+}
+
 extern "C" fn on_label(this: Id, _cmd: Sel) -> Id {
     catch_panic(NIL, || {
         let name = with_live_node(this, |_, _, node| {
             (!node.name.is_empty()).then(|| node.name.clone())
         })
         .flatten();
-        name.as_deref().map(ns_string_autoreleased).unwrap_or(NIL)
+        name.as_ref().map(speech_string).unwrap_or(NIL)
     })
 }
 
@@ -126,7 +130,7 @@ extern "C" fn on_title(this: Id, _cmd: Sel) -> Id {
             (uses_title(node.role) && !node.name.is_empty()).then(|| node.name.clone())
         })
         .flatten();
-        title.as_deref().map(ns_string_autoreleased).unwrap_or(NIL)
+        title.as_ref().map(speech_string).unwrap_or(NIL)
     })
 }
 
@@ -147,12 +151,10 @@ extern "C" fn on_value_desc(this: Id, _cmd: Sel) -> Id {
     catch_panic(NIL, || {
         let desc = with_live_node(this, |_, _, node| {
             let plain = node.role != Role::SecureTextField;
-            plain
-                .then(|| value_description(node).map(str::to_owned))
-                .flatten()
+            plain.then(|| value_description(node).cloned()).flatten()
         })
         .flatten();
-        desc.as_deref().map(ns_string_autoreleased).unwrap_or(NIL)
+        desc.as_ref().map(speech_string).unwrap_or(NIL)
     })
 }
 
@@ -180,6 +182,6 @@ extern "C" fn on_help(this: Id, _cmd: Sel) -> Id {
             node.description.as_ref().filter(|d| !d.is_empty()).cloned()
         })
         .flatten();
-        help.as_deref().map(ns_string_autoreleased).unwrap_or(NIL)
+        help.as_ref().map(speech_string).unwrap_or(NIL)
     })
 }
