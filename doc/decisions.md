@@ -742,13 +742,15 @@ at 16 MiB before sealing. Sync measures the complete candidate before publishing
 A server can send enough untrusted unconfirmed transactions to fill that space. Sync therefore
 limits their eligible raw bytes to 2 MiB by default. A server can supply both a receipt and
 its spend or attach foreign funding to a wallet spend. Automatic spend protection requires
-trusted wallet outputs for every input. Confirmations, local trust, broadcasts, labels and
-output flags protect records and their funding. A value exclusion gives its support no
-special protection.
+trusted wallet outputs for every input. Confirmations, local trust, broadcasts, transaction
+and input or output labels, and output flags protect records and their wallet funding.
+An unverified foreign parent still counts. A value exclusion gives its support no special
+protection. Anyone can send to a labeled address, so an address label only affects order.
 
 Sync counts raw and encoded bytes once. It visits eligible value exclusions first, then
-the other eligible roots, in ascending txid order within each group. It removes each root
-with its descendants and subtracts each removed record once using the snapshot encoder.
+ordinary roots, then payments to labeled addresses. Each group uses ascending txid order.
+It removes each root with its eligible descendants and subtracts each removed record once
+using the snapshot encoder. Removal stops at a protected child.
 The record count has fixed width. Decision 55 explains how the survivors determine the
 new balance. The wallet reports the total number of records removed.
 
@@ -770,8 +772,8 @@ height each could have used. Every confirmed coinbase needs its own block at pos
 Anchors reserve their blocks first. The wallet checks that the remaining rewards fit by
 their maturity deadlines without recording any inferred positions.
 
-A confirmation overrides a conflicting server report for
-as long as the proof survives. The wallet keeps the report so it can apply again on a fork.
+A confirmation overrides a conflicting server report for as long as the proof survives.
+The wallet keeps the report so it can apply again on a fork.
 Only impossible input indices or amounts give lasting disproof. The wallet checks pending
 spends of coinbase outputs against the current tip on every rebuild.
 

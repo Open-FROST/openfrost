@@ -109,3 +109,67 @@ fn repeated_unverified_receipts_and_spends_cannot_fill_the_snapshot() {
     }
     assert!(roundtrip(&state).txs().is_empty());
 }
+
+#[test]
+fn a_local_broadcast_does_not_pin_an_unverified_foreign_chain() {
+    let first_tx = payment(&[prev(1)], 100, ScriptBuf::new(), 0);
+    let second = payment(&[first(&first_tx)], 99, ScriptBuf::new(), 0);
+    let spend = payment(&[first(&second)], 90, own(), 0);
+    let mut update = core(
+        1,
+        vec![pending(first_tx), pending(second), pending(spend.clone())],
+    );
+    update.broadcast_txids.insert(spend.txid());
+    let mut state = wallet();
+    trim(&mut state, update, 2);
+    assert_eq!(state.txs()[&spend.txid()], pending(spend));
+    assert_eq!(state.balance().untrusted_pending_sats, 90);
+}
+
+#[test]
+fn an_address_label_does_not_pin_server_supplied_pairs() {
+    let mut state = wallet();
+    let address = state
+        .derivation()
+        .address_at(KeychainKind::External, 0)
+        .unwrap();
+    let mut labels = state.labels().clone();
+    labels
+        .set_label(Bip329Type::Addr, &address.to_string(), None, "rent")
+        .unwrap();
+    state.replace_labels(labels.clone()).unwrap();
+    let receipt = received(1);
+    let spend = payment(&[first(&receipt)], 90, own(), 0);
+    trim(
+        &mut state,
+        core(1, vec![pending(receipt), pending(spend)]),
+        2,
+    );
+    assert_eq!(state.labels(), &labels);
+    assert!(state.txs().is_empty());
+}
+
+#[test]
+fn spend_the_budget_on_address_labeled_receipts_before_other_candidates() {
+    let mut state = wallet();
+    let address = state
+        .derivation()
+        .address_at(KeychainKind::External, 0)
+        .unwrap();
+    let mut labels = state.labels().clone();
+    labels
+        .set_label(Bip329Type::Addr, &address.to_string(), None, "rent")
+        .unwrap();
+    state.replace_labels(labels).unwrap();
+    let receipt = received(1);
+    let foreign = (1..=100)
+        .map(|n| payment(&[prev(1)], n, ScriptBuf::new(), 0))
+        .find(|tx| tx.txid() > receipt.txid())
+        .unwrap();
+    let mut update = core(1, vec![pending(receipt.clone()), pending(foreign)]);
+    update.max_untrusted_bytes = receipt.raw_bytes().len();
+    state.apply_sync_update(update).unwrap();
+    let loaded = roundtrip(&state);
+    assert_eq!(loaded.txs().len(), 1);
+    assert!(loaded.txs().contains_key(&receipt.txid()));
+}

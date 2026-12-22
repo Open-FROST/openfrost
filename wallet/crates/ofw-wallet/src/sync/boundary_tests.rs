@@ -126,31 +126,18 @@ fn i1_ranged_wallet_restores_reveals_and_out_of_order_gap_discovery() {
 }
 
 #[test]
-fn i8_address_and_input_labels_protect_receipts_across_reload() {
+fn i8_an_input_label_protects_its_transaction_across_reload() {
     let mut state = wallet();
-    let tx = received(2);
-    let address = state
-        .derivation()
-        .address_at(KeychainKind::External, 0)
-        .unwrap();
-    let mut labels = state.labels().clone();
+    let tx = received(1);
+    let mut labels = LabelStore::new(NET);
     labels
-        .set_label(Bip329Type::Addr, &address.to_string(), None, "a")
+        .set_label(Bip329Type::Input, &first(&tx).to_string(), None, "a")
         .unwrap();
-    for kind in [Bip329Type::Addr, Bip329Type::Input] {
-        if kind == Bip329Type::Input {
-            labels = LabelStore::new(NET);
-            labels
-                .set_label(kind, &first(&tx).to_string(), None, "b")
-                .unwrap();
-        }
-        state.replace_labels(labels.clone()).unwrap();
-        let mut update = core(1, vec![pending(tx.clone())]);
-        update.max_untrusted_bytes = 0;
-        assert!(state.apply_sync_update(update).unwrap().warnings.is_empty());
-        state = roundtrip(&state);
-        assert!(state.txs().contains_key(&tx.txid()));
-    }
+    state.replace_labels(labels).unwrap();
+    let mut update = core(1, vec![pending(tx.clone())]);
+    update.max_untrusted_bytes = 0;
+    assert!(state.apply_sync_update(update).unwrap().warnings.is_empty());
+    assert!(roundtrip(&state).txs().contains_key(&tx.txid()));
 }
 
 #[test]

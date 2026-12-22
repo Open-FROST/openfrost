@@ -194,12 +194,13 @@ a missing active confirmation in a server response before building this batch.
   release inputs to rivals. If the rivals also overflow, it reserves space for positive
   pending gains from smallest to largest before a final selection. Sync and restore
   derive these exclusions from the same evidence.
-- `state/eviction.rs` protects confirmed and locally trusted history, broadcasts, labels,
-  output flags and their funding. Automatic protection of a live spend requires trusted
-  wallet outputs for every input. Unverified pairs and mixed spends with foreign parents
-  share the raw byte budget. Sync considers eligible value exclusions first, then other
-  eligible roots. Each group uses ascending txid order. It removes whole descendant
-  branches and subtracts each removed record's raw and encoded bytes once.
+- `state/eviction.rs` protects confirmed and locally trusted history, broadcasts, explicit
+  transaction, input and output labels, output flags and their wallet funding. Automatic
+  protection of a live spend requires trusted wallet outputs for every input. Unverified
+  pairs, mixed spends and foreign parents share the raw byte budget. Sync visits eligible
+  value exclusions first, ordinary roots next and payments to labeled addresses last.
+  Each group uses ascending txid order. Removal follows descendants up to a protected
+  child and subtracts each removed record's raw and encoded bytes once.
   The remaining evidence determines the new winners and value exclusions. One
   `SyncWarning::EvictedUntrusted` counts every removal. If protected history exceeds
   16 MiB, `WalletError::SnapshotFull` leaves the committed wallet unchanged.

@@ -11,6 +11,12 @@ use crate::{
     Bip329Type, SyncReport, SyncUpdate, SyncWarning, WalletError, WalletState, MAX_SNAPSHOT_BYTES,
 };
 
+#[derive(Default)]
+struct Protection {
+    keep: BTreeSet<Txid>,
+    preferred: BTreeSet<Txid>,
+}
+
 struct Budget {
     raw: usize,
     encoded: usize,
@@ -46,18 +52,18 @@ impl WalletState {
         edges: &Relations,
         before: &Resolution,
     ) -> Result<usize, WalletError> {
-        let keep = self.protected(update, &before.views);
+        let protection = self.protected(update, &before.views);
         let mut budget = Budget {
             raw: 0,
             encoded: self.snapshot_len(),
         };
-        let candidates = self.candidates(&keep, before, &mut budget);
+        let candidates = self.candidates(&protection, before, &mut budget);
         let initial = self.txs.len();
         for id in candidates {
             if budget.fits(update) {
                 break;
             }
-            self.remove_branch(id, edges, &mut budget);
+            self.remove_branch(id, edges, &protection.keep, &mut budget);
         }
         if !budget.fits(update) {
             return Err(WalletError::SnapshotFull);
@@ -67,30 +73,41 @@ impl WalletState {
 
     fn candidates(
         &self,
-        keep: &BTreeSet<Txid>,
+        protection: &Protection,
         before: &Resolution,
         budget: &mut Budget,
     ) -> impl Iterator<Item = Txid> {
         let mut excluded = Vec::new();
         let mut other = Vec::new();
+        let mut preferred = Vec::new();
         for (&id, tx) in &self.txs {
-            if !keep.contains(&id) {
+            if !protection.keep.contains(&id) {
                 budget.raw += tx.verified.raw_bytes().len();
                 if before.excluded.contains(&id) {
                     excluded.push(id);
+                } else if protection.preferred.contains(&id) {
+                    preferred.push(id);
                 } else {
                     other.push(id);
                 }
             }
         }
-        excluded.into_iter().chain(other)
+        excluded.into_iter().chain(other).chain(preferred)
     }
 
-    fn remove_branch(&mut self, root: Txid, edges: &Relations, budget: &mut Budget) {
+    fn remove_branch(
+        &mut self,
+        root: Txid,
+        edges: &Relations,
+        keep: &BTreeSet<Txid>,
+        budget: &mut Budget,
+    ) {
         let mut todo = vec![root];
         while let Some(id) = todo.pop() {
-            // Funding closure guarantees every descendant is eligible. Shared
-            // descendants count once, even when several roots reach them.
+            // A pinned transaction can outlive unverified foreign funding.
+            if keep.contains(&id) {
+                continue;
+            }
             if let Some(tx) = self.txs.remove(&id) {
                 budget.raw -= tx.verified.raw_bytes().len();
                 budget.encoded -= tx.snapshot_len();
@@ -101,8 +118,8 @@ impl WalletState {
         }
     }
 
-    fn protected(&self, update: &SyncUpdate, views: &Views) -> BTreeSet<Txid> {
-        let mut keep = self.labeled_transactions();
+    fn protected(&self, update: &SyncUpdate, views: &Views) -> Protection {
+        let mut protection = self.labeled_transactions();
         for (&id, record) in &self.txs {
             let summary = &views.summaries[&id];
             // A server can invent both halves of a receipt and spend pair.
@@ -110,19 +127,19 @@ impl WalletState {
             let live_spend = !summary.conflicted
                 && inputs(record).all(|op| self.owns(op) && views.summaries[&op.txid].trusted);
             if summary.trusted || update.broadcast_txids.contains(&id) || live_spend {
-                keep.insert(id);
+                protection.keep.insert(id);
             }
         }
-        self.keep_funding(&mut keep);
-        keep
+        self.keep_wallet_funding(&mut protection.keep);
+        protection
     }
 
-    fn keep_funding(&self, keep: &mut BTreeSet<Txid>) {
+    fn keep_wallet_funding(&self, keep: &mut BTreeSet<Txid>) {
         let mut todo: Vec<_> = keep.iter().copied().collect();
         while let Some(id) = todo.pop() {
             if let Some(record) = self.txs.get(&id) {
                 for op in inputs(record) {
-                    if self.txs.contains_key(&op.txid) && keep.insert(op.txid) {
+                    if self.owns(op) && keep.insert(op.txid) {
                         todo.push(op.txid);
                     }
                 }
@@ -130,15 +147,15 @@ impl WalletState {
         }
     }
 
-    fn labeled_transactions(&self) -> BTreeSet<Txid> {
-        let mut ids = BTreeSet::new();
+    fn labeled_transactions(&self) -> Protection {
+        let mut protection = Protection::default();
         let mut scripts = BTreeSet::new();
         for label in self.labels.records() {
             match label.record_type {
                 Bip329Type::Tx | Bip329Type::Input | Bip329Type::Output => {
                     let reference = label.reference.split(':').next().unwrap_or_default();
                     if let Ok(id) = reference.parse::<Txid>() {
-                        ids.insert(id);
+                        protection.keep.insert(id);
                     }
                 }
                 Bip329Type::Addr => {
@@ -154,9 +171,9 @@ impl WalletState {
             }
         }
         if !scripts.is_empty() {
-            self.include_address_labels(&scripts, &mut ids);
+            self.include_address_labels(&scripts, &mut protection.preferred);
         }
-        ids
+        protection
     }
 
     fn include_address_labels(&self, scripts: &BTreeSet<ScriptBuf>, ids: &mut BTreeSet<Txid>) {

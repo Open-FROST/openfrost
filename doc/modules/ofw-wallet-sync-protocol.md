@@ -90,16 +90,18 @@ Every invariant below holds after every sync, poll, drain, or error call.
   and the stored index. Keep foreign evidence connected through ancestors, descendants
   and competing spends. A stored confirmation survives loss of its last wallet descendant.
   - Limit eligible raw bytes to `2 MiB` by default. Protect confirmations, locally trusted
-    transactions, broadcasts, labeled records and explicit output flags. Protect a live
-    spend automatically only if every input spends a trusted wallet output. Protect the
-    ancestors of these records, including funding for a losing broadcast. A source trust
-    flag alone gives no protection. Unverified receipt and spend pairs, mixed spends and
-    their foreign ancestors count against both limits unless explicitly protected.
+    transactions, broadcasts, explicit transaction, input and output labels and output
+    flags. Protect a live spend automatically only if every input spends a trusted wallet
+    output. Follow wallet inputs to keep their funding even for a losing broadcast.
+    A source trust flag alone gives no protection. Unverified receipt and spend pairs,
+    mixed spends and foreign ancestors count against both limits unless explicitly
+    protected. A broadcast alone gives no protection to unverified foreign parents.
   - Count every eligible record, including receipts supporting a value exclusion. Measure
-    the full snapshot with the encoder. Visit eligible excluded roots first, then the
-    other eligible roots, each group in ascending txid order. While over either limit,
-    remove a root with all its descendants. Subtract each removed record's raw and encoded
-    size once. The transaction count has fixed width and retained records never change.
+    the full snapshot with the encoder. Visit eligible excluded roots first, then ordinary
+    candidates, then payments to labeled addresses. Each group uses ascending txid order.
+    While over either limit, remove a root with its eligible descendants. Stop at a
+    protected child. Subtract each removed record's raw and encoded size once. The
+    transaction count has fixed width and retained records never change.
   - Repeat I7 once after all removals. A rival can now win and a prior value exclusion
     can disappear. Never turn a local decision into a server report. Count each removal
     once in `EvictedUntrusted`. If protected history alone exceeds `16 MiB`, return
@@ -123,7 +125,7 @@ Every invariant below holds after every sync, poll, drain, or error call.
 1. Stage backend responses and verify proofs and consensus on clones while `WalletState` stays untouched.
 2. Apply reorg clears, transaction updates (preserving `tx_index`), and derivation expansion to the cloned `WalletState`.
 3. Compact `HeaderChain` for Electrum or reset post-checkpoint headers while keeping `prior_times` for Core, then resolve conflicts and local trust.
-4. Complete the I7 value passes. Apply I8 to complete branches and repeat I7 after removal.
+4. Complete the I7 value passes. Apply I8 to eligible branches and repeat I7 after removal.
    Verify the exact snapshot size and rebuild coins and balances.
 5. Swap `*wallet = candidate`, commit adapter caches (`CoreSession` or `ElectrumSession`), clear delivered warnings and notifications, and return `SyncReport`.
 
@@ -172,7 +174,7 @@ Plain sync never starts this recovery on its own.
 | Header, fork, or gap budget hit (`SyncIncomplete`) | `WalletState` stays unchanged (`<= 16 MiB`, restorable). Verified progress stays in `ElectrumSession` (`I6`). | Repeat `sync` on the same session until done (`I9`). |
 | Core `RescanPending` or `PartialImport` | `WalletState` stays unchanged. `pending_rescan_from` and `pending_clamped_from` stay in `CoreSession`. | Retry `sync`. Core re-clamps `prune_height` and widens ranges (`C2`). |
 | Reorg deeper than `max_reorg_depth` or `<= cp.height` | `WalletState` stays unchanged. Poll returns `BrokenHeaderChain` or `ReorgBelowCheckpoint`, and push clears `pending_tip` (`N1`). | Operator resets checkpoint for a real deep reorg. Push polling continues. |
-| Candidate snapshot exceeds `16 MiB` | `I8` evicts untrusted unconfirmed dust first. If still over `16 MiB`, `WalletState` stays unchanged and sync returns `SnapshotFull`. | Wallet stays saveable at the prior tip. The user may trim labels. Confirmed history alone can fill the snapshot. |
+| Candidate snapshot exceeds `16 MiB` | `I8` evicts eligible untrusted records first. If still over `16 MiB`, `WalletState` stays unchanged and sync returns `SnapshotFull`. | Wallet stays saveable at the prior tip. The user may trim labels. Confirmed history alone can fill the snapshot. |
 | Crash before `WalletStore::save` | Disk keeps the prior sealed snapshot, and ephemeral session state disappears. | Reload snapshot (`I1`) and sync from the committed tip. |
 | Crash during `WalletStore::save` | `WalletStore` atomic rename keeps either the prior or new sealed snapshot, and both satisfy `I1`. | Reload snapshot and resume sync. |
 
@@ -180,7 +182,7 @@ Plain sync never starts this recovery on its own.
 
 1. **Crash during deep catch-up.** A crash mid-catch-up from genesis loses ephemeral session headers
    and restarts catch-up unless the caller provides a recent 2016-aligned checkpoint.
-2. **Confirmed history over `16 MiB`.** `I8` evicts untrusted unconfirmed dust only. Honest
+2. **Confirmed history over `16 MiB`.** `I8` evicts eligible unconfirmed records only. Honest
    confirmed history exceeding `16 MiB` hits the single-snapshot ceiling.
    The [roadmap](../roadmap.md) tracks separate storage of raw transaction bytes.
 
@@ -249,7 +251,9 @@ session checks in I6 and convergence in I9.
   sums, foreign-parent inflation, and pre-floor reorged txs. Assert clean classification and reload.
 - **I8.** Feed `4 MiB` per sync of untrusted unconfirmed Electrum dust. Assert bounded eviction keeps
   sync alive and snapshots under `16 MiB`. Check the warning count and preserve labeled transactions,
-  spends funded entirely by trusted wallet outputs and broadcasts. Check `SnapshotFull` when confirmed history alone exceeds the cap.
+  spends funded entirely by trusted wallet outputs and broadcasts. Check that address labels
+  and foreign ancestors cannot fill the snapshot. Check `SnapshotFull` when confirmed history
+  alone exceeds the cap.
 - **I9, E1, E2.** Run multi-pass forward headers, tiny-budget fork download, and `max_gap_rounds = 1`
   gap discovery, plus advancing Core `prune_height`. Assert bounded convergence on retry.
 - **C2.** Model asymmetric Core `TopUp` (`[0, 1000]` external, `[0, 1001]` internal) returning
