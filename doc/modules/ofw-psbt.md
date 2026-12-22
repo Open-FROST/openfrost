@@ -27,7 +27,7 @@ Each input carries `witness_utxo` and `tap_internal_key`. When the origin
 is known it adds one `tap_key_origins` entry with no leaf hashes. The builder omits
 `non_witness_utxo`. It appends change only when the selection includes it
 and the caller provides a child on the internal branch. Only change receives
-output key metadata.
+output key metadata. The builder never adds global extended keys.
 
 The wallet exposes its key origin and public derivation suffix in the canonical
 single-branch descriptor. The builder preserves hardened origin steps, appends
@@ -136,7 +136,10 @@ the reviewed packet intact.
 
 `Export::new` measures the maps before serialization and rejects packets
 above the binary cap. It checks the encoded length and decodes the result
-to confirm that serialization preserves the maps. Use `bytes()` for a file, `base64()` for clipboard text or
+to confirm that serialization preserves the remaining maps. All three transports
+strip the [BIP 174 global xpub field](https://bips.dev/174/). The reviewed
+packet keeps the original maps. Always use `Export` for handoff to another app.
+Use `bytes()` for a file, `base64()` for clipboard text or
 `qr(fragment_bytes)` for an `ofw_qr::ur::UrEncoder`. Call `next_part()` for
 each frame. The encoder uses `ur:psbt` and reports fragment and payload errors.
 The shared QR reader also accepts the older `ur:crypto-psbt` type.

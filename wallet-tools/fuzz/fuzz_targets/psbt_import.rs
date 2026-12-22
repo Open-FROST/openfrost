@@ -22,13 +22,15 @@ fn wallet() -> &'static WalletDescriptor {
 fn round_trip(reader: &Import<'_>, reviewed: Reviewed) {
     let export = Export::new(reviewed.psbt()).expect("accepted PSBT exports");
     assert!(export.bytes().len() <= MAX_PSBT_BYTES);
+    let mut expected = reviewed.psbt().clone();
+    expected.xpub.clear();
     let again = reader.parse(export.bytes()).expect("file round trip");
-    assert_eq!(again.psbt(), reviewed.psbt());
+    assert_eq!(again.psbt(), &expected);
     assert_eq!(again.review().fee, reviewed.review().fee);
     let text = export.base64();
     assert!(text.len() <= MAX_BASE64_BYTES);
     let again = reader.parse_base64(&text).expect("clipboard round trip");
-    assert_eq!(again.psbt(), reviewed.psbt());
+    assert_eq!(again.psbt(), &expected);
 }
 
 fuzz_target!(|data: &[u8]| {

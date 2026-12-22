@@ -14,7 +14,7 @@ fn context<'a>(wallet: &'a WalletDescriptor, coins: &'a [WalletCoin]) -> Import<
     }
 }
 
-fn check(p: &Psbt) -> crate::Result<crate::Reviewed> {
+pub(super) fn check(p: &Psbt) -> crate::Result<crate::Reviewed> {
     context(&wallet(), &coins()).parse(&p.serialize())
 }
 

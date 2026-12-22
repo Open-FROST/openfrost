@@ -37,14 +37,21 @@ pub(crate) fn decode(mut bytes: &[u8]) -> Result<Psbt> {
     }
     check_lengths(bytes)?;
     let p = Psbt::deserialize_from_reader(&mut bytes).map_err(|_| Error::Encoding)?;
-    let wrong_depth = p
-        .xpub
-        .iter()
-        .any(|(key, (_, path))| usize::from(key.depth) != path.len());
-    if !bytes.is_empty() || p.version != 0 || wrong_depth {
+    check_xpub_depth(&p)?;
+    if !bytes.is_empty() || p.version != 0 {
         return Err(Error::Encoding);
     }
     Ok(p)
+}
+
+pub(crate) fn check_xpub_depth(p: &Psbt) -> Result<()> {
+    if p.xpub
+        .iter()
+        .any(|(key, (_, path))| usize::from(key.depth) != path.len())
+    {
+        return Err(Error::Encoding);
+    }
+    Ok(())
 }
 
 // Empty maps and tiny fields cost much more in memory than on the wire.

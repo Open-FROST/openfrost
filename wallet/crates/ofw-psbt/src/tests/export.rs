@@ -257,3 +257,28 @@ fn sending_from_a_fixed_key_needs_no_invented_fingerprint() {
     let done = r.finalize(&[sig.serialize()]).unwrap();
     verify(done.transaction().transaction(), &r);
 }
+
+#[test]
+fn every_transport_strips_global_xpubs_and_keeps_other_maps_intact() {
+    let mut p = proposal();
+    assert!(p.xpub.is_empty());
+    let key = bitcoin::psbt::raw::Key {
+        type_value: 0xaa,
+        key: vec![7],
+    };
+    p.unknown.insert(key, vec![1]);
+    let expected = p.serialize();
+    let origin = ("73c5da0a".parse().unwrap(), "m/86'/0'/0'".parse().unwrap());
+    let account: bitcoin::bip32::Xpub = XPUB.parse().unwrap();
+    p.xpub.insert(account, origin);
+    let master = bitcoin::bip32::Xpriv::new_master(account.network, &[8; 32]).unwrap();
+    let root = bitcoin::bip32::Xpub::from_priv(&bitcoin::secp256k1::Secp256k1::new(), &master);
+    p.xpub
+        .insert(root, (root.fingerprint(), Default::default()));
+    let reviewed = super::import::check(&p).unwrap();
+    let export = Export::new(reviewed.psbt()).unwrap();
+    assert_eq!(export.bytes(), expected);
+    assert_eq!(export.base64(), ofw_codec::base64::encode(&expected));
+    assert_eq!(scan(&export), expected);
+    assert_eq!(reviewed.psbt(), &p);
+}

@@ -9,8 +9,8 @@ pub struct Export(Vec<u8>);
 
 impl Export {
     /// Serialize a wallet-built or reviewed v0 PSBT, including a signed or
-    /// finalized one. Use [`crate::Import`] first for outside packets. Only
-    /// the caller knows which network and coins to expect.
+    /// finalized one. Omit all global extended keys on every transport.
+    /// Use [`crate::Import`] first for outside packets.
     pub fn new(psbt: &Psbt) -> Result<Self> {
         let size = preflight(psbt)?;
         crate::output_total(&psbt.unsigned_tx)?;
@@ -18,7 +18,16 @@ impl Export {
             if psbt.xpub.keys().any(|key| key.network != first.network) {
                 return Err(Error::Network);
             }
+            wire::check_xpub_depth(psbt)?;
+            // Bound the copy first. Keep the original packet intact for review.
+            let mut stripped = psbt.clone();
+            stripped.xpub.clear();
+            return Self::encode(&stripped, size::measure(&stripped)?);
         }
+        Self::encode(psbt, size)
+    }
+
+    fn encode(psbt: &Psbt, size: usize) -> Result<Self> {
         // Never export a map that changes meaning when decoded.
         let mut bytes = Vec::with_capacity(size);
         psbt.serialize_to_writer(&mut bytes)
