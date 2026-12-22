@@ -12,7 +12,7 @@ use std::path::Path;
 
 use ofw_keyslot::Password;
 
-use crate::keychain::{pwslot_account, KeychainBackend, KeychainDomain};
+use crate::keychain::{delete_unlock_verified, pwslot_account, KeychainBackend};
 use crate::keychain_enroll::{promote_verified, stage_unlock_secret, verify_live};
 use crate::new_wallet::{Draft, NewWallet};
 use crate::unlock::{CreateAuth, Reauth};
@@ -77,7 +77,7 @@ fn clear_stale_staging(staging: &str, keychain: &mut dyn KeychainBackend) -> Opt
     if !keychain.supports_floor() {
         return None;
     }
-    keychain.delete(KeychainDomain::UnlockSecret, staging).err()
+    delete_unlock_verified(keychain, staging).err()
 }
 
 /// Creates a keychain wallet and promotes its secret, and leaves the erase record for the caller's

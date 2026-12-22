@@ -52,10 +52,7 @@ impl KeychainBackend for SearchList {
 fn erase_keeps_its_record_if_a_second_live_match_survives() {
     let dir = TestDir::new("two-keychains");
     let path = dir.wallet();
-    let mut kc = SearchList {
-        first: MemoryKeychain::new(),
-        second: MemoryKeychain::new(),
-    };
+    let mut kc = search_list();
     let wallet = create_wallet(&path, CreateAuth::Keychain, &mut kc, T0).unwrap();
     let account = pwslot_account(wallet.store_id(), wallet.slot_ids().unwrap()[0]);
     drop(wallet);
@@ -72,5 +69,69 @@ fn erase_keeps_its_record_if_a_second_live_match_survives() {
     assert_eq!(probe_wallet(&path, &kc), Ok(WalletProbe::ErasePending));
     assert!(kc.second.contains(domain, &account).unwrap());
     erase_wallet(&path, &mut kc).unwrap();
+    assert!(!kc.contains(domain, &account).unwrap());
+}
+
+fn search_list() -> SearchList {
+    SearchList {
+        first: MemoryKeychain::new(),
+        second: MemoryKeychain::new(),
+    }
+}
+
+fn check_staging_warning(auth: CreateAuth<'_>) {
+    let dir = TestDir::new("duplicate-staging");
+    let path = crate::tests_create::private_dir(&dir.wallet());
+    let mut kc = search_list();
+    let account = crate::unlock::staging_account_for_dir(&path).unwrap();
+    let domain = KeychainDomain::UnlockSecret;
+    kc.first.set(domain, &account, b"old").unwrap();
+    kc.second.set(domain, &account, b"other").unwrap();
+    let wallet = create_wallet(&path, auth, &mut kc, T0).unwrap();
+    assert!(kc.second.contains(domain, &account).unwrap());
+    assert_eq!(
+        wallet.keychain_cleanup_issue(),
+        Some(KeychainError::DuplicateItem)
+    );
+}
+
+#[test]
+fn promotion_reports_a_second_staging_item() {
+    check_staging_warning(CreateAuth::Keychain);
+}
+
+#[test]
+fn password_create_reports_a_second_staging_item() {
+    let pass = crate::tests_lifecycle::pw("duplicate-staging-pass");
+    check_staging_warning(CreateAuth::Password {
+        typed: &pass,
+        retyped: &pass,
+    });
+}
+
+#[test]
+fn replacement_reports_a_surviving_orphan_and_open_retries() {
+    let dir = TestDir::new("duplicate-orphan");
+    let (path, mut kc) = (dir.wallet(), search_list());
+    let mut wallet = create_wallet(&path, CreateAuth::Keychain, &mut kc, T0).unwrap();
+    let slot = wallet.slot_ids().unwrap()[0];
+    let account = pwslot_account(wallet.store_id(), slot);
+    let domain = KeychainDomain::UnlockSecret;
+    let secret = kc.first.get(domain, &account).unwrap().unwrap();
+    kc.second.set(domain, &account, secret.as_bytes()).unwrap();
+    drop(secret);
+    let pass = crate::tests_lifecycle::pw("new-password-after-keychain");
+    wallet
+        .replace_password_slot(crate::Reauth::Keychain, slot, &pass, &pass, &mut kc, T0 + 1)
+        .unwrap();
+    assert!(kc.second.contains(domain, &account).unwrap());
+    assert_eq!(
+        wallet.keychain_cleanup_issue(),
+        Some(KeychainError::DuplicateItem)
+    );
+    drop(wallet);
+    let missing = ofw_keyslot::MissingFloor::Refuse;
+    let wallet = crate::open_with_password(&path, &pass, &mut kc, missing).unwrap();
+    assert_eq!(wallet.keychain_cleanup_issue(), None);
     assert!(!kc.contains(domain, &account).unwrap());
 }

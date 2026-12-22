@@ -59,8 +59,8 @@ fn check_outcome(
 }
 
 /// Names the calls whose one failure create survives. A failed exclusion becomes a backup
-/// warning, and a failed staging deletion becomes a cleanup issue.
-const NON_FATAL: [&str; 2] = ["setxattr", "kc.delete.staging"];
+/// warning, and a failed staging cleanup becomes a cleanup issue.
+const NON_FATAL: [&str; 3] = ["setxattr", "kc.delete.staging", "kc.has.staging"];
 
 /// Checks that a create that reported success belongs to a succeeding scenario, survived at most
 /// a non-fatal failure and left a whole wallet. No crash run succeeds, because a crash also fails

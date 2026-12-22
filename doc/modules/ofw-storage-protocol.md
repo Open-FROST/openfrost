@@ -166,14 +166,14 @@ lock, so the answer is the same on every system.
 | 12. Adopt the first state | `read`, `unlink`, `sync` | Required `sync` on `state-0000000000000001` (shared `adopt_state` barrier, rule 4). | Adopted state entry (already synced in step 9) | Erase finishes the rollback. |
 | 13. Raise the floor and read the floor back | `kc.get`, `kc.set`, `kc.get` | Keychain call (rule 8), verified by read-back. | `floor.<store>` | Erase finishes the rollback and keeps the floor item. |
 | 14. Promote the secret and read the item back | `kc.set`, `kc.get` | Keychain call (rule 8), verified by constant-time read-back. | `pwslot.<store>.<slot>` | Erase proves ownership through the item and deletes the item. |
-| 15. Delete the staging item | `kc.delete` | Keychain call (rule 8). Failure leaves a cleanup warning only. | Staging is gone on success. A failed deletion can leave it behind. | Erase finishes the rollback. |
+| 15. Delete the staging item and check absence | `kc.delete`, `kc.has` | Keychain calls (rule 8). Failure leaves a cleanup warning only. | Staging is gone on success. A failed delete or absence check can leave it behind. | Erase finishes the rollback. |
 | 16. Add the fallback password with `Store::add` | `kc.get`, three pairs of `kc.get` and `read`, `unlink`, `create`, `write`, `sync`, `sync`, `rename`, `sync`, step 13's floor calls, one more `kc.get` | Required `sync` on `keyring.tmp` (rule 2), pre- and post-rename `sync` on wallet dir (rule 4), then floor keychain calls (rule 8). | The second slot and raised floor | Erase finishes the rollback. |
 | 16a. Verify the live secret again after staging cleanup and any fallback | `kc.get` | Constant-time read-back under the record (rule 8) | Nothing new | Erase finishes the rollback. |
 | 17. Delete the record | `unlink`, `sync` | Required `sync` on wallet dir (rules 4 and 7). Sync failure returns `CreateNotDurable`. | The finished wallet | Resume erase before `unlink`. Until `sync`, probe can see `ErasePending` or `Locked`. After `sync`, open runs. |
 
 A password create skips steps 7, 14, 15, 16 and 16a. Before step 8 it tries to delete a stale
 staging item of
-the folder with `kc.delete`. Step 16 reuses the session's state, so `Store::add` writes no state.
+the folder with `kc.delete` and checks absence with `kc.has`. Step 16 reuses the session's state, so `Store::add` writes no state.
 With `NoKeychain`, a password create also skips the floor calls of steps 8, 10 and 13 and the
 staging deletion. A keychain create refuses `NoKeychain` before step 1.
 
@@ -245,7 +245,7 @@ Open runs these steps in this order under the lock.
 | 4. Confirm the floor once more (`settle_floor`) | `kc.get`, optional `kc.get` + `kc.set` + `kc.get` | Keychain call (rule 8). | `floor.<store>` at or above keyring generation | Open runs again. |
 | 5. Adopt the active state (`adopt_state`) | `read`, `unlink` (`state.tmp`), `sync` | Required `sync` on active `state-<state_gen>` dir (rule 4). This makes any unsynced `state` rename from a poisoned live write or crash durable before handing out the wallet. | Active `state` entry and any `state.tmp` removal | Open runs again. |
 | 5a. Remove `keyring.tmp` and apply backup exclusion | `unlink`, `setxattr`, `sync` | Required wallet directory sync (rules 4 and 5) | Removal and any successful exclusion | Open runs again. |
-| 6. Sweep leftover unlock items | `kc.delete` (`staging`), `kc.list`, `kc.delete` (orphans) | Keychain calls (rule 8). Failures become `keychain_cleanup_issue`. | Only successful deletions stand. A failed sweep can leave staging or orphan items. | Open runs again. |
+| 6. Sweep leftover unlock items | `kc.delete`, `kc.has` (`staging`), `kc.list`, `kc.delete`, `kc.has` (each orphan) | Keychain calls (rule 8). Failures become `keychain_cleanup_issue`. | Only successful deletions stand. A failed sweep can leave staging or orphan items. | Open runs again. |
 
 A generation name or `keyring.tmp` without a record or keyring means `NeedsRecovery`.
 Probe and both opens leave the folder untouched. Restore the matching keyring before retrying.
@@ -427,7 +427,7 @@ checks, and `src/tests_crash_recover.rs` runs recovery. `src/tests_crash_scenari
   floor, or a finished erase. The check runs after a crash run's success too, so a failure that a call swallows can't
   hide behind recovery. A failing scenario never reports success. No create crash run succeeds,
   because the crash also fails the sync of create's last step. A create survives the failure of
-  one call only for the exclusion's `setxattr` and the staging deletion, which become warnings. A
+  one call only for the exclusion's `setxattr` and staging cleanup (delete or absence check), which become warnings. A
   failed create that kept its record reports `ErasePending`, also after a crash. A failed create
   without its record rolls back as invariant 9 says (unless the follow-up record read also fails,
   returning `ErasePending`). Only `CreateNotDurable` leaves a keyring without the record, and that

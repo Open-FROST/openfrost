@@ -7,7 +7,7 @@ use ofw_secret::Secret;
 
 use crate::entropy::UNLOCK_SECRET_LEN;
 use crate::floor_settle::{settle_floor, Unsettled};
-use crate::keychain::{pwslot_account, KeychainBackend, KeychainDomain};
+use crate::keychain::{delete_unlock_verified, pwslot_account, KeychainBackend, KeychainDomain};
 use crate::root::HardenedRoot;
 use crate::states::WalletStates;
 use crate::unlock::{
@@ -146,14 +146,14 @@ pub(crate) fn open_via_keychain(
         return Err(StorageError::Keychain(KeychainError::Unavailable));
     }
     if password_slot_ids(keyring).is_empty() {
-        let _ = kc.delete(KeychainDomain::UnlockSecret, staging_acct);
+        let _ = delete_unlock_verified(kc, staging_acct);
         return Err(StorageError::UnsupportedFactor);
     }
     let mut saw_mismatch = false;
     if let Some(store) = try_live_pwslots(root, states, keyring, kc, missing, &mut saw_mismatch)? {
         return Ok(store);
     }
-    let _ = kc.delete(KeychainDomain::UnlockSecret, staging_acct);
+    let _ = delete_unlock_verified(kc, staging_acct);
     Err(if saw_mismatch {
         StorageError::WrongCredentials
     } else {

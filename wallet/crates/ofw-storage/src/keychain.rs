@@ -261,3 +261,17 @@ impl KeychainBackend for MemoryKeychain {
             .collect())
     }
 }
+
+/// Several searchable keychains can hold the same account. A successful delete
+/// alone does not establish that the last match is gone.
+pub(crate) fn delete_unlock_verified(
+    kc: &mut dyn KeychainBackend,
+    account: &str,
+) -> Result<(), KeychainError> {
+    let domain = KeychainDomain::UnlockSecret;
+    kc.delete(domain, account)?;
+    if kc.contains(domain, account)? {
+        return Err(KeychainError::DuplicateItem);
+    }
+    Ok(())
+}

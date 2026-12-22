@@ -7,7 +7,7 @@ use ofw_secret::Secret;
 use subtle::ConstantTimeEq;
 
 use crate::entropy::{draw_unlock_secret, OsEntropy};
-use crate::keychain::{KeychainBackend, KeychainDomain};
+use crate::keychain::{delete_unlock_verified, KeychainBackend, KeychainDomain};
 use crate::unlock::secret_32_to_password;
 use crate::{KeychainError, StorageError};
 
@@ -42,7 +42,7 @@ pub(crate) fn stage_unlock_secret(
             retyped,
         }),
         Err(err) => {
-            let _ = kc.delete(KeychainDomain::UnlockSecret, &account);
+            let _ = delete_unlock_verified(kc, &account);
             Err(err)
         }
     }
@@ -79,5 +79,5 @@ pub(crate) fn promote_verified(
 ) -> Result<Option<KeychainError>, KeychainError> {
     kc.set(KeychainDomain::UnlockSecret, promoted, secret.as_bytes())?;
     verify_live(kc, promoted, secret)?;
-    Ok(kc.delete(KeychainDomain::UnlockSecret, staging).err())
+    Ok(delete_unlock_verified(kc, staging).err())
 }

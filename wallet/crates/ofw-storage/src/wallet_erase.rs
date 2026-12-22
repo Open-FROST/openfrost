@@ -9,8 +9,9 @@ use ofw_keyslot::{Keyring, Platform, Root, StartError};
 
 use crate::erase_owner::{prove_ownership, OwnedItems};
 use crate::erase_record::{remove_erase_record, sync_found_record, write_erase_record};
-use crate::keychain::KeychainDomain;
-use crate::keychain::{pwslot_account, pwslot_prefix, KeychainBackend};
+use crate::keychain::{
+    delete_unlock_verified, pwslot_account, pwslot_prefix, KeychainBackend, KeychainDomain,
+};
 use crate::root::HardenedRoot;
 use crate::unlock::{staging_account_for_dir, WalletProbe};
 use crate::StorageError;
@@ -134,18 +135,7 @@ fn delete_unlock_items(
     if let Some(owned) = owned {
         delete_store_items(owned, keychain)?;
     }
-    delete_verified(keychain, staging)
-}
-
-/// A file keychain search can find the same account in several keychains. A successful
-/// delete alone does not establish that the last match is gone.
-fn delete_verified(kc: &mut dyn KeychainBackend, account: &str) -> Result<(), StorageError> {
-    let domain = KeychainDomain::UnlockSecret;
-    kc.delete(domain, account)?;
-    if kc.contains(domain, account)? {
-        return Err(StorageError::Keychain(crate::KeychainError::DuplicateItem));
-    }
-    Ok(())
+    delete_unlock_verified(keychain, staging).map_err(StorageError::Keychain)
 }
 
 /// Deletes the store's orphaned items, then its live items. The live items go last, because they
@@ -162,7 +152,7 @@ fn delete_store_items(
     accounts.retain(|acct| acct.starts_with(&prefix));
     let (live, orphans): (Vec<_>, Vec<_>) = accounts.into_iter().partition(|a| live.contains(a));
     for acct in orphans.iter().chain(&live) {
-        delete_verified(keychain, acct)?;
+        delete_unlock_verified(keychain, acct)?;
     }
     Ok(())
 }
