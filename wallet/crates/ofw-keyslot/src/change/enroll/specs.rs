@@ -19,35 +19,41 @@ pub(super) fn draw_factors<'a>(
 ) -> Result<Vec<(FactorEntry, Source<'a>)>, ChangeCause> {
     let mut specs = Vec::with_capacity(factors.len());
     for factor in factors {
-        let (params, source) = match factor {
-            NewFactor::Keychain => {
-                let (entry, secret) = enroll_keychain(rng).map_err(ChangeCause::Entropy)?;
-                specs.push((entry, Source::Keychain(secret)));
-                continue;
-            }
-            NewFactor::Password { typed, .. } => (
-                FactorParams::Password(PasswordParams::PINNED),
-                Source::Password(typed),
-            ),
-            NewFactor::SecurityKey { require_uv } => {
-                (FactorParams::None, Source::SecurityKey(*require_uv))
-            }
-            NewFactor::TouchId => (FactorParams::None, Source::TouchId),
-            NewFactor::PhonePin | NewFactor::Fingerprint => (FactorParams::None, Source::Hardware),
-        };
-        let salt = Salt::new(draw_array(rng, Draw::FactorSalt).map_err(ChangeCause::Entropy)?);
-        let entry = FactorEntry {
-            kind: factor.kind(),
-            salt,
-            params,
-        };
-        specs.push((entry, source));
+        specs.push(draw_factor(rng, factor)?);
     }
     specs.sort_by_key(|(entry, _)| (entry.kind.code(), entry.salt));
     if specs.windows(2).any(|p| p[0].0 == p[1].0) {
         return Err(ChangeCause::ValidationFailed);
     }
     Ok(specs)
+}
+
+fn draw_factor<'a>(
+    rng: &mut dyn Entropy,
+    factor: &NewFactor<'a>,
+) -> Result<(FactorEntry, Source<'a>), ChangeCause> {
+    let (params, source) = match factor {
+        NewFactor::Keychain => {
+            let (entry, secret) = enroll_keychain(rng).map_err(ChangeCause::Entropy)?;
+            return Ok((entry, Source::Keychain(secret)));
+        }
+        NewFactor::Password { typed, .. } => (
+            FactorParams::Password(PasswordParams::PINNED),
+            Source::Password(typed),
+        ),
+        NewFactor::SecurityKey { require_uv } => {
+            (FactorParams::None, Source::SecurityKey(*require_uv))
+        }
+        NewFactor::TouchId => (FactorParams::None, Source::TouchId),
+        NewFactor::PhonePin | NewFactor::Fingerprint => (FactorParams::None, Source::Hardware),
+    };
+    let salt = Salt::new(draw_array(rng, Draw::FactorSalt).map_err(ChangeCause::Entropy)?);
+    let entry = FactorEntry {
+        kind: factor.kind(),
+        salt,
+        params,
+    };
+    Ok((entry, source))
 }
 
 pub(super) fn create_factor_keys(
