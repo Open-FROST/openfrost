@@ -14,7 +14,7 @@ pub type Id = [u8; 32];
 /// Ordered NIP-01 tags, each starting with its name.
 pub type Tags = Vec<Vec<String>>;
 const FIELDS: usize = 7;
-const LIMITS: Limits = Limits {
+pub(crate) const LIMITS: Limits = Limits {
     max_bytes: 128 * 1024,
     max_depth: 3,
     max_values: 1 << 15,

@@ -10,8 +10,9 @@ the rules below. The Frostsnap app's own code can test the signer before any har
 
 | Link | Protocol | Wallet app | Status |
 | --- | --- | --- | --- |
-| USB | [Signer Protocol v1](protocol.md) | The Frostsnap app | Not merged |
-| Animated QR codes or files | The offline envelope, with FROST PSBT fields for signatures | OpenFROST Wallet | Planned |
+| USB | [Signer Protocol v1](protocol.md) | The Frostsnap app, and OpenFROST Wallet for v1 signers | Not merged upstream |
+| USB | [Signer Protocol v2](protocol.md#signer-protocol-v2) (`0x4f02`) | OpenFROST Wallet | Planned |
+| Animated QR codes or files | Offline envelope and FROST PSBT fields ([v2](protocol.md#signer-protocol-v2)) | OpenFROST Wallet | Planned |
 
 Frostsnap hasn't merged the Signer Protocol, so the Frostsnap app doesn't open signers from other
 manufacturers. OpenFROST's fork of the app has the code, and `signer-core`'s Rust tests pass
@@ -29,8 +30,10 @@ top-ups use the offline envelope, with a shared QR codec.
 OpenFROST wrote Signer Protocol v1 for Frostsnap in draft PR
 [frostsnap#696](https://github.com/frostsnap/frostsnap/pull/696), but Frostsnap hasn't merged the
 PR. OpenFROST plans no more upstream changes to Frostsnap. [protocol.md](protocol.md) holds a copy
-of the protocol. It sets out how a wallet app finds a signer on USB, the framing, the handshake,
-versioning and every message. The protocol says what the signer and the wallet app each owe the user.
+of v1 and names OpenFROST's [Signer Protocol v2](protocol.md#signer-protocol-v2) (`0x4f02`)
+extension for signer-owned nonce generations, whose full specification lands with the release
+that adopts it. It sets out how a wallet app finds a signer on USB,
+the framing, the handshake, versioning and every message. The protocol says what the signer and the wallet app each owe the user.
 Fixes to `frostsnap_core` and `frost_backup`, such as secret wipes in memory, go openly into the
 pinned fork.
 
@@ -55,10 +58,12 @@ A signer that breaks one of these rules can lose its user's funds.
    directory. A failed write stops the signer.
 4. **Never use a nonce twice.** A nonce used in two signatures gives away the share. Only one
    signer may run on a state directory at a time. A signer must never start from older or copied
-   state, because the wallet app would then ask it for nonces that it already used. The fix is a
-   fresh nonce stream at every start, which needs a fix in the pinned fork, as
-   [frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694) tracks. Before the fix,
-   tell users to move a share by a restore from its backup words onto a new signer.
+   state, because a v1 wallet app would then ask for nonces that the signer already used.
+   [Signer Protocol v2](protocol.md#signer-protocol-v2) fixes this with signer-owned nonce
+   generations at every start, restore and import, replacing the upstream wait in
+   [frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694). OpenFROST's signers and
+   wallet will adopt v2 in a coming release. Until adoption lands, tell users to move a share by
+   a restore from its backup words onto a new signer.
 5. **Stay safe against a bad wallet app.** The signer never relies on the wallet app for its own
    safety. It checks each request against what it knows, and refuses a request that it can't show
    truthfully. For example, `signer-core` refuses a Nostr request whose event id isn't the hash
@@ -84,7 +89,7 @@ holds the manufacturer's name.
 
 | Field              | Rule                                                         |
 | ------------------ | ------------------------------------------------------------ |
-| `protocol`         | `SIGNER_PROTOCOL_V1` for this version of the protocol        |
+| `protocol`         | `SIGNER_PROTOCOL_V1` for v1, or `0x4f02` for [v2](protocol.md#signer-protocol-v2) once adopted |
 | `maker`            | Your name as a manufacturer, as users should see it          |
 | `model`            | The signer's model                                           |
 | `software_version` | The version of the signer's software                         |

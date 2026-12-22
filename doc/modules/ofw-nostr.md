@@ -2,8 +2,9 @@
 
 [`ofw-nostr`](../../wallet/crates/ofw-nostr/) reads and writes the
 [Nostr Coordination Protocol, Draft 0.1](../protocol/nostr-coordination.md).
-This is stage 1 of remote wallet support. It handles one message at a time.
-It opens no connection and keeps no database, clock or protocol state.
+Stage 1 covers the wire format. Stage 2a adds relay sessions, history reads
+and sends. All of these run in memory. The caller supplies the connections,
+database, monotonic time and deadlines.
 
 ## Keys and dependencies
 
@@ -14,7 +15,7 @@ signatures and ECDH through `secp256k1`, under the same
 SHA-256, HMAC, HKDF and ChaCha20. The wallet uses [`ofw-codec`](ofw-codec.md)
 for strict hex and Base64 and `ofw-json` for parsing and canonical JSON.
 
-Pass a fallible CSPRNG such as `ofw_os::random_bytes` to each send. It must
+Pass a fallible CSPRNG such as `ofw_os::random_bytes` to signing and sealing. It must
 fill the whole slice on success. An entropy failure stops the operation.
 
 ## Secrets in memory
@@ -52,8 +53,9 @@ when a later field fails. Use `from_bytes` to import either field and
 
 `Wire::encode` returns binary `Encoded` data. `Wire::content`, `Draft::content`
 and `Event::json` use `Text`. Both wrappers own a `Secret`, redact debug
-output and omit ordinary equality outside unit tests. The parser streams
-event content into wiping storage. [`ofw-json`](ofw-json.md) wipes the
+output and omit ordinary equality outside unit tests. Outgoing EVENT frames render directly
+into a fixed wiping buffer. The parser streams event content into wiping
+storage. [`ofw-json`](ofw-json.md) wipes the
 scratch bytes for each decoded escape. Hashing and serialization borrow fields.
 The Base64 decoder checks the entire text before writing message bytes
 directly into a `Secret`. Even padded endings need no temporary arrays.
@@ -125,6 +127,118 @@ after it parses the inner event. A direct caller owns the returned copy.
 
 A successful wire decode does not authorize a signer, transaction or task.
 
+## Relay sessions
+
+Keep one `Session` per connection. Give `send` a `Client` message and an
+absolute deadline on the caller's monotonic clock. Send the returned text
+as one frame. Call `tick` before delivering frames at the same instant.
+Forward each timeout to the matching read or publication. Send the CLOSE
+frame that comes with a subscription timeout.
+
+`receive` accepts one relay frame. It verifies event signatures and checks
+the request id. EOSE ends the wait for stored events. The subscription
+stays open for live events until CLOSE or CLOSED. A new REQ under the same
+id replaces the subscription. Use fresh ids to distinguish late replies.
+The session passes through NOTICE and AUTH. Treat all relay text as
+untrusted. The session never authenticates on its own.
+An accepting OK may carry an empty string or free text. A rejecting
+OK or CLOSED must include a reason prefix ending in a colon.
+
+The frame limit allows 128 KiB for the event and 1 KiB for framing.
+Control replies have a separate 4 KiB limit, seven JSON values and two
+container levels. EOSE allows up to 16 additional NIP-67 hint strings.
+The reader ignores unknown hints, follows `more` and treats `auth` or
+conflicting hints as an unchecked read. A `finish` hint leaves all page
+and boundary checks in place. Subscription ids have 1 to 64 Unicode characters.
+The driver must enforce the frame size before buffering the text.
+
+## History and replay
+
+Process local history oldest first. Then call `Replay::after_local` with
+the channel. Batches and lobby send decisions must match its id and scope.
+Open the live subscription with `Replay::live` on each available connection
+before its first history request. Signal `live_opened` and process live
+events as they arrive. A creator missing a local creation searches before
+processing other messages.
+
+1. When `Replay::start` returns true, start a `Read` with a fresh round
+   number. Give `start` and `Read::new` the same strictly increasing round
+   number for each attempt, including creation lookups. Stale completions
+   cannot advance either schedule. Pass the same relay numbers throughout that read. Call
+   `connected` on connection and `tick` for the two-second connect deadline.
+2. Send `Read::request` once on connection and after each EOSE or COUNT
+   if the relay still has work. Use the session to close each page at
+   EOSE or on early termination. Pass correlated replies to `Read::receive`
+   with a hook such as `|e| channel.decrypt(e).is_ok()`. The hook can check
+   advisory expiration too. Report a timeout with `timeout` and a transport
+   or frame failure with `failed`.
+3. Once all relays have stopped, call `finish`. Process `Batch::events`
+   in order, even on incomplete reads. These are signed outer JSON texts
+   in wiping storage. Each accepted outer id appears once per read.
+   Earlier seconds come first, then higher outer ids within a second.
+   Deduplicate inner ids across rewrappings, local data, live events and
+   repeated reads in the application.
+4. Call `Replay::processed` after each batch. An incomplete read schedules
+   another after 1, 2 and 4 seconds in turn. The fourth batch opens the
+   replay gate even if the read is incomplete. Lobby messages and held Finish
+   lookups wait for this gate.
+
+Each relay starts with 500 events, newest first. A short page can reflect
+a relay's own cap. The cursor includes the oldest second again and tracks
+every distinct matching id in it, including undecryptable events. If the
+page stays in that second, the reader doubles the limit up to 10,001.
+Reaching an earlier second closes the boundary. A short larger probe
+must repeat every known id once and add none. It must return fewer than
+500 events and fewer than the largest page of distinct events the relay
+has shown. Otherwise a cap between probe sizes could hide events.
+
+For a lone event with no larger reply, the reader asks for two events
+and checks for the same single id. After either short result it checks
+that older history is empty. An older event contradicts the probe and
+leaves the read incomplete. Ambiguous ties need an exact COUNT for that
+second. A relay that always returns just one event and hides all older
+history is indistinguishable from one with only that event.
+
+The batch holds up to 10,000 distinct accepted envelopes and 32 MiB of
+canonical event JSON across all relays. The reader also bounds each relay
+to 200 pages, 10,000 tracked ids per boundary and the requested event count
+per page. A separate 256 MiB scan limit per relay counts canonical JSON
+even for repeated or undecryptable envelopes. Exceeding a bound, a
+timeout, a failed relay, an unchecked second, an increase in page
+timestamps or an event outside the filter leaves the read incomplete.
+A full read needs at least one full relay. The only other allowed outcomes
+are a missed connection deadline or an initial CLOSED with an
+`auth-required:`, `restricted:` or `blocked:` prefix before any events.
+A later CLOSED fails the read. A refused COUNT leaves a second unchecked.
+
+## Creation and publication
+
+Give `Lookup::observe` local and live envelopes. Signing creators supply
+a wallet with exact assignments. When `start` succeeds, run a read and
+pass the batch to `finish`. Keep the first verified creation even on a
+partial read. A complete absence allows publication. Otherwise the delays
+are 2, 4, 8, 16 and 32 seconds. The sixth inconclusive result allows
+publication before the 60-second backoff cap would apply.
+
+Pass a locally sealed event to `Publication::new`. It checks the inner
+payload and rejects receive-only outcomes. A creation requires
+the matching lookup's publish decision. A live creation still wins before
+this call, even during a read. Finish that outstanding read once. A successful
+publication constructor consumes the decision. A generated identity can
+send a lobby profile with the matching `Replay::after_local`. Skip it
+if local history already holds the same profile from that author.
+Keygen and recovery lobby messages still require completed relay replay.
+Take every `next_request` and send it through the corresponding session.
+Report a lost connection with `failed` even if the request is still queued.
+Forward OK and timeout only for dispatched requests.
+Drain `take_effect` at construction and after each change.
+
+- Show chat and shared addresses as pending immediately. Record the
+  inner id on first acceptance.
+- Apply other messages locally on first acceptance.
+- Purge the outer id from storage if no relay accepts, including an
+  empty relay set. The publication never retries.
+
 ## Bounds and compatibility
 
 - Event JSON has a local limit of 128 KiB, 32,768 values and three container
@@ -179,13 +293,13 @@ A successful wire decode does not authorize a signer, transaction or task.
 | 1. Overview | Covered | The four channel scopes select keys, lifetimes and inner kinds. |
 | 2. Channels | Covered | Random and derived secrets, host binding, application polynomial and access structure id. |
 | 3. Links | Covered | Exact prefixes, validated hosts, creation pins and lower-case emission. |
-| 4. Transport | Covered | Filter, signed envelopes, expiration and NIP-44 v2. Relay delivery waits for stage 2. |
-| 5. Inner events | Covered | Verification, dispatch, tags, payloads, extensions, profiles and creation checks. Replay and publication timing wait for stage 2. |
+| 4. Transport | Covered | Filters, signed envelopes, expiration, NIP-44 v2 and relay frames. The network driver remains. |
+| 5. Inner events | Covered | Verification, dispatch, tags, payloads, extensions, profiles and creation checks. The caller applies replay and publication effects. |
 | 6. Keygen | Stage 2 | The wire types and encrypted invites are covered. Lobby selection, devices and DKG rounds remain. |
 | 7. Signing | Stage 2 | The wire types, creation checks, chat and addresses are covered. Task authorization, nonce storage, blinding, session ids and signing rounds remain. |
 | 8. Recovery | Stage 2 | Metadata, posts and references are covered. The pool, search and newest Finish rule remain. |
 | 9. Other manufacturers | Covered | Optional labels on Register and Share. The signer announcement supplies the fields in stage 2. |
-| 10. History | Stage 2 | Relay reads, retries, replay, deduplication and persistence. |
+| 10. History | Stage 2a | Sessions, paged reads, outer deduplication, replay timing, creation lookups and send outcomes. Storage and live delivery remain. |
 | 11. Security | Stage 2 | Input bounds, signature checks and secret redaction are covered. Sealed storage, signer checks and protocol guarantees remain. |
 | 12. Compatibility | Stage 2 | The draft's stricter checks are covered. Live Frostsnap interoperability remains. |
 | 13. Open questions | Not planned | No speculative wire changes. Secret redaction and the receiver checks apply now. |
@@ -200,5 +314,9 @@ SHA-256 `269ed0f69e4c192512cc779e78c555090cebc7c785b609e338a62afc3ce25040`.
 Local tests cover tampering, entropy failures, sizes, owner checks, signer
 extensions, the derived channel for the published polynomial, wiping during
 unwind and decode failures, and the Bitcoin and Nostr task layouts that lack upstream vectors.
+Scripted relay tests cover frame limits, correlation, timeouts, cursor
+boundaries, read budgets, replay, creation searches and send outcomes.
 The [fuzz workspace](../../wallet-tools/fuzz/README.md#targets) has
-`nostr_link`, `nostr_outer` and `nostr_message`.
+`nostr_link`, `nostr_outer`, `nostr_message` and `nostr_relay`. The relay
+target also signs test events to reach verified replies and varies ids
+and filters across outgoing requests.

@@ -1,17 +1,22 @@
-# Frostsnap Signer Protocol, v1
+# Signer Protocol
 
-> **Copy.** This page is a copy of
+> **Copy.** The v1 sections of this page copy
 > [`docs/signer-protocol.md`](https://github.com/ostermayer/frostsnap/blob/d66a08e80b313f4648e26169983fde07f1da2543/docs/signer-protocol.md)
 > from branch `third-party-signers` of `ostermayer/frostsnap`, taken at commit `d66a08e8`. That
 > branch holds draft PR [frostsnap#696](https://github.com/frostsnap/frostsnap/pull/696).
-> OpenFROST reworded this copy in plain English and changed no rule. The upstream file at that
-> commit stays the source of truth. This copy can fall behind the PR, so check the PR before you
-> rely on a detail. Paths on this page are relative to the frostsnap repository. To update the
-> copy, copy the file again from a newer commit. Then change the commit named in this note.
+> OpenFROST reworded that v1 copy in plain English and changed no v1 rule. The draft PR file at
+> that commit stays the source of truth for v1. This copy can fall behind the PR, so check the PR
+> before you rely on a v1 detail. [Section 4](#signer-protocol-v2) gives the status of OpenFROST's
+> Signer Protocol v2 (`0x4f02`). Paths on this page are relative to the frostsnap
+> repository. To update the v1 copy, copy the file again from a newer commit. Then change the
+> commit named in this note.
 
-This document describes how a FROST signer talks to the Frostsnap app over USB. Frostsnap devices
-speak this protocol, and any other manufacturer's signer can speak it too, so one wallet can hold
-shares on signers from different manufacturers.
+Sections 1 to 3, 5 to 7 and 9 describe Signer Protocol v1, apart from the v2 entries marked in
+section 5. Section 8 describes the v1 threat model and notes how v2 addresses nonce rollback.
+Section 4 keeps v1's versioning rules and gives the status of
+[Signer Protocol v2](#signer-protocol-v2) (`0x4f02`), an extension for signer-owned nonce
+generations over USB, offline envelopes and FROST PSBTs. Frostsnap devices and third-party v1 signers speak v1 over USB, so one wallet can
+hold shares from different manufacturers.
 
 The Rust types that this document names are the authority. Where this document gives bytes, a test
 pins those bytes: `frostsnap_comms/src/signer_protocol.rs` for the frames, and
@@ -288,20 +293,27 @@ port that sends them after the handshake, and starts a new handshake.
 
 ## 4. Versioning
 
-A protocol version is a `frostsnap_comms::signer_protocol::SignerProtocolVersion`, shown as
-`v{n}`. This app supports `SUPPORTED_SIGNER_PROTOCOLS`, which is v1 only.
+A protocol version is a `frostsnap_comms::signer_protocol::SignerProtocolVersion`, a `u16` value
+that displays as `v{n}`. Draft PR [frostsnap#696](https://github.com/frostsnap/frostsnap/pull/696)
+defined v1 only, and upstream Frostsnap has not merged that PR. OpenFROST names
+[Signer Protocol v2](#signer-protocol-v2) (`0x4f02`) below, and OpenFROST's Frostsnap fork
+implements it in `frostsnap_core`. The Frostsnap app and its coordinator accept v1 only. OpenFROST's signers (`signer-core`) and OpenFROST Wallet will adopt v2 in a coming release.
+Frostsnap devices stay on v1, and OpenFROST Wallet will talk v1 to Frostsnap devices without
+change.
 
 ### Guarantees
 
 v1 is the message set of Frostsnap firmware 0.4, without the Frostsnap-only parts: firmware
 upgrade, the genuine check and factory attestation. It covers the framing, the handshake and the
-catalog in section 5. `SignerProtocolVersion::features` gives v1's features:
+catalog in section 5. v2 adds signer-owned nonce generations on top of v1.
+`SignerProtocolVersion::features` gives each version's features:
 
-| Feature                 | v1    |
-| ----------------------- | ----- |
-| `check_backup`          | true  |
-| `genuine_check`         | false |
-| `upgrade_digest_no_sig` | false |
+| Feature                 | v1    | v2 (`0x4f02`) |
+| ----------------------- | ----- | ------------- |
+| `check_backup`          | true  | true          |
+| `genuine_check`         | false | false         |
+| `upgrade_digest_no_sig` | false | false         |
+| `nonce_generations`     | false | true          |
 
 The app treats a signer that announces a supported version in these ways:
 
@@ -370,6 +382,26 @@ A v1 signer MUST NOT send the replies to these messages: `GenuineCheck`, `Misc(A
 `_LegacyAckUpgradeMode` and `_LegacySignedChallenge`. It has no downstream port, so it doesn't
 send `DisconnectDownstream` either.
 
+### Signer Protocol v2
+
+OpenFROST names Signer Protocol v2 "Signer Protocol, OpenFROST generations". It extends Signer
+Protocol v1, and on the wire it uses `SignerProtocolVersion` value `0x4f02`, where `0x4f` is ASCII
+`O` for OpenFROST. OpenFROST reserves the range `0x4f00` to `0x4fff` so that a future upstream v2
+can't collide with it.
+
+**Status.** v2 is not specified here yet. Its design is OpenFROST design 23, nonce-stream
+generations: the signer owns every nonce stream and opens streams in random generations, so a
+restored or copied signer never reuses a nonce, as long as each start draws fresh, independent
+randomness (a cloned virtual machine can repeat it; see the laptop-signer design). OpenFROST's Frostsnap fork implements it in
+`frostsnap_core` and pins its wire vectors in `frostsnap_comms/tests/generation_protocol.rs`,
+`frostsnap_core/tests/generation_wire.rs` and `frostsnap_core/tests/generations.rs`. The full v2
+specification and its published byte vectors land in this document with the OpenFROST release
+that adopts v2 in `signer-core` and the wallet, written from that final code
+([decision 51](decisions.md#51-the-signer-names-its-nonce-streams-in-generations)).
+
+Until then, nothing in OpenFROST's signers or wallet enforces v2. Frostsnap devices and the
+Frostsnap app stay on v1, and OpenFROST Wallet will talk v1 to Frostsnap devices without change.
+
 ## 5. Catalog
 
 "App" means the coordinator, and "signer" means the device. Core messages travel inside `Core`:
@@ -433,17 +465,22 @@ operations in section 3 finishes.
 
 ### Nonces
 
-| Message                     | Direction    | Purpose                                                     | Rust type                                              |
-| --------------------------- | ------------ | ----------------------------------------------------------- | ------------------------------------------------------ |
-| `Signing(OpenNonceStreams)` | app → signer | The app asks for nonces on these streams, ahead of signing. | `core::message::signing::OpenNonceStreams`             |
-| `Signing(NonceResponse)`    | signer → app | The signer sends the nonces it made.                        | `core::message::signing::DeviceSigning::NonceResponse` |
+| Message                     | Protocol      | Direction    | Purpose                                                                           | Rust type                                                      |
+| --------------------------- | ------------- | ------------ | --------------------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `Signing(OpenNonceStreams)` | v1 only       | app → signer | The app asks for nonces on these streams, ahead of signing.                       | `core::message::signing::OpenNonceStreams`                     |
+| `Signing(NonceResponse)`    | v1 only       | signer → app | The signer sends the nonces it made.                                              | `core::message::signing::DeviceSigning::NonceResponse`         |
+| `Signing(SyncNonceStreams)` | v2 (`0x4f02`) | app → signer | The wallet asks for the signer's live generation nonces, with an optional window. | `core::message::signing::CoordinatorSigning::SyncNonceStreams` |
+| `Signing(GenerationNonces)` | v2 (`0x4f02`) | signer → app | The signer sends one segment per live stream, and an optional refused session id. | `core::message::signing::DeviceSigning::GenerationNonces`      |
+
+A v2 signer refuses `OpenNonceStreams` with `GenerationNonces`, and a v2 wallet rejects
+`NonceResponse` from a v2 signer ([Signer Protocol v2](#signer-protocol-v2)).
 
 ### Signing
 
 | Message                   | Direction    | Purpose                                                                               | Rust type                                               |
 | ------------------------- | ------------ | ------------------------------------------------------------------------------------- | ------------------------------------------------------- |
 | `Signing(RequestSign)`    | app → signer | The app asks the signer to sign a task. The signer shows the user what it is signing. | `core::message::RequestSign`                            |
-| `Signing(SignatureShare)` | signer → app | The signer sends its signature shares after the user confirms, and maybe new nonces.  | `core::message::signing::DeviceSigning::SignatureShare` |
+| `Signing(SignatureShare)` | signer → app | The signer sends its signature shares after the user confirms, with optional new nonces in v1 or a mandatory 30-binonce segment in v2. | `core::message::signing::DeviceSigning::SignatureShare` |
 
 ### Address verification
 
@@ -556,7 +593,11 @@ firmware.
 - **A bad signer** can leak only its own share. Section 7 keeps that share off the blockchain. An
   app working with the bad signer gets that one share anyway, which is still fewer than *t*.
 - **A signer must stay safe even with a bad app.** It never uses a nonce twice. It saves its nonce
-  state before any signature share leaves, and never returns to an earlier nonce (#694).
+  state before any signature share leaves, and never returns to an earlier nonce
+  ([frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694)).
+  [Signer Protocol v2](#signer-protocol-v2) (design 23) opens a fresh nonce generation at every
+  start, restore and import. OpenFROST's signers and wallet will adopt v2 in a coming release. Under v1,
+  a lying wallet can still cause a rolled-back or copied signer to reuse a nonce.
 - **Shared code.** Signers built on the same libraries share their bugs. This protocol doesn't
   require any one implementation, and closer alignment with BIP 445 (section 9) would let signers
   share less code.

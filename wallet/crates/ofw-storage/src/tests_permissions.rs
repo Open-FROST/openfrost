@@ -8,6 +8,7 @@ use std::path::Path;
 
 use ofw_keyslot::MissingFloor;
 
+use crate::fault::plan::{self, Mode};
 use crate::keychain::MemoryKeychain;
 use crate::tests_lifecycle::{TestDir, T0};
 use crate::unlock::CreateAuth;
@@ -121,4 +122,27 @@ fn the_repair_also_clears_a_folder_without_a_wallet() {
     set_mode(&wdir, 0o755);
     repair_wallet_permissions(&wdir).unwrap();
     assert_eq!(mode(&wdir), 0o700);
+}
+
+/// The durability model requires a directory sync before reporting a mode change durable.
+#[test]
+fn repair_syncs_the_wallet_folder_before_reporting_success() {
+    let dir = TestDir::new("perm-sync");
+    let wdir = dir.wallet();
+    fs::create_dir(&wdir).unwrap();
+    set_mode(&wdir, 0o755);
+    plan::arm(None);
+    repair_wallet_permissions(&wdir).unwrap();
+    let calls = plan::disarm();
+    assert_eq!(calls, ["flock", "fchmod", "fstat", "sync"]);
+
+    set_mode(&wdir, 0o755);
+    plan::arm(Some((calls.len() - 1, Mode::FailOnce)));
+    let err = repair_wallet_permissions(&wdir).unwrap_err();
+    plan::disarm();
+    assert!(matches!(err, StorageError::Io("chmod_dir", _)), "{err:?}");
+
+    plan::arm(None);
+    repair_wallet_permissions(&wdir).unwrap();
+    assert_eq!(plan::disarm(), ["flock", "sync"]);
 }
