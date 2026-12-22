@@ -39,7 +39,10 @@ in place.
    for security keys.
 3. **PSBT-style signing.** Give every offline signer one round trip for each signature, by
    animated UR `psbt` QR codes or by `.psbt` files, like Coldcard with Sparrow. Nonces come
-   from pre-committed nonce streams, so a signature needs no separate nonce exchange. The FROST data
+   from pre-committed nonce streams. A signature needs no separate nonce exchange when one
+   unreserved live stream already holds enough usable nonces. After a restart, signing needs an
+   extra hello scan or nonce sync. When one signer must sign 31 to 90 inputs, the wallet first
+   syncs a wide window. The FROST data
    travels in OpenFROST PSBT fields, modelled on BIP 373's MuSig2 fields. The fields use proprietary
    type `0xFC` with the prefix `openfrost` until a FROST PSBT standard exists.
    [protocol/frost-psbt.md](protocol/frost-psbt.md) is Draft 0.6 of the open spec. Implement it
@@ -160,10 +163,18 @@ and the tree schema.
   streams and keeps every stream that it cached. A signer started from older or copied state
   answers the app's nonce top-up with nonces that it already used. The app then signs with those
   nonces. The signer can't move to fresh streams alone, because empty slots leave the app with
-  stale public nonces, and signatures break. The fix belongs in the pinned fork, as
-  [frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694) tracks. Two ignored tests in
-  `crates/signer-core/tests/nonce_safety.rs` show the problem. Never restore or copy a state
-  directory before the fix lands.
+  stale public nonces, and signatures break. Design 23 closes this limitation once `signer-core`
+  and OpenFROST Wallet adopt [Signer Protocol v2](protocol.md#signer-protocol-v2)
+  ([decision 51](decisions.md#51-the-signer-names-its-nonce-streams-in-generations)). Closure also
+  requires the restored-state and copied-state tests to pass without `#[ignore]`, including their
+  offline-envelope tests once phase 8b lands. OpenFROST's Frostsnap fork carries the first stages
+  of v2, replacing the upstream wait that
+  [frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694) tracks
+  ([frostsnap#697](https://github.com/frostsnap/frostsnap/pull/697) closed unmerged). Frostsnap
+  devices stay on v1 and keep this limitation. Two ignored tests in
+  `crates/signer-core/tests/nonce_safety.rs` still show the problem until `signer-core` and the
+  wallet adopt v2 and pass those tests. Never restore or copy a state directory until that
+  adoption lands.
 - **The desktop signer can't reach the Frostsnap app.**
   [modules/signer-desktop.md](modules/signer-desktop.md) gives the reason.
 - **The signer executables run on Unix only.** The state directory fsyncs directories, and the
@@ -173,8 +184,9 @@ and the tree schema.
 - **Create takes only an empty folder.** Any entry in a found folder refuses create, except a
   regular `erase.tmp` from a crashed record write. A failed create that rolls back keeps a found
   folder empty, at `0700` and out of backups. A crashed create can't resume. A crash before the
-  record's removal leaves the record, and the next erase removes the new wallet. After
-  `CreateNotDurable` or a crash after the removal, the folder can hold the whole wallet.
+  record's `rename` leaves no record. A crash between the record's `rename` and its `unlink` leaves
+  the record, and the next erase removes the new wallet. After `CreateNotDurable` or a crash after
+  the `unlink`, the folder can hold the whole wallet.
 - **Storage needs a umask that keeps the owner's bits.** A umask that clears an owner bit of a new
   entry refuses the entry with `RestrictiveUmask`. Create and a password replacement make a
   folder, so they need every owner bit. An add and a state write make only `0600` files, so they

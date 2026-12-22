@@ -16,7 +16,7 @@ use crate::unlock::{
     password_slot_ids, staging_account_for_dir, sweep_orphan_unlock_items, with_desktop_env,
     WalletProbe,
 };
-use crate::unlock_ops::{open_matching_password_slot, open_via_keychain_or_staging};
+use crate::unlock_ops::{open_matching_password_slot, open_via_keychain};
 use crate::wallet_session::OpenedWallet;
 use crate::StorageError;
 
@@ -41,50 +41,37 @@ pub fn probe_wallet(
     };
     let keyring = Keyring::parse(&bytes, Platform::Desktop)
         .map_err(|e| StorageError::KeyslotStart(ofw_keyslot::StartError::Format(e)))?;
-    probe_locked_keyring(root.path(), &keyring, keychain)
+    probe_locked_keyring(&keyring, keychain)
 }
 
 fn probe_locked_keyring(
-    dir: &Path,
     keyring: &Keyring,
     keychain: &dyn KeychainBackend,
 ) -> Result<WalletProbe, StorageError> {
     let store_id = keyring.header().store_id;
     let pw_slots = password_slot_ids(keyring);
-    let coverage = probe_keychain_slots(dir, store_id, &pw_slots, keychain)?;
-    let every_slot_has_its_item = |c: KeychainCoverage| c.items == pw_slots.len();
+    let live_items = probe_keychain_slots(store_id, &pw_slots, keychain)?;
     Ok(WalletProbe::Locked {
         store_id,
         generation: keyring.header().generation,
         slot_count: keyring.slots().len(),
-        has_keychain_unlock: coverage.is_some_and(|c| c.items > 0 || c.staged),
-        has_fallback_password: coverage
-            .filter(|&c| every_slot_has_its_item(c))
+        has_keychain_unlock: live_items.is_some_and(|items| items > 0),
+        has_fallback_password: live_items
+            .filter(|&items| items == pw_slots.len())
             .map(|_| false),
     })
 }
 
-/// How many password slots have their `pwslot` item, and whether the folder's staging item exists.
-#[derive(Clone, Copy)]
-struct KeychainCoverage {
-    items: usize,
-    staged: bool,
-}
-
-/// Checks each password slot's item and the folder's staging item by name. Returns `None` when
-/// no keychain backend exists. The checks read no secret and list no service, so the listing cap
-/// never applies.
+/// Checks each password slot's live `pwslot` item by name. Returns `None` when no keychain
+/// backend exists. The checks read no secret and list no service, so the listing cap never
+/// applies. A leftover staging item never counts as keychain unlock.
 fn probe_keychain_slots(
-    dir: &Path,
     store_id: ofw_keyslot::StoreId,
     pw_slots: &[SlotId],
     keychain: &dyn KeychainBackend,
-) -> Result<Option<KeychainCoverage>, StorageError> {
+) -> Result<Option<usize>, StorageError> {
     if pw_slots.is_empty() {
-        return Ok(Some(KeychainCoverage {
-            items: 0,
-            staged: false,
-        }));
+        return Ok(Some(0));
     }
     if !keychain.supports_floor() {
         return Ok(None);
@@ -94,9 +81,7 @@ fn probe_keychain_slots(
         let account = pwslot_account(store_id, slot_id);
         items += usize::from(keychain.contains(KeychainDomain::UnlockSecret, &account)?);
     }
-    let staging = staging_account_for_dir(dir)?;
-    let staged = keychain.contains(KeychainDomain::UnlockSecret, &staging)?;
-    Ok(Some(KeychainCoverage { items, staged }))
+    Ok(Some(items))
 }
 
 /// Clears the group, other and special bits of a wallet folder once the user confirms the repair.
@@ -110,7 +95,7 @@ pub fn repair_wallet_permissions(dir: &Path) -> Result<(), StorageError> {
     HardenedRoot::open_for_repair(dir.to_path_buf())?.set_private_mode()
 }
 
-/// Opens an existing wallet at `dir` using its keychain unlock secret (promoting staged secrets).
+/// Opens an existing wallet at `dir` using its live keychain unlock secret.
 pub fn open_with_keychain(
     dir: &Path,
     keychain: &mut dyn KeychainBackend,
@@ -118,7 +103,7 @@ pub fn open_with_keychain(
 ) -> Result<OpenedWallet, StorageError> {
     let (mut root, mut states, keyring) = start_existing_wallet(dir, keychain)?;
     let staging = staging_account_for_dir(root.path())?;
-    let store = open_via_keychain_or_staging(
+    let store = open_via_keychain(
         &mut root,
         &mut states,
         &keyring,

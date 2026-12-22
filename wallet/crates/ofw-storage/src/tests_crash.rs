@@ -14,11 +14,12 @@ use crate::tests_crash_checks::{
     assert_clean, assert_created, assert_excluded_first, assert_record_guards, assert_undone,
 };
 use crate::tests_crash_guards::{
-    assert_commit_kept, assert_ran, assert_same_dir, assert_stopped, record_guard, required_syncs,
+    assert_commit_kept, assert_ran, assert_same_dir, assert_stopped, record_guard,
 };
 use crate::tests_crash_recover::{expect_committed_floor, recover};
 use crate::tests_crash_scenario::{create, Create, Dir, Scenario};
 use crate::tests_crash_support::{describe, every_target, planned, Case, Fault};
+use crate::tests_crash_syncs::declare_create_syncs;
 use crate::StorageError;
 
 /// Checks a create's outcome before any recovery runs. `fault` names the call that failed once,
@@ -118,12 +119,12 @@ fn assert_rollback_deletes_the_orphan(kind: Create, calls: &[Call], name: &str) 
 }
 
 /// Sweeps the calls of one scenario from the call that `first` picks in the baseline's trace.
-/// A rollback's syncs start at its wipe's listing.
+/// Every protocol step's syncs are declared independently of the trace, and rollback syncs must
+/// stop rollback with the record kept.
 fn sweep_from(kind: Create, dir: Dir, first: impl Fn(&[Call]) -> usize) {
     let s = Scenario { kind, dir };
     let calls = baseline(s);
-    let wipe = calls.iter().position(|call| call.op == "readdir.erase");
-    let required = required_syncs(&calls, wipe.unwrap_or(calls.len()));
+    let required = declare_create_syncs(&calls, kind, &format!("{s:?}"));
     every_target(first(&calls)..calls.len(), |target| {
         run_create(s, target, &required)
     });

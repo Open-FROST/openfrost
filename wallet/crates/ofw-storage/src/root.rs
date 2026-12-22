@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use ofw_keyslot::IoError;
 
-use crate::fs_atomic::erase_wallet_dir_entries;
+use crate::fs_atomic::{erase_wallet_dir_entries, sync};
 use crate::fs_open::{
     anchor_canonical_path, ensure_dir_empty, ensure_owned_dir, is_umask_error, lacks_owner_bits,
     lock_dir_exclusive, make_dir, metadata_dev_ino, mode_changed, open_dir_for_create,
@@ -88,9 +88,11 @@ impl HardenedRoot {
         Ok(Self::from_locked(canon, dir, dev_ino))
     }
 
-    /// Clears the locked directory's group, other and special bits, and checks the result.
+    /// Clears the locked directory's group, other and special bits, checks the result and syncs
+    /// the directory so the `0700` mode survives a power loss.
     pub(crate) fn set_private_mode(&self) -> Result<(), StorageError> {
-        tighten_dir_mode(&self.dir_fd)
+        tighten_dir_mode(&self.dir_fd)?;
+        sync(&self.dir_fd).map_err(|e| StorageError::Io("chmod_dir", e.kind()))
     }
 
     /// Creates a new `0700` directory, or locks a found empty owned directory and tightens the
