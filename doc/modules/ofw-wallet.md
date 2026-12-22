@@ -165,8 +165,8 @@ a missing active confirmation in a server response before building this batch.
 - `state/index.rs` checks anchors and parent amounts before filtering unrelated transactions.
   It matches heights and hashes in both directions across the tip, headers and anchors.
   It follows newly derived scripts until no further output extends either branch. A disconnected
-  transaction loses its anchor, mempool status and trust. It stays conflicted unless the same
-  batch restores it.
+  transaction loses its anchor, mempool status and trust. A new report can replace that
+  conflict. A confirmed descendant overrides it for as long as the proof holds.
 - `state/positions.rs` checks that every proved position leaves enough distinct slots for
   its same-block ancestors. It starts with the earliest proved position and works back through
   any Core confirmations. These temporary positions never enter the snapshot.
@@ -183,7 +183,7 @@ a missing active confirmation in a server response before building this batch.
 - `state/history.rs` rebuilds balances and UTXOs from canonical records. The
   `TxSummary::reason` field is empty for a canonical transaction. Otherwise
   `NonCanonicalReason` identifies a competing spend, disproof, value exclusion,
-  server conflict or rejected ancestor. Pending change needs active mempool status,
+  server conflict, immature input or rejected ancestor. Pending change needs active mempool status,
   source trust and trusted wallet inputs. Frozen outputs and immature coinbases
   contribute no spendable value.
 - `state/value.rs` checks confirmed value independently of pending spends. If total value
@@ -219,7 +219,8 @@ The fields below occur once, in this order.
 4. A 32-bit transaction count, then records in ascending `bitcoin::Txid` order. Each record has
    the txid, raw transaction byte field and one status byte. Status 0 adds active mempool and
    source trust flags, each a byte of 0 or 1. Status 1 records a backend or preserved conflict.
-   Bit 2 (value 4) may be set on either status to persist a locally disproved input claim.
+   Bit 2 (value 4) persists an impossible input index or amount on either status.
+   Temporary immaturity depends on the current tip and never sets this bit.
    Repeating the pending claim cannot clear that bit. Status 2 adds a
    Core-confirmed block reference. Status 3 adds a 64-bit SPV transaction index and the block
    reference.

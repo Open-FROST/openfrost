@@ -54,13 +54,16 @@ Every invariant below holds after every sync, poll, drain, or error call.
   the maturity interval from the child's height. Reject contradictory confirmed spends,
   impossible heights and unconfirmed live coinbases. Never invent a proof or a block hash.
   - Check known input indices, maturity, input sums and conservation before filtering.
-    Fresh invalid claims fail the batch. If new evidence disproves a stored claim, keep the
-    `disproved` bit through pending updates and reload. Only an anchor for that transaction
-    clears the bit. A fork clears disconnected anchors, trust and mempool flags and sets
-    `server_conflicted` unless the update restores the confirmation. An orphaned coinbase
-    alone cannot prove that an input is permanently invalid.
-  - Start a greedy pass with the disproved, server-conflicted and value-excluded records
-    and their descendants outside the canonical set. Visit undecided transactions in
+    Fresh invalid claims fail the batch. Only an impossible index or amount on a stored
+    or conflicted claim sets `disproved`. It survives pending updates and reload. Only
+    an anchor for that transaction clears the bit. Derive `Immature` for a stored spend
+    that cannot enter the next block yet. Check again on every rebuild, including restore.
+  - A fork clears disconnected anchors, trust and mempool flags and sets `server_conflicted`
+    unless the update replaces that status. An implied confirmation overrides a server
+    conflict while the descendant proof holds. Keep the original report for a later fork.
+    Check confirmed inputs even when the server reported a conflict.
+  - Start a greedy pass with the disproved, immature, effectively server-conflicted and
+    value-excluded records and their descendants outside the canonical set. Visit undecided transactions in
     descending order of confirmation, active mempool status, source trust and txid.
     Consider each with its undecided stored ancestors as a package. If a required ancestor
     lost, an input was already claimed or two package members spend one input, reject the

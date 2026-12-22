@@ -5,6 +5,8 @@ mod canonical;
 #[cfg(test)]
 mod canonical_tests;
 mod eviction;
+#[cfg(test)]
+mod evidence_tests;
 mod history;
 mod index;
 mod positions;

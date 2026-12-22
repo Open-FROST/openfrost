@@ -758,7 +758,11 @@ rank order and admits each with all the stored ancestors it still needs. Each pa
 each record once. No priority edges can form cycles.
 
 A confirmed child implies confirmation of its stored parents. The wallet derives the latest
-height each could have used. It keeps local disproof separate from the server's report.
+height each could have used. A confirmation overrides a conflicting server report for
+as long as the proof survives. The wallet keeps the report so it can apply again on a fork.
+Only impossible input indices or amounts give lasting disproof. The wallet checks pending
+spends of coinbase outputs against the current tip on every rebuild.
+
 If pending receipts push the balance over the money limit, the wallet excludes one untrusted
 gain and runs selection again. These exclusions depend on the current evidence and stay
 out of the snapshot.

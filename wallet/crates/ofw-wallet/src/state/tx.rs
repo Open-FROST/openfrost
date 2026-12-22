@@ -111,7 +111,7 @@ impl StoredTx {
         self.disproved
     }
 
-    /// Reports a backend conflict or a conflict preserved during eviction.
+    /// Reports a backend conflict or disconnection. A confirmed descendant overrides it.
     pub fn server_conflicted(&self) -> bool {
         self.server_conflicted
     }

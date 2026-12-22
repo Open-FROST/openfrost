@@ -21,7 +21,7 @@ impl WalletState {
         let confirmed = heights(&self.txs, &edges)?;
         let mut excluded = BTreeSet::new();
         loop {
-            let selected = Selection::choose(&self.txs, &edges, &confirmed, &excluded)?;
+            let selected = Selection::choose(self, &edges, &confirmed, &excluded)?;
             let views = self.summarize(&edges, &confirmed, &selected);
             let Some(next) = excess(&views)? else {
                 return Ok(Resolution {

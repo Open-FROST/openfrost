@@ -5,7 +5,7 @@ use std::collections::{btree_map::Entry, BTreeMap, BTreeSet};
 use bitcoin::{OutPoint, Txid};
 
 use super::relations::{inputs, Records, Relations};
-use crate::{WalletError, COINBASE_MATURITY};
+use crate::{WalletError, WalletState, COINBASE_MATURITY};
 
 /// Why a transaction appears only in history.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -14,9 +14,11 @@ pub enum NonCanonicalReason {
     Conflict,
     /// Stored input evidence disproved this transaction.
     Disproved,
+    /// A coinbase input is too young for the next block.
+    Immature,
     /// Counting this untrusted receipt would exceed the wallet value limit.
     Excluded,
-    /// A backend conflict, disconnected anchor or preserved losing spend.
+    /// A backend conflict or disconnected anchor.
     ServerConflicted,
     /// A stored ancestor is outside the canonical set.
     Ancestor,
@@ -84,13 +86,14 @@ pub(super) struct Selection {
 
 impl Selection {
     pub fn choose(
-        records: &Records,
+        wallet: &WalletState,
         edges: &Relations,
         confirmed: &Heights,
         excluded: &BTreeSet<Txid>,
     ) -> Result<Self, WalletError> {
+        let records = &wallet.txs;
         let mut selected = Self::default();
-        selected.reject_known(records, edges, excluded);
+        selected.reject_known(wallet, edges, confirmed, excluded);
         let mut ranked: Vec<_> = records.keys().copied().collect();
         ranked.sort_unstable_by_key(|&id| rank(records, confirmed, id));
         for id in ranked.into_iter().rev() {
@@ -108,24 +111,33 @@ impl Selection {
         Ok(selected)
     }
 
-    fn reject_known(&mut self, records: &Records, edges: &Relations, excluded: &BTreeSet<Txid>) {
-        let mut roots = Vec::new();
-        for (&id, record) in records {
-            let reason = if record.disproved {
+    fn reject_known(
+        &mut self,
+        wallet: &WalletState,
+        edges: &Relations,
+        confirmed: &Heights,
+        excluded: &BTreeSet<Txid>,
+    ) {
+        for (&id, record) in &wallet.txs {
+            // Keep the original report in case a fork removes the proof.
+            let reason = if confirmed.contains_key(&id) {
+                continue;
+            } else if record.disproved {
                 NonCanonicalReason::Disproved
             } else if record.server_conflicted {
                 NonCanonicalReason::ServerConflicted
+            } else if wallet.immature(record, confirmed) {
+                NonCanonicalReason::Immature
             } else if excluded.contains(&id) {
                 NonCanonicalReason::Excluded
             } else {
                 continue;
             };
-            self.reasons.insert(id, Some(reason));
-            roots.push(id);
-        }
-        for root in roots {
-            for &child in edges.children.get(&root).into_iter().flatten() {
-                self.reject(edges, child, NonCanonicalReason::Ancestor);
+            // A direct reason takes precedence over rejection through an ancestor.
+            if self.reasons.insert(id, Some(reason)).is_none() {
+                for &child in edges.children.get(&id).into_iter().flatten() {
+                    self.reject(edges, child, NonCanonicalReason::Ancestor);
+                }
             }
         }
     }
