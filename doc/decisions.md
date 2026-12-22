@@ -709,7 +709,7 @@ Rewriting the whole snapshot costs more as history grows. The wallet caps the en
 at 16 MiB before sealing. Sync measures the complete candidate before publishing it.
 A server can send enough untrusted unconfirmed transactions to fill that space. Sync therefore
 limits their eligible raw bytes to 2 MiB by default. It considers eligible roots in ascending
-txid order and removes each with its descendants. Decision 54 explains which evidence must
+txid order and removes each with its descendants. Decision 55 explains which evidence must
 stay. The wallet reports the total number of records removed.
 
 If protected history alone exceeds the cap, sync returns `SnapshotFull` and keeps the last
