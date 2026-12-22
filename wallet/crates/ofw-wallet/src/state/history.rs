@@ -84,7 +84,7 @@ impl WalletState {
         let tx = record.verified.transaction();
         let mut s = TxSummary {
             confirmations: record.anchor.map_or(0, |a| self.tip.0 - a.height + 1),
-            conflicted: record.server_conflicted,
+            conflicted: record.server_conflicted || record.disproved,
             trusted: record.source_trusted && record.active_mempool,
             ..TxSummary::default()
         };

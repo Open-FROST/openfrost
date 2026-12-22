@@ -100,7 +100,9 @@ impl WalletState {
             if !seen.insert(id) {
                 return Err(WalletError::InvalidTransaction);
             }
-            let old = self.txs.get(&id).and_then(|t| t.anchor);
+            let previous = self.txs.get(&id);
+            record.disproved = record.anchor.is_none() && previous.is_some_and(StoredTx::disproved);
+            let old = previous.and_then(|t| t.anchor);
             if let Some(anchor) = old {
                 preserve_anchor(anchor, &mut record, self.headers.checkpoint().height())?;
                 // A txid commits to the base transaction only. Keep the first anchored witness.

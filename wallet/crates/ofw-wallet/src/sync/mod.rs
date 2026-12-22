@@ -7,7 +7,7 @@ mod boundary_tests;
 #[cfg(test)]
 mod eviction_tests;
 #[cfg(test)]
-mod fixtures;
+pub(crate) mod fixtures;
 #[cfg(test)]
 mod graph_tests;
 #[cfg(test)]

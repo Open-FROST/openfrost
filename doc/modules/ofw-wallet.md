@@ -213,7 +213,9 @@ The fields below occur once, in this order.
    A 32-bit header count precedes the contiguous 80-byte headers after the checkpoint.
 4. A 32-bit transaction count, then records in ascending `bitcoin::Txid` order. Each record has
    the txid, raw transaction byte field and one status byte. Status 0 adds active mempool and
-   source trust flags, each a byte of 0 or 1. Status 1 records a backend or persistent local conflict. Status 2 adds a
+   source trust flags, each a byte of 0 or 1. Status 1 records a backend or preserved conflict.
+   Bit 2 (value 4) may be set on either status to persist a locally disproved input claim.
+   Repeating the pending claim cannot clear that bit. Status 2 adds a
    Core-confirmed block reference. Status 3 adds a 64-bit SPV transaction index and the block
    reference.
 5. A byte field containing the canonical BIP-329 JSON Lines export. Label suggestion order is

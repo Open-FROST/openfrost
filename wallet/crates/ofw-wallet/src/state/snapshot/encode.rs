@@ -2,7 +2,8 @@ use bitcoin::hashes::Hash;
 use bitcoin::BlockHash;
 
 use super::{
-    CONFLICTED, CORE, MAGIC, MAX_SNAPSHOT_BYTES, NO_INDEX, PENDING, SNAPSHOT_VERSION, SPV,
+    CONFLICTED, CORE, DISPROVED, MAGIC, MAX_SNAPSHOT_BYTES, NO_INDEX, PENDING, SNAPSHOT_VERSION,
+    SPV,
 };
 use crate::{AnchorProvenance, KeychainKind, StoredTx, WalletError, WalletState};
 
@@ -113,11 +114,12 @@ impl Encoder {
         self.put(tx.verified.txid().as_byte_array());
         self.field(tx.verified.raw_bytes());
         let Some(anchor) = tx.anchor else {
+            let flag = if tx.disproved { DISPROVED } else { 0 };
             if tx.server_conflicted {
-                self.put(&[CONFLICTED]);
+                self.put(&[CONFLICTED | flag]);
             } else {
                 self.put(&[
-                    PENDING,
+                    PENDING | flag,
                     u8::from(tx.active_mempool),
                     u8::from(tx.source_trusted),
                 ]);

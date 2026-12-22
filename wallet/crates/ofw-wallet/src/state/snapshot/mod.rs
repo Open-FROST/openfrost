@@ -30,3 +30,5 @@ const PENDING: u8 = 0;
 const CONFLICTED: u8 = 1;
 const CORE: u8 = 2;
 const SPV: u8 = 3;
+// Only pending and conflicted records may carry this bit.
+const DISPROVED: u8 = 1 << 2;

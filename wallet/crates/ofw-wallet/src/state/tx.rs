@@ -44,12 +44,13 @@ impl TxAnchor {
     }
 }
 
-/// Raw transaction and last committed backend status. Local conflicts and trust are derived.
+/// Raw transaction, backend status and persistent evidence against a claim.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StoredTx {
     pub(crate) verified: VerifiedTx,
     pub(crate) anchor: Option<TxAnchor>,
     pub(crate) server_conflicted: bool,
+    pub(crate) disproved: bool,
     pub(crate) active_mempool: bool,
     pub(crate) source_trusted: bool,
 }
@@ -61,6 +62,7 @@ impl StoredTx {
             verified,
             anchor: None,
             server_conflicted: false,
+            disproved: false,
             active_mempool,
             source_trusted,
         }
@@ -104,7 +106,12 @@ impl StoredTx {
         self.anchor
     }
 
-    /// Reports a backend conflict or a claim invalidated by later evidence.
+    /// Reports whether stored input evidence has disproved this claim.
+    pub fn disproved(&self) -> bool {
+        self.disproved
+    }
+
+    /// Reports a backend conflict or a conflict preserved during eviction.
     pub fn server_conflicted(&self) -> bool {
         self.server_conflicted
     }

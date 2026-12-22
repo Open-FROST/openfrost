@@ -43,7 +43,7 @@ impl WalletState {
         let mut positions = BTreeSet::new();
         for record in self.txs.values() {
             self.validate_status(record, &mut blocks, &mut positions)?;
-            if !record.server_conflicted && !record.verified.is_coinbase() {
+            if !record.server_conflicted && !record.disproved && !record.verified.is_coinbase() {
                 self.validate_inputs(record)?;
             }
         }
@@ -65,7 +65,11 @@ impl WalletState {
             }
             return Ok(());
         };
-        if record.server_conflicted || record.active_mempool || record.source_trusted {
+        if record.server_conflicted
+            || record.disproved
+            || record.active_mempool
+            || record.source_trusted
+        {
             return Err(WalletError::InvalidTransaction);
         }
         self.validate_anchor(anchor, coinbase, blocks, positions)
@@ -127,7 +131,10 @@ impl WalletState {
     pub(super) fn invalidate_stale_spends(&mut self, previous: &Self) {
         let mut stale = Vec::new();
         for (&id, child) in &self.txs {
-            if child.anchor.is_some() || child.server_conflicted || !previous.txs.contains_key(&id)
+            if child.anchor.is_some()
+                || child.disproved
+                || child.verified.is_coinbase()
+                || !previous.txs.contains_key(&id)
             {
                 continue;
             }
@@ -136,7 +143,7 @@ impl WalletState {
             }
         }
         for id in stale {
-            self.txs.get_mut(&id).expect("stored spend").disconnect();
+            self.txs.get_mut(&id).expect("stored spend").disproved = true;
         }
     }
 

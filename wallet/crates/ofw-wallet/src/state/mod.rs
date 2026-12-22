@@ -7,6 +7,8 @@ mod history;
 mod index;
 mod positions;
 mod snapshot;
+#[cfg(test)]
+mod tests;
 mod tx;
 mod value;
 

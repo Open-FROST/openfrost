@@ -2,7 +2,8 @@ use bitcoin::hashes::Hash;
 use bitcoin::{BlockHash, CompactTarget, Txid};
 
 use super::{
-    CONFLICTED, CORE, MAGIC, MAX_SNAPSHOT_BYTES, NO_INDEX, PENDING, SNAPSHOT_VERSION, SPV,
+    CONFLICTED, CORE, DISPROVED, MAGIC, MAX_SNAPSHOT_BYTES, NO_INDEX, PENDING, SNAPSHOT_VERSION,
+    SPV,
 };
 use crate::WalletError::InvalidSnapshot;
 use crate::{
@@ -151,15 +152,17 @@ impl<'a> Reader<'a> {
         for _ in 0..count {
             let id = Txid::from_byte_array(self.array()?);
             let verified = verify_raw_tx(self.field()?, Some(id))?;
-            let entry = match self.array()? {
-                [CONFLICTED] => StoredTx::conflicted(verified),
-                [PENDING] => StoredTx::pending(verified, self.flag()?, self.flag()?),
-                [tag @ (CORE | SPV)] => StoredTx {
+            let [status] = self.array()?;
+            let mut entry = match status & !DISPROVED {
+                CONFLICTED => StoredTx::conflicted(verified),
+                PENDING => StoredTx::pending(verified, self.flag()?, self.flag()?),
+                tag @ (CORE | SPV) if status == tag => StoredTx {
                     anchor: Some(self.anchor(tag)?),
                     ..StoredTx::pending(verified, false, false)
                 },
                 _ => return Err(InvalidSnapshot),
             };
+            entry.disproved = status & DISPROVED != 0;
             if wallet.txs.insert(id, entry).is_some() {
                 return Err(InvalidSnapshot);
             }

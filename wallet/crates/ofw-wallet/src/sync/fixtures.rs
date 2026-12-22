@@ -8,12 +8,12 @@ use bitcoin::{
 
 use crate::*;
 
-pub(super) const NET: WalletNetwork = WalletNetwork::Regtest;
-pub(super) const MIB: usize = 1024 * 1024;
+pub(crate) const NET: WalletNetwork = WalletNetwork::Regtest;
+pub(crate) const MIB: usize = 1024 * 1024;
 const DESCRIPTOR: &str =
     "tr([deadbeef]79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798)";
 
-pub(super) fn wallet() -> WalletState {
+pub(crate) fn wallet() -> WalletState {
     let desc = WalletDescriptor::parse(DESCRIPTOR, NET).unwrap();
     WalletState::new(
         DerivationState::new(desc, 1).unwrap(),
@@ -23,22 +23,22 @@ pub(super) fn wallet() -> WalletState {
     .unwrap()
 }
 
-pub(super) fn hash(tag: u8) -> BlockHash {
+pub(crate) fn hash(tag: u8) -> BlockHash {
     BlockHash::from_byte_array([tag; 32])
 }
 
-pub(super) fn prev(tag: u8) -> OutPoint {
+pub(crate) fn prev(tag: u8) -> OutPoint {
     OutPoint::new(Txid::from_byte_array([tag; 32]), 0)
 }
 
-pub(super) fn own() -> ScriptBuf {
+pub(crate) fn own() -> ScriptBuf {
     wallet()
         .derivation()
         .script_at(KeychainKind::External, 0)
         .unwrap()
 }
 
-pub(super) fn payment(
+pub(crate) fn payment(
     inputs: &[OutPoint],
     value: u64,
     script: ScriptBuf,
@@ -68,27 +68,27 @@ pub(super) fn payment(
     verify_raw_tx(&serialize(&tx), None).unwrap()
 }
 
-pub(super) fn received(tag: u8) -> VerifiedTx {
+pub(crate) fn received(tag: u8) -> VerifiedTx {
     payment(&[prev(tag)], 100, own(), 0)
 }
 
-pub(super) fn first(tx: &VerifiedTx) -> OutPoint {
+pub(crate) fn first(tx: &VerifiedTx) -> OutPoint {
     OutPoint::new(tx.txid(), 0)
 }
 
-pub(super) fn confirmed(tx: VerifiedTx, height: u64) -> StoredTx {
+pub(crate) fn confirmed(tx: VerifiedTx, height: u64) -> StoredTx {
     StoredTx::core_confirmed(tx, height, hash(height as u8))
 }
 
-pub(super) fn core(height: u64, txs: Vec<StoredTx>) -> SyncUpdate {
+pub(crate) fn core(height: u64, txs: Vec<StoredTx>) -> SyncUpdate {
     SyncUpdate::core((height, hash(height as u8)), txs)
 }
 
-pub(super) fn pending(tx: VerifiedTx) -> StoredTx {
+pub(crate) fn pending(tx: VerifiedTx) -> StoredTx {
     StoredTx::pending(tx, true, false)
 }
 
-pub(super) fn roundtrip(state: &WalletState) -> WalletState {
+pub(crate) fn roundtrip(state: &WalletState) -> WalletState {
     let bytes = state.to_snapshot_bytes();
     assert!(bytes.len() <= MAX_SNAPSHOT_BYTES);
     let restored = WalletState::from_snapshot_bytes(&bytes, state.network()).unwrap();
@@ -101,7 +101,7 @@ pub(super) fn roundtrip(state: &WalletState) -> WalletState {
     restored
 }
 
-pub(super) fn chain(length: u64, start: u32) -> HeaderChain {
+pub(crate) fn chain(length: u64, start: u32) -> HeaderChain {
     let cp = Checkpoint::genesis(NET);
     let mut headers = HeaderChain::new(cp);
     let mut prev = cp.hash();
@@ -125,7 +125,7 @@ pub(super) fn chain(length: u64, start: u32) -> HeaderChain {
     headers
 }
 
-pub(super) fn proved(tx: VerifiedTx, headers: &HeaderChain, height: u64) -> StoredTx {
+pub(crate) fn proved(tx: VerifiedTx, headers: &HeaderChain, height: u64) -> StoredTx {
     let mut entry = StoredTx::core_confirmed(tx, height, headers.hash_at(height).unwrap());
     entry.anchor.as_mut().unwrap().provenance = AnchorProvenance::SpvVerified { tx_index: 2 };
     entry
