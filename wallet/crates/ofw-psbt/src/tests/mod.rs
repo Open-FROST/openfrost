@@ -126,3 +126,4 @@ impl Fixture {
         }
     }
 }
+mod metadata;

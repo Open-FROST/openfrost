@@ -209,14 +209,21 @@ impl Branch {
 }
 
 impl Derived {
-    pub(crate) fn matches(
+    // Extra origins for unrelated keys cannot prove or disprove wallet ownership.
+    pub(crate) fn matches_origins(
         &self,
-        output: &TxOut,
-        key: Option<XOnlyPublicKey>,
-        origins: &Origins,
+        keys: &Keys,
+        tap: &Origins,
+        bip32: &BTreeMap<PublicKey, KeySource>,
     ) -> bool {
-        self.output == *output
-            && key == Some(self.key)
-            && (origins.is_empty() || *origins == self.origins)
+        tap.iter().all(|(pk, entry)| {
+            if *pk == self.key || keys.claims(&entry.1) {
+                self.origins.get(pk) == Some(entry)
+            } else {
+                true
+            }
+        }) && bip32
+            .iter()
+            .all(|(pk, source)| pk.x_only_public_key().0 != self.key && !keys.claims(source))
     }
 }

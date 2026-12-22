@@ -88,8 +88,9 @@ A known outpoint identifies a wallet input even if the sender removes its
 origin. A prevout script found anywhere in the issued range or gap without
 a matching snapshot coin fails with `UnknownCoin`, even after finalization.
 A finalized wallet input is always an error. Each wallet input needs
-the exact amount, derived script and internal key. Any supplied origin must
-match the full derivation path and fingerprint. The reader
+the exact amount, derived script and internal key. An origin for the wallet key
+must match its full path and fingerprint. Extra Taproot and BIP 32 entries
+for unrelated keys with other fingerprints remain in the packet. The reader
 refuses script-path data, including all four BIP 174 hash preimage maps.
 The wallet signs only by key path and has no use for hashlock data.
 Only the default sighash is allowed. A wallet
@@ -121,9 +122,10 @@ on both chains. The caller keeps these records across restarts and supplies
 fresh records for each review.
 
 A reservation requires exactly one output to its internal script. Without
-a reservation any recognized internal output fails. The PSBT must supply
-the matching internal key. Any supplied origin must agree. Receive outputs
-remain visible as payments. An alternate Taproot tree changes the script
+a reservation any recognized internal output fails. On both branches the reader derives the script and internal key. Output
+key metadata is optional. A supplied internal key or wallet origin must
+agree. Redeem scripts, witness scripts and script trees contradict these
+key-path outputs. Receive outputs remain visible as payments. An alternate Taproot tree changes the script
 even with the same internal key. The reader checks its commitment and
 wallet claims and keeps the payment visible.
 

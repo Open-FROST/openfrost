@@ -26,7 +26,7 @@ fn only_verified_internal_change_can_leave_the_recipient_list() {
     );
     assert_eq!(parse(&p, Some(10)).err(), Some(Error::Change));
     p.outputs[0] = Output::default();
-    assert_eq!(parse(&p, Some(12)).err(), Some(Error::Change));
+    assert!(parse(&p, Some(12)).is_ok());
     assert_eq!(parse(&p, None).err(), Some(Error::Change));
 }
 
@@ -36,7 +36,7 @@ fn wrong_change_script_key_or_origin_and_duplicate_change_fail() {
     p.unsigned_tx.output[1].script_pubkey = payee();
     assert_eq!(parse(&p, Some(12)).err(), Some(Error::Change));
     let mut p = proposal();
-    p.outputs[1].tap_internal_key = None;
+    p.outputs[1].tap_internal_key = p.inputs[1].tap_internal_key;
     assert_eq!(parse(&p, Some(12)).err(), Some(Error::Change));
     let mut p = proposal();
     let origin = &mut p.outputs[1].tap_key_origins.values_mut().next().unwrap().1;

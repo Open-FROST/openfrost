@@ -82,7 +82,11 @@ fn verify(keys: &Keys, entry: &WalletCoin, map: &Input, prev: &TxOut, vin: usize
         return Err(Error::Sighash(vin));
     }
     let derived = keys.derive(entry.keychain, entry.index, entry.coin.value)?;
-    if !derived.matches(prev, map.tap_internal_key, &map.tap_key_origins) || script_fields(map) {
+    if derived.output != *prev
+        || map.tap_internal_key != Some(derived.key)
+        || !derived.matches_origins(keys, &map.tap_key_origins, &map.bip32_derivation)
+        || script_fields(map)
+    {
         return Err(Error::WalletInput(vin));
     }
     Ok(())
@@ -95,7 +99,6 @@ fn script_fields(map: &Input) -> bool {
         || !map.partial_sigs.is_empty()
         || map.redeem_script.is_some()
         || map.witness_script.is_some()
-        || !map.bip32_derivation.is_empty()
         || !map.ripemd160_preimages.is_empty()
         || !map.sha256_preimages.is_empty()
         || !map.hash160_preimages.is_empty()

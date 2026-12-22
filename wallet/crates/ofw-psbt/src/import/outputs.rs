@@ -21,47 +21,54 @@ impl Review {
                 output: out.clone(),
                 wallet_location: reader.wallet.locate_script(&out.script_pubkey),
             };
-            if let Some(index) = change(keys, out, map, pin)? {
-                if self.change.is_some()
-                    || payment.wallet_location != Some((KeychainKind::Internal, index))
-                {
-                    return Err(Error::Change);
-                }
+            check_metadata(keys, &payment, map, pin)?;
+            if let Some((KeychainKind::Internal, index)) = payment.wallet_location {
                 self.change = Some(Change { payment, index });
             } else {
                 self.recipients.push(payment);
             }
         }
-        if self.change.as_ref().map(|c| c.index) != reader.change.map(ChangeReservation::index) {
-            return Err(Error::Change);
-        }
         Ok(())
     }
 }
 
-type Pin = (XOnlyPublicKey, u32);
-
-fn change_key(keys: &Keys, reservation: &ChangeReservation) -> Result<Pin> {
-    let index = reservation.index();
-    keys.derive(KeychainKind::Internal, index, 0)
-        .map(|d| (d.key, index))
+fn change_key(keys: &Keys, reservation: &ChangeReservation) -> Result<XOnlyPublicKey> {
+    keys.derive(KeychainKind::Internal, reservation.index(), 0)
+        .map(|d| d.key)
         .map_err(|_| Error::Change)
 }
 
-fn location(keys: &Keys, map: &Output, pin: Option<Pin>) -> Result<Option<(KeychainKind, u32)>> {
-    if map.tap_key_origins.is_empty() {
-        return Ok(pin
-            .filter(|(key, _)| map.tap_internal_key == Some(*key))
-            .map(|(_, index)| (KeychainKind::Internal, index)));
+fn check_metadata(
+    keys: &Keys,
+    payment: &Payment,
+    map: &Output,
+    pin: Option<XOnlyPublicKey>,
+) -> Result<()> {
+    if let Some((kind, index)) = payment.wallet_location {
+        let out = &payment.output;
+        let derived = keys
+            .derive(kind, index, out.value.to_sat())
+            .map_err(|_| Error::Change)?;
+        if derived.output != *out
+            || map.tap_internal_key.is_some_and(|pk| pk != derived.key)
+            || map.tap_tree.is_some()
+            || map.redeem_script.is_some()
+            || map.witness_script.is_some()
+            || !derived.matches_origins(keys, &map.tap_key_origins, &map.bip32_derivation)
+        {
+            return Err(Error::Change);
+        }
+        return Ok(());
     }
-    map.tap_key_origins
-        .values()
-        .find(|(_, source)| keys.claims(source))
-        .map(|(_, source)| keys.locate(source))
-        .transpose()
+    check_other_payment(keys, &payment.output, map, pin)
 }
 
-fn change(keys: &Keys, out: &TxOut, map: &Output, pin: Option<Pin>) -> Result<Option<u32>> {
+fn check_other_payment(
+    keys: &Keys,
+    out: &TxOut,
+    map: &Output,
+    pin: Option<XOnlyPublicKey>,
+) -> Result<()> {
     if map
         .bip32_derivation
         .values()
@@ -69,26 +76,18 @@ fn change(keys: &Keys, out: &TxOut, map: &Output, pin: Option<Pin>) -> Result<Op
     {
         return Err(Error::Change);
     }
-    let Some((kind, index)) = location(keys, map, pin)? else {
-        return Ok(None);
-    };
-    if map.redeem_script.is_some()
-        || map.witness_script.is_some()
-        || !map.bip32_derivation.is_empty()
-    {
+    let claimed = map
+        .tap_key_origins
+        .values()
+        .any(|(_, source)| keys.claims(source));
+    let pinned = pin.is_some() && map.tap_internal_key == pin;
+    if !claimed && !pinned {
+        return Ok(());
+    }
+    if map.redeem_script.is_some() || map.witness_script.is_some() {
         return Err(Error::Change);
     }
-    if let Some(tree) = &map.tap_tree {
-        check_tree_payment(keys, out, map, tree)?;
-        return Ok(None);
-    }
-    let derived = keys
-        .derive(kind, index, out.value.to_sat())
-        .map_err(|_| Error::Change)?;
-    if !derived.matches(out, map.tap_internal_key, &map.tap_key_origins) {
-        return Err(Error::Change);
-    }
-    Ok((kind == KeychainKind::Internal).then_some(index))
+    check_tree_payment(keys, out, map, map.tap_tree.as_ref().ok_or(Error::Change)?)
 }
 
 // A script tree changes the output commitment even with the same internal

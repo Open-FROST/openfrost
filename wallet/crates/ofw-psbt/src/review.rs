@@ -53,7 +53,7 @@ pub struct Payment {
     pub wallet_location: Option<(KeychainKind, u32)>,
 }
 
-/// An output whose script and internal key match the change child.
+/// An output whose script matches the verified change child.
 pub struct Change {
     /// Transaction output.
     pub payment: Payment,
