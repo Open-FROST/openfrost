@@ -253,8 +253,9 @@ invisible marks and the opening bracket. `spoken_text` reads a generated `[U+202
 “right-to-left override”. The same brackets typed as plain text stay literal. Other escaped code
 points use one hexadecimal digit at a time, with Alpha through Foxtrot for A through F.
 `presentation_label` prepares both the visible and accessible forms for native controls.
-After the secure field seal, `access_text.rs` filters range text from custom widgets. Each
-hidden scalar takes one cell. Line breaks remain available for line and geometry queries.
+A custom widget's `TextInfo` reaches the snapshot as the widget supplies it. The macOS bridge
+filters hidden scalars from the strings it hands to accessibility clients, separately from the
+text that input methods read.
 
 Paint and speech keep a combining accent with its base at each label cap.
 Painted labels, accessible names, table cells and identifier parts keep a whole run of

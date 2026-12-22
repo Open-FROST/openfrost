@@ -85,8 +85,9 @@ custom canvas. View offers Bigger (⌘+ or ⌘=), Smaller (⌘−) and Actual Si
 equivalent lets the unshifted key invoke the same Bigger command. The host rounds the initial
 size to a ten percentage point step between 100% and 200%. Actual Size returns to 100%.
 `preferences.rs` applies both preferences through `App::set_theme`, preserving focus, selection
-and the window's backing scale. It requests a new frame. The bridge posts the resulting changes
-after the view successfully draws the frame. A locked window still clears access immediately.
+and the window's backing scale. It requests a new frame, and the bridge synchronizes accessibility and posts the resulting
+changes right away, without waiting for that frame. A locked window still clears access
+immediately.
 
 `run` keeps changes for the session. For persistence, load the saved factor into the initial theme
 with `Theme::with_text_size_action(TextSizeAction::Restore(factor))`. Call
@@ -520,7 +521,7 @@ to Reduce Motion leave the saved factor alone.
 
 - `tests/a11y_preferences.rs` runs the offscreen tests in `tests/a11y_preferences/`.
   `mod.rs` checks the workspace observer, rail selection and speech. `unwind.rs` checks cleanup
-  after a failed first refresh. `reading.rs` checks focus, size limits and notification order.
+  after a failed first refresh. `reading.rs` checks focus and size limits.
   `titles.rs` checks AppKit titles and both Bigger shortcuts. `speech.rs` checks custom actions,
   literal brackets, text ranges and spoken value changes. `tests/text_size.rs` checks menu entries.
   `a11y/rail_tests.rs` covers ownership and nesting in the effective tree.
