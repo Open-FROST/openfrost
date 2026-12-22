@@ -14,7 +14,8 @@ impl Button {
         if !cx.runs_for(self) {
             return Handled::No;
         }
-        if self.pressed && !cx.has_pointer_capture(self, self.id) {
+        if self.capturing && !cx.has_pointer_capture(self, self.id) {
+            self.capturing = false;
             self.pressed = false;
             cx.request_redraw(self);
         }
@@ -41,6 +42,7 @@ impl Button {
     }
 
     fn handle_window_blur(&mut self, cx: &mut EventCx) -> Handled {
+        self.capturing = false;
         if self.pressed {
             self.pressed = false;
             cx.request_redraw(self);
@@ -55,7 +57,7 @@ impl Button {
             }
             return Handled::No;
         }
-        if cx.has_pointer_capture(self, self.id) {
+        if self.capturing && cx.has_pointer_capture(self, self.id) {
             let inside = self.local_rect().contains(at);
             if self.pressed != inside {
                 self.pressed = inside;
@@ -74,6 +76,7 @@ impl Button {
         if self.disabled || !self.local_rect().contains(at) {
             return Handled::No;
         }
+        self.capturing = true;
         self.pressed = true;
         cx.request_focus(self, Some(self.id));
         cx.capture_pointer(self, self.id);
@@ -90,7 +93,9 @@ impl Button {
         self.pressed = false;
         cx.release_pointer(self);
         cx.request_redraw(self);
-        if !self.disabled && inside {
+        // A replacement button can inherit the focus id, but only the
+        // instance that handled the down event owns this press.
+        if std::mem::take(&mut self.capturing) && !self.disabled && inside {
             self.activate(cx);
         }
         Handled::Yes

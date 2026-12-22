@@ -1,8 +1,7 @@
 //! Keyslots that seal one master key to every slot of factors, for the wallet and the phone signer.
 //!
-//! This crate implements design 24 without security keys, Touch ID or OS keychain adapters. Those
-//! factors are parsed and checked when they appear in format 1 keyrings, and refused when opened
-//! or enrolled in this build.
+//! Desktop keychain factors use a caller-supplied [`Keychain`]. This build parses security keys
+//! and Touch ID in format 1 keyrings but cannot enroll or open those two kinds.
 
 #![cfg_attr(not(test), forbid(unsafe_code))]
 #![cfg_attr(test, deny(unsafe_code))]
@@ -17,6 +16,7 @@ mod entropy;
 #[cfg(test)]
 mod fakes;
 mod format;
+mod keychain;
 mod keys;
 mod keystore_calls;
 mod open;
@@ -32,7 +32,8 @@ mod wipe;
 mod wrap;
 
 pub use change::{
-    ChangeCause, ChangeError, CleanupIssue, NewFactor, NewSlot, Rekey, SlotConfigError,
+    ChangeCause, ChangeError, CleanupIssue, KeychainPendingCause, NewFactor, NewSlot, Rekey,
+    SlotConfigError,
 };
 pub use cleanup::CleanupError;
 pub use derive::{bind_message, factor_message, BIND_MESSAGE_LEN, FACTOR_MESSAGE_LEN};
@@ -46,6 +47,10 @@ pub use format::{
     MAX_SLOTS, MIN_FACTORS, MIN_FIDO_CRED_ID_LEN, MIN_SLOTS, PASSWORD_ALGORITHM_ARGON2ID,
     PINNED_ARGON2_LANES, PINNED_ARGON2_MEMORY_KIB, PINNED_ARGON2_PASSES, STATIC_HEADER_LEN,
     TRANSPORT_NFC, TRANSPORT_USB, WRAP_CT_LEN,
+};
+pub use keychain::{
+    derive_keychain_output, enroll_keychain, keychain_names, DesktopKeystore, Keychain,
+    KeychainNames,
 };
 pub use keys::{
     BindingAnswer, BindingId, FactorOutput, MasterKey, Salt, SlotId, StateKey, StoreId,

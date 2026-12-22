@@ -61,7 +61,11 @@ pub fn drive_ime_finish_key_down(host: &mut impl ImeDriverHost, key_event: Optio
     let batch = host.with_ime(|ime| {
         let origin = ime.key_down_origin_or(snap.focus);
         let _ = ime.sync_snapshot(&snap);
-        EventBatch::plain(origin, ime.finish_key_down(key_event.0.take()))
+        let events = ime.finish_key_down(key_event.0.take());
+        if let Some(Event::Text(text)) = events.last() {
+            ime.plain_widths.record_insert(&snap, None, text);
+        }
+        EventBatch::plain(origin, events)
     });
     drive_ime_batch(host, batch);
 }
@@ -91,6 +95,10 @@ fn flush_pending_step(host: &mut impl ImeDriverHost, origin: Option<NodeId>) -> 
     };
     let before = (host.focus_changes(), host.with_ime(|ime| ime.epoch));
     let had_marked = host.with_ime(|ime| ime.has_marked_text());
+    if let Event::Text(text) = ev {
+        let snap = host.snapshot();
+        host.with_ime(|ime| ime.plain_widths.record_insert(&snap, None, text));
+    }
     let _ = host.dispatch_mut(ev);
     drop(pending);
     let after_mark = (host.focus_changes(), host.with_ime(|ime| ime.epoch));
@@ -121,6 +129,52 @@ fn abort_flushed_step(host: &mut impl ImeDriverHost, had_marked: bool, before_ep
     }
 }
 
+impl ImeState {
+    pub(crate) fn reject_edit(&mut self) {
+        self.advance_epoch();
+        self.abort_key_down();
+        self.mark_handled();
+        self.clear_composition();
+    }
+
+    fn plain_preview(&self, text: &str) -> Option<WipeString> {
+        let clean = crate::events::clean_typed_text;
+        let Some(pending) = self.pending_insert.as_deref() else {
+            return clean(text).map(WipeString::new);
+        };
+        let joined = WipeString::new([pending, text].concat());
+        clean(&joined).map(WipeString::new)
+    }
+}
+
+fn refused(
+    host: &mut impl ImeDriverHost,
+    snap: &ofw_ui::A11ySnapshot,
+    text: &str,
+    replacement: Utf16Range,
+    marked: bool,
+) -> bool {
+    let (epoch, range, plain) = host.with_ime(|ime| {
+        let range = ime.clamp_replacement(snap, replacement);
+        let plain = !marked && range.is_none() && !ime.has_marked_text();
+        (ime.epoch, range, plain.then(|| ime.plain_preview(text)))
+    });
+    let preview = match &plain {
+        Some(Some(clean)) => clean.as_ref(),
+        Some(None) => return false,
+        None => text,
+    };
+    if !host.refuse_ime_edit(preview, range, marked) {
+        return false;
+    }
+    // A native host may already have retired this press before re-entering AppKit.
+    if host.with_ime(|ime| ime.epoch == epoch) {
+        host.with_ime(ImeState::reject_edit);
+        host.discard_input_context();
+    }
+    true
+}
+
 /// `drive_ime_insert_text` runs `insertText:replacementRange:` against `host`.
 pub fn drive_ime_insert_text(host: &mut impl ImeDriverHost, text: String, replacement: Utf16Range) {
     let mut guarded = WipeString::new(text);
@@ -129,6 +183,9 @@ pub fn drive_ime_insert_text(host: &mut impl ImeDriverHost, text: String, replac
         return;
     };
     let snap = host.snapshot();
+    if refused(host, &snap, &guarded, replacement, false) {
+        return;
+    }
     // The text leaves its guard only inside `with_ime`, so a host that unwinds first still wipes it.
     let batch = host.with_ime(|ime| {
         EventBatch::plain(origin, ime.insert_text(&snap, guarded.take(), replacement))
@@ -149,13 +206,19 @@ pub fn drive_ime_set_marked_text(
         return;
     };
     let snap = host.snapshot();
+    if refused(host, &snap, &guarded, replacement, true) {
+        return;
+    }
     let batch = host.with_ime(|ime| {
         let events = ime.set_marked_text(&snap, guarded.take(), selected, replacement);
         EventBatch::plain(origin, events)
     });
     drive_ime_batch(host, batch);
-    // A replacement can move focus. The native host syncs after every event; this also covers a
-    // host that does not, and keeps a newer composition on the new focus.
+    finish_preedit(host);
+}
+
+// A replacement can move focus even when the host skips per-event synchronization.
+fn finish_preedit(host: &mut impl ImeDriverHost) {
     let _ = drive_ime_sync_focus(host);
     let after = host.snapshot();
     let cleared = host.with_ime(|ime| {

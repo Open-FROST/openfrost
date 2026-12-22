@@ -1,5 +1,8 @@
 //! This module defines error types for store changes and enrollment.
 
+mod pending;
+pub use pending::KeychainPendingCause;
+
 use core::fmt;
 
 use crate::entropy::EntropyError;
@@ -36,12 +39,16 @@ impl fmt::Display for SlotConfigError {
 
 impl std::error::Error for SlotConfigError {}
 
-/// This enum names the cause of a [`ChangeError::NotCommitted`] failure before `replace_keyring`.
+/// The cause of a failed change before commit, including a failed creation floor check.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChangeCause {
+    /// A desktop floor record already exists for the new store id.
+    FloorExists,
+    /// The final desktop floor read failed during creation.
+    FloorUnreadable(FloorError),
     /// Drawing randomness from [`crate::Entropy`] failed.
     Entropy(EntropyError),
-    /// The phone hardware keystore failed.
+    /// A platform factor or hardware key operation failed.
     Keystore(KeyError),
     /// A root filesystem operation failed before the rename.
     Io(IoError),
@@ -66,6 +73,8 @@ pub enum ChangeCause {
 impl fmt::Display for ChangeCause {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            ChangeCause::FloorExists => f.write_str("the new store already has a floor record"),
+            ChangeCause::FloorUnreadable(err) => err.fmt(f),
             ChangeCause::Entropy(err) => err.fmt(f),
             ChangeCause::Keystore(err) => err.fmt(f),
             ChangeCause::Io(err) => err.fmt(f),
@@ -104,11 +113,11 @@ pub enum CleanupIssue {
     BelowFloor,
     /// A root filesystem operation failed while listing, reading or erasing old state.
     Io(IoError),
-    /// The phone hardware keystore failed while deleting or listing old aliases.
+    /// The platform failed to delete or list old items.
     Keystore(KeyError),
     /// An old state directory remained present when checked after deletion.
     StateStillPresent,
-    /// An obsolete hardware key alias remained present when checked after deletion.
+    /// An obsolete factor item or hardware alias remained present when checked after deletion.
     AliasStillPresent,
     /// Reading or raising the desktop version floor failed, and the store session locked.
     Floor(FloorError),
@@ -130,7 +139,7 @@ impl fmt::Display for CleanupIssue {
                 f.write_str("the old state directory remained after deletion")
             }
             CleanupIssue::AliasStillPresent => {
-                f.write_str("an obsolete hardware key alias remained after deletion")
+                f.write_str("an obsolete factor item or hardware alias remained after deletion")
             }
             CleanupIssue::Floor(err) => err.fmt(f),
         }
@@ -173,10 +182,37 @@ pub enum ChangeError {
     /// The change failed before `replace_keyring`, leaving the old store intact while rolling back
     /// created artifacts.
     NotCommitted(ChangeCause),
+    /// Nothing committed. Guarded rollback could not confirm deletion of a new item.
+    /// Reconstruct its public names with [`crate::keychain_names`] for recovery.
+    KeychainRollback {
+        /// The new item's store.
+        store: crate::StoreId,
+        /// The newly enrolled slot.
+        slot: crate::SlotId,
+        /// The factor salt for that slot.
+        salt: crate::Salt,
+        /// Why rollback could not confirm deletion.
+        issue: crate::CleanupError,
+        /// The staging, creation floor or write failure. Only panic recovery has no cause.
+        cause: Option<ChangeCause>,
+    },
+    /// A guard refused deletion, the commit is uncertain or the old item may remain.
+    /// Use [`ChangeError::keychain_names`] for recovery. Resolve ownership and commit
+    /// state before deleting anything. The item may still open a live store.
+    KeychainPending {
+        /// The item's store.
+        store: crate::StoreId,
+        /// The item's slot.
+        slot: crate::SlotId,
+        /// The factor salt for that slot.
+        salt: crate::Salt,
+        /// Why the item needs attention and whether it belongs to the old slot.
+        cause: KeychainPendingCause,
+    },
     /// Reading `keyring` failed before the commit, or in the rollback after a failed
     /// `replace_keyring` whose read-back still showed the old keyring. The change couldn't check
-    /// that this session still owns the store, so it deleted nothing, left what it made for the
-    /// next unlock's cleanup and locked the store session.
+    /// that this session still owns the store, so it left all artifacts in place and locked
+    /// the store session.
     KeyringUnreadable(IoError),
     /// The change failed at `replace_keyring` or `sync_root`, or reading `keyring` back after a
     /// failed `replace_keyring` failed. It deleted nothing and locked the store session.
@@ -185,45 +221,41 @@ pub enum ChangeError {
     /// session locked.
     Damaged(StateError),
     /// The new keyring committed and switched in memory, while step 7 cleanup or raising the floor
-    /// failed, so the store session locked and the next unlock's cleanup retries.
+    /// failed and the session locked. The next unlock retries state, phone keys and floor.
+    /// An unconfirmed native retirement gives [`ChangeError::KeychainPending`] instead.
     Cleanup(CleanupIssue),
 }
 
 impl fmt::Display for ChangeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            ChangeError::Locked => f.write_str("the store session is locked"),
-            ChangeError::StaleFresh => {
-                f.write_str("the change requires a fresh unlock of the current generation")
+        let message = match self {
+            Self::Locked => "the store session is locked",
+            Self::StaleFresh => "the change requires a fresh unlock of the current generation",
+            Self::StoreExists => "the root already holds a keyring",
+            Self::StaleStore => "a newer session opened or the keyring on disk changed",
+            Self::BelowFloor => "the keyring generation is below the recorded version floor",
+            Self::TooManySlots => "the store already holds the maximum slot count",
+            Self::SlotNotFound => "the target slot does not exist",
+            Self::LastSlot => "the last slot cannot be removed",
+            Self::NoCheckedSlotRemaining => "removing this slot leaves no checked slot",
+            Self::GenerationMax => "the keyring generation reached its maximum value",
+            Self::FloorUnreadable(err) => return err.fmt(f),
+            Self::InvalidSlot(err) => return err.fmt(f),
+            Self::NotCommitted(cause) => return write!(f, "change did not commit, {cause}"),
+            Self::KeychainRollback { issue, .. } => {
+                return write!(f, "no commit, keychain rollback failed, {issue}")
             }
-            ChangeError::StoreExists => f.write_str("the root already holds a keyring"),
-            ChangeError::StaleStore => {
-                f.write_str("a newer session opened or the keyring on disk changed")
+            Self::KeychainPending { cause, .. } => {
+                return write!(f, "keychain item pending, {cause}")
             }
-            ChangeError::BelowFloor => {
-                f.write_str("the keyring generation is below the recorded version floor")
+            Self::KeyringUnreadable(err) => {
+                return write!(f, "the keyring on disk can't be read, {err}")
             }
-            ChangeError::FloorUnreadable(err) => err.fmt(f),
-            ChangeError::InvalidSlot(err) => err.fmt(f),
-            ChangeError::TooManySlots => {
-                f.write_str("the store already holds the maximum slot count")
-            }
-            ChangeError::SlotNotFound => f.write_str("the target slot does not exist"),
-            ChangeError::LastSlot => f.write_str("the last slot cannot be removed"),
-            ChangeError::NoCheckedSlotRemaining => {
-                f.write_str("removing this slot leaves no checked slot")
-            }
-            ChangeError::GenerationMax => {
-                f.write_str("the keyring generation reached its maximum value")
-            }
-            ChangeError::NotCommitted(cause) => write!(f, "change did not commit, {cause}"),
-            ChangeError::KeyringUnreadable(err) => {
-                write!(f, "the keyring on disk can't be read, {err}")
-            }
-            ChangeError::Uncertain(err) => write!(f, "commit state is uncertain, {err}"),
-            ChangeError::Damaged(err) => write!(f, "committed store failed to adopt state, {err}"),
-            ChangeError::Cleanup(issue) => write!(f, "post-commit cleanup failed, {issue}"),
-        }
+            Self::Uncertain(err) => return write!(f, "commit state is uncertain, {err}"),
+            Self::Damaged(err) => return write!(f, "committed store failed to adopt state, {err}"),
+            Self::Cleanup(issue) => return write!(f, "post-commit cleanup failed, {issue}"),
+        };
+        f.write_str(message)
     }
 }
 

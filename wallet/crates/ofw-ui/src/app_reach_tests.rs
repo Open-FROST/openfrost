@@ -14,6 +14,7 @@ use crate::widget::Widget;
 /// `widget` records a widget under `raw` that published `own` and was placed under `anchor`.
 fn widget(raw: NodeId, own: &[NodeId], anchor: Option<NodeId>) -> WidgetRecord {
     WidgetRecord {
+        origin: crate::geometry::Point::ZERO,
         raw,
         type_id: TypeId::of::<()>(),
         parent: None,

@@ -28,7 +28,17 @@ impl<'a> EventWipeGuard<'a> {
 
 impl Drop for EventWipeGuard<'_> {
     fn drop(&mut self) {
-        if self.wipe {
+        // Text may be ignored by the target or dropped before it reaches a field.
+        if self.wipe
+            || matches!(
+                self.ev,
+                Event::Text(_)
+                    | Event::Paste(_)
+                    | Event::ImeCommit(_)
+                    | Event::ImeReplace { .. }
+                    | Event::ImePreedit { .. }
+            )
+        {
             self.ev.wipe_text();
         }
     }
@@ -79,8 +89,8 @@ impl App {
         self.retired_secure.contains(&id) || self.retired_secure.contains(&live)
     }
 
-    /// `handle_event_mut` routes `ev` in place. It wipes `ev` when a secure field, lock, wipe
-    /// request or unhandled event on a secure screen applies.
+    /// `handle_event_mut` routes `ev` in place. It wipes owned text on every path.
+    /// Secure contexts and explicit requests also wipe typed keys.
     pub fn handle_event_mut(&mut self, ev: &mut Event) -> (Handled, Vec<AppEffect>) {
         let sec_before = self.snapshot.is_secure_focus();
         let has_sec_before = !self.build.secure_widgets.is_empty();
@@ -96,8 +106,8 @@ impl App {
         (handled, effects)
     }
 
-    /// `deliver_to_mut` sends `ev` to the owner of `id` in place. It wipes `ev` when a secure
-    /// field, lock, wipe request or unhandled event on a secure screen applies.
+    /// `deliver_to_mut` sends `ev` to the owner of `id` in place. It wipes owned text
+    /// on every path. Secure contexts and explicit requests also wipe typed keys.
     pub fn deliver_to_mut(&mut self, id: NodeId, ev: &mut Event) -> (Handled, Vec<AppEffect>) {
         let sec_before = self.targets_secure(id);
         let has_sec_before = !self.build.secure_widgets.is_empty();

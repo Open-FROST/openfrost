@@ -22,8 +22,8 @@ impl App {
         self.deliver_to_opener_mut(opener, &mut ev)
     }
 
-    /// `deliver_to_opener_mut` sends `ev` to `opener` in place. It wipes `ev` when a secure
-    /// widget, lock, wipe request or unhandled event on a secure screen applies.
+    /// `deliver_to_opener_mut` sends `ev` to `opener` in place. It wipes owned text on every
+    /// path. Secure contexts and explicit requests also wipe typed keys.
     pub fn deliver_to_opener_mut(
         &mut self,
         opener: NodeId,

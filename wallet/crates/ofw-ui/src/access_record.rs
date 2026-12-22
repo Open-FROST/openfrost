@@ -14,8 +14,10 @@ mod matching;
 mod tests;
 
 /// `WidgetRecord` is what one build knows of one widget.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) struct WidgetRecord {
+    /// Nodes can be inset from the widget whose actions use this window origin.
+    pub(crate) origin: crate::geometry::Point,
     /// This id is the raw id the widget answered during the build.
     pub(crate) raw: NodeId,
     /// This type identifies the widget's concrete Rust type during the build.
@@ -43,6 +45,8 @@ pub(crate) struct WidgetRecord {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Records {
     widgets: Vec<WidgetRecord>,
+    /// Routine speech belongs to the live region that published it.
+    pub(crate) speech: BTreeMap<NodeId, crate::Announcement>,
     publisher: BTreeMap<NodeId, usize>,
     declarer: BTreeMap<NodeId, usize>,
 }

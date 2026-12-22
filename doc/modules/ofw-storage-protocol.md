@@ -68,8 +68,9 @@ lowercase hex. The folder's hash is the SHA-256 of the canonical folder path.
 | `org.openfrost.wallet.unlock` | `staging.<folder hash>` | The same secret | Stages the secret for design 24's read-back during create; never promoted on open |
 | `org.openfrost.wallet.floor` | `floor.<store>` | The highest generation seen, as 8 little-endian bytes | Refuses an older copy of the keyring |
 
-The keychain secret is a password slot's password until `ofw-keyslot` gains the native keychain
-factor (`doc/roadmap.md`). Every listing of a service returns at most 4,096 accounts. Above that
+The wallet still uses the keychain secret as a password slot's password. Switching to the native
+keychain factor in `ofw-keyslot` needs OS adapters and wallet support for native item recovery
+and erase (see `doc/roadmap.md`). Every listing of a service returns at most 4,096 accounts. Above that
 cap, macOS fails the listing with `InvalidData`. Open's sweep then reports the failure, and erase
 stops with its record kept. Probe and the live-item proof name each item, so the cap never affects
 these checks.

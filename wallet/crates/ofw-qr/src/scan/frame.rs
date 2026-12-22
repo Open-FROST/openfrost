@@ -1,6 +1,7 @@
 //! Borrowed 8-bit grayscale frames and bounded working-image downsampling.
 
 use std::fmt;
+use zeroize::Zeroizing;
 
 /// Maximum width or height accepted by [`Frame::new`].
 pub const MAX_FRAME_SIDE: usize = 4_096;
@@ -108,7 +109,7 @@ pub(crate) enum WorkImage<'a> {
     Owned {
         width: usize,
         height: usize,
-        pixels: Vec<u8>,
+        pixels: Zeroizing<Vec<u8>>,
     },
 }
 
@@ -151,7 +152,7 @@ impl<'a> WorkImage<'a> {
         let step = downsample_step(w, h);
         let out_w = w.div_ceil(step);
         let out_h = h.div_ceil(step);
-        let mut pixels = Vec::with_capacity(out_w * out_h);
+        let mut pixels = Zeroizing::new(Vec::with_capacity(out_w * out_h));
         for oy in 0..out_h {
             let y0 = oy * step;
             for ox in 0..out_w {

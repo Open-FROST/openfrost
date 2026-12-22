@@ -1,9 +1,10 @@
 //! This module paints [`Button`] chrome and centred text labels.
 
-use ofw_font::{ellipsize, layout_line};
+use ofw_font::layout_line;
 use ofw_raster::Color;
 
 use super::{Button, PAD_X};
+use crate::fonts::ellipsize;
 use crate::geometry::{Point, Rect};
 use crate::render::PaintCx;
 use crate::theme::{TextStyle, CORNER_RADIUS};

@@ -2,7 +2,7 @@
 //! Escape walk and delivers targeted events for [`crate::App`]. Each walk follows the records of
 //! the published build, so input for a node goes to the widget that owns it there.
 
-use crate::access::{A11ySnapshot, NodeId};
+use crate::access::{A11ySnapshot, NodeId, Role, States};
 use crate::app_route::{along, child_of, root_record};
 use crate::app_secure::{is_secure_node, secure_focus_stops, stops_at_secure_field};
 use crate::event::{Event, Handled, Key};
@@ -154,7 +154,7 @@ impl Focused<'_> {
 }
 
 /// `dispatch_with_origin` sends `ev` to `widget`, which the record `index` names, at the origin
-/// of its first published node, when it takes keys.
+/// for its callbacks, when the widget takes keys.
 fn dispatch_with_origin(
     widget: &mut dyn Widget,
     index: usize,
@@ -168,8 +168,8 @@ fn dispatch_with_origin(
     deliver_at_origin(widget, index, snapshot, cx, ev)
 }
 
-/// `deliver_at_origin` sends `ev` to `widget`, which the record `index` names, at the origin of
-/// its first published node, or else at the origin it got.
+/// Popup menus and dialog sheets publish an inset panel first. Their callbacks
+/// use the widget placement, just like pointer and accessibility actions.
 fn deliver_at_origin(
     widget: &mut dyn Widget,
     index: usize,
@@ -178,7 +178,16 @@ fn deliver_at_origin(
     ev: &Event,
 ) -> Handled {
     let first = cx.records().first_published(index, |id| snapshot.node(id));
-    let origin = first.map_or(cx.origin(), |node| node.bounds.origin());
+    let origin = match first {
+        Some(node)
+            if node.states.contains(States::MODAL)
+                && matches!(node.role, Role::Menu | Role::Dialog | Role::AlertDialog) =>
+        {
+            cx.records().get(index).map_or(cx.origin(), |r| r.origin)
+        }
+        Some(node) => node.bounds.origin(),
+        None => cx.origin(),
+    };
     cx.enter(Entry::of(index, widget), origin, |cx| widget.event(cx, ev))
 }
 

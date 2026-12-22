@@ -9,6 +9,7 @@ use super::pages::PageSpec;
 use super::paint_text::{
     measure_amount_height, measure_value_height, wrap_text, BOX_PAD_X, BOX_PAD_Y,
 };
+use super::side_box::SideBox;
 use crate::geometry::{non_neg, Point, Rect};
 use crate::theme::{TextStyle, MIN_TARGET_SIZE};
 use crate::widget::LayoutCx;
@@ -74,23 +75,23 @@ pub(super) fn measure_sides(
     model: &TxModel,
     cx: &LayoutCx,
     ps: &PageSpec,
-    inner: f32,
-) -> (Vec<f32>, Vec<f32>) {
-    let in_hs = side_box_heights(
+    width: f32,
+) -> (Vec<SideBox>, Vec<SideBox>) {
+    let inputs = side_boxes(
         cx,
         model.inputs[ps.inputs.range()].iter().map(input_box_lines),
         ps.side_pager(ps.inputs, "Input", "Inputs"),
-        (inner, true),
+        (width, true),
     );
-    let out_hs = side_box_heights(
+    let outputs = side_boxes(
         cx,
         model.outputs[ps.outputs.range()]
             .iter()
             .map(output_box_lines),
         ps.side_pager(ps.outputs, "Output", "Outputs"),
-        (inner, false),
+        (width, false),
     );
-    (in_hs, out_hs)
+    (inputs, outputs)
 }
 
 /// `TextBlock` is a run of wrapped small text and the rect it takes.
@@ -98,12 +99,15 @@ pub(super) fn measure_sides(
 pub(super) struct TextBlock {
     pub(super) rect: Rect,
     pub(super) lines: Vec<String>,
+    /// Only warning details expose individual characters. The pager is one button.
+    pub(super) cells: Vec<Rect>,
 }
 
 /// `TxCard` holds the measured transaction card. Its rects start at the card's top left corner
 /// until layout places the card.
 #[derive(Clone, Debug, Default)]
 pub(super) struct TxCard {
+    pub(super) scale: f32,
     pub(super) h: f32,
     pub(super) fee: Rect,
     pub(super) warnings: Vec<TextBlock>,
@@ -122,33 +126,52 @@ impl TxCard {
 }
 
 pub(super) fn measure_tx_card(model: &TxModel, cx: &LayoutCx, box_w: f32, ps: &PageSpec) -> TxCard {
-    let inner_w = (box_w - BOX_PAD_X * 2.0).max(1.0);
+    let inner_w = (box_w - BOX_PAD_X * 2.0).max(0.0);
     let small = non_neg(cx.line_height(TextStyle::Small));
     let fee = fee_rect(model, cx, inner_w);
     let warns = &model.warnings[ps.warnings.range()];
-    let gap = if warns.is_empty() && !ps.warnings.paged {
-        0.0
-    } else {
-        WARNING_GAP
-    };
+    let gap = warning_gap(warns, ps.warnings.paged);
     let mut y = fee.bottom() + small + gap;
-    let mut block = |text: &str| {
-        let lines = wrap_text(cx, text, inner_w);
-        let rect = Rect::new(BOX_PAD_X, y, inner_w, lines.len() as f32 * small);
-        y = rect.bottom();
-        TextBlock { rect, lines }
-    };
     let warnings = warns
         .iter()
-        .map(|w| block(&safe_or(w, "Warning")))
+        .map(|w| warning_block(cx, w, inner_w, small, &mut y))
         .collect();
-    let mut note = ps.warning_note().map(|note| block(&note));
+    // The warning pager stays inside the same text clip as the warnings.
+    let mut note = ps
+        .warning_note()
+        .filter(|_| inner_w >= MIN_TARGET_SIZE)
+        .map(|note| text_block(cx, &note, inner_w, small, &mut y))
+        .filter(|note| !note.rect.is_empty());
     y += center_pager_row(&mut note);
     TxCard {
+        scale: cx.scale(),
         h: (y + BOX_PAD_Y + CARD_BOTTOM_SLACK).ceil(),
         fee,
         warnings,
         note,
+    }
+}
+
+fn warning_block(cx: &LayoutCx, raw: &str, width: f32, small: f32, y: &mut f32) -> TextBlock {
+    let text = safe_or(raw, "Warning");
+    let mut block = text_block(cx, &text, width, small, y);
+    if !block.rect.is_empty() {
+        block.cells = super::warning::line_cells(cx, &text, &block.lines, small, width);
+    }
+    block
+}
+
+fn text_block(cx: &LayoutCx, text: &str, width: f32, small: f32, y: &mut f32) -> TextBlock {
+    if width == 0.0 {
+        return TextBlock::default();
+    }
+    let lines = wrap_text(cx, text, width);
+    let rect = Rect::new(BOX_PAD_X, *y, width, lines.len() as f32 * small);
+    *y = rect.bottom();
+    TextBlock {
+        rect,
+        lines,
+        cells: Vec::new(),
     }
 }
 
@@ -190,19 +213,65 @@ fn measure_box_h(cx: &LayoutCx, lines: &BoxLines, inner_w: f32) -> f32 {
     (small + 1.0 + tag_h + amt_h + BOX_PAD_Y * 2.0 + 1.0).ceil()
 }
 
-/// `side_box_heights` measures the boxes of one side, `inputs` or outputs, at `inner_w`: its
-/// entries, then its pager, or the side's empty box when it has neither.
-fn side_box_heights(
+/// Include the pager and empty box here so every box uses the same fitting rule.
+fn side_boxes(
     cx: &LayoutCx,
     items: impl Iterator<Item = BoxLines>,
     pager: Option<BoxLines>,
-    (inner_w, inputs): (f32, bool),
-) -> Vec<f32> {
-    let mut hs: Vec<f32> = items.map(|l| measure_box_h(cx, &l, inner_w)).collect();
-    if let Some(pager) = pager {
-        hs.push(measure_box_h(cx, &pager, inner_w));
-    } else if hs.is_empty() {
-        hs.push(measure_box_h(cx, &empty_side_lines(inputs), inner_w));
+    (width, inputs): (f32, bool),
+) -> Vec<SideBox> {
+    let inner = (width - BOX_PAD_X * 2.0).max(1.0);
+    let measure = |lines: BoxLines| {
+        let height = measure_box_h(cx, &lines, inner);
+        let height = if lines.is_label {
+            height.max(MIN_TARGET_SIZE)
+        } else {
+            height
+        };
+        SideBox::new(cx, Rect::new(0.0, 0.0, width, height), lines)
+    };
+    // An exhausted page has no entries here, but the transaction still has this side.
+    let paged = pager.is_some();
+    let pager = pager.filter(|_| width >= MIN_TARGET_SIZE);
+    let mut boxes: Vec<_> = items.chain(pager).map(measure).collect();
+    if boxes.is_empty() && !paged {
+        boxes.push(measure(empty_side_lines(inputs)));
     }
-    hs
+    boxes
+}
+
+fn warning_gap(warnings: &[String], paged: bool) -> f32 {
+    if warnings.is_empty() && !paged {
+        0.0
+    } else {
+        WARNING_GAP
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Fonts, Theme};
+
+    #[test]
+    fn warning_pager_wraps_without_allocating_character_cells() {
+        let (theme, fonts) = (Theme::light(), Fonts::bundled());
+        let cx = LayoutCx::new(&theme, &fonts, 1.0);
+        let model = TxModel {
+            version: 2,
+            lock_time: 0,
+            rbf_signaled: false,
+            weight_wu: None,
+            inputs: vec![],
+            outputs: vec![],
+            warnings: vec!["W".repeat(170); 5],
+        };
+        let page = PageSpec::new(&model, 0);
+        let card = measure_tx_card(&model, &cx, 140.0, &page);
+        assert!(card.warnings.iter().all(|w| !w.cells.is_empty()));
+        let note = card.note.unwrap();
+        assert!(note.lines.len() > 1);
+        assert!(!note.rect.is_empty());
+        assert_eq!(note.cells.capacity(), 0);
+    }
 }

@@ -3,11 +3,11 @@
 This page covers the shared QR and UR crate in `wallet/crates/ofw-qr`. The crate encodes and
 decodes uniform resources with fountain parts, encodes QR Code Model 2 symbols and reads QR codes
 from grayscale camera frames. OpenFROST Wallet and the planned phone signers share this crate by
-path from the wallet workspace. Its one dependency is RustCrypto's `sha2` (`0.10.9`, default
-features off) for the deterministic fountain part chooser. Using `sha2` keeps hashing out of
-OpenFROST's own code
-([decision 27](../decisions.md#27-never-our-own-crypto)). The
-crate forbids unsafe code, denies panics in non-test builds and bans OS-seeded hash maps through
+path from the wallet workspace. The fountain part chooser and message fingerprints use RustCrypto's
+`sha2` (`0.10.9`, default features off) for hashing
+([decision 27](../decisions.md#27-never-our-own-crypto)). The reader uses `zeroize` (`1.9.2`)
+to wipe its frame buffers. The crate forbids unsafe code, denies panics in non-test builds
+and bans OS-seeded hash maps through
 `clippy.toml`.
 
 ## UR codes (`src/ur/`)
@@ -43,7 +43,7 @@ fountain-coded multipart streams (BCR-2024-001).
   `Xoshiro256::next_int` and `RandomSampler::select` clamp the `2^-54` float edge case where
   division rounds to `1.0`. This SHA-256 seed belongs to the wire format and is no source of
   randomness.
-- **Decoder checks (`decoder.rs`, `parse.rs`).** `UrDecoder::receive` checks each part in strict
+- **Decoder checks (`decoder.rs`, `part.rs`, `parse.rs`).** `UrDecoder::receive` checks each part in strict
   order before heavier work runs.
   1. It refuses inputs longer than `MAX_PART_LEN` (4,296 bytes) with `UrError::TooLong`.
   2. It refuses non-ASCII bytes or inputs lacking a case-insensitive `ur:` prefix with
@@ -81,7 +81,19 @@ fountain-coded multipart streams (BCR-2024-001).
   completes immediately and leaves any active scan untouched. Multipart completion, any reassembly
   failure or a call to
   `UrDecoder::reset` clears the decoder for the following scan. Repeating the previous `seqNum`
-  returns current progress without running the part chooser.
+  returns current progress without running the part chooser. `UrDecoder::has_active` tells a
+  scanner whether a multipart message still exists after a standalone completion or an error.
+- **Routing concurrent scans.** `UrPart::parse` runs the same validation once, before a
+  caller selects a decoder. It returns a complete standalone message or a validated
+  `UrFragment`. Its `key()` uses the decoder's full identity, including the UR type, sequence
+  length, message length, checksum and fragment length. Feed fragments to the matching
+  decoder with `UrDecoder::receive_fragment`. It rejects a different key without advancing
+  the switch count. `mixed_store_len()` reports retained mixed equations, which can grow
+  before a new fragment is solved.
+  The checksum is a routing hint. Callers still validate the completed message.
+- **Duplicate replies.** `UrMessage::fingerprint` hashes the lowercase UR type, a zero byte and
+  the decoded payload with SHA-256. A scanner can recognize a repeated reply across different
+  fragment sizes without retaining its payload. The caller still validates the exchange.
 - **Memory and mixed-part store (`fountain_decoder.rs`).** The peeling decoder holds solved
   fragments in a `BTreeMap<usize, Vec<u8>>` and mixed parts in a `BTreeMap<FragmentSet, Vec<u8>>`.
   It caps the mixed store at `4 * seq_len` (at most 4,096 entries) and drops new mixed entries once
@@ -136,6 +148,9 @@ versions 1 (`21x21`) through 40 (`177x177`) and all four error-correction levels
 ## Reading frames (`src/scan/`)
 
 The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale camera frames.
+The caller owns and clears the borrowed input. The reader puts the summed-area table,
+binary mask, despeckled copy and any downsampled grayscale image in `zeroize::Zeroizing`
+buffers. Each buffer wipes its allocation when it drops, including on unwind.
 
 1. **Frame checks (`frame.rs`).** `Frame::new` refuses zero width or height (`Empty`), sides above
    `MAX_FRAME_SIDE` (`TooLarge`) and `stride < width` (`BadStride`). It also refuses buffers
@@ -273,8 +288,14 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
   they skip majority retries. About 15 damaged version-40 codes in one frame use up the point
   budget, and a later clean code in that frame then fails to read. The despeckle pass also needs
   points left over.
-- **No wiping or randomness.** The crate holds no secret and wipes no buffers. Callers never place
-  backup words or private keys into QR codes.
+- **Buffer lifetime.** On drop the reader wipes the summed-area table, both binary masks and
+  any downsampled image. The caller owns the borrowed frame and returned payloads. The crate
+  leaves those bytes, QR module grids and solved or mixed UR fragments unwiped. The UR
+  parser also leaves its lowercase stack copy, Bytewords-decoded CBOR bodies and copied
+  fragment data unwiped. The decoder copies the payload out of the reassembled CBOR
+  message without wiping that message. A one-fragment fountain reply also makes this
+  joined copy. The crate draws no randomness. Keep backup words and private keys out of
+  QR codes.
 
 ## Tests
 
@@ -301,10 +322,13 @@ The `scan` module reads QR Code Model 2 symbols from borrowed 8-bit grayscale ca
   `400`. They check dropped parts, mixed-only recovery, reversed and permuted streams, duplicates,
   case folding, foreign-part rejection and changed fragment lengths. They also check distinct
   8-part switching, repeated or alternating static foreign parts, forged and valid `1-1`
-  multiparts and single-part scans leaving multipart state intact. Further tests check strict error
-  precedence, non-canonical CBOR, bad padding, bad checksums and `Debug` redaction.
+  multiparts and single-part scans leaving multipart state intact. `ur_scanning.rs` checks
+  `has_active()` and verifies that fingerprints include both type and payload. `ur_routing.rs`
+  checks part validation, stream keys, width mismatches and mixed counts. Further tests check
+  strict error precedence, non-canonical CBOR, bad padding, bad checksums and `Debug` redaction.
 - **Scan unit and integration tests (`src/scan/*.rs`, `tests/scan_*.rs`, `tests/common_qr/mod.rs`).**
-  Unit tests check Reed-Solomon correction up to `t` errors and refusal beyond `t`, segment
+  A unit test checks all four full-frame buffers for wipe guards. Other tests check
+  Reed-Solomon correction up to `t` errors and refusal beyond `t`, segment
   parsing, BCH damage, version mismatch and reference matrices. They also check frame validation,
   4K downsampling, flat and gradient binarizing and the cross-check budget on hostile striped
   frames, eviction floods and retiring floods. A store test counts each entry visit exactly, and

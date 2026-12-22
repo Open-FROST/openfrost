@@ -43,6 +43,11 @@ def fixed(name, length):
 # Keyslot formats, design 24 "Format" and "Derivation".
 
 
+def keychain_names(store_id, slot_id, salt):
+    account = f"ks.{store_id.hex()}.{slot_id.hex()}.{salt[:8].hex()}"
+    return account, "org.openfrost.wallet." + account
+
+
 def factor_message(store_id, slot_id, kind, salt):
     return L_HMAC + b"\0" + store_id + slot_id + bytes([kind]) + salt
 

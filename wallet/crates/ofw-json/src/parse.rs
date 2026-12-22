@@ -17,6 +17,29 @@ use crate::{ErrorKind, JsonError, Limits, MAX_DEPTH_CEILING};
 /// [`Limits::max_depth`], capped at 256, as each array or object opens. The error says what went
 /// wrong and at which byte.
 pub fn parse(input: &[u8], limits: Limits) -> Result<Value, JsonError> {
+    read(input, limits, None)
+}
+
+/// Parse like [`parse`], streaming a named top-level string member to `emit`.
+/// The object contains an empty string in its place. Other types, nested
+/// members and missing fields behave as usual. The callback receives UTF-8
+/// fragments in order, with escapes decoded. It may run before a later error.
+/// Discard all fragments on failure. Their total length is bounded by the input.
+pub fn parse_extract(
+    input: &[u8],
+    limits: Limits,
+    key: &str,
+    emit: &mut dyn FnMut(&str),
+) -> Result<Value, JsonError> {
+    read(input, limits, Some(Extract { key, emit }))
+}
+
+struct Extract<'a> {
+    key: &'a str,
+    emit: &'a mut dyn FnMut(&str),
+}
+
+fn read(input: &[u8], limits: Limits, extract: Option<Extract<'_>>) -> Result<Value, JsonError> {
     if input.len() > limits.max_bytes {
         return Err(JsonError {
             offset: limits.max_bytes,
@@ -29,6 +52,8 @@ pub fn parse(input: &[u8], limits: Limits) -> Result<Value, JsonError> {
     })?;
     let mut parser = Parser {
         cursor: Cursor::new(text),
+        extract,
+        selected: false,
         max_depth: limits.max_depth.min(MAX_DEPTH_CEILING),
         values_left: limits.max_values,
         stack: Vec::new(),
@@ -42,7 +67,9 @@ pub fn parse(input: &[u8], limits: Limits) -> Result<Value, JsonError> {
 }
 
 /// This walks the input once, from left to right.
-struct Parser<'a> {
+struct Parser<'a, 'b> {
+    extract: Option<Extract<'b>>,
+    selected: bool,
     cursor: Cursor<'a>,
     max_depth: usize,
     /// This is how many more values the value limit allows.
@@ -113,7 +140,7 @@ impl Frame {
     }
 }
 
-impl Parser<'_> {
+impl Parser<'_, '_> {
     /// This reads a whole value. Each pass of the outer loop starts one value, and the inner loop
     /// hands each complete value to its container until a container needs another member.
     fn value(&mut self) -> Result<Value, JsonError> {
@@ -136,6 +163,13 @@ impl Parser<'_> {
     fn start_value(&mut self) -> Result<Option<Value>, JsonError> {
         self.cursor.skip_whitespace();
         self.count_value()?;
+        if std::mem::take(&mut self.selected) && self.cursor.peek() == Some(b'"') {
+            if let Some(extract) = &mut self.extract {
+                self.cursor.bump();
+                self.cursor.string_body(extract.emit)?;
+                return Ok(Some(Value::String(String::new())));
+            }
+        }
         match self.cursor.peek() {
             Some(b'[') => self.open_array(),
             Some(b'{') => self.open_object(),
@@ -216,6 +250,8 @@ impl Parser<'_> {
         }
         let repeated = self.cursor.error(ErrorKind::DuplicateKey);
         let key = self.cursor.string()?;
+        self.selected =
+            self.stack.is_empty() && self.extract.as_ref().is_some_and(|x| x.key == key);
         let Entry::Vacant(slot) = members.keys.entry(key) else {
             return Err(repeated);
         };
