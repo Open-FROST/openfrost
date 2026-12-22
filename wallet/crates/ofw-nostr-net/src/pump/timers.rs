@@ -38,6 +38,29 @@ impl<'a> Timers<'a> {
         }
     }
 
+    // Only the first byte waits for a session timer. A record, frame
+    // or automatic pong in progress has the full transport deadline.
+    pub(super) fn read_window(
+        &self,
+        idle: Duration,
+        send: impl FnMut(&Text, Instant) -> Result<(), Error>,
+    ) -> Result<Option<(Instant, Instant)>, Error> {
+        let start = Instant::now();
+        let mut end = start + super::FRAME_LIMIT;
+        let wake = super::deadline(self.clock, self.session.borrow().next_deadline(), end);
+        if wake <= Instant::now() {
+            self.drain(send)?;
+            // The caller clock may still be one tick short. Keep the
+            // elapsed wake for a nonblocking poll. An automatic CLOSE
+            // during expiry used its own budget before this read.
+            end = Instant::now() + super::FRAME_LIMIT;
+        }
+        if self.control.stopped() {
+            return Ok(None);
+        }
+        Ok(Some((end, wake.min(start + idle))))
+    }
+
     pub(super) fn shutdown(
         &self,
         close: impl FnOnce(Instant) -> Result<(), Error>,

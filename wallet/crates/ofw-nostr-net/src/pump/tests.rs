@@ -115,3 +115,30 @@ fn stale_count_skips_the_wire_and_leaves_capacity_for_the_next_command() {
     ));
     assert_eq!(session.next_deadline(), Some(due));
 }
+
+#[test]
+fn an_elapsed_wake_keeps_an_immediate_poll_for_a_pending_count() {
+    let mut worker = crate::Worker::spawn(|control, _| {
+        let due = FRAME_LIMIT;
+        let clock = || {
+            // Force the transport wake to pass before the sample returns.
+            std::thread::sleep(Duration::from_millis(1));
+            due - Duration::from_nanos(1)
+        };
+        let timers = Timers::new(&clock, &control);
+        let c = ChannelSecret::from_bytes(&[1; 16]).channel(Scope::Protocol);
+        timers
+            .session
+            .borrow_mut()
+            .send(Client::Count("soon", Filter::new(&c)), due)
+            .unwrap();
+        let window = timers.read_window(IDLE_POLL, |_, _| panic!("unexpected CLOSE"))?;
+        let (end, idle) = window.expect("check for ready input");
+        let now = Instant::now();
+        assert!(idle <= now && now < end);
+        assert_eq!(timers.session.borrow().next_deadline(), Some(due));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(worker.recv_timeout(FRAME_LIMIT).err(), Some(Error::Closed));
+}

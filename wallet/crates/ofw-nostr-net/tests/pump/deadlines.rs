@@ -94,3 +94,23 @@ fn stopping_with_a_count_one_tick_from_expiry_sends_both_closes() {
     worker.stop().unwrap();
     task.join().unwrap();
 }
+
+#[test]
+fn a_ready_count_reply_arrives_one_tick_before_expiry() {
+    let (ep, task) = serve(|tls| {
+        upgrade(tls);
+        assert!(request(tls, 1).starts_with(br#"["COUNT","soon","#));
+        text(tls, r#"["COUNT","soon",{"count":1}]"#);
+        assert_eq!(request(tls, 8), 1000u16.to_be_bytes());
+    });
+    // The transport wake elapses between clock samples. The session
+    // clock stays one tick before expiry until the reply is accepted.
+    let mut worker = Worker::start(ep, || WAIT - Duration::from_nanos(1)).unwrap();
+    let link = connected(&mut worker);
+    let c = ChannelSecret::from_bytes(&[1; 16]).channel(Scope::Protocol);
+    link.send(Client::Count("soon", Filter::new(&c)), WAIT)
+        .unwrap();
+    assert!(matches!(next(&mut worker), Update::Reply(Relay::Count(id, 1, _)) if id == "soon"));
+    worker.stop().unwrap();
+    task.join().unwrap();
+}

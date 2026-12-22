@@ -150,19 +150,13 @@ impl Pump<'_> {
     }
 
     fn incoming(&mut self, idle: Duration) -> Result<(), Error> {
-        let start = Instant::now();
-        let end = start + FRAME_LIMIT;
-        let wake = deadline(
-            self.timers.clock,
-            self.timers.session.borrow().next_deadline(),
-            end,
-        );
-        if wake <= Instant::now() {
-            return self.expire();
-        }
-        // Only the first byte waits for a session timer. Once a record
-        // or frame starts, the transport uses end, including for pongs.
-        let frame = self.connection.poll(end, wake.min(start + idle))?;
+        let window = self
+            .timers
+            .read_window(idle, |close, end| self.connection.send(close, end))?;
+        let Some((end, idle)) = window else {
+            return Ok(());
+        };
+        let frame = self.connection.poll(end, idle)?;
         self.expire()?;
         let Some(frame) = frame else {
             return Ok(());
