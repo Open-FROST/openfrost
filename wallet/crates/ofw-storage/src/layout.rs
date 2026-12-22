@@ -22,7 +22,7 @@ pub(crate) fn is_hex_state_dir(name: &str) -> bool {
         .is_some_and(|hex| hex.len() == 16 && hex.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
-/// Design 24's erase-pending record, present only while an erase runs.
+/// The record guarding creation, rollback and erase.
 pub(crate) const ERASE_FILE: &str = "erase";
 
 /// The staging file that renames over `erase`.

@@ -38,7 +38,8 @@ Each desktop wallet lives inside one dedicated `0700` directory owned by the cur
   read. It then opens `<wallet_dir>` with `O_DIRECTORY | O_NOFOLLOW | O_NONBLOCK` and checks the
   mode again. The error names the user's fix, `chmod 700`. Storage never adds an owner bit. After
   the user confirms, `repair_wallet_permissions` clears the group, other and special bits through
-  the locked descriptor and syncs the directory so the `0700` mode survives a power loss. A folder without an owner bit keeps its mode, and the repair returns
+  the locked descriptor and syncs the directory so the `0700` mode survives a power loss. A folder
+  without an owner bit keeps its mode, and the repair returns
   `PermissionsChanged` again. Open takes a non-blocking exclusive `flock` and anchors the canonical
   path. A second opener fails with `StorageError::InUse`. `Drop` calls `unlock` before closing the
   descriptor. `HardenedRoot::open_existing` performs zero writes, so `probe_wallet` stays free of
@@ -66,10 +67,9 @@ Each desktop wallet lives inside one dedicated `0700` directory owned by the cur
   create returns `RestrictiveUmask`. A slot change reports `RestrictiveUmask` only for a change
   that never committed. An owner guard's error, such as `BelowFloor`, keeps its own report. A
   failure before the lock leaves the directory, because another session may hold the lock. A
-  later failure before the record's `rename` removes a made directory (except when a failed record
-  write is followed by a failed record read, which leaves the folder to the probe with
-  `ErasePending`). It leaves a found directory with at most the `0700` fix and the backup
-  exclusion.
+  later failure before the record's rename tries to remove a made directory. If the record
+  write and follow-up read both fail, create leaves the folder for probe with `ErasePending`.
+  A found directory may retain `erase.tmp`, the `0700` fix and any successful backup exclusion.
 - **Ownership, link and identity checks.** Every read open checks `symlink_metadata` before the
   open and `fstat` after the open. The file must be regular with `nlink == 1`,
   `uid == geteuid()` and `mode & 0o077 == 0`, and its `(dev, ino)` must not change. A new file
@@ -83,10 +83,10 @@ Each desktop wallet lives inside one dedicated `0700` directory owned by the cur
 - **Atomic durability.** Live writes stage into `state.tmp` or `keyring.tmp` with
   `create_new(true)` and mode `0o600`, then run `file.sync_all()`. Next come pre-rename
   `dir_fd.sync_all()`, `rename` and post-rename `dir_fd.sync_all()`. Pre-rename failures roll back
-  memory and leave disk untouched. Post-rename `sync_all` failures align memory with disk and
-  poison further writes until reopen. Adoption attempts to unlink `state.tmp` through the
-  active directory descriptor. Only an absent name is harmless. Adoption then
-  always syncs the active state directory so an unsynced `state` rename from a poisoned live write
+  memory and preserve the previous committed file. Post-rename `sync_all` failures align memory
+  with disk and poison further writes until reopen. Adoption unlinks `state.tmp` through the
+  active directory descriptor. Only an absent name is harmless. Adoption then syncs
+  the active state directory so an unsynced `state` rename from a poisoned live write
   or crash is durable before open hands out the wallet.
   Every removal of `keyring.tmp`, `state.tmp` or a `state-<16 hex>` directory runs through `*at`
   calls on the locked descriptor. A state directory loses only `state` and `state.tmp`, and any
@@ -102,8 +102,9 @@ Each desktop wallet lives inside one dedicated `0700` directory owned by the cur
      so a forged keyring never costs another wallet its unlock item. With the proof, delete the
      store's `pwslot.<store>.*` items. Every copy of the store shares the items, so the app shows
      `WalletProbe::erase_warning` before asking for confirmation (ADR 49). Every pending record
-     receives the warning too. A copy taken during enrollment may share the only unlock item. Then delete the folder's own `staging.<hash>`
-     item. A keychain error or another failure that can pass stops erase with the record kept.
+     receives the warning too. A copy taken during enrollment may share the only unlock item.
+     Then delete the folder's own `staging.<hash>` item. A keychain error stops erase with the
+     record kept.
      Orphaned items go first and the authenticating items last, so a retry can authenticate again.
   3. Zero-wipe (up to 32 MiB per file) and unlink only `state-<16 hex>/{state,state.tmp}`,
      `keyring.tmp`, `keyring` and `erase.tmp` through `*at` calls on the locked descriptor, ending
@@ -116,11 +117,11 @@ Each desktop wallet lives inside one dedicated `0700` directory owned by the cur
 
   While the record exists, `probe_wallet` reports `WalletProbe::ErasePending`, and every open and
   create refuses with `StorageError::ErasePending`. A failure before the record's `rename` leaves
-  the whole wallet. A failure from the record's `rename` through its `unlink` leaves the record,
-  and the next `erase_wallet` call resumes. A resumed erase first syncs the folder, because a crash can leave the record in the
-  page cache only. A failed sync stops the erase before any change. A resumed erase skips the
-  proof of ownership only for a missing keyring, or one with a full four-byte magic different from `OFKR`.
-  A torn wipe can change any of the four bytes. Any other unparseable keyring stops the resumed erase with the record kept. Unrelated
+  the whole wallet. After rename, power loss can still leave a locked wallet without a record
+  until the directory sync. A resumed erase syncs the folder first. A failed sync stops it.
+  Resume skips ownership proof for a missing keyring or a full magic different from `OFKR`.
+  A torn wipe can change any of the four bytes. Other parse failures keep the record.
+  After unlink, a failed sync can let a power loss restore the record alone. Unrelated
   user files stay in the directory. Create, open, probe and erase check the record through one
   function, `read_erase_record`. The check opens `erase` like every read open, so a `0400` record
   counts too. Such a file with other content is reported as `Io("erase_record", InvalidData)` by
@@ -225,23 +226,25 @@ locked or unavailable keychain fails closed rather than bypassing rollback check
   its mode fix and its backup exclusion. It deletes the record as its last step, after the fallback
   password. Every failure after the record write completes, while the record exists, rolls the new
   wallet back, `Uncertain`, `Damaged` and `Cleanup` included. If the record write itself fails,
-  create reads the record to tell whether the rename happened: with the record, rollback runs;
-  without it, only a made directory goes; if that follow-up read also fails, no rollback runs and
-  create returns `ErasePending`, leaving the folder (with or without a record, holding at most
-  `erase.tmp`) for `probe_wallet` to pick the next call. The rollback runs `erase_entries` under
-  the record. The session that made the store proves ownership, so the rollback deletes the store's
-  `pwslot` items and then the folder's staging item. It then wipes the files, syncs the wallet
-  directory, deletes the record and removes a directory that create made. It keeps the floor item,
+  create checks whether the record exists. If so, rollback runs. Otherwise create tries to
+  remove only a made folder. If the follow-up read fails too, create skips rollback and returns
+  `ErasePending`. Probe may find the record or a folder holding at most `erase.tmp`.
+  The rollback runs `erase_entries` under the record. The session that made the store proves
+  ownership. Rollback deletes the store's `pwslot` items and then the folder's staging item.
+  It wipes the files, syncs the wallet directory and deletes the record. Finally, it tries to
+  remove a directory that create made.
+  A failed removal can leave the folder behind. Rollback keeps the floor item,
   like every erase. After a rollback, a found directory stays empty, at `0700` and excluded once
   the exclusion succeeded. A rollback that keeps its record returns `ErasePending`, and the next
   erase finishes the rollback. Otherwise create returns the failure that started the rollback. A
   failed removal of the record keeps the record and rolls back. A failed sync after the removal
   writes nothing more and returns `CreateNotDurable`. After a power loss the folder holds the
-  record or the whole wallet, so the app probes the folder again. A crash before the record's
-  `rename` leaves no record (probe returns `Empty` for a private folder, and create can retry). A
-  crash between the record's `rename` and its `unlink` leaves the record, so the probe reports
-  `ErasePending`, and erase removes the new wallet. A crash after the `unlink` leaves the whole
-  wallet, or the record after a power loss. Stale `staging.<hash>` items are swept on password-only
+  record or the whole wallet, so the app probes the folder again.
+
+  During the initial record write, power loss after rename but before the directory sync
+  can leave only `erase.tmp` or the record. The former permits
+  another create. The latter requires confirmation before erase. After the sync the record
+  survives until unlink. Stale `staging.<hash>` cleanup runs on password-only
   creation, on failed keychain opens and on verified opens. Every create reports a failed staging
   deletion through `keychain_cleanup_issue`.
 - **Probe.** `probe_wallet` reads nothing secret. It checks each password slot's live `pwslot` item

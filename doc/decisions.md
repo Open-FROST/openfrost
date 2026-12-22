@@ -516,8 +516,8 @@ recommendation. [modules/ofw-storage-protocol.md](modules/ofw-storage-protocol.m
 resulting rules step by step.
 
 Review rounds 5 to 7 then found 14, 14 and 9 Important issues, so the fix loop didn't converge.
-Most issues came from three rule sets: the folder registry, create on a found folder, and mode
-repairs. On 2026-12-14 Dan accepted the smaller rules of decision section 10, option 1. Erase
+Most issues concerned the folder registry, create on a found folder and mode repairs. On
+2026-12-14 Dan accepted the smaller rules of decision section 10, option 1. Erase
 became plain, create takes only an absent or empty folder, create refuses a narrowing umask, and
 storage no longer repairs owner bits. Each smaller rule removes a class of findings with its code.
 
@@ -529,15 +529,13 @@ A valid slot alone says nothing about whether the matching state survived.
 
 Create takes only an absent or empty folder. A regular `erase.tmp` from a crashed record write
 passes too. Create checks the entries, fixes the mode and sets the Time Machine exclusion. It then
-writes the erase record, and it deletes the record as its last step. Before the record's `rename`,
-no record exists: a crash leaves the folder empty (or with `erase.tmp`), and a failure after the
-lock only removes a made folder. From the record's `rename` through its `unlink`, failures roll the
-new wallet back under the record, except that a failed record write followed by a failed record
-read skips rollback and returns `ErasePending`, leaving the folder (possibly without a record,
-holding at most `erase.tmp`) for the probe to pick the next call. A crash between the record's
-`rename` and its `unlink` leaves the record, and the next erase removes the new wallet, which held
-nothing yet. Create hands out the
-wallet only after the record's removal is durable. Otherwise a power loss could bring the record
+writes the erase record and deletes it last. Before rename, a crash can leave `erase.tmp`.
+Until the directory sync after rename, power loss can leave either name. No enrollment starts
+until that sync succeeds. Once create publishes the record, failures attempt rollback under it.
+If both the record write and follow-up read fail, create leaves the folder for probe and returns
+`ErasePending`. Cleanup attempts to remove a newly made directory. A failed removal can leave
+the directory behind. Create hands out the wallet only after the record's removal is durable.
+Otherwise a power loss could bring the record
 back over a wallet that the user had filled. A failed sync after the removal returns
 `CreateNotDurable` and writes nothing more. The folder then holds the record or the whole wallet,
 and the probe tells the two apart. An earlier fix wrote the record back, and each failure order of
@@ -547,18 +545,17 @@ outcomes that the app had to tell apart. A failed create that rolls back now kee
 empty, at `0700` and, once the exclusion succeeded, out of backups. Of the reported failures, only
 `CreateNotDurable` leaves the whole wallet.
 
-The protocol page states the ten-rule durability model that governs every step table: atomic
-renames, file-byte `fsync`, arbitrary partial persistence before `fsync`, directory
-`fsync` for entries and metadata (`fchmod` and `fsetxattr`), cross-object ordering barriers,
-unknown state after a failed sync and conditional keychain persistence. Create verifies the live
+The protocol assumes atomic renames. Writes can tear before a file sync. Directory syncs
+persist entries, modes and extended attributes. Changes to different objects need ordering
+barriers. A failed sync leaves persistence unknown. Create verifies the live
 secret on promotion and again just before removing the record. These reads establish visibility.
 Power-loss safety still depends on the backend persisting writes and deletions on return.
 The macOS adapter cannot verify that assumption. Under these rules, the keyring
 wipe zeroes and syncs its four-byte magic before overwriting the rest. Under an erase record,
 any changed magic counts as a wipe, even if only the last byte changed. An intact magic still
 requires a parseable keyring. `adopt_state` always syncs the active state
-directory so reopening after a poisoned live write makes the renamed state durable;
-`repair_wallet_permissions` syncs the wallet directory after `fchmod`; and the crash harness
+directory so reopening after a poisoned live write makes the renamed state durable.
+`repair_wallet_permissions` syncs the wallet directory after `fchmod`. The crash harness
 checks the device and inode of each synced descriptor against expected paths. It derives the
 wipe targets from the starting fixture. The sweeps include ordinary open, repair and live writes.
 
@@ -570,10 +567,15 @@ mode fixes ran after each new entry, so a crash before a fix left an entry that 
 couldn't read. Two crash sweeps under a restrictive umask tested those fixes, and both sweeps
 are gone.
 
-Erase is plain. It deletes the store's `pwslot` items once a live item opens the keyring at or
+Erase deletes the store's `pwslot` items once a live item opens the keyring at or
 above the floor. The macOS delete query requests every exact match across the search list.
-Erase and rollback check each deletion by name before wiping files. They retain the record
-if any match remains or the check fails. Erase deletes only its own folder's staging item.
+A fresh erase syncs the directory after publishing the record. Until then, power loss
+can leave a locked wallet without a record. Erase and rollback check each deletion by name
+before the final file wipe. They retain the record if a match remains or the check fails. Erase
+deletes only its own folder's staging item.
+Erase and rollback sync the folder after wiping wallet entries. The last sync after record
+removal is best effort. Power loss can restore the record in an otherwise empty folder.
+
 Every copy shares the store's items. Erasing one copy can cost every other copy its keychain
 unlock. A copy without a fallback password can become inaccessible. The app shows
 `WalletProbe::erase_warning` before asking for consent. Every pending record gets the warning.

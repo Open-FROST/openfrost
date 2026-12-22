@@ -1,13 +1,10 @@
 //! Wallet creation flows (`CreateAuth::{Keychain, Password, KeychainWithPasswordFallback}`).
 //!
 //! Create writes its erase record after checking the directory, tightening its mode and setting
-//! the backup exclusion, and deletes the record as its last step. Before the record's `rename`, a
-//! failure leaves no record and removes a made directory after the lock. From the record's `rename`
-//! through its `unlink`, failures roll back under the record, except that a failed record write
-//! followed by a failed record read skips rollback, leaves the folder (possibly without a record,
-//! holding at most `erase.tmp`) and returns `ErasePending` for `probe_wallet` to pick the next
-//! call. A failed sync after the record's `unlink` returns `CreateNotDurable` and leaves the whole
-//! new wallet to the probe.
+//! the backup exclusion. A failed create tries to remove only a directory it made and locked.
+//! From the record's rename through unlink, failures trigger rollback. If the record write and
+//! the follow-up read both fail, create leaves the directory for probe and returns `ErasePending`.
+//! A failed sync after unlink returns `CreateNotDurable` and leaves the whole wallet to the probe.
 
 #![forbid(unsafe_code)]
 
