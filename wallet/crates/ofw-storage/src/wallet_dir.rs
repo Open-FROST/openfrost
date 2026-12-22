@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use ofw_keyslot::{
-    start, Keyring, MissingFloor, Password, Platform, RekeyClock, Root, SlotId, Start, Store,
+    Keyring, MissingFloor, Password, Platform, RekeyClock, Root, SlotId, StartError, Store,
 };
 
 use crate::erase_record::erase_pending;
@@ -20,7 +20,7 @@ use crate::unlock_ops::{open_matching_password_slot, open_via_keychain};
 use crate::wallet_session::OpenedWallet;
 use crate::StorageError;
 
-/// Inspects `dir` without unlocking, reporting whether the directory is empty or locked.
+/// Inspects `dir` without unlocking, including partial restores and pending erases.
 pub fn probe_wallet(
     dir: &Path,
     keychain: &dyn KeychainBackend,
@@ -33,14 +33,12 @@ pub fn probe_wallet(
     if erase_pending(&root)? {
         return Ok(WalletProbe::ErasePending);
     }
-    let Some(bytes) = root
-        .read_keyring()
-        .map_err(|e| StorageError::Io(e.op(), e.kind()))?
-    else {
-        return Ok(WalletProbe::Empty);
+    let keyring = match read_for_open(&mut root) {
+        Ok(keyring) => keyring,
+        Err(StorageError::NotFound) => return Ok(WalletProbe::Empty),
+        Err(StorageError::NeedsRecovery) => return Ok(WalletProbe::NeedsRecovery),
+        Err(err) => return Err(err),
     };
-    let keyring = Keyring::parse(&bytes, Platform::Desktop)
-        .map_err(|e| StorageError::KeyslotStart(ofw_keyslot::StartError::Format(e)))?;
     probe_locked_keyring(&keyring, keychain)
 }
 
@@ -101,7 +99,7 @@ pub fn open_with_keychain(
     keychain: &mut dyn KeychainBackend,
     missing_floor: MissingFloor,
 ) -> Result<OpenedWallet, StorageError> {
-    let (mut root, mut states, keyring) = start_existing_wallet(dir, keychain)?;
+    let (mut root, mut states, keyring) = start_existing_wallet(dir)?;
     let staging = staging_account_for_dir(root.path())?;
     let store = open_via_keychain(
         &mut root,
@@ -122,7 +120,7 @@ pub fn open_with_password(
     missing_floor: MissingFloor,
 ) -> Result<OpenedWallet, StorageError> {
     password.validate()?;
-    let (mut root, mut states, keyring) = start_existing_wallet(dir, keychain)?;
+    let (mut root, mut states, keyring) = start_existing_wallet(dir)?;
     let staging = staging_account_for_dir(root.path())?;
     let (store, _) = open_matching_password_slot(
         &mut root,
@@ -135,31 +133,46 @@ pub fn open_with_password(
     finish_open(root, states, store, &staging, keychain)
 }
 
+/// Desktop creation has its own record. The shared startup cleanup would mistake a partial
+/// restore for an interrupted create and erase the only surviving state.
+fn read_for_open(root: &mut HardenedRoot) -> Result<Keyring, StorageError> {
+    let io = |e: ofw_keyslot::IoError| StorageError::Io(e.op(), e.kind());
+    if let Some(bytes) = root.read_keyring().map_err(io)? {
+        return Keyring::parse(&bytes, Platform::Desktop)
+            .map_err(|e| StorageError::KeyslotStart(StartError::Format(e)));
+    }
+    let names = root.states().map_err(io)?;
+    if names
+        .iter()
+        .any(|name| crate::layout::is_hex_state_dir(name))
+    {
+        return Err(StorageError::NeedsRecovery);
+    }
+    let stat = |e: std::io::Error| StorageError::Io("stat_keyring_temp", e.kind());
+    crate::fault::point("lstat").map_err(stat)?;
+    match std::fs::symlink_metadata(root.path().join(crate::layout::KEYRING_TEMP_FILE)) {
+        Ok(_) => Err(StorageError::NeedsRecovery),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(StorageError::NotFound),
+        Err(e) => Err(stat(e)),
+    }
+}
+
 fn start_existing_wallet(
     dir: &Path,
-    keychain: &mut dyn KeychainBackend,
 ) -> Result<(HardenedRoot, WalletStates, Keyring), StorageError> {
     let mut root = HardenedRoot::open_existing(dir.to_path_buf())?;
     if erase_pending(&root)? {
         return Err(StorageError::ErasePending);
     }
-    let mut states = WalletStates::new(
+    let keyring = read_for_open(&mut root)?;
+    root.preserve_generations = true;
+    let states = WalletStates::new(
         root.path().to_path_buf(),
         root.dir_fd(),
         root.dev_ino(),
         RekeyClock::at_rekey(0, 0),
     );
-    let start_res = with_desktop_env(&mut root, &mut states, keychain, |env| {
-        start(env, Platform::Desktop)
-    })
-    .map_err(StorageError::KeyslotStart)?;
-    match start_res {
-        Start::Empty => Err(StorageError::NotFound),
-        Start::Keyring(keyring) => {
-            root.apply_time_machine_exclusion();
-            Ok((root, states, keyring))
-        }
-    }
+    Ok((root, states, keyring))
 }
 
 fn finish_open(
@@ -174,6 +187,12 @@ fn finish_open(
     let adopt_res = states.adopt_state(store.state_gen(), &state_key);
     drop(state_key);
     adopt_res?;
+    root.preserve_generations = false;
+    root.delete_temp()
+        .map_err(|e| StorageError::Io(e.op(), e.kind()))?;
+    root.apply_time_machine_exclusion();
+    root.sync_root()
+        .map_err(|e| StorageError::Io(e.op(), e.kind()))?;
     let issue = sweep_orphan_unlock_items(store.store_id(), &store.slot_ids(), staging, keychain);
     let mut wallet = OpenedWallet::from_parts(root, states, store);
     wallet.keychain_issue = issue;

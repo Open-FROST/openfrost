@@ -88,6 +88,9 @@ impl Root for HardenedRoot {
 
     fn erase_state(&mut self, name: &str) -> Result<(), IoError> {
         self.verify_root_identity("erase_state")?;
+        if self.preserve_generations {
+            return Err(IoError::new("erase_state", ErrorKind::PermissionDenied));
+        }
         if !is_hex_state_dir(name) {
             return Err(IoError::new("erase_state", ErrorKind::InvalidInput));
         }

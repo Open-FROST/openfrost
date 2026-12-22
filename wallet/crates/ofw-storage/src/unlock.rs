@@ -24,8 +24,10 @@ use crate::{KeychainError, StorageError};
 /// Unauthenticated summary returned by [`crate::probe_wallet`] before unlock.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WalletProbe {
-    /// The directory is absent or holds no `keyring` file yet.
+    /// The directory is absent or has no keyring, staged keyring or generation folder.
     Empty,
+    /// Wallet fragments exist without a keyring or erase record. Restore the matching keyring.
+    NeedsRecovery,
     /// An erase record is present, so the wallet refuses everything but [`crate::erase_wallet`].
     ErasePending,
     /// A format 1 desktop `keyring` exists and is ready to unlock.

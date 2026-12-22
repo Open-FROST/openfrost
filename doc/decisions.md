@@ -521,6 +521,12 @@ repairs. On 2026-12-14 Dan accepted the smaller rules of decision section 10, op
 became plain, create takes only an absent or empty folder, create refuses a narrowing umask, and
 storage no longer repairs owner bits. Each smaller rule removes a class of findings with its code.
 
+A desktop open reads the keyring under the lock. It skips the shared startup cleanup.
+A missing keyring beside generation folders or `keyring.tmp` can mean an incomplete restore.
+Probe and open report `NeedsRecovery` and preserve those entries. Only a recorded rollback or
+erase may wipe such a folder. Ordinary open also preserves other generations when a slot opens.
+A valid slot alone says nothing about whether the matching state survived.
+
 Create takes only an absent or empty folder. A regular `erase.tmp` from a crashed record write
 passes too. Create checks the entries, fixes the mode and sets the Time Machine exclusion. It then
 writes the erase record, and it deletes the record as its last step. Before the record's `rename`,

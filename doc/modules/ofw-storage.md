@@ -43,6 +43,12 @@ Each desktop wallet lives inside one dedicated `0700` directory owned by the cur
   path. A second opener fails with `StorageError::InUse`. `Drop` calls `unlock` before closing the
   descriptor. `HardenedRoot::open_existing` performs zero writes, so `probe_wallet` stays free of
   side effects.
+- **Partial restores.** Without a keyring or erase record, a generation name of either case or
+  `keyring.tmp` makes probe report `WalletProbe::NeedsRecovery`. Both unlock paths return
+  `StorageError::NeedsRecovery`. Restore the matching keyring before retrying. An isolated
+  `erase.tmp` still permits a new create. Ordinary open preserves other generations even when
+  the slot opens. A deferred generation removal appears in `OpenedWallet::cleanup_issue`.
+  Only after unsealing the active state does open remove temporary files and set the exclusion.
 - **Empty directory creation and mode tightening.** `create_wallet` takes only an absent
   directory or an empty one that this user owns. A regular `erase.tmp` passes too, because a crash
   in the record write leaves the file. A `keyring` refuses with `AlreadyExists`, an `erase` record
@@ -118,7 +124,7 @@ Each desktop wallet lives inside one dedicated `0700` directory owned by the cur
   counts too. Such a file with other content is reported as `Io("erase_record", InvalidData)` by
   all four calls, and never read as an erase. Any other entry is reported with the open's own
   kind. Erase doesn't replace the content either, because a newer app may have written the entry.
-- **Time Machine exclusion.** On macOS, `create_wallet` and post-keyring-check `open_with_*` set
+- **Time Machine exclusion.** On macOS, `create_wallet` and authenticated `open_with_*` set
   `com.apple.metadata:com_apple_backup_excludeItem` on the open directory descriptor via
   `fsetxattr` (decision 22). Create sets the attribute right before its erase record, so a
   failure of the record leaves a found folder excluded too. One `fsetxattr` writes the sticky
@@ -301,7 +307,7 @@ that this crate cannot safely wipe.
 
 ## Tests and fuzz targets
 
-- **Unit tests (`wallet/crates/ofw-storage/src/`).** Default `cargo test` runs 147 deterministic
+- **Unit tests (`wallet/crates/ofw-storage/src/`).** Default `cargo test` runs deterministic
   tests on macOS with zero live OS keychain writes. `StorageDraw` names every random draw, and a
   test traces the draws. `FaultyKeychain` wraps
   `MemoryKeychain` and fails, drops or replaces single calls, so tests reach every create, erase

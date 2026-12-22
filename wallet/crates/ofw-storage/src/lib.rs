@@ -111,6 +111,8 @@ mod tests_planned_keychain;
 #[cfg(all(test, unix))]
 mod tests_probe;
 #[cfg(all(test, unix))]
+mod tests_restore;
+#[cfg(all(test, unix))]
 mod tests_state_errors;
 #[cfg(all(test, unix))]
 mod tests_umask;

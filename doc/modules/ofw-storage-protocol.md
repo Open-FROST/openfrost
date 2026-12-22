@@ -227,12 +227,20 @@ Open runs these steps in this order under the lock.
 
 | Step | Calls | Sync (or why none) | Durable after the step | Next call after a crash or power loss |
 | --- | --- | --- | --- | --- |
-| 1. Check folder mode and lock the directory | `lstat`, `flock`, `fstat` | None; read-only check. | Nothing new | Open runs again (or repair if mode changed). |
-| 2. Refuse an erase record, sweep `keyring.tmp`, read `keyring` and apply backup exclusion | `read`, `unlink`, `read`, `setxattr` | None before authentication (`start` keeps root unsynced so an uncertain rename is never synced before auth); `keyring.tmp` removal and `setxattr` become durable at step 3's wallet-dir sync (rules 4, 5 and 6). | Nothing new | Open runs again (or erase if a record was found). |
-| 3. Open a slot with a live `pwslot` item or the password (`Store::open`) | `kc.get`, `read`, `sync`, `sync`, `readdir.states`, obsolete state wipe + `sync`, floor raise (`kc.get`, `kc.set`, `kc.get`) | Required `sync` on `keyring` and wallet dir before cleanup (rules 2, 4, 5 and 6); housekeeping syncs on obsolete state removals; keychain floor raise (rule 8). | `keyring`, `keyring.tmp` removal, `setxattr`, raised `floor.<store>` and cleaned obsolete states | Open runs again. |
+| 1. Check folder mode and lock the directory | `flock` | Read only | Nothing new | Open runs again or the user confirms a repair. |
+| 2. Refuse a record and read the keyring | `read`, `read`, on absence `readdir.states` and possibly `lstat` | Read only | Nothing new | Probe distinguishes a pending erase, a partial restore, a locked wallet and an empty folder. |
+| 3. Open a slot with a live item or password | `kc.get` or password ordering via `kc.list`, `read`, `sync`, `sync`, `readdir.states`, floor checks and possible raise | Required `sync` on `keyring` and wallet dir after authentication (rules 2, 4 and 6). A deferred generation removal can add another root sync and listing. | Keyring and floor under rule 8 | Open runs again. |
 | 4. Confirm the floor once more (`settle_floor`) | `kc.get`, optional `kc.get` + `kc.set` + `kc.get` | Keychain call (rule 8). | `floor.<store>` at or above keyring generation | Open runs again. |
 | 5. Adopt the active state (`adopt_state`) | `read`, optional `unlink` (`state.tmp`), `sync` | Required `sync` on active `state-<state_gen>` dir (rule 4); makes any unsynced `state` rename from a poisoned live write or crash durable before handing out the wallet. | Active `state` entry and any `state.tmp` removal | Open runs again. |
+| 5a. Remove `keyring.tmp` and apply backup exclusion | `unlink`, `setxattr`, `sync` | Required wallet directory sync (rules 4 and 5) | Removal and any successful exclusion | Open runs again. |
 | 6. Sweep leftover unlock items | `kc.delete` (`staging`), `kc.list`, `kc.delete` (orphans) | Keychain calls (rule 8); failures become `keychain_cleanup_issue`. | No leftover staging item or orphan `pwslot` item | Open runs again. |
+
+A generation name or `keyring.tmp` without a record or keyring means `NeedsRecovery`.
+Probe and both opens leave the folder untouched. Restore the matching keyring before retrying.
+Desktop open skips `start`, which would erase these files as creation leftovers. Even an
+authenticated keyring can point at a missing state. The locked root refuses generation removals
+during ordinary open and reports any such attempt through `cleanup_issue`. A later explicit
+change or recorded erase can remove those generations.
 
 Open never promotes a `staging.<hash>` item. Create always writes and verifies the live `pwslot`
 item under its erase record before removing the record, so a wallet without an erase record never
@@ -240,8 +248,8 @@ holds an unfinished enrollment. When `open_with_keychain` finds no live `pwslot`
 the keyring (or finds a keyring without password slots), it deletes any leftover `staging.<hash>`
 item and returns `NoKeychainSlot`, `WrongCredentials` or `UnsupportedFactor`.
 
-A failed adoption in step 5 leaves what steps 3 and 4 made durable: the synced keyring, cleaned
-obsolete states and raised floor. A failure in step 6 leaves the wallet open.
+A failed adoption in step 5 leaves what steps 3 and 4 made durable: the synced keyring and
+any raised floor. A failure in step 6 leaves the wallet open.
 `OpenedWallet::keychain_cleanup_issue` reports the first failure, and the next open tries again.
 Desktop storage re-keys only on an explicit change, such as a password replacement. Automatic
 monthly re-keys stay on the phone.
@@ -290,7 +298,7 @@ bit, except for a process with root's file access.
 | 1. Lock the directory, read the record and sync a found record's directory | `flock`, `read`, `sync` (resumed only) | None on fresh erase (read-only); required `sync` on wallet dir on resumed erase (`erase.tmp` bytes were synced before `rename`, so this makes the found record entry durable, rules 2, 4 and 7). | Nothing new on fresh erase; the found `erase` record on resumed erase | Erase runs again. |
 | 2. Read and parse `keyring` | `read` | None; read-only. | Nothing new | Erase runs again. |
 | 3. Write the erase record on a fresh erase | `unlink`, `create`, `write`, `sync`, `sync`, `rename`, `sync` | Required `sync` on `erase.tmp` (rule 2), pre-rename `sync` on wallet dir (rule 4) and post-rename `sync` on wallet dir (rule 4). | `erase` holding `OFERASE1` | Before `rename`: wallet stays whole, probe sees `Locked`. After `rename`: erase resumes. |
-| 4. Prove ownership | `kc.get` and `Store::open` (with `sync`, `sync`, `readdir.states`) per live `pwslot` item | Open step 3's `sync` on `keyring` and wallet dir, housekeeping cleanup syncs and keychain floor raise (rules 2, 4 and 8); proof itself stays in memory. | Raised `floor.<store>` (if missing or lower) and any cleaned obsolete states | Erase resumes. |
+| 4. Prove ownership | `kc.get` and `Store::open` (with `sync`, `sync`, `readdir.states`) per live `pwslot` item | Open step 3's `sync` on `keyring` and wallet dir, erase-only housekeeping cleanup syncs and keychain floor raise (rules 2, 4 and 8); proof itself stays in memory. | Raised `floor.<store>` (if missing or lower) and any cleaned obsolete states | Erase resumes. |
 | 5. With the proof, delete the orphaned items and then the live items | `kc.list`, `kc.delete` | Keychain calls (rule 8); orphans go before live items so a retry keeps its proof. | No `pwslot` item of the store | Erase resumes. |
 | 6. Delete the folder's staging item | `kc.delete` | Keychain call (rule 8). | No staging item of the folder | Erase resumes. |
 | 7. Wipe the files | `readdir.erase`, `fstatat`, `wipe`, `sync`, `unlink`, `rmdir`, `sync` | Required `sync` on each wiped file (`keyring` zeroes and syncs its 4-byte magic before wiping and syncing the rest, rules 2 and 3), required `sync` on each state dir before `rmdir` (rule 4) and required final `sync` on wallet dir after the last entry removal before step 8 (rules 4 and 6). | No wallet file or state directory | Erase resumes. |
