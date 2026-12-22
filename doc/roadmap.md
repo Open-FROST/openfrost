@@ -99,7 +99,8 @@ earlier implementation.
 OpenFROST Wallet is the reference desktop wallet app, and
 [design/wallet.md](design/wallet.md#phases) describes its phases.
 [design/wallet-accessibility.md](design/wallet-accessibility.md) sets out the accessibility design
-and the tree schema.
+and the tree schema. [design/focus.md](design/focus.md) sets out the ordered focus rules for
+`ofw-ui` ([decision 50](decisions.md#50-focus-moves-by-one-ordered-rule-set)).
 
 - **0, the foundation.** The wallet's design and its locked workspace in `wallet/`, with
   `wallet/allowed-crates.txt` and `ofw-lockcheck`, merged in
@@ -128,6 +129,8 @@ and the tree schema.
   A later phone-signer setting will let a widget withhold its nodes. Phone-signer design 21,
   "Accessible secret screens", describes it. The toolkit now places every widget's nodes itself,
   so the idea needs only a small addition.
+  A follow-up `ofw-ui` hardening build implements [design/focus.md](design/focus.md) with ordered
+  overlay focus rules and popup transition settlement.
 - **2, watch-only.** Phase 2 shows real signet data from Bitcoin Core or Electrum, with the
   wallet's storage key in the keychain. The [sync protocol](modules/ofw-wallet-sync-protocol.md)
   starts with one 16 MiB snapshot. Later work will move raw transaction bytes out of the snapshot
