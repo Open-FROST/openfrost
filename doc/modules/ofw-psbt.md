@@ -171,8 +171,10 @@ key metadata is optional. A supplied internal key or wallet origin must
 agree. Redeem scripts, witness scripts and script trees contradict these
 key-path outputs. Receive outputs remain visible as payments. An alternate
 Taproot tree changes the script even with the same internal key. When
-a tree payment claims a wallet key, the reader checks the commitment
-and wallet claims and keeps the payment visible.
+a tree payment claims a wallet key, the reader requires
+`PSBT_OUT_TAP_INTERNAL_KEY` to check the tree commitment. A missing
+field returns `MissingTreeInternalKey`. The reader verifies the wallet
+claims and keeps the payment visible.
 
 After a restart, restore both issuance cursors and the wallet's used indexes.
 Call `ChangeReservation::restore(&wallet, &history)` for a draft with an

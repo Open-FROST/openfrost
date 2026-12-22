@@ -93,7 +93,7 @@ fn check_other_payment(
 // A script tree changes the output commitment even with the same internal
 // key. Verify wallet claims but keep the entire payment visible.
 fn check_tree_payment(keys: &Keys, out: &TxOut, map: &Output, tree: &TapTree) -> Result<()> {
-    let key = map.tap_internal_key.ok_or(Error::Change)?;
+    let key = map.tap_internal_key.ok_or(Error::MissingTreeInternalKey)?;
     let secp = Secp256k1::verification_only();
     if out.script_pubkey != ScriptBuf::new_p2tr(&secp, key, Some(tree.root_hash())) {
         return Err(Error::Change);

@@ -35,6 +35,8 @@ pub enum Error {
     Sighash(usize),
     /// Change is missing, ambiguous or inconsistent with the descriptor.
     Change,
+    /// A tree payment claiming a wallet key needs its Taproot internal key.
+    MissingTreeInternalKey,
     /// This output pays a retired wallet address.
     RetiredAddress(usize),
     /// A wallet address is repeated or lacks an active receive reservation.
@@ -57,7 +59,12 @@ pub enum Error {
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "PSBT error: {self:?}")
+        match self {
+            Self::MissingTreeInternalKey => {
+                f.write_str("Tree payment is missing PSBT_OUT_TAP_INTERNAL_KEY")
+            }
+            _ => write!(f, "PSBT error: {self:?}"),
+        }
     }
 }
 

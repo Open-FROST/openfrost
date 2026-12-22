@@ -184,3 +184,15 @@ fn an_explicit_account_origin_must_reach_the_xpub_depth() {
         assert_eq!(result.err(), Some(Error::Descriptor));
     }
 }
+
+#[test]
+fn a_claimed_tree_payment_names_the_missing_internal_key() {
+    let mut p = proposal();
+    alternate_tree(&mut p, 1);
+    p.outputs[1].tap_internal_key = None;
+    let error = parse(&p, None).err().unwrap();
+    assert_eq!(
+        error.to_string(),
+        "Tree payment is missing PSBT_OUT_TAP_INTERNAL_KEY"
+    );
+}
