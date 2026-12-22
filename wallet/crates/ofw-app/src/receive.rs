@@ -30,6 +30,7 @@ enum Command {
 }
 
 pub(crate) struct Receive {
+    pub readers: crate::workspace::Readers,
     pub book: Issuance,
     pub signet: bool,
     pending: Rc<Cell<Option<Command>>>,
@@ -39,8 +40,10 @@ pub(crate) struct Receive {
     controls: layout::Controls,
     hint: Option<NodeId>,
     correctable: bool,
+    composing: bool,
     reopen: Option<NodeId>,
     selected: Option<u32>,
+    pub focused: Option<NodeId>,
     pub focus: Option<NodeId>,
     pub announcement: Option<Announcement>,
 }
@@ -49,6 +52,7 @@ impl Receive {
     pub fn new(book: Issuance, network: NetworkKind) -> Self {
         Self {
             book,
+            readers: Default::default(),
             signet: network == NetworkKind::Signet,
             pending: Rc::default(),
             shown: None,
@@ -57,8 +61,10 @@ impl Receive {
             controls: layout::Controls::new(),
             hint: None,
             correctable: false,
+            composing: false,
             reopen: None,
             selected: None,
+            focused: None,
             focus: None,
             announcement: None,
         }
@@ -112,8 +118,11 @@ impl Receive {
                 // Invalidate any held press on the previous request.
                 *button = self
                     .button("Reopen request", Command::Selected)
+                    .with_id(button.id())
                     .disabled(selected.is_none());
-                self.reopen = Some(button.id());
+                if selected.is_none() && self.focused == Some(button.id()) {
+                    self.focus = child::<Table>(view).map(|t| t.id());
+                }
             }
         }
         let command = self.pending.take()?;
@@ -159,8 +168,7 @@ impl Receive {
         let entry = self.book.get(Chain::Receive, index)?;
         let summary = format!("Request {}", index + 1);
         let label = entry.label.as_deref()?;
-        let body = page("Receive", summary, theme.muted_text)
-            .push(Label::new(format!("Private label   /   {label}")));
+        let body = page("Receive", summary, theme.muted_text).push(self.private_label(label));
         let new = self
             .button("New request", Command::New)
             .with_id(self.controls.new);
@@ -194,10 +202,12 @@ impl Receive {
         let text = receipt(confirmed);
         if transition {
             self.announcement = Some(Announcement::polite(text));
-            if !self.controls.paid {
+            if self
+                .focused
+                .is_some_and(|id| id == self.controls.copy || id == self.controls.read)
+            {
                 self.focus = Some(new.id());
             }
-            self.controls.paid = true;
         }
         layout::paid(body, text, theme, new)
     }
@@ -242,9 +252,10 @@ fn copy_button(address: &'static str) -> Button {
         })
 }
 
-fn read_button(address: &'static str) -> Button {
+pub(crate) fn read_button(address: &str) -> Button {
+    let text = groups(address);
     Button::new("Read as character groups").on_press(move |button, cx| {
-        cx.announce(button, Announcement::polite(groups(address)));
+        cx.announce(button, Announcement::polite(text.clone()));
     })
 }
 
@@ -253,7 +264,7 @@ fn selection(view: &mut dyn Widget) -> Option<u32> {
     u32::try_from(key).ok()
 }
 
-fn find<T: Widget>(view: &mut dyn Widget, id: NodeId) -> Option<&mut T> {
+pub(crate) fn find<T: Widget>(view: &mut dyn Widget, id: NodeId) -> Option<&mut T> {
     if view.id() == id {
         return (view as &mut dyn std::any::Any).downcast_mut::<T>();
     }

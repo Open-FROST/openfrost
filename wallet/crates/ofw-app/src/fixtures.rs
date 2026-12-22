@@ -2,11 +2,9 @@
 
 use ofw_ui::MAX_BTC_SATS;
 
-use crate::{
-    Balance, Coin, NetworkKind, Signer, SignerPresence, SignerTransport, SyncState, SyncStatus,
-    Transaction, WalletSnapshot,
-};
+use crate::{Balance, Coin, NetworkKind, SyncState, SyncStatus, Transaction, WalletSnapshot};
 
+const BIRTHDAY: u64 = 270_000;
 const TIP: u64 = 275_041;
 const STRESS_ROWS: usize = 1_001;
 const LONG_LABEL_RUN: usize = 12_000;
@@ -17,15 +15,16 @@ const FROZEN: &str = "Emergency reserve";
 pub fn empty() -> WalletSnapshot {
     WalletSnapshot {
         name: "New wallet".into(),
-        threshold: (2, 3),
+        threshold: (0, 0),
         network: NetworkKind::Signet,
         balance: Balance::default(),
+        settings: crate::preferences::sample(),
         sync: SyncStatus {
             backend: "Bitcoin Core".into(),
             height: 0,
             state: SyncState::Syncing { target: TIP },
         },
-        signers: signers(),
+        signers: Vec::new(),
         nostr_waiting: 0,
         issuance: crate::Issuance::default(),
         transactions: Vec::new(),
@@ -33,22 +32,7 @@ pub fn empty() -> WalletSnapshot {
     }
 }
 
-fn signers() -> Vec<Signer> {
-    use SignerPresence::{Here, Offline, Waiting};
-    use SignerTransport::{Nostr, Qr, Usb};
-    [
-        ("Desk", Usb, Here),
-        ("Vault", Qr, Offline),
-        ("Phone", Nostr, Waiting),
-    ]
-    .into_iter()
-    .map(|(name, kind, state)| Signer {
-        name: name.into(),
-        kind,
-        state,
-    })
-    .collect()
-}
+mod signers;
 
 /// A signet wallet with a pending receipt, a frozen coin, a missing label and a reused address.
 pub fn normal() -> WalletSnapshot {
@@ -60,6 +44,9 @@ pub fn normal() -> WalletSnapshot {
 fn build_normal() -> WalletSnapshot {
     let mut wallet = empty();
     wallet.name = "North Shore".into();
+    wallet.settings.birthday = BIRTHDAY;
+    wallet.threshold = (2, 3);
+    wallet.signers = signers::normal();
     wallet.nostr_waiting = 1;
     wallet.sync.height = TIP;
     wallet.sync.state = SyncState::Current;
@@ -144,9 +131,11 @@ fn build_hostile() -> WalletSnapshot {
     );
     let mut wallet = empty();
     wallet.name.clone_from(&long);
+    wallet.settings.backend = crate::preferences::electrum();
     wallet.sync.backend = "Relay\u{202e}\n[offline]".into();
     wallet.sync.state = SyncState::Offline;
-    wallet.signers[0].name.clone_from(&long);
+    wallet.threshold = (2, 3);
+    wallet.signers = signers::hostile(&long);
     wallet.balance.confirmed = MAX_BTC_SATS;
     for i in 0..STRESS_ROWS {
         let label = match i {

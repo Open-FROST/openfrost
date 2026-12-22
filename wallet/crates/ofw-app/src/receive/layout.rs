@@ -13,18 +13,18 @@ pub(crate) fn stack(theme: &Theme) -> bool {
 
 // A control keeps its identity only for the lifetime of this detail.
 pub(super) struct Controls {
+    pub label: NodeId,
     pub copy: NodeId,
     pub read: NodeId,
     pub new: NodeId,
-    pub paid: bool,
 }
 impl Controls {
     pub fn new() -> Self {
         Self {
+            label: NodeId::next(),
             copy: NodeId::next(),
             read: NodeId::next(),
             new: NodeId::next(),
-            paid: false,
         }
     }
 }

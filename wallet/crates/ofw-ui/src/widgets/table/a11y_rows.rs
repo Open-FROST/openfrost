@@ -211,7 +211,12 @@ impl Table {
             } else {
                 "confirmations"
             };
-            return Some(format!("This payment has {n} {unit}."));
+            let noun = if self.model.confirmations_are_outputs() {
+                "output"
+            } else {
+                "payment"
+            };
+            return Some(format!("This {noun} has {n} {unit}."));
         }
         let raw = self.model.cell_warning(row, col)?;
         Some(crate::access_escape::a11y_label(raw, "Warning"))

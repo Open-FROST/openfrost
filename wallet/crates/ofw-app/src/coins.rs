@@ -39,7 +39,12 @@ impl From<Coin> for Output {
     }
 }
 
-pub(crate) fn view(coins: &Rc<Records<Output>>, actions: &Actions, cx: &LayoutCx) -> Column {
+pub(crate) fn view(
+    coins: &Rc<Records<Output>>,
+    actions: &Actions,
+    cx: &LayoutCx,
+    readers: &crate::workspace::Readers,
+) -> Column {
     let theme = cx.theme();
     let count = coins.rows.len();
     let unlabeled = coins.rows.iter().filter(|c| missing(&c.coin)).count();
@@ -53,7 +58,7 @@ pub(crate) fn view(coins: &Rc<Records<Output>>, actions: &Actions, cx: &LayoutCx
     if count == 0 {
         body.push_flex(1.0, table)
     } else {
-        body.push_flex(1.0, actions.bind(table))
+        body.push_flex(1.0, readers.table(actions.bind(table)))
             .push(actions.footer())
     }
 }
@@ -74,6 +79,7 @@ impl Output {
 }
 
 impl Record for Output {
+    const IS_OUTPUT: bool = true;
     fn identity(&self) -> &str {
         &self.coin.outpoint
     }
@@ -82,7 +88,7 @@ impl Record for Output {
             Field::Label if missing(&self.coin) => label(&self.coin.label),
             Field::Status => self.coin.reuse.map(crate::Reuse::description),
             Field::Confirmations if self.coin.confirmations == 0 => {
-                Some("This payment is unconfirmed.")
+                Some("This output is unconfirmed.")
             }
             _ => None,
         }

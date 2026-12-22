@@ -3,6 +3,8 @@
 
 mod check;
 mod info;
+mod overview;
+pub use overview::SignerOverview;
 mod paint;
 mod paint_icons;
 

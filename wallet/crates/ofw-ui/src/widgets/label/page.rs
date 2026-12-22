@@ -7,6 +7,8 @@ use crate::{
 use ofw_font::display_safe;
 
 const PAGE: usize = 1000;
+// A non-ASCII mark occupies at least two bytes and its token at most ten.
+const MAX_GROUP_BYTES: usize = PAGE / 6;
 const STYLE: TextStyle = TextStyle::Mono;
 
 /// One page of a wallet label. Each escape token or code point stays together.
@@ -55,7 +57,7 @@ impl LabelPage {
                 if source
                     .peek()
                     .is_some_and(|&(_, next)| continues_label(next))
-                    && piece.len() < PAGE / 2
+                    && piece.len() < MAX_GROUP_BYTES
                 {
                     continue;
                 }
@@ -66,7 +68,17 @@ impl LabelPage {
     }
 
     fn append(&mut self, piece: &str, index: usize, mut count: usize, points: bool) -> usize {
-        let length = piece.chars().count();
+        // Reserve room for each mark to be escaped on a narrower reflow.
+        let length = piece
+            .chars()
+            .map(|c| {
+                if continues_label(c) {
+                    escape(c).len()
+                } else {
+                    1
+                }
+            })
+            .sum::<usize>();
         if count + length + usize::from(points && count != 0) > PAGE {
             self.pages += 1;
             count = 0;
@@ -97,7 +109,8 @@ impl Widget for LabelPage {
         self.step = cx.line_height(STYLE);
         let mut line = String::new();
         let mut width = 0.0;
-        for piece in &self.pieces {
+        let pieces = fit(&self.pieces, cx, max.w);
+        for piece in &pieces {
             let w = cx.measure_line(piece, STYLE).w;
             if width + w > max.w && !line.is_empty() {
                 self.lines.push(std::mem::take(&mut line));
@@ -122,7 +135,7 @@ impl Widget for LabelPage {
     }
     fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
         let mut node = A11yNode::new(self.id, Role::Text, self.title, b.bounds(self.size));
-        node.value = Some(A11yValue::Text(self.pieces.concat()));
+        node.value = Some(A11yValue::Text(self.lines.concat()));
         Some(b.add_leaf(node))
     }
     fn event(&mut self, _: &mut EventCx, _: &Event) -> Handled {
@@ -137,4 +150,29 @@ impl Widget for LabelPage {
     fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
         vec![]
     }
+}
+
+fn escape(c: char) -> String {
+    format!("[U+{:04X}]", u32::from(c))
+}
+
+// Keep the original base or escaped token together. A long continuation
+// can span many lines, so spell out its scalars instead of clipping it.
+fn fit(pieces: &[String], cx: &LayoutCx, width: f32) -> Vec<String> {
+    let mut shown = Vec::new();
+    for piece in pieces {
+        let Some(start) = piece.find(continues_label) else {
+            shown.push(piece.clone());
+            continue;
+        };
+        if start != 0 && cx.measure_line(piece, STYLE).w <= width {
+            shown.push(piece.clone());
+        } else {
+            if start != 0 {
+                shown.push(piece[..start].to_owned());
+            }
+            shown.extend(piece[start..].chars().map(escape));
+        }
+    }
+    shown
 }

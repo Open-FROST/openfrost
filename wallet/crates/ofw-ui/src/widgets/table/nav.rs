@@ -7,9 +7,11 @@ use crate::widget::EventCx;
 impl Table {
     pub(super) fn on_key_down(&mut self, cx: &mut EventCx, key: Key, mods: Mods) -> Handled {
         if cx.is_focused(self, self.header_row_id) {
-            let result = self.on_header_key_down(cx, key, mods);
-            self.reveal_column(self.active_header);
-            return result;
+            if self.pan_header(key, mods) {
+                cx.request_redraw(self);
+                return Handled::Yes;
+            }
+            return self.on_header_key_down(cx, key, mods);
         }
         if !cx.is_focused(self, self.id) || self.active_status().is_some() {
             return Handled::No;
@@ -29,6 +31,18 @@ impl Table {
         self.navigate_by_key(cx, key, mods)
     }
 
+    fn pan_header(&mut self, key: Key, mods: Mods) -> bool {
+        if !mods.shift || mods.alt || mods.cmd || mods.ctrl {
+            return false;
+        }
+        let direction = match key {
+            Key::Left => -1.,
+            Key::Right => 1.,
+            _ => return false,
+        };
+        self.pan_column(direction)
+    }
+
     fn on_header_key_down(&mut self, cx: &mut EventCx, key: Key, mods: Mods) -> Handled {
         if self.columns.is_empty() {
             return Handled::No;
@@ -45,6 +59,7 @@ impl Table {
                 _ => return Handled::No,
             };
             if self.resize_column_by(self.active_header, delta) {
+                self.reveal_column(self.active_header);
                 cx.request_redraw(self);
             }
             return Handled::Yes;
@@ -65,6 +80,9 @@ impl Table {
                 let _ = self.toggle_sort(self.active_header);
             }
             _ => return Handled::No,
+        }
+        if matches!(key, Key::Left | Key::Right | Key::Home | Key::End) {
+            self.reveal_column(self.active_header);
         }
         cx.request_redraw(self);
         Handled::Yes

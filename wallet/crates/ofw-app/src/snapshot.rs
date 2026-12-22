@@ -1,7 +1,7 @@
 use crate::{NetworkKind, SignerPresence, SignerTransport};
 
 /// A read-only input to the window. Names and labels are untrusted source text.
-/// Signer order gives the slot numbers, starting at one.
+/// Signer slots come from the wallet and survive reordering.
 #[derive(Clone, PartialEq, Eq)]
 pub struct WalletSnapshot {
     /// Wallet name.
@@ -12,11 +12,13 @@ pub struct WalletSnapshot {
     pub network: NetworkKind,
     /// Unspent amounts.
     pub balance: Balance,
+    /// Demo preferences. These contain no credentials.
+    pub settings: crate::Settings,
     /// Last backend update.
     pub sync: SyncStatus,
     /// Pending Nostr requests, independent of signer presence.
     pub nostr_waiting: usize,
-    /// Signers in slot order.
+    /// One signer per slot, in any order.
     pub signers: Vec<Signer>,
     /// Issued addresses and payment history, independent of unspent outputs.
     pub issuance: crate::Issuance,
@@ -60,15 +62,103 @@ pub enum SyncState {
     Offline,
 }
 
-/// One participant and its present availability.
+/// The current evidence about a signer's manufacturer.
+#[derive(Clone, PartialEq, Eq)]
+pub enum SignerBadge {
+    /// A manufacturer check passed for the stated scope and date.
+    Checked {
+        /// What the check covered.
+        what: String,
+        /// When the check passed.
+        when: String,
+    },
+    /// No manufacturer check passed. A phone check cannot confer this badge.
+    NotChecked {
+        /// An optional, separate observation about the phone.
+        phone_check: Option<String>,
+    },
+}
+
+/// A signer's current operational state, independent of verification.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SignerState {
+    /// No active connection.
+    Offline,
+    /// Waiting for a local response.
+    Waiting,
+    /// Available to the wallet.
+    Ready,
+    /// A request has gone to a remote signer.
+    AskedOverNostr,
+}
+
+impl SignerState {
+    /// The same three presence indicators appear on the status bar.
+    pub const fn presence(self) -> SignerPresence {
+        match self {
+            Self::Offline => SignerPresence::Offline,
+            Self::Ready => SignerPresence::Here,
+            Self::Waiting | Self::AskedOverNostr => SignerPresence::Waiting,
+        }
+    }
+}
+
+/// Backup evidence for the current snapshot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BackupStatus {
+    /// The signer did not include a report.
+    NoReport,
+    /// The signer has yet to confirm a backup.
+    Unconfirmed,
+    /// The signer reported confirmation.
+    Confirmed,
+    /// A previously confirmed backup now reads as unconfirmed.
+    PossibleRollback,
+}
+impl BackupStatus {
+    pub(crate) fn text(self) -> &'static str {
+        match self {
+            Self::NoReport => "No backup report",
+            Self::Unconfirmed => "Backup not confirmed",
+            Self::Confirmed => "Backup confirmed",
+            Self::PossibleRollback => "Possible backup rollback",
+        }
+    }
+}
+
+/// One participant in the demo. All text comes from untrusted input.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Signer {
-    /// Signer nickname.
+    /// Stable demo device identity across renames and slot changes.
+    pub device_id: u64,
+    /// Stable, one-based wallet slot, independent of display order.
+    pub slot: u16,
+    /// User-supplied name. Retain malformed input for inspection.
     pub name: String,
+    /// Manufacturer as reported by the device.
+    pub manufacturer: String,
+    /// Model as reported by the device.
+    pub model: String,
+    /// Current check of the manufacturer.
+    pub badge: SignerBadge,
     /// How this signer connects.
     pub kind: SignerTransport,
     /// Current availability.
-    pub state: SignerPresence,
+    pub state: SignerState,
+    /// Date of the last health check, if known.
+    pub last_health_check: Option<String>,
+    /// Most recent backup evidence.
+    pub backup: BackupStatus,
+}
+
+impl Signer {
+    /// Protocol names contain 1 to 14 printable ASCII bytes without outer spaces.
+    pub fn has_valid_name(&self) -> bool {
+        const MAX_NAME_BYTES: usize = 14;
+        (1..=MAX_NAME_BYTES).contains(&self.name.len())
+            && self.name.trim() == self.name
+            && self.name.bytes().all(|b| b == b' ' || b.is_ascii_graphic())
+    }
 }
 
 /// One change to the wallet balance.
@@ -120,5 +210,22 @@ impl Reuse {
             Self::RepeatPayments => "This address received more than one payment.",
             Self::MultipleOutputs => "One transaction sent several outputs to this address.",
         }
+    }
+}
+
+impl Balance {
+    pub(crate) fn reconciled(&self, coins: &[Coin]) -> Option<u64> {
+        let subtotal = |confirmed| {
+            ofw_ui::checked_sum_sats(
+                coins
+                    .iter()
+                    .filter(|coin| (coin.confirmations > 0) == confirmed)
+                    .map(|coin| coin.amount),
+            )
+        };
+        if subtotal(true)? != self.confirmed || subtotal(false)? != self.unconfirmed {
+            return None;
+        }
+        ofw_ui::checked_sum_sats([self.confirmed, self.unconfirmed])
     }
 }

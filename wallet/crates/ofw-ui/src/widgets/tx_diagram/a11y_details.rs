@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use super::a11y::{DiagramTarget, TargetMap};
+use super::a11y::{record_scroll_target, DiagramTarget, EmitCtx, TargetMap};
 use super::a11y_identifiers::{emit_identifier, Identifier};
 use super::layout::DiagramLayout;
 use super::model::{
@@ -18,49 +18,50 @@ use crate::geometry::Rect;
 use crate::widgets::sats::sats_a11y_value;
 
 pub(super) fn emit_details_group(
-    wid: NodeId,
+    ctx: &EmitCtx<'_>,
     model: &TxModel,
-    warning_keys: &[String],
-    layout: &DiagramLayout,
-    targets: &TargetMap,
     b: &mut A11yBuilder,
 ) -> Option<NodeId> {
+    let (wid, layout) = (ctx.wid, ctx.layout);
     // After set_model the details wait for a layout cut for the new model.
     let spec = layout.spec;
     let warns = spec.warnings.shown_of(&model.warnings)?;
-    let keys = spec.warnings.shown_of(warning_keys)?;
+    let keys = spec.warnings.shown_of(ctx.warning_keys)?;
     let sides = (
         spec.inputs.shown_of(&model.inputs)?,
         spec.outputs.shown_of(&model.outputs)?,
     );
     let gid = b.id_for_key(A11yKey::model("ofw-ui:tx-details", wid.raw()));
     let bounds = layout.details_group.translate(b.origin());
-    let group = A11yNode::new(gid, Role::Group, "Linear details", bounds);
-    Some(b.with_node(group, |b| {
+    let mut group = A11yNode::new(gid, Role::Group, "Linear details", bounds);
+    group.actions.scroll_to = ctx.scrollable;
+    let live = b.with_node(group, |b| {
         emit_fee_detail(wid, model, layout.card.fee.translate(b.origin()), b);
         for ((warn, part), block) in warns.iter().zip(keys).zip(&layout.card.warnings) {
             let key = A11yKey::model("ofw-ui:tx-detail-warn", wid.raw()).part(part);
             emit_warning_detail(key, warn, block, layout.card.scale, b);
         }
-        emit_io_details(wid, sides, layout, &mut BTreeMap::new(), b);
-        emit_pager_details(wid, layout, targets, b);
-    }))
+        emit_io_details(ctx, sides, &mut BTreeMap::new(), b);
+        emit_pager_details(wid, layout, ctx.targets, b);
+    });
+    record_scroll_target(ctx, gid, live, layout.details_group);
+    Some(live)
 }
 
 /// `emit_io_details` publishes the inputs and outputs the page shows, `sides`, at their boxes.
 fn emit_io_details(
-    wid: NodeId,
+    ctx: &EmitCtx<'_>,
     (inputs, outputs): (&[TxInput], &[TxOutput]),
-    layout: &DiagramLayout,
     seen: &mut BTreeMap<String, usize>,
     b: &mut A11yBuilder,
 ) {
+    let layout = ctx.layout;
     let first = layout.spec.inputs.start;
     for (offset, (inp, item)) in inputs.iter().zip(&layout.inputs).enumerate() {
-        emit_input_detail(wid, first + offset, inp, item, seen, b);
+        emit_input_detail(ctx, first + offset, inp, item, seen, b);
     }
     for (out, item) in outputs.iter().zip(&layout.outputs) {
-        emit_output_detail(wid, out, item, seen, b);
+        emit_output_detail(ctx, out, item, seen, b);
     }
 }
 
@@ -119,7 +120,7 @@ fn next_key(wid: NodeId, kind: &str, tag: String, seen: &mut BTreeMap<String, us
 }
 
 fn emit_input_detail(
-    wid: NodeId,
+    ctx: &EmitCtx<'_>,
     idx: usize,
     inp: &TxInput,
     item: &SideBox,
@@ -127,7 +128,7 @@ fn emit_input_detail(
     b: &mut A11yBuilder,
 ) {
     let tag = format!("in-{}", safe_or(identifier_text(&inp.outpoint), "unknown"));
-    let key = next_key(wid, "ofw-ui:tx-detail-in", tag, seen);
+    let key = next_key(ctx.wid, "ofw-ui:tx-detail-in", tag, seen);
     let name = format!("Input {}", idx + 1);
     let box_rect = item.rect.translate(b.origin());
     let mut node = A11yNode::new(b.id_for_key(key.clone()), Role::Group, name, box_rect);
@@ -138,37 +139,47 @@ fn emit_input_detail(
         identifier("Address or script", &inp.address_or_script, None, false),
     ];
     let amount = sats_a11y_value(inp.value_sats);
-    b.with_node(node, |b| emit_entry_parts(&key, amount, item, &ids, b));
+    node.actions.scroll_to = ctx.scrollable;
+    let raw = node.id;
+    let live = b.with_node(node, |b| emit_entry_parts(&key, amount, item, &ids, b));
+    record_scroll_target(ctx, raw, live, item.rect);
 }
 
 fn emit_output_detail(
-    wid: NodeId,
+    ctx: &EmitCtx<'_>,
     out: &TxOutput,
     item: &SideBox,
     seen: &mut BTreeMap<String, usize>,
     b: &mut A11yBuilder,
 ) {
     let tag = format!("out-{}", out.index);
-    let key = next_key(wid, "ofw-ui:tx-detail-out", tag, seen);
+    let key = next_key(ctx.wid, "ofw-ui:tx-detail-out", tag, seen);
     let num = out.index.saturating_add(1);
     let addr = out.address.as_deref().unwrap_or("");
     let name = format!("Output {num}");
     let box_rect = item.rect.translate(b.origin());
     let mut node = A11yNode::new(b.id_for_key(key.clone()), Role::Group, name, box_rect);
     node.description = output_detail_desc(out, num);
+    let ids = output_ids(addr, &out.script_hex);
+    let amount = sats_a11y_value(Some(out.value_sats));
+    node.actions.scroll_to = ctx.scrollable;
+    let raw = node.id;
+    let live = b.with_node(node, |b| emit_entry_parts(&key, amount, item, &ids, b));
+    record_scroll_target(ctx, raw, live, item.rect);
+}
+
+fn output_ids<'a>(addr: &'a str, script: &'a str) -> [Identifier<'a>; 2] {
     // The box paints the script only when the output has no address to paint.
     let script_painted = identifier_text(addr).is_empty();
-    let ids = [
+    [
         identifier("Address", addr, Some(MAX_SCRIPT_CHARS), false),
         identifier(
             "Script",
-            &out.script_hex,
+            script,
             script_painted.then_some(MAX_SCRIPT_CHARS),
             true,
         ),
-    ];
-    let amount = sats_a11y_value(Some(out.value_sats));
-    b.with_node(node, |b| emit_entry_parts(&key, amount, item, &ids, b));
+    ]
 }
 
 fn identifier<'a>(

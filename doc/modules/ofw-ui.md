@@ -33,6 +33,16 @@ and draw nothing.
 - `Key` covers letters, digits and punctuation through `Key::Char`, plus `Tab`, `Enter`, `Escape`,
   `Space`, the four arrow keys, `Home`, `End`, `PageUp`, `PageDown`, `Backspace`, `Delete`, `Menu`
   and `F1` through `F12`. A widget that handles `Key::Char` gets no `Text` for that key press.
+- `App::with_single_press_buttons()` consumes repeated Enter or Space key-downs on
+  focused buttons and check boxes until key-up or window focus loss. Hosts must send both
+  key directions and window focus events. Text entry and accessibility presses stay
+  independent of this check.
+- Native hosts can call `App::refuse_ime_edit` before they buffer an insertion or change
+  marked text. Pass the complete insertion and any replacement range in composed scalar
+  coordinates. The app follows the focused owner's published path to its field.
+  Apply the returned effects and discard the native composition on refusal.
+  An accepted preview leaves the edit to normal dispatch. `TextField::committed_preedit`
+  distinguishes an explicit commit of unchanged text from a cancelled composition.
 - `Event::Paste` carries pasted text separately from typed `Event::Text`, so widgets distinguish a
   paste from individual keystrokes.
 - `Event::MenuCommand` carries the chosen item identifier from a context menu opened through
@@ -84,9 +94,9 @@ and draw nothing.
   those stores are plain, and the compiler may remove them. `ofw-mac` overwrites the same fields
   with volatile stores in its event guards. Named keys stay as they are.
   `app_wipe.rs` and `app_menu.rs` provide `App::handle_event_mut`, `App::deliver_to_mut` and
-  `App::deliver_to_opener_mut`. All three wipe the event buffer on return or unwind for secure
-  targets, locked windows and wipe requests. They also wipe unhandled text events on screens with
-  secure fields. A secure widget that leaves the tree still counts as a secure target until
+  `App::deliver_to_opener_mut`. All three wipe text, paste and IME buffers on return or
+  unwind, even for ignored events. They also wipe typed keys for secure targets, locked
+  windows, wipe requests and unhandled events on screens with secure fields. A secure widget that leaves the tree still counts as a secure target until
   `App::release_destroyed_a11y` releases its node, so late text to it is wiped and the set of
   retired ids stays bounded. This holds even when a plain widget now publishes on the retired id, as
   when a `TextField` replaces a `SecureTextField` on its id: `App::deliver_to_mut` refuses text sent
@@ -513,10 +523,13 @@ implement the basic controls alongside `widgets/table.rs`.
 - **Label.** `Label` paints one line of `display_safe` text ellipsized to its laid-out width. It
   publishes `Role::Text` with the escaped string in `A11yValue::Text`, up to 65,536
   scalars. Setting `decorative(true)` omits the accessibility node.
-- **Labels and errors.** `is_label_content` re-exports the font's visible-base test.
+- **Labels and errors.** `is_label_content` combines the font's visible-base test with the
+  toolkit's Unicode mark ranges. `Label::whole` suppresses a line that would be clipped.
+  The paged reader spells out marks when a joined run exceeds the available width.
   `Label::set_hint_error` switches the hint between muted and error colours.
   `TextField::has_preedit` lets the form check for unfinished composition.
-  `TextField::set_described_by` links the current message to the field.
+  `TextField::set_described_by` links the current message to the field. An edit to an
+  invalid field schedules layout so a replacement hint gets its full measured width.
 - **Button.** `Button` paints normal, primary, pressed and disabled styles meeting WCAG 2.2 AA
   contrast rules, with a 32-point default height. Left click with pointer capture, focused `Enter`
   or `Space` and `A11yAction::Press` run the same `on_press(&Button, &mut EventCx)` callback with
@@ -536,6 +549,29 @@ implement the basic controls alongside `widgets/table.rs`.
   event or accessibility action that ends a composition counts as an edit, also when the committed
   text stays the same, so state tied to the composition clears. Selected
   ranges paint glacier with a 1-point navy border and navy text.
+- **Field validation.** `TextField::with_validator` installs an optional check that returns
+  a short static error. `with_decoders` registers functions that each read the original
+  candidate and return an optional UTF-8 copy in `ofw_secret::Secret`. The same check
+  runs on the whole candidate and each applicable decoding. Keep it deterministic and
+  bound the input before decoding. Installing a check also screens any prefilled text.
+  `ColumnWidthDialog::with_validator` configures its inner field.
+
+  Typing, paste, cut, deletion, IME edits, accessibility actions and `set_value` check
+  the proposed value before changing the field. A replacement uses the same scalar range
+  as the edit. If the field would truncate an insertion,
+  it checks the insertion, the entire proposed edit and the value that fits.
+  A refused limit change preserves the old value. The new cap still applies to later edits.
+  A refusal keeps the committed text and selection. It wipes owned input and clears
+  marked text without reporting a commit, invoking the change handler or writing to
+  the clipboard. The field draws the message below the input, marks the node invalid
+  and sets its accessible description. It queues an assertive announcement.
+  `validation_error()` clears on the next accepted edit. An empty insertion or
+  deletion at the end of the text leaves it alone. Form validation remains separate.
+  Refusals that end composition count as edits for form hints. The app drains
+  the field and form queues before measuring those hints. A prefill error
+  published during layout cannot speak on a later input event.
+  `tests/field_validation.rs` covers prefills, truncation, decoders, cut, direct accessibility
+  edits and the announcement after a refused commit.
 - **SecureTextField.** `SecureTextField` stores UTF-8 bytes in place inside a fixed-capacity
   `ofw_secret::Secret` without reallocating or copying into plain strings. Edits wipe vacated tail
   bytes immediately, and `clear` and `Drop` wipe every byte of the capacity. The type has no
@@ -586,13 +622,14 @@ implement the basic controls alongside `widgets/table.rs`.
 - **Confirmation cells.** `TableModel::confirmations` adds a clock at zero or a check
   for a confirmed payment. The model supplies the displayed words, count and waiting
   warning. The toolkit adds a spoken explanation for a positive count.
+  `TableModel::confirmations_are_outputs` selects output wording for coins.
 - **Abbreviated cells.** `TableModel::display_cell` can shorten an identifier for paint.
   The accessible value still comes from `cell`. Both paths escape untrusted text.
 - **Integer cells.** `TableModel::cell_integer` optionally supplies a signed value such as satoshis.
   The sanitized cell text stays the readable value. An integer that exceeds the column width
   shows an ellipsis alone so a prefix cannot pass for the amount. The final aligned
-  text must also fit within the active clip on all four sides. This rule applies
-  to confirmation counts too.
+  text must fit the active clip on all four sides, inside selection and focus borders.
+  This rule applies to confirmation counts too.
 - **Layout and painting.** A table fills its available height even at 8,192 points and above.
   A dialog sheet uses a separate `LayoutCx` for its scrollable content. Inside that context a
   table requests its header and one to twelve rows. Side rails and menu layers use the same
@@ -617,7 +654,9 @@ implement the basic controls alongside `widgets/table.rs`.
   reserves space for the scaled minimum, the header and `TableModel::column_sample`.
   The specified column expands into spare space until manually resized. Resizing preserves
   the measured floors. A horizontal wheel gesture pans the viewport. Header navigation
-  scrolls the active column into view. `Table::column` exposes the measured column and
+  scrolls the active column into view. An oversized right-aligned column starts at its
+  trailing edge. Shift+Left and Shift+Right pan half a viewport inside an oversized
+  column while the header has focus. `Table::column` exposes the measured column and
   `set_header_width_request` connects an existing table to the numeric editor.
 - **Sorting and resizing.** Clicking a sortable header toggles ascending and descending order.
   The following resize rules describe the default layout.
@@ -641,7 +680,8 @@ implement the basic controls alongside `widgets/table.rs`.
   keep header focus. `focus_stops` leaves out the body when the body height is zero and leaves out
   both stops when the table's size is empty. `Left` and `Right` move
   between headers, `Enter` and `Space` sort, and `Option+Left` and `Option+Right` resize by
-  `KEYBOARD_RESIZE_STEP` (16 points). `Menu` or `Shift+F10` on the focused header row invokes
+  `KEYBOARD_RESIZE_STEP` (16 points). Sorting and unhandled keys keep the horizontal
+  pan in an oversized header. `Menu` or `Shift+F10` on the focused header row invokes
   `Table::on_header_width_request`, and visible `ColumnHeader` nodes expose the `set_column_width`
   custom action when the caller registers a callback. Callers apply validated edits through
   `Table::set_column_width_points`. In the body, arrow
@@ -704,16 +744,23 @@ chrome widgets.
   announcing the count.
 - **Long labels.** `widgets::label::LabelPage` shows escaped text or the original code
   points in pages of up to 1,000 scalars. Escaped tokens stay whole across page breaks.
+  Use `Label::preview` beside a full inspector to limit the spoken preview to 160
+  scalars including the truncation notice.
 - **Landmark focus.** The root's `Widget::root_focus_changed` hook can remember the last
   focused stop for a region. It observes published focus changes and must leave the tree intact.
 - **Scrollable pages.** `widgets::dialog::ScrollPane` gives a page a minimum height scaled
   with text size. It reveals the focused child or active descendant and lets a nested
-  table take wheel events first. Page Up and Page Down also scroll the pane if the
-  focused control leaves the keys unused. `ScrollPane::intrinsic` measures the full height
-  of fixed content. The pane restricts pointer input to the viewport. Both the pane and
+  table take wheel events first. Successful `ScrollTo` and `ScrollToRow` actions reveal
+  the requested target through the enclosing pane without taking keyboard focus. An
+  unrelated publish keeps that offset. Page Up and Page Down scroll the pane if the
+  focused control leaves the keys unused. `overlapping_pages()` changes the keyboard
+  step from a full viewport to half. `ScrollPane::intrinsic` measures the full height
+  of fixed content. With `reveal_groups()` a focus move reveals the immediate parent
+  group when it fits. It also reveals an invalid field's linked error when both fit. The pane restricts pointer input to the viewport. Both the pane and
   dialog ignore subpixel rounding when deciding whether to reveal a moved focus target.
 - **SideRail.** `widgets/side_rail.rs` implements a navy (`#102F3B`) `Role::Navigation` landmark
-  with `RailItem` buttons and `active_descendant`. `Tab` crosses the rail in one stop, and arrow
+  with `RailItem` buttons and `active_descendant`. `SideRail::set_badge` updates or
+  removes an entry's alert and spoken reason. `Tab` crosses the rail in one stop, and arrow
   keys move across enabled items and scroll the active item into view. `Enter`, `Space` or clicks
   invoke `on_select(&SideRail, usize, &mut EventCx)` for enabled items only. Disabled items never
   become current. Accessibility actions use the publisher's placement origin.
@@ -741,6 +788,8 @@ chrome widgets.
   triangle and border.
 - **StatusBar.** `widgets/status_bar.rs` implements a polite `Role::StatusBar` live region on light
   surface tokens. `StatusBar::tab_stop` adds the landmark to the keyboard focus order.
+  `StatusBar::set_notice` temporarily uses the backend slot for a fixed application
+  message. Clearing it restores the backend summary.
   `StatusBar::on_details` also accepts Enter, Space, a click or an accessibility press.
   It reserves the caller's requested workspace height and shortens the backend name to
   show the connection state and the details action.
@@ -780,11 +829,20 @@ chrome widgets.
   `Signed` help text states that the signer screen remains authoritative.
   `standard_assurance_warning` deduplicates selected signer slots and warns when at least two
   distinct selected slots use `Assurance::Standard`.
+  `SignerTransport` covers USB, QR, file exchange and Nostr.
+  `SignerTile::choice` takes a stable checkbox id, the slot, name, status lines and
+  selection handler. It leaves assurance claims to the caller.
+  `SignerTile::overview` returns a `SignerOverview` card with the same frame and
+  bounded group name. It takes a column of status lines and an action button. This
+  form has no selection control. Use `with_id` to keep the group with its slot during
+  a refresh.
 - **TxDiagram.** `widgets/tx_diagram.rs` paints a three-column flow diagram with quadratic
   connectors. It switches to a vertical linear layout below `520 * text_scale` logical points or
   whenever exact monetary amounts or fee lines would truncate. Box amounts, the fee and the fee rate
   follow the whole-amount rule. Tall diagrams scroll vertically by wheel, keyboard and
-  `A11yAction::ScrollTo`. The transaction card paints its warnings below the fee and metadata lines.
+  `A11yAction::ScrollTo`. Sections and individual input and output groups also expose
+  scroll targets when an enclosing pane clips the diagram. The transaction card paints
+  its warnings below the fee and metadata lines.
   Each warning key uses the diagram ID, the SHA-256 digest of the complete source and the occurrence number.
   A rebuild with the same diagram ID preserves warning identity across reorders.
   `set_model` reuses the keys when the warnings and their order stay the same.

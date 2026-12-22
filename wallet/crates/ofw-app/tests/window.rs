@@ -38,11 +38,13 @@ fn check(app: &App) {
 }
 
 fn press(app: &mut App, key: Key) {
-    app.handle(Event::Key {
-        key,
-        mods: Mods::NONE,
-        down: true,
-    });
+    for down in [true, false] {
+        app.handle(Event::Key {
+            key,
+            mods: Mods::NONE,
+            down,
+        });
+    }
     check(app);
 }
 
@@ -105,3 +107,24 @@ mod updates;
 
 #[path = "window/paging.rs"]
 mod paging;
+
+#[path = "window/signers.rs"]
+mod signers;
+
+#[path = "window/send.rs"]
+mod send;
+
+#[path = "window/round3_focus.rs"]
+mod round3_focus;
+
+#[path = "window/labels.rs"]
+mod labels;
+
+#[path = "window/settings.rs"]
+mod settings;
+
+#[path = "window/position.rs"]
+mod position;
+
+#[path = "window/private.rs"]
+mod private;

@@ -431,7 +431,9 @@ dependencies = [
  "ofw-mac",
  "ofw-qr",
  "ofw-raster",
+ "ofw-select",
  "ofw-ui",
+ "ofw-wallet",
 ]
 
 [[package]]

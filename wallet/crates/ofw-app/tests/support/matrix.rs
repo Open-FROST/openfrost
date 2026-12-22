@@ -31,6 +31,20 @@ pub fn check(app: &App, name: &str, size: Size) {
     required(&snap, name, visible, focus);
 }
 fn required(snap: &A11ySnapshot, name: &str, visible: impl Fn(&A11yNode), focus: &A11yNode) {
+    match name {
+        "normal-phone" => {
+            assert_eq!(focus.description.as_deref(), Some("Signer 3"));
+            visible(snap.node(focus.parent.unwrap()).unwrap());
+            visible(label(snap, "Backup not confirmed"));
+        }
+        "normal-device" | "normal-checks" | "normal-phone-check" | "empty-pair" => {
+            signer_dialog(snap, &visible)
+        }
+        _ => {}
+    }
+    payment(snap, name, visible, focus);
+}
+fn payment(snap: &A11ySnapshot, name: &str, visible: impl Fn(&A11yNode), focus: &A11yNode) {
     if name.ends_with("-request") {
         request(snap, &visible);
     }
@@ -41,7 +55,21 @@ fn required(snap: &A11ySnapshot, name: &str, visible: impl Fn(&A11yNode), focus:
             .iter()
             .any(|n| n.role == Role::Image || n.name == COPY));
     }
-    if name.ends_with("copy-warning") {
+    dialogs(snap, name, visible, focus);
+}
+fn dialogs(snap: &A11ySnapshot, name: &str, visible: impl Fn(&A11yNode), focus: &A11yNode) {
+    if name == "settings-refusals" {
+        for value in [
+            "Would apply 1 label",
+            "2 refusals",
+            "Line 2: invalid record",
+            "Line 3: unknown type",
+        ] {
+            visible(label(snap, value));
+        }
+    }
+    if name.ends_with("copy-warning") || name.starts_with("settings-") && name.ends_with("-warning")
+    {
         let warning = snap
             .nodes
             .iter()
@@ -49,6 +77,9 @@ fn required(snap: &A11ySnapshot, name: &str, visible: impl Fn(&A11yNode), focus:
             .unwrap();
         visible(snap.node(warning.relations.described_by[0]).unwrap());
         assert_eq!(focus.name, "Cancel");
+        if name.starts_with("settings-") {
+            visible(snap.nodes.iter().find(|n| n.name == "Show text").unwrap());
+        }
     }
 }
 fn label<'a>(snap: &'a A11ySnapshot, text: &str) -> &'a A11yNode {
@@ -64,4 +95,11 @@ fn request(snap: &A11ySnapshot, visible: &impl Fn(&A11yNode)) {
     visible(copy);
     visible(label(snap, NOTE));
     visible(snap.nodes.iter().find(|n| n.role == Role::Image).unwrap());
+}
+
+fn signer_dialog(snap: &A11ySnapshot, visible: &impl Fn(&A11yNode)) {
+    let sheet = snap.nodes.iter().find(|n| n.role == Role::Dialog).unwrap();
+    for child in &sheet.children {
+        visible(snap.node(*child).unwrap());
+    }
 }

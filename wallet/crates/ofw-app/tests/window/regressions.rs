@@ -174,3 +174,17 @@ fn all_hidden_character_families_fail_both_label_checks() {
         }
     }
 }
+
+#[test]
+fn lone_marks_never_identify_a_payment_or_coin() {
+    for mark in ['\u{05B0}', '\u{064E}'] {
+        let mut w = fixtures::normal();
+        let empty = format!(" {mark}\t");
+        assert!(w.issuance.open(&mark.to_string()).is_err());
+        assert!(w.issuance.open(&empty).is_err());
+        assert!(w.issuance.open(&format!("A{mark}")).is_ok());
+        w.coins[1].label = Some(empty);
+        let app = wallet(w);
+        node(&app, Role::Button, "Coins, 2 need a label");
+    }
+}

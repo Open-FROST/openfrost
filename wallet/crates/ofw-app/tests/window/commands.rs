@@ -66,7 +66,7 @@ fn command_comma_opens_settings_even_from_the_label_field() {
     for _ in 0..2 {
         press(&mut app, Key::F6);
     }
-    assert_eq!(app.focus(), Some(node(&app, Role::Main, "Settings").id));
+    assert_eq!(app.focus(), Some(node(&app, Role::Button, "Backend").id));
 }
 
 #[test]

@@ -27,6 +27,7 @@ mod value;
 
 use std::fmt;
 
+pub use cursor::decode_escape;
 pub use parse::{parse, parse_extract};
 pub use print::Quoted;
 pub use value::{Number, Value};

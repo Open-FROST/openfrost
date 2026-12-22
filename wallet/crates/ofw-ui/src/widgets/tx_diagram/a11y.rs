@@ -18,12 +18,12 @@ pub(super) enum DiagramTarget {
     NextPage,
 }
 
-struct EmitCtx<'a> {
-    wid: NodeId,
-    layout: &'a DiagramLayout,
-    warning_keys: &'a [String],
-    scrollable: bool,
-    targets: &'a TargetMap,
+pub(super) struct EmitCtx<'a> {
+    pub(super) wid: NodeId,
+    pub(super) layout: &'a DiagramLayout,
+    pub(super) warning_keys: &'a [String],
+    pub(super) scrollable: bool,
+    pub(super) targets: &'a TargetMap,
 }
 
 const IN_LABELS: [&str; 5] = [
@@ -60,7 +60,7 @@ pub(super) fn build_diagram_a11y(
         wid: widget_id,
         warning_keys,
         layout,
-        scrollable: layout.max_scroll() > 0.0,
+        scrollable: can_scroll(layout, builder),
         targets,
     };
     let mut ids = GroupIds::default();
@@ -70,6 +70,13 @@ pub(super) fn build_diagram_a11y(
     });
     wire_relations(builder, root_id, ids);
     Some(root_id)
+}
+
+fn can_scroll(layout: &DiagramLayout, b: &A11yBuilder) -> bool {
+    let bounds = b.bounds(layout.size);
+    layout.max_scroll() > 0.
+        || b.clip()
+            .is_some_and(|clip| bounds.y < clip.y || bounds.bottom() > clip.bottom())
 }
 
 fn emit_sections(ctx: &EmitCtx<'_>, model: &TxModel, b: &mut A11yBuilder) -> GroupIds {
@@ -89,7 +96,7 @@ fn emit_sections(ctx: &EmitCtx<'_>, model: &TxModel, b: &mut A11yBuilder) -> Gro
             ctx.layout.outputs_group,
             b,
         ),
-        details: emit_details_group(ctx.wid, model, ctx.warning_keys, ctx.layout, ctx.targets, b),
+        details: emit_details_group(ctx, model, b),
     }
 }
 
@@ -161,7 +168,7 @@ fn emit_tx_group(ctx: &EmitCtx<'_>, model: &TxModel, b: &mut A11yBuilder) -> Opt
     Some(live)
 }
 
-fn record_scroll_target(ctx: &EmitCtx<'_>, raw: NodeId, live: NodeId, rect: Rect) {
+pub(super) fn record_scroll_target(ctx: &EmitCtx<'_>, raw: NodeId, live: NodeId, rect: Rect) {
     if !ctx.scrollable {
         return;
     }

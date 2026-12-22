@@ -1,12 +1,16 @@
-use std::any::Any;
-use std::cell::Cell;
-use std::rc::Rc;
-
+mod labels;
+mod refresh;
+mod send;
+mod settings;
+pub(crate) use labels::Readers;
 use ofw_ui::{
     A11yAction, A11yBuilder, A11yNode, A11yResult, A11yValue, Color, Column, CrossAlign, Event,
     EventCx, Handled, Label, LayoutCx, MenuLayer, NodeId, Padding, PaintCx, Point, Rect, Role, Row,
     Size, TextStyle, Widget,
 };
+use std::any::Any;
+use std::cell::Cell;
+use std::rc::Rc;
 
 use crate::actions::Actions;
 use crate::addresses::Lookup;
@@ -31,29 +35,24 @@ pub(crate) fn page(title: &str, summary: String, color: Color) -> Column {
         .push(top)
 }
 
-fn heading(title: &str) -> Row {
+pub(crate) fn heading(title: &str) -> Row {
     Row::new()
         .with_a11y(Role::Heading, title)
         .push(Label::new(title).style(TextStyle::Big).decorative(true))
 }
 
-fn placeholder(title: &str) -> Column {
-    Column::new()
-        .padding(Padding::all(MARGIN))
-        .gap(GAP)
-        .push(heading(title))
-        .push(Label::new(format!("The {title} view comes in a later phase.")).muted())
-}
-
 pub(crate) struct Workspace {
     id: NodeId,
     requested: Rc<Cell<Page>>,
-    current: Option<Page>,
+    pub current: Option<Page>,
     history: Rc<Records<Transaction>>,
     coins: Rc<Records<Output>>,
     actions: Actions,
     lookup: Lookup,
     pub receive: Receive,
+    pub signers: crate::signers::Directory,
+    panel: settings::Panel,
+    flow: send::Flow,
     layer: MenuLayer,
     size: Size,
     origin: Cell<Point>,
@@ -65,6 +64,9 @@ impl Workspace {
         transactions: Vec<Transaction>,
         coins: Vec<Coin>,
         receive: Receive,
+        signers: crate::signers::Directory,
+        info: crate::preferences::Info,
+        balance: Option<u64>,
     ) -> Self {
         Self {
             id: NodeId::next(),
@@ -75,6 +77,9 @@ impl Workspace {
             actions: Actions::default(),
             lookup: Lookup::default(),
             receive,
+            signers,
+            flow: send::Flow::new(info.threshold, balance),
+            panel: settings::Panel::new(info),
             layer: MenuLayer::new(Column::new()),
             size: Size::ZERO,
             origin: Cell::new(Point::ZERO),
@@ -82,29 +87,47 @@ impl Workspace {
     }
 
     fn show(&mut self, page: Page, cx: &LayoutCx) {
-        let theme = cx.theme();
+        if self.current == Some(Page::Send) {
+            self.leave_send();
+        }
         self.actions = Actions::default();
         self.lookup = Lookup::default();
+        if self.current == Some(Page::Signers) {
+            self.signers.leave();
+        }
         self.current = Some(page);
+        self.show_page(page, cx);
+    }
+    fn show_page(&mut self, page: Page, cx: &LayoutCx) {
+        let theme = cx.theme();
         let view = match page {
+            Page::Send => {
+                self.start_send(theme);
+                return;
+            }
+            Page::Signers => {
+                self.layer = self.signers.layer(theme);
+                return;
+            }
             Page::Addresses => {
                 self.layer = self.lookup.layer(&self.receive, theme);
                 return;
             }
-            Page::Transactions => transactions::view(&self.history, cx),
-            Page::Coins => coins::view(&self.coins, &self.actions, cx),
+            Page::Transactions => transactions::view(&self.history, cx, &self.receive.readers),
+            Page::Coins => coins::view(&self.coins, &self.actions, cx, &self.receive.readers),
             Page::Receive => {
                 let view = self.receive.start(theme);
                 self.layer = self.receive.layer(view);
                 return;
             }
-            other => placeholder(other.title()),
+            Page::Settings => return self.start_settings(),
         };
         self.layer = MenuLayer::new(view);
     }
 
     pub fn payment_changed(&mut self, index: u32) {
         match self.current {
+            Some(Page::Send) => self.check_send(),
             Some(Page::Receive) => self.receive.changed(index, self.layer.background_mut()),
             Some(Page::Addresses) => {
                 self.lookup
@@ -167,6 +190,12 @@ impl Widget for Workspace {
                 self.layer = self.receive.layer(view);
             }
         }
+        if page == Page::Settings {
+            self.sync_settings(cx.theme());
+        }
+        if page == Page::Send {
+            self.sync_send(cx.theme());
+        }
         if page == Page::Coins {
             self.actions
                 .sync(&mut self.layer, &self.coins, self.origin.get());
@@ -180,6 +209,11 @@ impl Widget for Workspace {
     }
 
     fn take_effects(&mut self) -> Vec<ofw_ui::AppEffect> {
+        if self.current == Some(Page::Send) {
+            self.send_command();
+        } else if self.current == Some(Page::Settings) {
+            self.settings_command();
+        }
         // A field edit may only redraw. Clear a corrected error before
         // publishing even if this event does not trigger layout.
         if self.current == Some(Page::Receive) {
@@ -218,6 +252,9 @@ impl Widget for Workspace {
     }
 
     fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
+        if self.move_picker(cx, ev) {
+            return Handled::Yes;
+        }
         cx.dispatch_child(self.bounds(), &mut self.layer, ev)
     }
 

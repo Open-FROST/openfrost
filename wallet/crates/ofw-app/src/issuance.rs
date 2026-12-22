@@ -10,6 +10,8 @@ use crate::Coin;
 /// Longest label accepted by the demo's request form, in Unicode scalars.
 pub const MAX_REQUEST_LABEL: usize = 80;
 const CHANGE_SLOTS: usize = 4;
+const MORE_CHANGE: usize = 124;
+mod spend;
 
 /// The two chains have independent index spaces.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -43,6 +45,8 @@ impl RequestId {
 /// Each index can move only toward retirement.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum AddressState {
+    /// Held or burned by a send draft. Never open for a payment request.
+    Reserved,
     /// Attached to an unpaid request.
     Open,
     /// Paid once, even if the payment later disappears.
@@ -72,11 +76,15 @@ pub struct Address {
     pub label: Option<String>,
     /// A payment has been confirmed.
     pub confirmed: bool,
+    pub(crate) owner: Option<RequestId>,
+    pub(crate) outpoint: Option<String>,
 }
 
 /// Reasons a new demo request cannot be created.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum IssueError {
+    /// A private key cannot label a request.
+    PrivateKeyRefused,
     /// A short, visible label is required.
     Label,
     /// No fresh fixture address remains.
@@ -89,6 +97,9 @@ pub enum IssueError {
 pub struct Issuance {
     receive: Vec<Address>,
     change: Vec<Address>,
+    retired: std::collections::BTreeSet<String>,
+    pub(crate) last_demo: Option<u64>,
+    pub(crate) paid: std::collections::BTreeSet<Vec<u8>>,
 }
 
 const CHANGE_BIT: u64 = 1 << u32::BITS;
@@ -136,9 +147,8 @@ impl Issuance {
 
     /// Reserve the next receive index before returning its new request.
     pub fn open(&mut self, label: &str) -> Result<&Address, IssueError> {
-        if !valid_label(label) {
-            return Err(IssueError::Label);
-        }
+        check_label(label)?;
+        self.skip_paid(Chain::Receive)?;
         self.append(
             Chain::Receive,
             Some(label.to_owned()),
@@ -148,15 +158,12 @@ impl Issuance {
         )
     }
 
-    pub(crate) fn recent_labels(&self) -> impl Iterator<Item = &str> {
-        self.receive.iter().rev().filter_map(|a| a.label.as_deref())
-    }
-
-    // A refresh can know about new payments but lag behind local issuance.
-    // Keep the original request identities and the most advanced state.
-    pub(crate) fn retain_history(&mut self, previous: &Self) {
-        merge_rows(&mut self.receive, &previous.receive);
-        merge_rows(&mut self.change, &previous.change);
+    pub(crate) fn recent_labels(&self) -> impl Iterator<Item = (u32, &str)> {
+        self.receive
+            .iter()
+            .rev()
+            .filter_map(|a| Some((a.index + 1, a.label.as_deref()?)))
+            .filter(|(_, label)| check_label(label).is_ok())
     }
 
     /// Open requests in reverse issuance order.
@@ -185,7 +192,7 @@ impl Issuance {
         let Some(row) = self.receive.get_mut(index as usize) else {
             return false;
         };
-        if row.state != AddressState::Open {
+        if !matches!(row.state, AddressState::Open | AddressState::Reserved) {
             return false;
         }
         row.state = AddressState::Used;
@@ -209,13 +216,12 @@ impl Issuance {
         reuse: Option<crate::Reuse>,
         confirmed: bool,
     ) -> Result<&Address, IssueError> {
-        let rows = match chain {
-            Chain::Receive => &mut self.receive,
-            Chain::Change => &mut self.change,
-        };
+        let rows = self.rows_mut(chain);
         let index = u32::try_from(rows.len()).map_err(|_| IssueError::Exhausted)?;
         let address = fixture_text(chain, rows.len()).ok_or(IssueError::Exhausted)?;
-        let requested = chain == Chain::Receive && label.is_some();
+        let reserved = state == AddressState::Reserved;
+        // A labelled chain observation does not create a payment request.
+        let requested = state == AddressState::Open;
         rows.push(Address {
             chain,
             index,
@@ -224,6 +230,8 @@ impl Issuance {
             reuse,
             confirmed,
             label,
+            owner: reserved.then(|| RequestId::fresh(index)).transpose()?,
+            outpoint: None,
             request_id: requested.then(|| RequestId::fresh(index)).transpose()?,
         });
         rows.last().ok_or(IssueError::Exhausted)
@@ -242,14 +250,25 @@ impl Issuance {
             coin.reuse,
             coin.confirmations > 0,
         )?;
+        if let Some(row) = self.rows_mut(chain).last_mut() {
+            row.outpoint = Some(coin.outpoint.clone());
+        }
         Ok(())
     }
 }
 
 mod merge;
-use merge::merge_rows;
+
 pub(crate) fn valid_label(text: &str) -> bool {
     text.chars().nth(MAX_REQUEST_LABEL).is_none() && has_label(text)
+}
+
+pub(crate) fn check_label(text: &str) -> Result<(), IssueError> {
+    crate::check_input(text).map_err(|e| match e {
+        crate::InputError::TooLong => IssueError::Label,
+        crate::InputError::PrivateKey => IssueError::PrivateKeyRefused,
+    })?;
+    valid_label(text).then_some(()).ok_or(IssueError::Label)
 }
 
 // Folding runs of line breaks and tabs to a space, as BIP-329 does,
@@ -259,19 +278,21 @@ pub(crate) fn has_label(text: &str) -> bool {
 }
 
 // These synthetic witness programs have no signing keys. The first four
-// strings belong exclusively to change. Running out must never wrap around.
-fn fixture_text(chain: Chain, index: usize) -> Option<&'static str> {
+// and last addresses belong exclusively to change. Keep existing fixture indexes stable.
+pub(crate) fn fixture_text(chain: Chain, index: usize) -> Option<&'static str> {
     static TEXT: OnceLock<Vec<&str>> = OnceLock::new();
     let all = TEXT.get_or_init(|| {
         include_str!("signet.txt")
             .split_ascii_whitespace()
             .collect()
     });
-    let addresses = match chain {
-        Chain::Receive => all.get(CHANGE_SLOTS..)?,
-        Chain::Change => all.get(..CHANGE_SLOTS)?,
-    };
-    addresses.get(index).copied()
+    let split = all.len().checked_sub(MORE_CHANGE)?;
+    match chain {
+        Chain::Receive => all.get(CHANGE_SLOTS..split)?.get(index),
+        Chain::Change if index < CHANGE_SLOTS => all.get(index),
+        Chain::Change => all.get(split..)?.get(index - CHANGE_SLOTS),
+    }
+    .copied()
 }
 
 #[cfg(test)]

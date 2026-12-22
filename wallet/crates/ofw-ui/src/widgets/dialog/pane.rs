@@ -8,12 +8,17 @@ use crate::{
     LayoutCx, NodeId, PaintCx, Point, Rect, Role, Size, Widget,
 };
 
+// Overlap pages so a whole amount clipped at one edge can paint on the next page.
+const PAGE_FRACTION: f32 = 0.5;
+
 /// A page whose minimum usable height grows with text size. Children get
 /// wheel input first, so a nested table can still scroll its own rows.
 pub struct ScrollPane {
     id: NodeId,
     page: Box<dyn Widget>,
     minimum: Option<f32>,
+    groups: bool,
+    page_fraction: f32,
     viewport: Size,
     content: Size,
     offset: f32,
@@ -31,6 +36,8 @@ impl ScrollPane {
             content: Size::ZERO,
             offset: 0.0,
             seen: None,
+            groups: false,
+            page_fraction: 1.,
         }
     }
 
@@ -43,6 +50,18 @@ impl ScrollPane {
         }
     }
 
+    /// On focus, also reveal the immediate parent group if it fits.
+    /// Use this for cards with a single action and important context.
+    pub fn reveal_groups(mut self) -> Self {
+        self.groups = true;
+        self
+    }
+
+    /// Move half a viewport per keyboard page so whole lines can come into view.
+    pub fn overlapping_pages(mut self) -> Self {
+        self.page_fraction = PAGE_FRACTION;
+        self
+    }
     fn limit(&self) -> f32 {
         (self.content.h - self.viewport.h).max(0.0)
     }
@@ -72,10 +91,29 @@ impl ScrollPane {
         let (Some(node), Some(page)) = (snap.node(target), snap.node(pane)) else {
             return false;
         };
-        let rect = node
-            .bounds
-            .translate(Point::new(0.0, self.offset - page.bounds.y));
+        let context = node
+            .parent
+            .filter(|&p| self.groups && p != pane)
+            .and_then(|p| snap.node(p))
+            .filter(|p| p.role == Role::Group && p.bounds.h <= self.viewport.h);
+        let bounds = self.with_error(snap, pane, node, context.unwrap_or(node).bounds);
+        let rect = bounds.translate(Point::new(0.0, self.offset - page.bounds.y));
         self.scroll_to(target, rect, reveal)
+    }
+    // Keep an adjacent error in view along with its invalid field.
+    fn with_error(&self, snap: &A11ySnapshot, pane: NodeId, node: &A11yNode, bounds: Rect) -> Rect {
+        if !self.groups || !node.states.contains(crate::States::INVALID) {
+            return bounds;
+        }
+        node.relations
+            .described_by
+            .iter()
+            .copied()
+            .filter(|&id| is_descendant_or_self(snap, id, pane))
+            .filter_map(|id| snap.node(id))
+            .map(|hint| bounds.union(hint.bounds))
+            .find(|area| area.h <= self.viewport.h)
+            .unwrap_or(bounds)
     }
     fn scroll_to(&mut self, target: NodeId, rect: Rect, reveal: Reveal) -> bool {
         let fresh = self.seen.is_none_or(|p| p.0 != target);
@@ -163,12 +201,12 @@ impl ScrollPane {
                 key: Key::PageDown,
                 mods,
                 down: true,
-            } if !mods.any() => self.viewport.h,
+            } if !mods.any() => self.viewport.h * self.page_fraction,
             Event::Key {
                 key: Key::PageUp,
                 mods,
                 down: true,
-            } if !mods.any() => -self.viewport.h,
+            } if !mods.any() => -self.viewport.h * self.page_fraction,
             _ => return Handled::No,
         };
         let next = (self.offset + delta).clamp(0.0, self.limit());

@@ -82,3 +82,125 @@ fn payment_keeps_the_addresses_table_and_sort_selection_and_scroll() {
     let row = now.model().row_for_key(998).unwrap();
     assert_eq!(now.model().cell(row, 3), "Used");
 }
+
+#[test]
+fn accessibility_scroll_reveals_rows_without_moving_focus() {
+    for (row_action, action) in [
+        (true, A11yAction::ScrollTo),
+        (false, A11yAction::ScrollToRow(0)),
+    ] {
+        let mut app = wallet(fixtures::normal());
+        app.set_theme(ofw_ui::Theme::light().with_text_scale(2.));
+        app.resize(ofw_app::MIN_SIZE, 1.);
+        open(&mut app, "Receive");
+        let focus = app.focus();
+        let row = node(&app, Role::Row, "Row 1");
+        let table = node(&app, Role::Table, "Open requests");
+        let id = if row_action { row.id } else { table.id };
+        act(&mut app, id, action);
+        let row = node(&app, Role::Row, "Row 1");
+        let clip = row.clip.unwrap();
+        assert!(
+            row.bounds.y >= clip.y - 0.01 && row.bounds.bottom() <= clip.bottom() + 0.01,
+            "{:?} {clip:?}",
+            row.bounds
+        );
+        assert_eq!(app.focus(), focus);
+    }
+}
+
+#[test]
+fn cancelling_uncommitted_text_replaces_the_composition_error() {
+    let mut app = wallet(fixtures::empty());
+    open(&mut app, "Receive");
+    let field = node(&app, Role::TextField, "Payment label").id;
+    act(&mut app, field, A11yAction::Focus);
+    app.handle(Event::ImePreedit {
+        text: "A".into(),
+        caret: 1,
+    });
+    open(&mut app, "Create request");
+    assert!(text(&app, "Finish entering the label first."));
+    let _ = app.cancel_composition(field);
+    assert!(!text(&app, "Finish entering the label first."));
+    assert!(text(&app, "Enter a visible label (up to 80 characters)."));
+    assert!(node(&app, Role::TextField, "Payment label")
+        .states
+        .contains(States::INVALID));
+    assert_eq!(app.focus(), Some(field));
+}
+
+fn hint_width(app: &App) -> f32 {
+    const HINT: &str = "Payment label   /   Only visible in this wallet";
+    app.a11y_snapshot()
+        .nodes
+        .iter()
+        .find(|n| matches!(&n.value,Some(A11yValue::Text(value)) if value==HINT))
+        .unwrap()
+        .bounds
+        .w
+}
+#[test]
+fn privacy_hint_recovers_its_full_width_on_typing_or_commit() {
+    for scale in [1., 2.] {
+        for ime in [false, true] {
+            let mut app = wallet(fixtures::empty());
+            app.set_theme(ofw_ui::Theme::light().with_text_scale(scale));
+            app.resize(ofw_app::MIN_SIZE, 1.);
+            open(&mut app, "Receive");
+            let before = hint_width(&app);
+            let field = node(&app, Role::TextField, "Payment label").id;
+            act(&mut app, field, A11yAction::Focus);
+            if ime {
+                app.handle(Event::ImePreedit {
+                    text: "A".into(),
+                    caret: 1,
+                });
+            }
+            open(&mut app, "Create request");
+            app.handle(if ime {
+                Event::ImeCommit("A".into())
+            } else {
+                Event::Text("A".into())
+            });
+            assert_eq!(before, hint_width(&app));
+        }
+    }
+}
+
+#[test]
+fn status_speaks_grouped_heights_only_when_online() {
+    for (w, expected) in [
+        (fixtures::hostile(), "Offline."),
+        (fixtures::normal(), "Connected at block 275,041."),
+    ] {
+        let mut app = wallet(w);
+        let id = node(&app, Role::StatusBar, "Wallet status").id;
+        act(&mut app, id, A11yAction::Press);
+        let snap = app.a11y_snapshot();
+        assert!(snap.to_json().contains(expected));
+        assert!(!snap.to_json().contains("Offline at block"));
+    }
+}
+
+#[test]
+fn change_and_waiting_coins_announce_outputs() {
+    let mut app = wallet(fixtures::normal());
+    open(&mut app, COINS);
+    for (name, expected) in [
+        ("Row 6", "This output has 1570 confirmations."),
+        ("Row 1", "This output is unconfirmed."),
+    ] {
+        let row = node(&app, Role::Row, name);
+        let snap = app.a11y_snapshot();
+        assert!(row
+            .children
+            .iter()
+            .any(|&id| snap.node(id).unwrap().description.as_deref() == Some(expected)));
+    }
+    open(&mut app, "Transactions");
+    assert!(app
+        .a11y_snapshot()
+        .to_json()
+        .contains("This payment has 132 confirmations."));
+}

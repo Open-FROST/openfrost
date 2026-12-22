@@ -103,3 +103,85 @@ fn clipping_any_edge_never_paints_a_partial_integer() {
         }
     }
 }
+
+struct Debit(bool);
+const SIGNED: &str = "-0.00028000 BTC";
+const WIDE: f32 = 900.;
+const VIEW: f32 = 340.;
+const RIGHT_PAD: f32 = 8.;
+impl TableModel for Debit {
+    fn rows(&self) -> usize {
+        1
+    }
+    fn revision(&self) -> u64 {
+        0
+    }
+    fn row_key(&self, _: usize) -> u64 {
+        0
+    }
+    fn cell(&self, _: usize, _: usize) -> String {
+        if self.0 {
+            SIGNED.into()
+        } else {
+            String::new()
+        }
+    }
+    fn cell_integer(&self, _: usize, _: usize) -> Option<i64> {
+        Some(-28_000)
+    }
+    fn sort(&mut self, _: usize, _: bool) {}
+}
+fn edge(paint: bool, dx: f32, scale: f32) -> App {
+    let c = Column {
+        title: "Amount".into(),
+        width: WIDE,
+        min_width: WIDE,
+        align: Align::Right,
+        sortable: false,
+    };
+    let tail = Column {
+        title: "Tail".into(),
+        ..c.clone()
+    };
+    let table = Table::new(vec![c, tail], Box::new(Debit(paint))).scrollable_columns(0);
+    let id = table.id();
+    let mut app = App::new(Box::new(table), Theme::light());
+    app.resize(Size::new(VIEW, 100.), scale);
+    let _ = app.set_focus(Some(id));
+    app.handle(Event::Key {
+        key: ofw_ui::Key::Down,
+        mods: ofw_ui::Mods::NONE,
+        down: true,
+    });
+    pan(&mut app, dx);
+    app
+}
+fn pan(app: &mut App, dx: f32) {
+    for step in [-WIDE * 2., dx] {
+        app.handle(Event::Scroll {
+            at: Point::new(50., 50.),
+            dx: step,
+            dy: 0.,
+        });
+    }
+}
+
+#[test]
+fn focused_row_borders_never_overpaint_a_signed_amount() {
+    let pt = Theme::light().font_size(ofw_ui::TextStyle::Body);
+    let width = ofw_font::layout_line(ofw_ui::Fonts::bundled().regular(), SIGNED, pt).width;
+    let right = WIDE - RIGHT_PAD;
+    for scale in [1., 2.] {
+        for dx in [right - width - 0.5, right - VIEW + 0.5] {
+            assert!(
+                edge(true, dx, scale).render().pixels() == edge(false, dx, scale).render().pixels(),
+                "pan {dx}"
+            );
+        }
+        let clear = right - VIEW + RIGHT_PAD;
+        assert!(
+            edge(true, clear, scale).render().pixels()
+                != edge(false, clear, scale).render().pixels()
+        );
+    }
+}

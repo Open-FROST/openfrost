@@ -2,8 +2,8 @@ use std::cell::Cell;
 use std::rc::Rc;
 
 use ofw_ui::{
-    App, AppEffect, BackendStatus, Column, Header, NodeId, RailItem, Row, SideRail,
-    SignerStatusDot, Size, StatusBar, Theme, Widget,
+    App, AppEffect, BackendStatus, Column, Header, NodeId, RailItem, Row, SideRail, Size,
+    StatusBar, Theme, Widget,
 };
 
 use crate::coins::missing;
@@ -21,33 +21,73 @@ pub const WINDOW_SIZE: Size = Size::new(960.0, 600.0);
 pub const MIN_SIZE: Size = Size::new(840.0, 460.0);
 
 /// Start on Transactions with the rail focused. No input leaves this window.
-pub fn wallet(snapshot: WalletSnapshot) -> App {
-    let (root, rail) = window(snapshot);
-    let mut app = App::new(Box::new(root), Theme::light()).with_title(TITLE);
+pub fn wallet(mut snapshot: WalletSnapshot) -> App {
+    prepare(&mut snapshot);
+    let (root, rail) = window(snapshot, None);
+    let mut app = App::new(Box::new(root), Theme::light())
+        .with_title(TITLE)
+        .with_single_press_buttons();
     app.resize(WINDOW_SIZE, 1.0);
     let _ = app.set_focus(Some(rail));
     app
 }
 
 /// Refresh this demo wallet. The window retains its issued indexes and
-/// retirements and resets the page, selection and local freezes. Use a
-/// separate window for a different wallet. Apply the returned effects.
+/// retirements. Signers keeps focus by slot. Send keeps the current signet
+/// form and rechecks any review. Settings keeps the active section and
+/// unchanged fields. Other pages return to
+/// Transactions. Selection and local freezes reset. Use a separate window
+/// for a different wallet. Apply the returned effects.
 #[must_use]
 pub fn replace_snapshot(app: &mut App, mut snapshot: WalletSnapshot) -> Vec<AppEffect> {
-    if let Some(previous) = history(app.root()) {
-        snapshot.issuance.retain_history(previous);
+    prepare(&mut snapshot);
+    if let Some(previous) = workspace(app.root()) {
+        snapshot.issuance.retain_history(&previous.receive.book);
+        if let Some(page @ (Page::Signers | Page::Settings)) = previous.current {
+            return refresh_page(app, snapshot, page);
+        }
+        if previous.current == Some(Page::Send)
+            && previous.receive.signet
+            && snapshot.network == crate::NetworkKind::Signet
+        {
+            return refresh_page(app, snapshot, Page::Send);
+        }
     }
-    let (root, rail) = window(snapshot);
-    let mut effects = app.set_root(Box::new(root));
+    let prior = (app.root() as &dyn std::any::Any).downcast_ref::<crate::shell::Shell>();
+    let (mut root, rail) = window(snapshot, prior.map(|shell| &shell.names));
+    let mut effects = app.update_root(|old, _| {
+        if let (Some(next), Some(prev)) = (child::<Workspace>(&mut root), child::<Workspace>(old)) {
+            next.carry_drafts(prev);
+        }
+    });
+    effects.extend(app.set_root(Box::new(root)));
     effects.extend(app.set_focus(Some(rail)).1);
     effects
 }
 
-fn history(root: &dyn Widget) -> Option<&Issuance> {
-    if let Some(workspace) = (root as &dyn std::any::Any).downcast_ref::<Workspace>() {
-        return Some(&workspace.receive.book);
+fn refresh_page(app: &mut App, snapshot: WalletSnapshot, page: Page) -> Vec<AppEffect> {
+    let focus = app.focus();
+    let mut fallback = None;
+    let mut effects = app.update_root(|root, _| {
+        if let Some(shell) = child::<crate::shell::Shell>(root) {
+            fallback = match page {
+                Page::Send => shell.refresh_send(snapshot, focus),
+                Page::Settings => shell.refresh_settings(snapshot, focus),
+                _ => shell.refresh_signers(snapshot, focus),
+            };
+        }
+    });
+    if let Some(id) = fallback {
+        effects.extend(app.set_focus(Some(id)).1);
     }
-    root.children().into_iter().find_map(history)
+    restore_focus(app, &mut effects, focus);
+    effects
+}
+
+fn workspace(root: &dyn Widget) -> Option<&Workspace> {
+    (root as &dyn std::any::Any)
+        .downcast_ref::<Workspace>()
+        .or_else(|| root.children().into_iter().find_map(workspace))
 }
 
 /// Simulate a payment arriving at this receive index. The host applies the
@@ -64,13 +104,31 @@ pub fn confirm_payment(app: &mut App, index: u32) -> Vec<AppEffect> {
 }
 
 fn payment(app: &mut App, index: u32, update: fn(&mut Issuance, u32) -> bool) -> Vec<AppEffect> {
-    app.update_root(|root, _| {
+    let prior = app.focus();
+    let mut effects = app.update_root(|root, _| {
         if let Some(workspace) = child::<Workspace>(root) {
             if update(&mut workspace.receive.book, index) {
                 workspace.payment_changed(index);
+                if workspace.expired_send() {
+                    if let Some(shell) = child::<crate::shell::Shell>(root) {
+                        shell.close_send_reader();
+                    }
+                }
             }
         }
-    })
+    });
+    restore_focus(app, &mut effects, prior);
+    effects
+}
+// A modal can queue focus for an opener that the new review removed.
+fn restore_focus(app: &mut App, effects: &mut Vec<AppEffect>, prior: Option<NodeId>) {
+    if prior.is_some() && app.focus().is_none() {
+        if let Some(target) =
+            workspace(app.root()).and_then(|w| crate::workspace::stops(w).first().copied())
+        {
+            effects.extend(app.set_focus(Some(target)).1);
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -108,61 +166,101 @@ impl Page {
     }
 }
 
-fn window(w: WalletSnapshot) -> (crate::shell::Shell, NodeId) {
-    let names = crate::shell::Names::new(&w);
-    let (content, rail) = content(w, &names);
-    (crate::shell::Shell::new(content, names), rail)
+fn prepare(w: &mut WalletSnapshot) {
+    let host = &mut w.settings.backend.host;
+    if crate::check_input(host).is_err() {
+        ofw_ui::wipe_string(host);
+    }
+    w.signers.sort_by_key(|signer| signer.slot);
 }
-fn content(w: WalletSnapshot, names: &crate::shell::Names) -> (Row, NodeId) {
-    let current = Rc::new(Cell::new(Page::Transactions));
+
+fn window(
+    mut w: WalletSnapshot,
+    prior: Option<&crate::shell::Names>,
+) -> (crate::shell::Shell, NodeId) {
+    let names = crate::shell::Names::new(&w, prior);
+    let rail = NodeId::next();
+    let signers = crate::signers::Directory::new(std::mem::take(&mut w.signers));
+    let row = content(w, &names, signers, rail, Page::Transactions);
+    (crate::shell::Shell::new(row, names), rail)
+}
+
+pub(crate) fn content(
+    w: WalletSnapshot,
+    names: &crate::shell::Names,
+    signers: crate::signers::Directory,
+    rail_id: NodeId,
+    page: Page,
+) -> Row {
+    let info = crate::preferences::Info::new(&w);
+    let current = Rc::new(Cell::new(page));
     let missing = w.coins.iter().filter(|coin| missing(coin)).count();
-    let rail = navigation(current.clone(), missing);
-    let rail_id = rail.id();
-    let balance = w.balance.confirmed.saturating_add(w.balance.unconfirmed);
+    let rail = navigation(current.clone(), missing).with_id(rail_id);
+    let balance = w.balance.reconciled(&w.coins);
     let header = Header::new(w.name, w.threshold)
         .with_action(names.opener())
         .network(w.network, false)
-        .balance_sats(Some(balance));
-    let dots = w
-        .signers
-        .into_iter()
-        .zip(1..=u16::MAX)
-        .map(|(signer, slot)| SignerStatusDot {
-            slot,
-            name: signer.name,
-            presence: signer.state,
-        })
-        .collect();
-    let status = names.status(
-        StatusBar::new(backend(w.sync))
-            .signers(dots)
-            .nostr_waiting(w.nostr_waiting),
-    );
+        .balance_sats(Some(display_balance(balance)));
+    let status = status_bar(names, w.sync, &signers, w.nostr_waiting);
     let receive = Receive::new(w.issuance, w.network);
-    let body = Workspace::new(current, w.transactions, w.coins, receive);
+    let body = Workspace::new(
+        current,
+        w.transactions,
+        w.coins,
+        receive,
+        signers,
+        info,
+        balance,
+    );
     let main = Column::new().push(header).push_flex(1.0, body).push(status);
-    (Row::new().push(rail).push_flex(1.0, main), rail_id)
+    Row::new().push(rail).push_flex(1.0, main)
 }
-
+// Header reserves None for an unknown balance. Keep its invalid marker out of arithmetic.
+pub(crate) fn display_balance(balance: Option<u64>) -> u64 {
+    const INVALID: u64 = ofw_ui::MAX_BTC_SATS + 1;
+    balance.unwrap_or(INVALID)
+}
+fn status_bar(
+    names: &crate::shell::Names,
+    sync: SyncStatus,
+    signers: &crate::signers::Directory,
+    waiting: usize,
+) -> StatusBar {
+    names.status(
+        StatusBar::new(backend(sync))
+            .signers(signers.dots())
+            .nostr_waiting(waiting),
+    )
+}
 fn navigation(current: Rc<Cell<Page>>, missing: usize) -> SideRail {
-    let mut items = Vec::new();
-    let mut coins = 0;
-    for section in SECTIONS {
-        if section == Page::Coins {
-            coins = items.len();
-        }
-        items.push(RailItem::new(section.title()));
-    }
+    let items = SECTIONS
+        .iter()
+        .map(|section| RailItem::new(section.title()))
+        .collect();
     // Keep Transactions legible and the first coin amount in view at double text.
     const RAIL_LIMIT: f32 = 232.0;
+    let start = SECTIONS
+        .iter()
+        .position(|p| *p == current.get())
+        .unwrap_or_default();
     let rail = SideRail::new(items)
+        .current(start)
         .max_width(RAIL_LIMIT)
         .on_select(move |_, index, _| current.set(SECTIONS[index]));
-    match missing {
-        0 => rail,
-        1 => rail.with_badge(coins, "1 needs a label"),
-        n => rail.with_badge(coins, &format!("{n} need a label")),
-    }
+    let mut rail = rail;
+    update_badge(&mut rail, missing);
+    rail
+}
+pub(crate) fn update_badge(rail: &mut SideRail, missing: usize) {
+    let Some(index) = SECTIONS.iter().position(|p| *p == Page::Coins) else {
+        return;
+    };
+    let reason = match missing {
+        0 => None,
+        1 => Some("1 needs a label".into()),
+        n => Some(format!("{n} need a label")),
+    };
+    rail.set_badge(index, reason.as_deref());
 }
 
 fn backend(sync: SyncStatus) -> BackendStatus {
@@ -186,3 +284,10 @@ pub(crate) fn settings(rail: &mut SideRail) {
         rail.set_current(i);
     }
 }
+
+#[cfg(test)]
+#[path = "window/settings_test.rs"]
+mod settings_test;
+
+#[cfg(test)]
+mod send_test;

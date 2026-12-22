@@ -579,3 +579,29 @@ Tests trace the draws, so a new draw can't appear without a name.
 
 A moved folder's staging item survives an erase of the moved folder. The item opens the store
 only from its old path.
+
+## 50. Ordinary text fields validate the whole proposed edit
+
+The wallet refuses private key formats in ordinary text. An edit can complete
+a key started in an earlier edit. A payment link or a label file can also
+introduce a key when its escapes are decoded. A check in a view cannot see
+every edit path, and a check on the latest piece can miss the assembled value.
+
+The toolkit’s `TextField` owns the edit. It knows the selection, marked range
+and character limit. It checks the proposed text and each registered decoding
+before changing the buffer, notifying the form or publishing the result.
+When the limit would shorten an insertion, it checks both the full proposal
+and the value that fits. A refusal preserves accepted text, cancels composition,
+wipes owned copies and reports the error on the field.
+
+The application supplies the policy. Every new ordinary wallet field uses
+the shared constructor, including fields inside dialogs. A wrapper that
+builds its own field must forward the validator and decoders. A new input
+format that decodes text must register its decoding and test split edits.
+Public wallet operations still check arguments that can arrive without a view.
+
+A native input method asks the focused field to preview the same edit before
+buffering text or dispatching a replacement. On refusal it discards the mark
+and pending input, preserving the offsets of the committed text. The field
+also checks the delivered edit because focus or text can change between
+preview and delivery.

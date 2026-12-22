@@ -107,7 +107,9 @@ impl StatusBar {
         let row_h = if wrapped { lh.max(ICON_SIZE) } else { rect.h };
         let iy = rect.y + (row_h - ICON_SIZE).max(0.0) * 0.5;
         let icon = Rect::new(rect.x, iy, ICON_SIZE, ICON_SIZE);
-        paint_backend_icon(cx, &self.backend, icon, icon_color);
+        if self.notice.is_none() {
+            paint_backend_icon(cx, &self.backend, icon, icon_color);
+        }
         let top = if wrapped {
             rect.y
         } else {

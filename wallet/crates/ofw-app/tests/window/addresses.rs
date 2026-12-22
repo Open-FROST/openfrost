@@ -71,6 +71,7 @@ fn both_chains_expose_complete_addresses_and_an_explained_reuse_warning() {
             AddressState::Used => "Used",
             AddressState::Reused => "Address reused",
             AddressState::Disputed => "Disputed",
+            AddressState::Reserved => "Reserved",
             AddressState::Open => "Open request",
         };
         assert!(row_has(&app, &row, expected));

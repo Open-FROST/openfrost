@@ -279,3 +279,14 @@ fn escape_scratch_wipes_after_delivery_and_unwind() {
     assert!(result.is_err());
     assert_eq!(scratch, [0; char::MAX_LEN_UTF8]);
 }
+
+/// Read one JSON string escape starting at the leading backslash.
+/// Return its scalar and byte length, or nothing for a missing or invalid escape.
+/// This lets input fields scan incomplete text without building a JSON value.
+pub fn decode_escape(input: &str) -> Option<(char, usize)> {
+    if !input.starts_with('\\') {
+        return None;
+    }
+    let mut cursor = Cursor::new(input);
+    Some((cursor.escape().ok()?, cursor.pos))
+}

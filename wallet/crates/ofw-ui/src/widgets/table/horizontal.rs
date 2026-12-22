@@ -73,9 +73,31 @@ impl Table {
             return;
         }
         let left = self.column_left_f64(col) as f32;
-        let need = (left + self.columns[col].width - self.size.w).min(left);
-        let offset = self.horizontal.offset.clamp(need, left);
+        let column = &self.columns[col];
+        let trailing = left + column.width - self.size.w;
+        let offset = if trailing <= left {
+            self.horizontal.offset.clamp(trailing, left)
+        } else if matches!(column.align, super::Align::Right) {
+            trailing
+        } else {
+            left
+        };
         self.horizontal.offset = offset.clamp(0.0, (self.total_width() - self.size.w).max(0.0));
+    }
+
+    pub(super) fn pan_column(&mut self, direction: f32) -> bool {
+        const STEP: f32 = 0.5;
+        let Some(c) = self.columns.get(self.active_header) else {
+            return false;
+        };
+        if !self.horizontal.enabled || c.width <= self.size.w {
+            return false;
+        }
+        let left = self.column_left_f64(self.active_header) as f32;
+        let right = (left + c.width - self.size.w).max(left);
+        let next = self.horizontal.offset + direction * STEP * self.size.w;
+        self.horizontal.offset = next.clamp(left, right);
+        true
     }
 
     pub(super) fn resize_scrolling(&mut self, col: usize, width: f64) -> bool {

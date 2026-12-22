@@ -70,7 +70,7 @@ fn label_first_even_for_recent_labels_then_only_the_address_in_the_code() {
         .states
         .contains(States::INVALID));
     assert!(app.take_a11y_events().iter().any(|e|matches!(e,ofw_ui::A11yEvent::Announcement(a) if a.text.starts_with("Enter a visible label"))));
-    open(&mut app, "Use label “Studio rent”");
+    open(&mut app, "Use 6 · Studio rent");
     assert!(text(&app, LABEL));
     assert!(!app
         .a11y_snapshot()
@@ -120,6 +120,11 @@ pub(super) fn enter_key(app: &mut App) -> Vec<AppEffect> {
         key: Key::Enter,
         mods: Mods::NONE,
         down: true,
+    });
+    app.handle(Event::Key {
+        key: Key::Enter,
+        mods: Mods::NONE,
+        down: false,
     });
     check(app);
     effects

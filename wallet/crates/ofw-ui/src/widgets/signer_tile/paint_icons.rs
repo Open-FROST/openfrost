@@ -35,6 +35,7 @@ pub(super) fn paint_transport_icon(
     color: Color,
 ) {
     match transport {
+        SignerTransport::File => crate::widgets::icons::paint_file_symbol(cx, rect, color),
         SignerTransport::Usb => paint_usb_symbol(cx, rect, color),
         SignerTransport::Qr => paint_qr_symbol(cx, rect, color),
         SignerTransport::Nostr => paint_nostr_symbol(cx, rect, color),

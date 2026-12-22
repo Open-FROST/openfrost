@@ -204,7 +204,7 @@ pub(crate) fn cancel_composition_of(owner: NodeId) {
     let _ = run_app_step(|app| (Handled::No, app.cancel_composition(owner)));
 }
 
-fn run_app_step(step: impl FnOnce(&mut App) -> (Handled, Vec<AppEffect>)) -> Handled {
+pub(crate) fn run_app_step(step: impl FnOnce(&mut App) -> (Handled, Vec<AppEffect>)) -> Handled {
     let step = with_state_mut(|state| {
         if !state.window_open {
             return None;

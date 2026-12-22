@@ -1,6 +1,8 @@
 //! Debug output must stay safe even for a record logged on its own.
+use crate::send::{Draft, Payee, Plan, Problem};
 use crate::{
-    Address, Balance, Coin, Issuance, RequestId, Signer, SyncStatus, Transaction, WalletSnapshot,
+    Address, Balance, Coin, Issuance, RequestId, Signer, SignerBadge, SyncStatus, Transaction,
+    WalletSnapshot,
 };
 use std::fmt;
 
@@ -13,13 +15,23 @@ macro_rules! redact {
         }
     )+};
 }
+use crate::{Backend, Connection, Pin, Settings};
 redact!(
+    Settings,
+    Backend,
+    Connection,
+    Pin,
+    Draft,
+    Payee,
+    Plan,
+    Problem,
     Address,
     Balance,
     Coin,
     Issuance,
     RequestId,
     Signer,
+    SignerBadge,
     SyncStatus,
     Transaction,
     WalletSnapshot

@@ -11,6 +11,7 @@ enum Action {
     Close,
 }
 
+#[derive(Clone, PartialEq)]
 struct Item {
     title: String,
     raw: String,
@@ -22,8 +23,9 @@ const BACKEND: usize = 1;
 const PER_PAGE: usize = 4;
 pub(crate) struct Names {
     items: Vec<Item>,
-    selected: usize,
+    selected: Option<usize>,
     outpoint: Item,
+    address: bool,
     source: NodeId,
     status: NodeId,
     summary: String,
@@ -32,17 +34,18 @@ pub(crate) struct Names {
 }
 
 impl Names {
-    pub fn new(w: &crate::WalletSnapshot) -> Self {
-        let opener = NodeId::next();
+    pub fn new(w: &crate::WalletSnapshot, prior: Option<&Self>) -> Self {
+        let opener = prior.map_or_else(NodeId::next, |n| n.opener);
         let items = items(w);
         let summary = summary(w);
         Self {
             items,
-            selected: WALLET,
+            selected: None,
             summary,
             source: opener,
             opener,
-            status: NodeId::next(),
+            status: prior.map_or_else(NodeId::next, |n| n.status),
+            address: false,
             outpoint: Item {
                 title: "Selected outpoint".into(),
                 raw: String::new(),
@@ -50,6 +53,46 @@ impl Names {
             },
             pending: Default::default(),
         }
+    }
+    pub fn retain_dialog(&mut self, old: &Self, opener: NodeId) -> bool {
+        if opener != self.opener && opener != self.status {
+            return false;
+        }
+        if let Some(index) = old.selected {
+            let Some(previous) = old.items.get(index) else {
+                return false;
+            };
+            // Titles are fixed words or the wallet slot. Two different
+            // slots can have the same nickname.
+            self.selected = self
+                .items
+                .iter()
+                .position(|item| item.title == previous.title && item.raw == previous.raw);
+            if self.selected.is_none() {
+                return false;
+            }
+        } else if self.items != old.items || self.summary != old.summary {
+            // Picker buttons hold indexes into this exact list.
+            return false;
+        }
+        self.source = opener;
+        self.pending = old.pending.clone();
+        true
+    }
+
+    pub fn reading(&self, id: NodeId) -> bool {
+        self.source == id && self.selected == Some(self.items.len())
+    }
+    pub fn retain_reader(&mut self, old: &Self, id: NodeId) -> bool {
+        if old.source != id || old.selected != Some(old.items.len()) {
+            return false;
+        }
+        self.source = id;
+        self.selected = Some(self.items.len());
+        self.address = old.address;
+        self.outpoint = old.outpoint.clone();
+        self.pending = old.pending.clone();
+        true
     }
     pub fn opener(&self) -> Button {
         self.button("Name", Action::Select(WALLET))
@@ -73,9 +116,21 @@ impl Names {
     }
 
     pub fn inspect(&mut self, opener: NodeId, raw: &str) {
+        self.inspect_text(
+            opener,
+            "Selected outpoint".into(),
+            crate::outpoint::validated(raw).into(),
+        );
+    }
+    pub fn inspect_text(&mut self, opener: NodeId, title: String, raw: String) {
+        self.inspect_reader(opener, title, raw, false);
+    }
+    pub fn inspect_reader(&mut self, opener: NodeId, title: String, raw: String, address: bool) {
+        self.address = address;
         self.source = opener;
-        self.outpoint.raw = crate::outpoint::validated(raw).into();
-        self.selected = self.items.len();
+        self.outpoint.title = title;
+        self.outpoint.raw = raw;
+        self.selected = Some(self.items.len());
         self.pending.set(Some(Action::Show(false, 0)));
     }
 
@@ -87,11 +142,14 @@ impl Names {
                 } else {
                     self.status
                 };
-                self.selected = index;
+                self.selected = Some(index);
                 self.show(host, false, 0);
             }
             Some(Action::Show(points, page)) => self.show(host, points, page),
-            Some(Action::Status(first)) => self.picker(host, first),
+            Some(Action::Status(first)) => {
+                self.selected = None;
+                self.picker(host, first);
+            }
             Some(Action::Close) => {
                 host.close();
             }
@@ -126,13 +184,24 @@ impl Names {
         host.open_from(Some(self.status));
     }
     fn show(&self, host: &mut Dialog, points: bool, index: usize) {
-        let item = self.items.get(self.selected).unwrap_or(&self.outpoint);
+        let item = self
+            .selected
+            .and_then(|i| self.items.get(i))
+            .unwrap_or(&self.outpoint);
         let page = LabelPage::new(&item.raw, points, index);
         let pages = page.pages();
         let nav = self.navigation(points, index, pages);
         let position = format!("Page {} of {pages}", index + 1);
         host.set_header(DialogKind::Standard, &item.title, position, true);
-        host.set_content(Column::new().gap(GAP).push(nav).push(page));
+        let body = Column::new().gap(GAP).push(nav);
+        if self.address && self.reading(self.source) && !points {
+            host.set_content(
+                body.push(crate::receive::read_button(&item.raw))
+                    .push(crate::payment_code::ReceivingAddress::lookup(&item.raw)),
+            );
+        } else {
+            host.set_content(body.push(page));
+        }
         host.open_from(Some(self.source));
     }
     fn navigation(&self, points: bool, index: usize, pages: usize) -> Row {
@@ -169,21 +238,26 @@ fn items(w: &crate::WalletSnapshot) -> Vec<Item> {
             presence: "",
         },
     ];
-    for (slot, signer) in (1..=u16::MAX).zip(&w.signers) {
+    let mut unique = crate::signers::unique_device();
+    for signer in w.signers.iter().filter(|s| unique(s)) {
+        let slot = signer.slot;
         list.push(Item {
             title: format!("Signer {slot}"),
             raw: signer.name.clone(),
-            presence: signer.state.word(),
+            presence: signer.state.presence().word(),
         });
     }
     list
 }
 fn summary(w: &crate::WalletSnapshot) -> String {
-    let height = w.sync.height;
+    let height = ofw_ui::format_grouped_u64(w.sync.height);
     let state = match w.sync.state {
-        crate::SyncState::Offline => format!("Offline at block {height}"),
+        crate::SyncState::Offline => "Offline".into(),
         crate::SyncState::Current => format!("Connected at block {height}"),
-        crate::SyncState::Syncing { target } => format!("Syncing block {height} of {target}"),
+        crate::SyncState::Syncing { target } => format!(
+            "Syncing block {height} of {}",
+            ofw_ui::format_grouped_u64(target)
+        ),
     };
     format!("{state}. {} waiting on Nostr.", w.nostr_waiting)
 }

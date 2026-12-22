@@ -38,9 +38,11 @@ fn assert_png(app: &mut App, name: &str, size: Size) {
             );
             for (suffix, backing) in [("1x", 1.0), ("2x", 2.0)] {
                 app.resize(size, backing);
-                let file = format!("{name}{tag}@{suffix}.png");
+                let separate = name == "settings-display" && reduced;
+                let motion = if separate { "-reduced" } else { "" };
+                let file = format!("{name}{tag}{motion}@{suffix}.png");
                 matrix::check(app, name, size);
-                compare(app, &file, !reduced);
+                compare(app, &file, !reduced || separate);
             }
         }
     }
@@ -61,11 +63,13 @@ fn compare(app: &mut App, file: &str, baseline: bool) {
 }
 
 fn key(app: &mut App, key: Key) {
-    app.handle(Event::Key {
-        key,
-        mods: Mods::NONE,
-        down: true,
-    });
+    for down in [true, false] {
+        app.handle(Event::Key {
+            key,
+            mods: Mods::NONE,
+            down,
+        });
+    }
 }
 
 fn screens(fixture: &str, snapshot: fn() -> WalletSnapshot) {
@@ -245,3 +249,12 @@ fn status_details_and_address_lookup() {
     activate(&mut app, Role::MenuItem, "Inspect address");
     assert_png(&mut app, "normal-inspect-address", MIN_SIZE);
 }
+
+#[path = "support/signer_screens.rs"]
+mod signer_screens;
+
+#[path = "support/send_screens.rs"]
+mod send_screens;
+
+#[path = "support/settings_screens.rs"]
+mod settings_screens;

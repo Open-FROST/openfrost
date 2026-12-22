@@ -130,8 +130,15 @@ impl SideRail {
     /// Mark one item with an alert badge. Its button name includes the reason.
     /// A blank reason or an out-of-range index leaves the rail unchanged.
     pub fn with_badge(mut self, index: usize, reason: &str) -> Self {
-        let Some(item) = self.items.get(index) else {
-            return self;
+        self.set_badge(index, Some(reason));
+        self
+    }
+
+    /// Replace or remove a badge while keeping the rail's active item.
+    pub fn set_badge(&mut self, index: usize, reason: Option<&str>) {
+        self.badges.remove(&index);
+        let Some((item, reason)) = self.items.get(index).zip(reason) else {
+            return;
         };
         let label = crate::access_escape::a11y_label(&item.label, FALLBACK_ITEM_LABEL);
         let reserve = label.chars().count().min(BADGED_LIMIT / 2);
@@ -139,7 +146,6 @@ impl SideRail {
         if !text.trim().is_empty() {
             self.badges.insert(index, text);
         }
-        self
     }
 
     /// `current` sets the initially active destination index.

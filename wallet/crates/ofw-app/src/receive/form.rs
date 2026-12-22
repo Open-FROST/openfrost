@@ -54,15 +54,14 @@ impl Receive {
         let Some(field) = crate::workspace::child::<TextField>(view) else {
             return;
         };
-        let (message, retry) = if field.has_preedit() {
+        self.composing = field.has_preedit();
+        let (message, retry) = if self.composing {
             ("Finish entering the label first.".to_owned(), true)
         } else {
             match self.book.open(field.value()) {
                 Ok(entry) => return self.pending.set(Some(Command::Issued(entry.index))),
-                Err(IssueError::Label) => (
-                    format!("Enter a visible label (up to {MAX_REQUEST_LABEL} characters)."),
-                    true,
-                ),
+                Err(IssueError::PrivateKeyRefused) => (crate::REFUSED.to_owned(), true),
+                Err(IssueError::Label) => (requirement(), true),
                 Err(IssueError::Exhausted) => ("No fresh demo addresses remain.".to_owned(), false),
             }
         };
@@ -82,7 +81,15 @@ impl Receive {
         let Some(field) = crate::workspace::child::<TextField>(view) else {
             return;
         };
-        if !field.has_preedit() && valid_label(field.value()) {
+        if field.has_preedit() {
+            return;
+        }
+        if self.composing && !valid_label(field.value()) {
+            self.composing = false;
+            self.message(view, id, &requirement(), true);
+            return;
+        }
+        if valid_label(field.value()) {
             field.set_invalid(false);
             field.set_described_by(None);
             self.message(view, id, HINT, false);
@@ -98,7 +105,7 @@ impl Receive {
     }
 
     fn input(&self) -> Row {
-        let field = TextField::new()
+        let field = crate::text_field()
             .with_name("Payment label")
             .placeholder("What is this payment for?")
             .required(true)
@@ -110,30 +117,40 @@ impl Receive {
             .push(self.button("Create request", Command::Create).primary())
     }
 
+    pub(super) fn private_label(&self, label: &str) -> Row {
+        Row::new()
+            .align(CrossAlign::Center)
+            .gap(GAP)
+            .push_flex(
+                1.,
+                Label::new(format!("Private label   /   {label}")).preview(),
+            )
+            .push(
+                self.readers
+                    .button("Read label", "Payment label", label)
+                    .with_id(self.controls.label),
+            )
+    }
     fn recent(&self) -> Option<Row> {
-        let mut labels = Vec::new();
-        for label in self.book.recent_labels().filter(|s| valid_label(s)) {
-            if !labels.contains(&label) {
-                labels.push(label);
+        let mut seen = std::collections::BTreeSet::new();
+        let mut row = Row::new().gap(GAP).align(CrossAlign::Center);
+        for (n, label) in self.book.recent_labels() {
+            if !seen.insert(label) {
+                continue;
             }
-            if labels.len() == RECENTS {
+            let name = format!("Use {n} · {label}");
+            row = row
+                .push_flex(1., self.button(&name, Command::Fill(label.into())))
+                .push(
+                    self.readers
+                        .button(format!("Read {n}"), "Payment label", label),
+                );
+            if seen.len() == RECENTS {
                 break;
             }
         }
-        if labels.is_empty() {
-            return None;
-        }
-        let mut row = Row::new()
-            .gap(GAP)
-            .align(CrossAlign::Center)
-            .push(Label::new("Recent").muted());
-        for label in labels {
-            let name = format!("Use label “{label}”");
-            row = row.push_flex(1.0, self.button(&name, Command::Fill(label.into())));
-        }
-        Some(row)
+        (!seen.is_empty()).then_some(row)
     }
-
     fn list(&self) -> Table {
         let list = OpenList(self.book.open_requests().cloned().collect(), 0);
         let status = list.0.is_empty().then(|| EMPTY.to_owned());
@@ -203,4 +220,8 @@ impl TableModel for OpenList {
     }
 
     fn sort(&mut self, _: usize, _: bool) {}
+}
+
+fn requirement() -> String {
+    format!("Enter a visible label (up to {MAX_REQUEST_LABEL} characters).")
 }

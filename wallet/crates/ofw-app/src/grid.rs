@@ -42,6 +42,7 @@ impl Field {
 }
 
 pub(crate) trait Record {
+    const IS_OUTPUT: bool = false;
     fn identity(&self) -> &str;
     fn compare(&self, other: &Self, field: Field) -> Ordering;
     fn text(&self, field: Field) -> String;
@@ -160,6 +161,9 @@ impl<T: Record + 'static> TableModel for Grid<T> {
         self.source.rows[self.order[row]].text(self.fields[col])
     }
 
+    fn confirmations_are_outputs(&self) -> bool {
+        T::IS_OUTPUT
+    }
     fn confirmations(&self, row: usize, col: usize) -> Option<u32> {
         (self.fields[col] == Field::Confirmations)
             .then(|| self.source.rows[self.order[row]].confirmation_count())

@@ -115,6 +115,11 @@ pub trait TableModel: std::any::Any {
         String::new()
     }
 
+    /// Use output wording for a table of coins, including change.
+    fn confirmations_are_outputs(&self) -> bool {
+        false
+    }
+
     /// A confirmation count adds a clock or check to the cell and a spoken explanation.
     fn confirmations(&self, _row: usize, _col: usize) -> Option<u32> {
         None
