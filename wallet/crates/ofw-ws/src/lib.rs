@@ -4,6 +4,10 @@
 //! `TcpStream` or a TLS stream, and checks the server's answer. The [`WebSocket`] it gives sends
 //! text and binary messages, reads messages, answers pings and closes the connection.
 //!
+//! [`connect`] uses the operating system for the handshake key and each frame mask.
+//! [`connect_with_random`] accepts a fallible source for both. A failed draw ends the
+//! connection with [`WsError::Entropy`], even while answering a close or a protocol error.
+//!
 //! Everything the server sends is untrusted. [`Limits`] caps each frame before a byte of its
 //! payload is read, and caps each message as its fragments arrive. It also caps the frames one
 //! read takes, so a server that sends only pings or empty fragments can't hold a read forever.
@@ -48,7 +52,7 @@ mod handshake;
 mod socket;
 
 pub use error::WsError;
-pub use handshake::{accept_key, connect};
+pub use handshake::{accept_key, connect, connect_with_random};
 pub use socket::WebSocket;
 
 /// A frame's payload holds at most 1 MiB by default.

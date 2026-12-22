@@ -97,13 +97,15 @@ Workers check for a stop before starting TCP. A TCP connect or system trust chec
 
 `Pool::start` takes up to 16 endpoints, a shared monotonic clock and a fallible random source.
 Use a prompt source such as `ofw_os::random_bytes`. Each call must fill the entire slice.
-The pool serializes draws. Each relay has its own thread, queues and retry timer.
+The pool serializes draws for retry jitter. WebSocket keys and masks use an independent
+OS source. Each relay has its own thread, queues and retry timer.
 Use `worker(index)` in endpoint order. Poll with `recv_timeout(Duration::ZERO)` when servicing several workers.
 
 A failed attempt or broken connection gives `Update::Retry` with its cause and delay.
 The retry window starts at 250 ms and doubles to a maximum of 30 seconds.
 Each delay falls in the upper half of its window. A connection lasting 30 seconds resets the window.
-A failed random draw or unsupported platform stops that worker.
+A failed key, mask or jitter draw stops the worker with `Error::Entropy` before a retry.
+An unsupported platform also stops the worker.
 On reconnect, use the new link. Resubmit work explicitly. The pool never replays a publication.
 
 Each worker starts its first connection window when its thread runs.

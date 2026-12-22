@@ -76,7 +76,7 @@ pub(crate) fn run(
     }
     let timers = Timers::new(clock, control);
     let result = connect_until(endpoint, deadline, Some(control.stop.clone()), &timers);
-    if control.stopped() {
+    if control.stopped() && !matches!(result, Err(Error::Entropy)) {
         return Ok(());
     }
     let connection = result?;
@@ -105,7 +105,7 @@ impl Pump<'_> {
     fn drive(mut self) -> Result<(), Error> {
         while !self.timers.control.stopped() {
             if let Err(error) = self.step() {
-                if self.timers.control.stopped() {
+                if self.timers.control.stopped() && error != Error::Entropy {
                     break;
                 }
                 return Err(error);
@@ -113,8 +113,10 @@ impl Pump<'_> {
         }
         // The session is being discarded. Its timers cannot prevent a
         // normal WebSocket close and the TLS alert on a usable socket.
-        let _ = self.timers.shutdown(|end| self.connection.close(end));
-        Ok(())
+        match self.timers.shutdown(|end| self.connection.close(end)) {
+            Err(Error::Entropy) => Err(Error::Entropy),
+            _ => Ok(()),
+        }
     }
 
     fn step(&mut self) -> Result<(), Error> {

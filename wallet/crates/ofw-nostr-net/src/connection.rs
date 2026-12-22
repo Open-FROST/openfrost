@@ -46,6 +46,9 @@ fn connect_with_backend<W: IoTimer>(
     }
     let end = deadline.min(Instant::now() + CONNECT_LIMIT);
     let result = open(endpoint, end, stop, timer);
+    if matches!(result, Err(Error::Entropy)) {
+        return result;
+    }
     if Instant::now() >= end || matches!(result, Err(Error::TimedOut)) {
         Err(Error::Unreachable)
     } else {
@@ -120,9 +123,12 @@ impl<W: IoTimer> Socket<W> {
         match msg {
             Message::Text(s) => Ok(s.into()),
             Message::Binary(_) => {
-                let _ = self.perform(deadline, |socket| socket.close(UNSUPPORTED_DATA));
+                let close = self.perform(deadline, |socket| socket.close(UNSUPPORTED_DATA));
                 self.socket = None;
-                Err(Error::Binary)
+                match close {
+                    Err(Error::Entropy) => Err(Error::Entropy),
+                    _ => Err(Error::Binary),
+                }
             }
             Message::Close(_) => {
                 self.socket = None;

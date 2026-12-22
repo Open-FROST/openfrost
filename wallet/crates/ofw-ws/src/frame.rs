@@ -182,9 +182,11 @@ pub(crate) fn write_frame<W: Write>(
     stream: &mut W,
     opcode: Opcode,
     payload: &[u8],
+    random: &mut impl FnMut(&mut [u8]) -> io::Result<()>,
 ) -> Result<(), WsError> {
-    let mut mask = [0; 4];
-    ofw_os::random_bytes(&mut mask).map_err(WsError::Io)?;
+    const MASK_BYTES: usize = 4;
+    let mut mask = [0; MASK_BYTES];
+    random(&mut mask).map_err(|_| WsError::Entropy)?;
     let mut frame = Vec::with_capacity(MAX_HEADER + payload.len());
     frame.push(FIN | opcode.bits());
     push_length(&mut frame, payload.len());

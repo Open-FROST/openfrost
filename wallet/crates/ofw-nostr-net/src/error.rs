@@ -33,7 +33,7 @@ pub enum Error {
     Worker,
     /// A pool exceeded its worker limit.
     TooManyRelays,
-    /// The caller's random source failed while scheduling a retry.
+    /// A WebSocket key, frame mask or retry jitter draw failed.
     Entropy,
 }
 
@@ -68,6 +68,7 @@ impl From<WsError> for Error {
     fn from(error: WsError) -> Self {
         match error {
             WsError::Io(e) => e.into(),
+            WsError::Entropy => Self::Entropy,
             WsError::Closed => Self::Closed,
             WsError::TooLarge => Self::TooLarge,
             WsError::UnexpectedEof => Self::Io(io::ErrorKind::UnexpectedEof),

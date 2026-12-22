@@ -47,13 +47,25 @@ pub(crate) fn run(
     random: &mut Random<'_>,
     control: &Control,
 ) -> Result<(), Error> {
+    run_with(deadline, random, control, |state| {
+        state.attempt(endpoint, clock, control)
+    })
+}
+
+fn run_with(
+    deadline: Instant,
+    random: &mut Random<'_>,
+    control: &Control,
+    mut attempt: impl FnMut(&mut Retry) -> Result<(), Error>,
+) -> Result<(), Error> {
     let mut state = Retry {
         backoff: Backoff::default(),
         mark_at: Some(deadline),
     };
     while !control.stopped() && state.check_time(control)? {
-        let error = match state.attempt(endpoint, clock, control) {
+        let error = match attempt(&mut state) {
             Ok(()) => break,
+            Err(Error::Entropy) => return Err(Error::Entropy),
             Err(_) if control.stopped() => break,
             Err(Error::Unsupported) => return Err(Error::Unsupported),
             Err(e) => e,
@@ -138,4 +150,21 @@ fn stopping_during_a_blocked_unreachable_update_interrupts_backoff() {
     let start = Instant::now();
     worker.stop().unwrap();
     assert!(start.elapsed() < STOP_LIMIT, "{:?}", start.elapsed());
+}
+
+#[test]
+fn websocket_entropy_failure_stops_before_jitter_or_retry() {
+    let mut worker = crate::Worker::spawn(|control, deadline| {
+        run_with(
+            deadline,
+            &mut |_| panic!("unexpected jitter"),
+            &control,
+            |_| Err(Error::from(ofw_ws::WsError::Entropy)),
+        )
+    })
+    .unwrap();
+    assert_eq!(
+        worker.recv_timeout(CONNECT_LIMIT).err(),
+        Some(Error::Entropy)
+    );
 }
