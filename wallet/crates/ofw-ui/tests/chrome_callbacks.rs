@@ -270,3 +270,17 @@ fn nested_popup_counts_both_insets_once_for_press_and_click() {
     assert_eq!(pointer, ofw_ui::Point::new(24.0, 26.0));
     assert_eq!(callback_at(10.0, true), pointer);
 }
+
+#[test]
+fn keyboard_popup_command_uses_the_same_placement_as_a_click() {
+    for padding in [0.0, 10.0] {
+        let mut app = popup(padding);
+        app.resize(Size::new(600.0, 400.0), 1.0);
+        let effects = app.handle(key(Key::Enter));
+        let at = effects.into_iter().find_map(|effect| match effect {
+            AppEffect::ShowMenu { at, .. } => Some(at),
+            _ => None,
+        });
+        assert_eq!(at, Some(callback_at(padding, false)));
+    }
+}

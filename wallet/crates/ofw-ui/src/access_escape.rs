@@ -3,6 +3,13 @@
 //! Speech gets a token per character instead, such as `[U+202E RLO]`, so a listener can tell them
 //! apart. `doc/design/wallet-accessibility.md` sets the tokens and the truncation notice.
 
+mod marks;
+
+/// True when a scalar can supply visible content on its own in a required label.
+pub fn is_label_content(c: char) -> bool {
+    ofw_font::is_label_content(c) && !marks::contains(c)
+}
+
 use ofw_font::display_safe;
 
 pub(crate) const MAX_NAME_CHARS: usize = 160;
@@ -22,7 +29,15 @@ fn label_source(raw: &str) -> &str {
 }
 
 pub(crate) fn paint_label(raw: &str, limit: usize) -> String {
-    display_safe(label_source(raw), limit)
+    if limit == 0 {
+        return String::new();
+    }
+    let mut safe = display_safe(label_source(raw), limit.saturating_add(1));
+    if safe.chars().count() > limit {
+        safe.truncate(complete_prefix(&safe, limit - 1).len());
+        safe.push('…');
+    }
+    safe
 }
 
 /// Give a blank label the same fallback as paint.
@@ -99,27 +114,34 @@ pub(crate) fn a11y_cell(raw: &str, bytes: usize, chars: usize) -> String {
     } else {
         ""
     };
-    let mut text = bounded("", raw, bytes, chars, notice);
+    let mut text = bounded("", label_source(raw), bytes, chars, notice);
     text.shrink_to_fit();
     text
 }
 
-/// Save the last whole-token boundary with room for the notice. Each source
-/// scalar costs at least one byte and one scalar, so one lookahead suffices.
+/// Keep room for the notice at a whole token and accent boundary.
+/// Look past the next mark so the sanitizer cannot replace the mark with an ellipsis.
 fn bounded(prefix: &str, raw: &str, bytes: usize, chars: usize, notice: &str) -> String {
-    let shown = display_safe(raw, bytes.min(chars).saturating_add(1));
+    const LOOKAHEAD: usize = 2;
+    let shown = display_safe(raw, bytes.min(chars).saturating_add(LOOKAHEAD));
     let prefix = prefix.chars().map(|c| (c, c));
     let room = chars - notice.chars().count();
     let mut text = String::new();
     let (mut cut, mut count) = (0, 0);
-    for (c, s) in prefix.chain(raw.chars().zip(shown.chars())) {
+    let mut pieces = prefix.chain(raw.chars().zip(shown.chars())).peekable();
+    while let Some((c, s)) = pieces.next() {
         if count == chars || text.len() == bytes {
             text.truncate(cut);
             text.push_str(notice);
             break;
         }
         count += push_piece(&mut text, c, s);
-        if count <= room && text.len() <= bytes - notice.len() {
+        let fits = count <= room && text.len() <= bytes - notice.len();
+        if fits
+            && pieces
+                .peek()
+                .is_none_or(|&(_, next)| !continues_label(next))
+        {
             cut = text.len();
         } else if count > chars || text.len() > bytes {
             text.truncate(cut);
@@ -131,7 +153,7 @@ fn bounded(prefix: &str, raw: &str, bytes: usize, chars: usize, notice: &str) ->
 }
 
 /// Write tokens directly into the result. All generated token text is ASCII.
-fn push_piece(text: &mut String, c: char, shown: char) -> usize {
+pub(crate) fn push_piece(text: &mut String, c: char, shown: char) -> usize {
     use std::fmt::Write;
     if (shown != LOZENGE || c == LOZENGE) && c != TOKEN_OPEN {
         text.push(c);
@@ -149,3 +171,42 @@ fn push_piece(text: &mut String, c: char, shown: char) -> usize {
 #[cfg(test)]
 #[path = "access_escape_tests.rs"]
 mod tests;
+
+/// Each painted scalar covers one whole escaped token or one literal scalar.
+pub(crate) fn escaped_widths<'a>(raw: &'a str, shown: &'a str) -> impl Iterator<Item = usize> + 'a {
+    let mut piece = String::new();
+    raw.chars().zip(shown.chars()).map(move |(c, s)| {
+        piece.clear();
+        push_piece(&mut piece, c, s)
+    })
+}
+
+/// A spacing mark may have its own advance even though it belongs to the
+/// preceding base. Keep the display filter's own restrictions as well.
+pub(crate) fn continues_label(c: char) -> bool {
+    !c.is_ascii() && !c.is_whitespace() && (marks::contains(c) || needs_base(c))
+}
+
+/// A sanitized character that changes when shown alone needs its preceding base.
+pub(crate) fn needs_base(c: char) -> bool {
+    let mut bytes = [0; 4];
+    let single: &str = c.encode_utf8(&mut bytes);
+    !c.is_ascii() && display_safe(single, 1) != single
+}
+
+/// If the cut lands inside a run of marks, omit the base and the whole run.
+/// The display filter passes some marks through without limiting their count.
+pub(crate) fn complete_prefix(safe: &str, max: usize) -> &str {
+    let Some((end, next)) = safe.char_indices().nth(max) else {
+        return safe;
+    };
+    let prefix = &safe[..end];
+    if !continues_label(next) {
+        return prefix;
+    }
+    prefix
+        .char_indices()
+        .rev()
+        .find(|&(_, c)| !continues_label(c))
+        .map_or("", |(base, _)| &prefix[..base])
+}

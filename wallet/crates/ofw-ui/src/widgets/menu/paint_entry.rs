@@ -2,11 +2,11 @@
 //! keyboard shortcut labels.
 
 use crate::access_escape::paint_label;
-use ofw_font::{ellipsize, layout_line};
-use ofw_raster::Color;
+use ofw_font::layout_line;
 
 use super::actions::is_selectable_at;
 use crate::event::{Key, MenuEntry, Mods};
+use crate::fonts::ellipsize;
 use crate::geometry::{non_neg, Point, Rect};
 use crate::render::PaintCx;
 use crate::theme::{TextStyle, CORNER_RADIUS};
@@ -83,35 +83,43 @@ fn paint_entry_title(cx: &mut PaintCx, entry: &MenuEntry, rect: Rect, strong: bo
     } else {
         TextStyle::Body
     };
-    let right_limit = paint_shortcut(cx, entry, rect, theme.ink);
+    let icon = if matches!(entry, MenuEntry::Submenu { .. }) {
+        SUB_ICON_W
+    } else {
+        0.0
+    };
+    let right_limit = rect.right() - ROW_PAD_X - icon;
     let tx = rect.x + ROW_PAD_X + MARK_W;
     let max_w = (right_limit - tx).max(0.0);
     let safe = paint_label(title, MAX_TITLE_CHARS);
     let pt = theme.font_size(style);
-    let shown = ellipsize(cx.fonts().for_style(style), &safe, pt, max_w);
-    let lh = cx.fonts().for_style(style).line_metrics(pt).height();
-    cx.draw_text(
-        &shown,
-        Point::new(tx, rect.y + (rect.h - lh).max(0.0) * 0.5),
-        style,
-        theme.ink,
-    );
+    let font = cx.fonts().for_style(style);
+    let shown = ellipsize(font, &safe, pt, max_w);
+    let lh = font.line_metrics(pt).height();
+    let title_end = tx + non_neg(layout_line(font, &shown, pt).width);
+    let at = Point::new(tx, rect.y + (rect.h - lh).max(0.0) * 0.5);
+    cx.draw_text(&shown, at, style, theme.ink);
+    if shown == safe {
+        paint_shortcut(cx, entry, rect, title_end);
+    }
 }
 
-fn paint_shortcut(cx: &mut PaintCx, entry: &MenuEntry, rect: Rect, color: Color) -> f32 {
-    let base_right = rect.right() - ROW_PAD_X - SUB_ICON_W;
+fn paint_shortcut(cx: &mut PaintCx, entry: &MenuEntry, rect: Rect, title_end: f32) {
     let Some(hint) = painted_shortcut(entry) else {
-        return base_right;
+        return;
     };
     let style = TextStyle::Small;
     let pt = cx.theme().font_size(style);
     let font = cx.fonts().for_style(style);
     let w = non_neg(layout_line(font, &hint, pt).width);
+    let sx = rect.right() - ROW_PAD_X - w;
+    // A partial chord could suggest a different binding.
+    if sx < title_end + SHORTCUT_GAP {
+        return;
+    }
     let lh = font.line_metrics(pt).height();
-    let sx = (rect.right() - ROW_PAD_X - w).max(rect.x + ROW_PAD_X + MARK_W);
     let sy = rect.y + (rect.h - lh).max(0.0) * 0.5;
-    cx.draw_text(&hint, Point::new(sx, sy), style, color);
-    (sx - SHORTCUT_GAP).min(base_right)
+    cx.draw_text(&hint, Point::new(sx, sy), style, cx.theme().ink);
 }
 
 pub(super) fn measure_entry_width(cx: &LayoutCx, entry: &MenuEntry) -> Option<f32> {
@@ -143,6 +151,7 @@ pub(super) fn entry_title(entry: &MenuEntry) -> Option<&str> {
 /// never runs in place of the highlighted entry. `Tab` and `Shift+Tab` stay with focus traversal,
 /// which a popup runs by closing, so no menu traps them.
 pub(super) fn shortcut_is_reachable(key: Key, mods: Mods) -> bool {
+    let key = super::actions::menu_key(key);
     let menu_key = matches!(
         key,
         Key::Up
@@ -161,20 +170,25 @@ pub(super) fn shortcut_is_reachable(key: Key, mods: Mods) -> bool {
 }
 
 fn painted_shortcut(entry: &MenuEntry) -> Option<String> {
-    entry_shortcut(entry).map(|hint| paint_label(&hint, MAX_TITLE_CHARS))
+    entry_shortcut(entry, |label| paint_label(label, MAX_TITLE_CHARS))
 }
 
-pub(super) fn entry_shortcut(entry: &MenuEntry) -> Option<String> {
+/// Escape the key alone. A combining mark after a modifier would otherwise
+/// use the separator as a base and change the visible shortcut.
+pub(super) fn entry_shortcut(
+    entry: &MenuEntry,
+    escape: impl FnOnce(&str) -> String,
+) -> Option<String> {
     let (key, mods) = match *entry {
         MenuEntry::Item { key, .. }
         | MenuEntry::CheckItem { key, .. }
         | MenuEntry::RadioItem { key, .. } => key?,
         MenuEntry::Separator | MenuEntry::Submenu { .. } => return None,
     };
-    shortcut_is_reachable(key, mods).then(|| format_shortcut(key, mods))
+    shortcut_is_reachable(key, mods).then(|| format_shortcut(escape(&key_label(key)), mods))
 }
 
-pub(super) fn format_shortcut(key: Key, mods: Mods) -> String {
+fn format_shortcut(label: String, mods: Mods) -> String {
     let mut parts: Vec<String> = Vec::new();
     if mods.ctrl {
         parts.push("Ctrl".to_string());
@@ -188,14 +202,32 @@ pub(super) fn format_shortcut(key: Key, mods: Mods) -> String {
     if mods.cmd {
         parts.push("Cmd".to_string());
     }
-    parts.push(key_label(key));
+    parts.push(label);
     parts.join("+")
+}
+
+/// Some marks fall outside the sanitizer's ranges. Speech has no layout
+/// context, so check the bundled shortcut face once for both paths.
+fn needs_code_point(c: char) -> bool {
+    use ofw_font::{Font, GlyphId, REGULAR};
+    use std::sync::LazyLock;
+
+    static FACE: LazyLock<Font<'static>> =
+        LazyLock::new(|| Font::parse(REGULAR).expect("bundled regular font parses"));
+    if c.is_ascii() || crate::access_escape::needs_base(c) {
+        return false;
+    }
+    let id = FACE.glyph(c);
+    crate::access_escape::label_space(c)
+        || id == GlyphId::NOTDEF
+        || FACE.advance(id) == 0.0
+        || c.escape_debug().len() > 1
 }
 
 fn key_label(key: Key) -> String {
     match key {
         Key::Char(' ') | Key::Space => "Space".to_string(),
-        Key::Char(c) if crate::access_escape::label_space(c) => format!("U+{:04X}", u32::from(c)),
+        Key::Char(c) if needs_code_point(c) => format!("U+{:04X}", u32::from(c)),
         Key::Char(c) => c.to_ascii_uppercase().to_string(),
         Key::Enter => "Enter".to_string(),
         Key::Escape => "Esc".to_string(),
@@ -230,5 +262,32 @@ fn fn_key_label(key: Key) -> &'static str {
         Key::F11 => "F11",
         Key::F12 => "F12",
         _ => "",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn modified_keys_paint_standalone_labels_even_for_unsupported_marks() {
+        let mods = Mods {
+            ctrl: true,
+            ..Mods::NONE
+        };
+        for (key, label) in [
+            ('\u{301}', "◊"),
+            ('\u{3099}', "U+3099"),
+            ('\u{93E}', "U+093E"),
+            ('é', "é"),
+        ] {
+            let entry = MenuEntry::Item {
+                id: 1,
+                title: "Open".into(),
+                key: Some((Key::Char(key), mods)),
+                enabled: true,
+            };
+            assert_eq!(painted_shortcut(&entry), Some(format!("Ctrl+{label}")));
+        }
     }
 }

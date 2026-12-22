@@ -116,7 +116,7 @@ fn submenu(text: &str) -> MenuEntry {
     };
     MenuEntry::Submenu {
         title: text.into(),
-        spec: MenuSpec { items: vec![item] },
+        spec: MenuSpec { items: vec![item] }.with_submenu_id(1),
     }
 }
 

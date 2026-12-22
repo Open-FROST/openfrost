@@ -3,7 +3,7 @@
 use crate::{add_money, money, Error, Recipient, Script};
 
 pub(crate) const WU_PER_BYTE: u64 = 4;
-const VBYTES_PER_KVB: u128 = 1_000;
+pub(crate) const VBYTES_PER_KVB: u128 = 1_000;
 const VERSION_AND_LOCKTIME_BYTES: u64 = 8;
 const MARKER_AND_FLAG_WEIGHT: u64 = 2;
 const SMALL_COUNT_BYTES: u64 = 1;

@@ -138,14 +138,7 @@ fn mac_refuses_non_callout_paths_bad_ids_and_unbounded_strings() {
     assert!(port.product_name.is_none() && port.serial_number.is_none());
 }
 
-#[test]
-fn native_enumeration_gives_distinct_ordered_callout_paths() {
-    let ports = list_ports().unwrap();
-    assert!(ports.windows(2).all(|pair| pair[0].path < pair[1].path));
-    for port in ports {
-        assert_eq!(port.path.parent(), Some(Path::new("/dev")));
-    }
-}
+mod native;
 
 #[test]
 fn linux_keeps_the_nearest_usb_identity_even_with_a_hub_above_it() {

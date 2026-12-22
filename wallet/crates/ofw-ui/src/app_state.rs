@@ -3,7 +3,8 @@
 
 use super::publish::Change;
 use super::App;
-use crate::access::{A11yAction, A11yKey, A11yResult, A11ySnapshot, A11yValue, NodeId, NodeIdMap};
+use crate::access::{A11yKey, A11yResult, A11ySnapshot, NodeId, NodeIdMap};
+use crate::access_action::ActionInput;
 use crate::access_diff::DiffResult;
 use crate::action_scope::{ActionMeta, ActionScopeGuard};
 use crate::app_queues::push_redraw;
@@ -88,9 +89,13 @@ impl App {
     ) -> Vec<AppEffect> {
         let after = (&self.secure_view(), &self.build.records);
         let mut effects = filter_clipboard_effects(tagged, &self.id_map, before, after);
+        self.drain_live_speech(&mut effects);
+        effects
+    }
+
+    fn drain_live_speech(&mut self, effects: &mut Vec<AppEffect>) {
         let pending = std::mem::take(&mut self.speech.pending);
         effects.extend(pending.into_values().map(AppEffect::Announce));
-        effects
     }
 
     pub(super) fn count_secure_turn(&mut self, next: &A11ySnapshot) {
@@ -152,7 +157,7 @@ impl App {
     }
 
     /// `set_focus` moves focus to `target` when valid, returning whether focus changed together
-    /// with any effects produced by the focus change.
+    /// with its effects. A change also delivers pending live speech after recovery.
     #[must_use = "the platform applies any effects produced by the focus change"]
     pub fn set_focus(&mut self, target: Option<NodeId>) -> (bool, Vec<AppEffect>) {
         let prev_focus = self.focus.current();
@@ -165,6 +170,7 @@ impl App {
                 prev_focus: Some(prev_focus),
                 ..Change::default()
             });
+            self.drain_live_speech(&mut effects);
             self.flush_cursor_reset(&mut effects);
             push_redraw(&mut effects);
         }
@@ -235,8 +241,7 @@ impl App {
         &mut self,
         id: NodeId,
         origin: Point,
-        action: A11yAction,
-        value: Option<A11yValue>,
+        input: ActionInput,
     ) -> A11yResult {
         let Some(record) = self.build.records.publisher(id) else {
             return A11yResult::Unsupported;
@@ -256,7 +261,7 @@ impl App {
             &self.build.records,
             &path,
             target,
-            (action, value),
+            input,
         )
     }
 

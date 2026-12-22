@@ -105,8 +105,9 @@ It keeps the best match. If the search misses, the selector takes coins in the s
 largest first. It adds more coins when dropping change would cost more than making and
 spending change. If all funded prefixes within the size limits exceed that cost, the
 selector returns `Error::ExcessFee`. The error gives the first such prefix's extra fee
-and the cost of change. Manual selection keeps the explicit picks and reports the full
-extra fee. The bounded search can miss a better subset.
+and the cost of change. A later prefix that exceeds the weight limit only when
+it adds change preserves that first error. Manual selection keeps the explicit
+picks and reports the full extra fee. The bounded search can miss a better subset.
 Validation and sorting depend on the size of the supplied pool.
 
 ## Dust and the result
@@ -127,6 +128,137 @@ The sum of the outputs plus the actual fee equals the sum of the inputs.
 - `flags.dropped_change` signals a positive `extra_fee`. An exact match leaves it clear.
 - `flags.high_fee` signals an actual fee strictly above `HIGH_FEE_PERCENT` (10%) of the
   amount sent to recipients. The comparison excludes change.
+
+## Fee bumps
+
+The `bump` module works from a wallet snapshot. The wallet supplies the real scripts,
+checks ownership and identifies the transactions a replacement would evict. The caller
+checks the current node policy before broadcast. Both calculations validate the
+transaction details and size limits before reporting frozen coins. A valid shortfall
+still reports frozen required inputs in their original order.
+
+### Replacement
+
+`bump::rbf` accepts an `Original`, the evicted descendants, additional coins, a target
+rate and an incremental relay rate. Supply each `Descendant` once with its fee,
+signed weight and virtual size from the node's mempool entry. Include all original
+inputs and the fee and weight of the full signed transaction. List the original recipients
+in order and omit the wallet's change. The selector infers any P2TR change from the
+balance and checks the original weight and the 65-byte minimum stripped size.
+
+Set `Original::recipient_sigops` from the actual recipient scripts. Sum the legacy
+signature operations before witness scaling. Count CHECKSIG and CHECKSIGVERIFY as
+one each and CHECKMULTISIG and CHECKMULTISIGVERIFY as 20 each. Ignore pushed
+data. Native witness outputs and Taproot key-path inputs contribute zero.
+The selector multiplies this count by four for the sigop cost, limited to 16,000.
+It uses the larger of the signed weight and 20 times the sigop cost, then rounds
+up to whole virtual bytes. This follows [Core 30.0's virtual size calculation](https://github.com/bitcoin/bitcoin/blob/v30.0/src/policy/policy.cpp#L345-L348).
+The reported weight remains the signed weight.
+
+A frozen original input blocks replacement. Required inputs and additional coins must
+have distinct outpoints. The wallet reuses each recipient script at its original index.
+
+The selector spends change first. It keeps change when the new output can pay its
+fee and still reach 330 sat. Otherwise it recalculates the fee without change. It
+adds confirmed coins only to cover a shortfall, meet the 65-byte minimum after
+dropping change or reduce the actual fee.
+
+The selector checks the smallest sufficient coin and the largest coin before
+searching subsets within `MAX_BNB_STEPS`. This compares dropping a remainder
+with keeping change even if the search runs out of steps. It prefers lower fees,
+then fewer inputs. It stops extending a
+funded subset when another input cannot save money. An automatic top-up cannot
+drop more than the cost of making and spending change. A replacement using only
+its original inputs reports any dropped remainder. If the search misses, the
+selector uses the same largest-first fallback as an ordinary payment. It tries
+a smaller last coin if change would exceed the weight limit. A later size or
+money limit preserves the first excess fee. An unaffordable overweight prefix
+leaves the smallest shortfall at a standard size. A hypothetical change cost
+above the money limit cannot invalidate a funded payment.
+
+The selector takes the highest of three fee requirements for the actual replacement size.
+
+- The fee must reach the target rate.
+- The fee must cover the sum of evicted fees plus the incremental relay charge.
+- The rate must strictly exceed each eviction's exact fee per virtual byte and
+  its rate rounded down to whole sat/kvB. The selector rounds each size up to
+  whole virtual bytes and charges at least the next whole sat/kvB, rounding the
+  fee up. It also beats the original payment's fee per adjusted weight unit.
+
+The [Bitcoin Core 30.0 policy defaults](https://bitcoincore.org/en/releases/30.0/#policy)
+set the incremental rate to 100 sat/kvB. Use `DEFAULT_INCREMENTAL_RELAY_SAT_PER_KVB`
+with `FeeRate::from_sat_per_kvb` unless the node sets a different rate.
+The [replacement rules](https://github.com/bitcoin/bitcoin/blob/v30.0/doc/policy/mempool-replacements.md)
+limit this calculation to 100 evictions, including the original payment. This wallet also
+compares descendant rates. [Bitcoin Core 31.0](https://bitcoincore.org/en/releases/31.0/#mempool)
+checks the mempool fee-rate diagram. The snapshot cannot predict node acceptance.
+
+### Child pays for parent
+
+`bump::cpfp` takes a `Parent`, one unconfirmed wallet coin from that parent,
+additional coins, a package target rate and a child minimum relay rate.
+Supply the parent's version, fee, signed weight and mempool entry's virtual size.
+Signature operations can raise this size. A size below the rounded weight in
+virtual bytes returns `BumpError::InvalidParentSize`.
+
+Build the child with the version in `BumpKind::Child`. A version 1 or 2 parent
+gets a version 2 child. A version 3 parent requires a version 3 child.
+[Core 30.0's TRUC policy](https://github.com/bitcoin/bitcoin/blob/v30.0/src/policy/truc_policy.h#L19-L44)
+limits that parent to 10,000 vB and its child to 1,000 vB. A larger version 3
+parent returns `BumpError::InvalidParentSize`. A funded child above its limit
+returns `BumpError::TrucChildTooLarge`.
+
+The child spends the parent coin first. A frozen or confirmed parent coin blocks this
+operation. The caller provides a fresh P2TR address for the single wallet output.
+The parent fee, its wallet output and all additional coins together must fit
+the 21 million BTC supply limit, even if the child needs no additional coins.
+
+The selector adds the parent's mempool size to the child's rounded virtual size.
+It multiplies that sum by the target rate, rounds the result up and subtracts the parent
+fee. The child pays at least its own minimum relay fee. The
+[Bitcoin Core 30.0 defaults](https://bitcoincore.org/en/releases/30.0/#policy)
+set `DEFAULT_MIN_RELAY_SAT_PER_KVB` to 100 sat/kvB.
+
+The child must leave at least 330 sat for the wallet. If necessary, the selector adds
+confirmed coins in largest-first order and recalculates the fee after each addition.
+Supply an empty list to restrict the child to the parent coin. The calculation covers
+one parent and one child. Together they must fit the
+[101,000 vB ancestor limit](https://github.com/bitcoin/bitcoin/blob/v30.0/src/policy/policy.h).
+A larger package returns `BumpError::PackageTooLarge`. These two transactions fit
+the 25-transaction limit. The caller must check for other unconfirmed relatives.
+
+### Results
+
+`Bump::fee` and `Bump::weight` describe only the new transaction.
+`Bump::added_inputs` counts the wallet coins that the selector adds to the required inputs.
+Additional coins must be confirmed and unfrozen. Each must exceed the fee for a
+standalone key-path input. Replacements use the highest of the target, incremental
+relay and required replacement rates. The fixed eviction fees apply only once.
+A child uses the higher of its relay minimum and the package target. If the parent
+and the minimum child fee still cover the package target after adding the input,
+only the relay minimum applies. The required parent coin and original inputs do
+not need a positive effective value.
+
+For a replacement, `Bump::rate` describes the final transaction alone. For a child,
+the rate covers the parent and child together. `EffectiveRate` preserves the total fee and
+virtual size. Its `sat_per_kvb` field rounds down for display. The estimate limit applies
+to requested rates. The actual rate can exceed that limit.
+
+- `flags.dropped_change` indicates a positive `extra_fee`. This field measures the
+  replacement fee above the minimum for its final size when change cannot reach dust.
+- `flags.high_fee` warns when the new fee exceeds 10% of the amount paid.
+  The comparison uses the original recipients for a replacement and the wallet return for a child.
+
+`BumpError::NoCoins` reports a replacement shortfall. `BumpError::OutputTooSmall`
+reports a child shortfall, including the minimum output. Both report the
+smallest gap across standard input counts. The wider count at input 253 can
+increase the gap. Later coins can offset that cost. An oversized top-up only
+explains the failure if it covers the fee at its actual size.
+`BumpError::TooManyEvictions` gives the count including the original payment.
+`BumpError::Selection` preserves the selector's errors, including frozen picks,
+repeated outpoints, amount limits and overweight transactions.
+
+## Tests
 
 Run `cargo test --offline --locked -p ofw-select` from `wallet/`. Tests compare small
 searches with exhaustive subset enumeration and exercise the search limit on 40,000 coins.

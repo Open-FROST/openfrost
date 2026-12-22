@@ -1,11 +1,12 @@
 //! This module paints individual [`super::TxDiagram`] boxes and single-line or middle-ellipsized
 //! transaction text.
 
-use ofw_font::{ellipsize, wrap, Font};
+use ofw_font::{wrap, Font};
 use ofw_raster::Color;
 
 use super::model::BoxLines;
 use super::side_box::SideBox;
+use crate::fonts::ellipsize;
 use crate::geometry::{non_neg, Point, Rect};
 use crate::render::PaintCx;
 use crate::theme::{TextStyle, CORNER_RADIUS};
@@ -22,7 +23,14 @@ pub(super) fn paint_box(cx: &mut PaintCx, item: &SideBox, fill: Color, border: C
     }
     cx.fill_rounded_rect(rect, CORNER_RADIUS, fill);
     cx.stroke_rect(rect, 1.0, border);
+    // A single wrapped glyph can be wider than the remaining label space.
+    if item.lines.is_label {
+        cx.push_clip(rect);
+    }
     paint_box_lines(cx, item.rows(Point::ZERO), &item.lines);
+    if item.lines.is_label {
+        cx.pop_clip();
+    }
 }
 
 /// `BoxRows` holds where a box paints its lines: the primary line at the top, the tag line under
@@ -115,7 +123,7 @@ pub(super) fn measure_amount_height(cx: &LayoutCx, text: &str, w: f32) -> f32 {
 /// `wrap_text` wraps small text to `w`, the lines a warning or the warning pager takes.
 pub(super) fn wrap_text(cx: &LayoutCx, text: &str, w: f32) -> Vec<String> {
     let pt = cx.theme().font_size(TextStyle::Small);
-    wrap(cx.fonts().for_style(TextStyle::Small), text, pt, w.max(1.0))
+    wrap(cx.fonts().for_style(TextStyle::Small), text, pt, w)
 }
 
 /// `draw_amount` draws amount text wrapped by the whole-amount rule, and only when the clip shows

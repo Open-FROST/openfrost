@@ -148,3 +148,23 @@ fn unchanged_publish_uses_cached_cell_values_until_revision_changes() {
     move_pointer(&mut app, 50.0, 80.0);
     assert_eq!(state.cell_calls.get(), 0);
 }
+
+#[test]
+fn blank_cells_publish_empty_values_for_full_rows_and_selected_proxies() {
+    let state = BigCellState::new();
+    state.fill.set(' ');
+    let model = BigCellModel { rows: 200, state };
+    let mut app = make_app(Table::new(sample_columns(), Box::new(model)), VIEWPORT, 1.0);
+    focus_table_body(&mut app);
+    app.handle(key_press(Key::Home, Mods::NONE));
+    app.handle(key_press(Key::Down, SHIFT_MODS));
+    let table = table_node(&app.a11y_snapshot()).id;
+    let _ = app.perform_a11y(table, A11yAction::ScrollToRow(150), None);
+    let snap = app.a11y_snapshot();
+    snap.validate().unwrap();
+    assert_eq!(
+        [cell_text(&snap, 150, 0).len(), cell_text(&snap, 0, 0).len()],
+        [0, 0]
+    );
+    assert_eq!(total_cell_bytes(&snap), 0);
+}

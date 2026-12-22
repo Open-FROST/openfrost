@@ -7,6 +7,7 @@
 #![deny(missing_docs, clippy::disallowed_types)]
 
 mod automatic;
+pub mod bump;
 mod dust;
 mod result;
 mod search;

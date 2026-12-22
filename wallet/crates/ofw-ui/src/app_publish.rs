@@ -1,6 +1,8 @@
 //! This module publishes accessibility snapshots for [`App`]: it builds the next tree, applies
 //! focus, cleans the explicit events and diffs the result against the published snapshot.
 
+#[path = "app_publish/scroll.rs"]
+mod scroll;
 use super::App;
 use crate::access::{A11yAction, A11yEvent, A11yResult, A11ySnapshot, NodeId};
 use crate::access_diff::diff_snapshots;
@@ -35,6 +37,7 @@ pub(super) struct Change {
     pub(super) prev_focus: Option<Option<NodeId>>,
     pub(super) scroll_focus: bool,
     pub(super) wheel: bool,
+    pub(super) scroll_target: Option<NodeId>,
 }
 
 impl App {
@@ -73,9 +76,10 @@ impl App {
             explicit: std::mem::take(&mut out.a11y_events),
             focus_request,
             fallback_focus,
-            ime_commit: matches!(ev, Event::ImeCommit(_)),
+            ime_commit: matches!(ev, Event::ImeCommit(_)) && !out.refused_edit,
             wheel: matches!(ev, Event::Scroll { .. }),
             started_capture,
+            scroll_target: None,
             prev_focus: Some(prev_focus),
             scroll_focus: matches!(
                 ev,
@@ -103,20 +107,24 @@ impl App {
 
     pub(super) fn sync_tree(&mut self, scroll_focus: bool) -> Vec<AppEffect> {
         let before = self.secure_view();
-        let prev_focus = self.focus.current();
+        let prev = self.focus.current();
         reserve_widget_ids(self.root.as_ref(), &mut self.id_map);
-        self.layout_tree();
-        let (tagged, a11y_events, focus_request) =
-            crate::app_queues::drain_root(self.root.as_mut());
-        self.note_cursor_effects(&tagged);
-        let _ = self.publish(Change {
-            explicit: a11y_events,
-            focus_request,
-            prev_focus: Some(prev_focus),
-            scroll_focus,
-            ..Change::default()
-        });
-        let mut effects = self.filter_effects(tagged, &before);
+        let d = if super::screen::pending_refusal(self.root.as_ref()) {
+            self.prepare_a11y_layout(Point::ZERO)
+        } else {
+            self.layout_tree();
+            let (tagged, explicit, req) = crate::app_queues::drain_root(self.root.as_mut());
+            self.note_cursor_effects(&tagged);
+            A11yDrain {
+                tagged,
+                explicit,
+                req,
+                fb: None,
+            }
+        };
+        let change = a11y_change(d.explicit, d.req, d.fb, prev, scroll_focus);
+        let _ = self.publish(change);
+        let mut effects = self.filter_effects(d.tagged, &before);
         self.flush_cursor_reset(&mut effects);
         push_redraw(&mut effects);
         effects
@@ -153,7 +161,8 @@ impl App {
             &self.id_map,
             &mut d.req,
         );
-        let ch = a11y_change(d.explicit, d.req, d.fb, prev, action == A11yAction::Focus);
+        let mut ch = a11y_change(d.explicit, d.req, d.fb, prev, action == A11yAction::Focus);
+        ch.scroll_target = scroll::target(&next, id, &action, result);
         let changed = self.apply_focus_and_publish(next, &order, ch);
         self.finish_a11y_effects(d.tagged, &before, outcome, changed)
     }
@@ -234,11 +243,14 @@ impl App {
         let (focus_changed, dlg_reset) =
             self.apply_focus_step(&next, order, change.focus_request, change.fallback_focus);
         let moved =
-            focus_changed || prev != self.focus.current() || change.scroll_focus || dlg_reset;
+            focus_changed || change.scroll_focus || dlg_reset || prev != self.focus.current();
         if !self.keeps_live_capture(change.started_capture, prev) {
-            next = self.maybe_scroll_dialog(next, Reveal::for_publish(moved, change.wheel));
+            next = self.reveal(next, moved, change.wheel, change.scroll_target);
         }
         apply_focus_to_snapshot(&mut next, self.focus.current());
+        if prev != self.focus.current() {
+            self.root.root_focus_changed(self.focus.current());
+        }
         self.count_secure_turn(&next);
         self.collect_live_speech(&next, &mut explicit);
         let diff = diff_snapshots(&self.snapshot, &next, explicit, change.ime_commit);
@@ -249,17 +261,6 @@ impl App {
         self.sync_capture_state(change.started_capture, prev);
         self.forget_unheld_secure();
         tree_changed || focus_changed
-    }
-
-    /// `maybe_scroll_dialog` keeps the focus target of each dialog in view, as `reveal` decides,
-    /// and rebuilds when a dialog scrolled.
-    fn maybe_scroll_dialog(&mut self, next: A11ySnapshot, reveal: Reveal) -> A11ySnapshot {
-        let focused = self.focus.current();
-        if scroll_focused_dialog(self.root.as_mut(), &next, &self.id_map, focused, reveal) {
-            self.layout_tree();
-            return self.build_raw_next();
-        }
-        next
     }
 
     fn apply_focus_step(

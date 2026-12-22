@@ -15,8 +15,8 @@ The root workspace holds the signer crates.
 
 Each signer's binary is a thin `main.rs` over its library, so the tests can reach every part. The
 phone apps will add `signer-mobile`, their shared Rust core, and bridges for Android and iOS.
-Those phone crates don't exist yet. They will take the shared QR crate, `ofw-qr`, and the keyslot
-crate, `ofw-keyslot`, by path from the wallet workspace.
+Those phone crates don't exist yet. They will take `ofw-qr`, `ofw-keyslot` and `ofw-fido` by
+path from the wallet workspace.
 
 ## Flow
 
@@ -80,9 +80,12 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 | `ofw-raster` | It draws rectangles, paths and coverage masks into a pixel buffer on the CPU. |
 | `ofw-font` | It reads the bundled TrueType font, draws glyphs and lays out text. |
 | `ofw-ui` | It is the headless retained-mode core of the GUI toolkit, above `ofw-raster` and `ofw-font`. |
+| [`ofw-app`](modules/ofw-app.md) | It presents wallet snapshots in the side-rail window, with transaction history, local coin controls, payment requests, address lookup, signer details, simulated threshold signing on fixture coins and offline settings previews. |
 | `ofw-qr` | It encodes and decodes UR codes with fountain parts, encodes QR codes and reads QR codes from grayscale camera frames. |
+| `ofw-camera` | It captures grayscale frames on macOS and scans animated QR replies from offline signers. |
 | `ofw-mac` | It runs `ofw-ui` inside a native macOS AppKit window with CoreGraphics blitting, IME, menus and clipboard. |
 | `ofw-keyslot` | It implements format 1 keyrings, HPKE wraps, slot changes, cleanup and the monthly re-key timer. |
+| [`ofw-fido`](modules/ofw-fido.md) | It builds and checks CTAP 2.1 messages for security key enrollment and unlock. |
 | `ofw-storage` | It seals the desktop wallet's state under a keyring and unlocks it through the macOS Keychain or a password. |
 | [`ofw-select`](modules/ofw-select.md) | It selects Taproot inputs, calculates fees and change, and reports payment warnings. |
 | [`ofw-psbt`](modules/ofw-psbt.md) | It builds and reviews version 0 PSBTs, verifies wallet signatures and extracts transactions. |
@@ -109,7 +112,7 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
   credentials and integer satoshi parsing. It drives watch-only descriptor wallets, checks
   confirmation and descriptor invariants, and redacts credentials, labels and descriptors in
   `Debug`.
-- **OS.** `ofw-os`, `ofw-mac`, `ofw-storage` and `ofw-serial` may use `unsafe` code. `ofw-os`
+- **OS.** `ofw-os`, `ofw-mac`, `ofw-camera`, `ofw-storage` and `ofw-serial` may use `unsafe` code. `ofw-os`
   reads random bytes through `getentropy(2)` on macOS and Linux, and provides the volatile wipe on
   every target with the standard library. On other targets it provides only `wipe`, so an app's
   own entropy path stays its one source of randomness.
@@ -137,8 +140,12 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 - **QR.** `ofw-qr` encodes and decodes single-part and fountain-coded UR codes for
   `ur:frost-envelope`, `ur:psbt` and `ur:crypto-psbt`. It encodes QR Code Model 2 symbols for
   `ofw-raster` to draw and reads QR codes from borrowed grayscale camera frames within fixed caps.
-  It takes SHA-256 from RustCrypto's `sha2` for the deterministic fountain part chooser and forbids
-  unsafe code.
+  It uses RustCrypto's `sha2` for fountain part selection and reply fingerprints. It wipes frame
+  copies with `zeroize` and forbids unsafe code.
+- **Camera.** `ofw-camera` uses unsafe Rust at the AVFoundation boundary for device discovery,
+  permission checks and capture. A serial callback checks the luma plane bounds and copies only
+  visible pixels into one reusable `Secret`. The scanner feeds the newest frame to `ofw-qr` and
+  wipes it after reading. Shutdown drains the queue before releasing the callback context.
 - **macOS.** `ofw-mac` declares the Objective-C runtime and macOS frameworks by hand. It blits the
   `Canvas` through CoreGraphics, translates pointer and keyboard events, implements
   `NSTextInputClient` for IME, builds `NSMenu` menus and reaches `NSPasteboard`.
@@ -146,6 +153,11 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
   seals master keys through HPKE auth and auth-PSK wraps. It enforces enrollment round trips,
   seven-step atomic writes, post-unlock cleanup and the 30-day re-key timer. Every secret sits in a
   wiping buffer without unsafe code outside one test hook.
+- **Security keys.** `ofw-fido` uses PIN/UV protocol 2 and the `hmac-secret` extension for
+  keyslot factor `0x04`. It checks the assertion and its ES256 signature before it decrypts the
+  factor output. The caller supplies randomness and carries the messages over NFC or USB HID.
+  The wallet vendors RustCrypto's `cbc` for PIN encryption. The `ecdsa` feature of `p256` brings
+  `ecdsa`, `signature` and `rfc6979`. Only the simulated key in tests uses `rfc6979` to sign.
 - **Coin selection.** `ofw-select` supports manual picks, automatic selection and send max.
   It checks frozen coins, dust limits and transaction weight. Automatic selection tries
   branch-and-bound before choosing the largest coins first. Send max compares net payments
@@ -171,6 +183,7 @@ describe the HTTP client and the Bitcoin Core RPC client. [modules/ofw-qr.md](mo
 [modules/ofw-secret.md](modules/ofw-secret.md) and [modules/ofw-keyslot.md](modules/ofw-keyslot.md)
 describe the QR and UR crate, the secret buffer and the keyslot crate.
 [modules/ofw-serial.md](modules/ofw-serial.md) describes USB discovery and the serial port.
+[modules/ofw-camera.md](modules/ofw-camera.md) describes the camera and scanner.
 [modules/ofw-nostr.md](modules/ofw-nostr.md) describes the Nostr coordination wire format.
 [modules/ofw-wallet.md](modules/ofw-wallet.md) describes the watch-only wallet engine.
 [modules/ofw-psbt.md](modules/ofw-psbt.md) describes PSBT review, signing and export.

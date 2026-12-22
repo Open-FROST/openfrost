@@ -77,7 +77,7 @@ impl Menu {
         for (idx, entry) in spec.items.iter().enumerate() {
             state.path.push(idx);
             let meta = self.entry_meta(b, entry, depth, idx, total, &mut pos);
-            let tag = entry_key_tag(entry, depth);
+            let tag = entry_key_tag(entry);
             let count = seen.entry(tag.clone()).or_insert(0);
             let item_key = parent_key.clone().part(tag).part(count.to_string());
             *count += 1;

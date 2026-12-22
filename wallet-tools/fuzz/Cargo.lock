@@ -21,6 +21,7 @@ dependencies = [
  "cfg-if",
  "cipher",
  "cpufeatures",
+ "zeroize",
 ]
 
 [[package]]
@@ -156,6 +157,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "cbc"
+version = "0.1.2"
+dependencies = [
+ "cipher",
+]
+
+[[package]]
 name = "cc"
 version = "1.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -271,8 +279,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9ed9a281f7bc9b7576e61468ba615a66a5c8cfdff42420a70aa82701a3b1e292"
 dependencies = [
  "block-buffer",
+ "const-oid",
  "crypto-common",
  "subtle",
+]
+
+[[package]]
+name = "ecdsa"
+version = "0.16.9"
+dependencies = [
+ "der",
+ "digest",
+ "elliptic-curve",
+ "rfc6979",
+ "signature",
 ]
 
 [[package]]
@@ -457,6 +477,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "ofw-fido"
+version = "0.1.0"
+dependencies = [
+ "aes",
+ "cbc",
+ "hkdf",
+ "hmac",
+ "ofw-keyslot",
+ "ofw-secret",
+ "p256",
+ "sha2",
+ "zeroize",
+]
+
+[[package]]
 name = "ofw-font"
 version = "0.1.0"
 dependencies = [
@@ -472,6 +507,7 @@ dependencies = [
  "libfuzzer-sys",
  "ofw-codec",
  "ofw-core-rpc",
+ "ofw-fido",
  "ofw-font",
  "ofw-http",
  "ofw-json",
@@ -552,6 +588,7 @@ name = "ofw-qr"
 version = "0.1.0"
 dependencies = [
  "sha2",
+ "zeroize",
 ]
 
 [[package]]
@@ -635,8 +672,10 @@ version = "0.13.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c9863ad85fa8f4460f9c48cb909d38a0d689dba1f6f6988a5e3e0d31071bcd4b"
 dependencies = [
+ "ecdsa",
  "elliptic-curve",
  "primeorder",
+ "sha2",
 ]
 
 [[package]]
@@ -709,6 +748,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "76afc826de14238e6e8c374ddcc1fa19e374fd8dd986b0d2af0d02377261d83c"
 
 [[package]]
+name = "rfc6979"
+version = "0.4.0"
+dependencies = [
+ "hmac",
+ "subtle",
+]
+
+[[package]]
 name = "sec1"
 version = "0.7.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -767,6 +814,14 @@ name = "shlex"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
+
+[[package]]
+name = "signature"
+version = "2.2.0"
+dependencies = [
+ "digest",
+ "rand_core 0.6.4",
+]
 
 [[package]]
 name = "subtle"

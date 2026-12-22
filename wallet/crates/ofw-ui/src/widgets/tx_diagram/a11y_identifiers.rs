@@ -6,9 +6,10 @@
 
 use ofw_font::display_safe;
 
-use super::model::{complete_prefix, MAX_SCRIPT_CHARS};
+use super::model::MAX_SCRIPT_CHARS;
 use super::side_box::SideBox;
 use crate::access::{A11yBuilder, A11yKey, A11yNode, A11yValue, Role, States, TextInfo};
+use crate::access_escape::complete_prefix;
 use crate::geometry::Rect;
 
 /// `MAX_IDENTIFIER_PARTS` caps the nodes one identifier takes. Four parts of hex digits hold
@@ -39,6 +40,14 @@ fn split(raw: &str) -> (Vec<String>, usize) {
     let mut parts = Vec::new();
     while !rest.is_empty() && parts.len() < MAX_IDENTIFIER_PARTS {
         let part = complete_prefix(rest, MAX_SCRIPT_CHARS);
+        if part.is_empty() {
+            // No node can hold this sequence. The last node reports the
+            // omitted suffix, even when the very first sequence is too long.
+            if parts.is_empty() {
+                parts.push(String::new());
+            }
+            break;
+        }
         parts.push(part.to_string());
         rest = &rest[part.len()..];
     }
@@ -66,7 +75,7 @@ pub(super) fn emit_identifier(
         let left_out = if i + 1 == count { hidden } else { 0 };
         let name = part_name(id, i + 1, count, left_out);
         let limit = id.paint_limit.filter(|_| i == 0);
-        let (bounds, char_bounds) = part_bounds(item, line, limit, &text, count);
+        let (bounds, char_bounds) = part_bounds(item, line, limit, &text, count > 1 || hidden > 0);
         let node_id = b.id_for_key(key.clone().part(id.name).part(i.to_string()));
         let mut node = A11yNode::new(node_id, Role::Text, name, bounds);
         node.states.insert(States::READ_ONLY);
@@ -85,14 +94,14 @@ fn part_bounds(
     line: Rect,
     limit: Option<usize>,
     text: &str,
-    count: usize,
+    has_more: bool,
 ) -> (Rect, Vec<Rect>) {
     let empty = Rect::new(line.x, line.y, 0.0, 0.0);
-    let Some(cap) = limit else {
+    let Some(cap) = limit.filter(|&cap| cap > 0) else {
         return (empty, Vec::new());
     };
     let len = text.chars().count();
-    let shown = if len > cap || count > 1 {
+    let shown = if len > cap || has_more {
         complete_prefix(text, cap - 1).chars().count()
     } else {
         len
@@ -118,4 +127,29 @@ fn part_name(id: &Identifier<'_>, k: usize, count: usize, left_out: usize) -> St
         name.push_str(&format!(", {n} more {unit}{plural} not shown"));
     }
     name
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::model::empty_side_lines;
+    use super::{part_bounds, Rect, SideBox};
+    use crate::{Fonts, LayoutCx, Point, Theme};
+
+    #[test]
+    fn zero_paint_limit_exposes_no_identifier_cells() {
+        let (theme, fonts) = (Theme::light(), Fonts::bundled());
+        let cx = LayoutCx::new(&theme, &fonts, 1.0);
+        let rect = Rect::new(0.0, 0.0, 200.0, 80.0);
+        let mut lines = empty_side_lines(true);
+        lines.primary = "ab".into();
+        let item = SideBox::new(&cx, rect, lines);
+        let line = item.rows(Point::ZERO).primary;
+        for has_more in [false, true] {
+            let (bounds, cells) = part_bounds(&item, line, Some(0), "ab", has_more);
+            assert!(bounds.is_empty() && cells.is_empty());
+        }
+        let (bounds, cells) = part_bounds(&item, line, Some(2), "ab", false);
+        assert_eq!(bounds, line);
+        assert_eq!(cells.len(), 2);
+    }
 }

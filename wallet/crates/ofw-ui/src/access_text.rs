@@ -163,7 +163,10 @@ impl TextInfo {
 
     fn caret_rect(&self, index: usize) -> Option<Rect> {
         if let Some(cell) = self.char_bounds.get(index) {
-            return Some(Rect::new(cell.x, cell.y, 0.0, cell.h));
+            // A combining mark shares its base cell but the caret follows the base.
+            let shared = index > 0 && self.char_bounds[index - 1] == *cell;
+            let x = if shared { cell.right() } else { cell.x };
+            return Some(Rect::new(x, cell.y, 0.0, cell.h));
         }
         let last = self.char_bounds.last()?;
         Some(Rect::new(last.right(), last.y, 0.0, last.h))

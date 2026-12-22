@@ -85,6 +85,7 @@ mod encoder;
 mod fountain_decoder;
 mod fountain_encoder;
 mod parse;
+mod part;
 mod sampler;
 mod xoshiro256;
 
@@ -99,6 +100,7 @@ mod tests_ur_vectors;
 
 pub use decoder::UrDecoder;
 pub use encoder::UrEncoder;
+pub use part::{StreamKey, UrFragment, UrPart};
 
 use std::fmt;
 
@@ -221,6 +223,20 @@ pub struct UrMessage {
     pub ur_type: UrType,
     /// The unwrapped raw payload bytes extracted from the canonical CBOR byte string.
     pub payload: Vec<u8>,
+}
+
+impl UrMessage {
+    /// Fingerprint for recognizing repeated camera replies independent of fragmentation.
+    /// Covers the lowercase UR type, a zero separator and the unwrapped payload.
+    /// A match is useful for deduplication only. Validate the reply separately.
+    pub fn fingerprint(&self) -> [u8; 32] {
+        use sha2::{Digest, Sha256};
+        let mut hash = Sha256::new();
+        hash.update(self.ur_type.name().as_bytes());
+        hash.update([0]);
+        hash.update(&self.payload);
+        hash.finalize().into()
+    }
 }
 
 impl fmt::Debug for UrMessage {

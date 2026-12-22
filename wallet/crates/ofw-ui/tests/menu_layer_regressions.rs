@@ -71,7 +71,8 @@ fn sub_entry(title: &str, cmd: u32, child: &str) -> MenuEntry {
         title: title.into(),
         spec: MenuSpec {
             items: vec![item(cmd, child, None)],
-        },
+        }
+        .with_submenu_id(cmd),
     }
 }
 

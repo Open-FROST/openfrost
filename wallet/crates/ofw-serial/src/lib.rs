@@ -1,4 +1,11 @@
 //! USB serial ports for the desktop wallet. The caller supplies framing and protocol checks.
+//!
+//! Linux requires the existing N_TTY line discipline. A CDC-ACM device can
+//! receive echoes during setup despite the local `TCOOFF` request. Flushing
+//! cannot recall bytes already sent. The kernel can also write saved echoes
+//! after open for input a previous opener consumed with ECHO on. A failed
+//! setup can release output that a previous opener stopped. Framing must
+//! tolerate leading noise. Frostsnap finds its magic bytes to resynchronize.
 
 #![deny(unsafe_op_in_unsafe_fn)]
 #![deny(clippy::undocumented_unsafe_blocks)]
@@ -66,7 +73,7 @@ fn text(value: &str) -> Option<&str> {
 ///
 /// Devices can disappear during enumeration. An incomplete entry is skipped.
 /// Missing or malformed optional descriptions appear as `None`. Directory read errors
-/// fail the scan so callers cannot mistake a partial list for a complete snapshot.
+/// and registry lookup failures end the scan. An absent parent ends only its own walk.
 pub fn list_ports() -> Result<Vec<PortInfo>, Error> {
     #[cfg(target_os = "linux")]
     let mut ports = linux::list(std::path::Path::new("/sys"))?;

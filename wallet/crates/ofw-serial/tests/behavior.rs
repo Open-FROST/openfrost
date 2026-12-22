@@ -198,3 +198,51 @@ fn opening_discards_stopped_output_before_resuming() {
     pair.slave.write_all(b"old").unwrap();
     assert_first_write(&mut pair);
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_saved_echo_can_precede_the_first_write_only_once() {
+    use std::io::Read;
+    let mut pair = Pair::new();
+    let mut settings = attributes(&pair);
+    settings.c_lflag |= libc::ECHO | libc::ICANON;
+    settings.c_oflag = 0;
+    apply(&pair, &settings);
+    let fd = pair.slave.as_raw_fd();
+    // SAFETY: the slave remains open. TCOOFF stops its output before the peer writes.
+    assert_eq!(unsafe { libc::tcflow(fd, libc::TCOOFF) }, 0);
+    pair.master.write_all(b"old\n").unwrap();
+    // Wait for the line discipline to consume the line and queue its echo.
+    let mut ready = libc::pollfd {
+        fd,
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    const GUARD_MS: libc::c_int = 1000;
+    // SAFETY: ready is writable and the slave remains open during the call.
+    assert_eq!(unsafe { libc::poll(&mut ready, 1, GUARD_MS) }, 1);
+    assert_ne!(ready.revents & libc::POLLIN, 0);
+    let mut prior = [0; 4];
+    pair.slave.read_exact(&mut prior).unwrap();
+    assert_eq!(&prior, b"old\n");
+    expect_resumed_writes(&mut pair);
+}
+
+#[cfg(target_os = "linux")]
+fn expect_resumed_writes(pair: &mut Pair) {
+    let mut port = open(&pair.path).unwrap();
+    let end = Instant::now() + Duration::from_secs(1);
+    assert_eq!(port.write(b"x", end).unwrap(), 1);
+    let mut first = [0];
+    common::read_reply(&mut pair.master, &mut first, end);
+    if first == *b"o" {
+        let mut tail = [0; 4];
+        common::read_reply(&mut pair.master, &mut tail, end);
+        assert_eq!(&tail, b"ld\nx");
+    } else {
+        assert_eq!(&first, b"x");
+    }
+    assert_eq!(port.write(b"y", end).unwrap(), 1);
+    common::read_reply(&mut pair.master, &mut first, end);
+    assert_eq!(&first, b"y");
+}

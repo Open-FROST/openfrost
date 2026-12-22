@@ -26,7 +26,9 @@ id pair, so `list_signer_ports()` skips that device.
   `idProduct`, `USB Serial Number` and `USB Product Name`. It checks CoreFoundation types
   before conversion. The matching call consumes the dictionary. Each other owned object has a
   guard that releases it on every return path. A successful match with no iterator returns
-  an empty list. If the iterator becomes invalid, the scan discards any partial list and
+  an empty list. A missing parent ends that walk. Other parent lookup failures return
+  `Error::Registry` with the IOKit status and discard the partial list.
+  If the iterator becomes invalid, the scan discards any partial list and
   returns `Error::ScanInvalidated`. The caller can start a new scan.
 - On Linux the crate scans `/sys/class/tty` for `ttyACM` or `ttyUSB` followed by one to ten
   decimal digits. It follows the `device` link and stops at the first node in the USB subsystem.
@@ -45,16 +47,26 @@ id pair, so `list_signer_ports()` skips that device.
 `open(path)` takes an absolute terminal path and returns a `Port`. The system opens it
 nonblocking with `O_NOCTTY`, `O_CLOEXEC` and `O_NOFOLLOW`. An advisory lock also protects
 against a second wallet open on terminals that accept `TIOCEXCL` without enforcing it.
-If a signal interrupts setup, the port retries the interrupted call. Exclusive access does
-not revoke handles another process already holds.
+The port retries each setup or release operation up to eight times on interruption.
+Each initial open attempt makes one native `open` call so this limit covers opening the device.
+A ninth consecutive interruption ends setup with `Error::Io` or counts as a failed release.
+Exclusive access leaves existing handles open.
 
 On drop, including after a setup error, the port requests release of exclusivity with
 `TIOCNXCL`. It retries interruptions and closes its descriptor even if release fails.
 `Port::release_failures()` counts failed releases across the process. Another open descriptor
 can keep the device exclusive after a failure.
 
-On Linux the port checks the active line discipline before changing the terminal. It returns
-`Error::SettingsRejected` if the discipline differs from `N_TTY`.
+On Linux the port reads the active line discipline with `TIOCGETD` before changing the terminal.
+It accepts only `N_TTY`. Other disciplines, including `N_NULL`, give `Error::SettingsRejected`.
+The port never switches disciplines. `TIOCSETD` can wait indefinitely for output to drain,
+even on a nonblocking descriptor.
+
+Linux can hold echoes outside both terminal queues. The kernel may write saved echoes after
+open, even for input a previous opener consumed with `ECHO` on, and it promises no limit on
+how many. A setup that fails can also release output that a previous opener stopped. The port
+still opens and resumes output. The framing layer must tolerate leading noise. Frostsnap resynchronizes
+on its magic bytes.
 
 The line uses raw 19,200 baud, eight data bits, no parity and one stop bit. The port disables
 software and hardware flow control and hangup on close. It clears input, output and local
@@ -62,10 +74,19 @@ flags so a previous opener cannot leave byte conversions or output flushing enab
 back the flags, both effective speeds, `VMIN` and `VTIME`. An input speed of zero follows
 the output speed. A mismatch returns `Error::SettingsRejected`.
 
-Opening discards queued output before changing flow control. Once the settings are verified,
-the port clears both terminal queues and resumes output in case an earlier opener or an XOFF
-stopped it. Bytes received before that last flush can be lost. The port requests DTR and RTS
-together once for CDC-ACM. Terminals that lack this modem control operation can still carry bytes.
+On Linux the port requests a local output stop before disabling echo, signal characters and
+software flow control. It checks those flags before flushing queued output. An incoming XON
+cannot cancel the local stop. If setup fails, the port still attempts to release its stop.
+
+A CDC-ACM device can receive echoes during setup despite a successful `TCOOFF` request.
+If input arrives while echo is still enabled, the [Linux CDC-ACM write path](https://codebrowser.dev/linux/linux/drivers/usb/class/cdc-acm.c.html#acm_tty_write)
+can submit those bytes without checking the local stop. A later flush cannot recall bytes
+already sent, even if open fails. The peer must tolerate noise before the first frame.
+
+Both systems flush queued output before applying the raw settings. After verification,
+the port clears both terminal queues and resumes output even after an earlier XOFF.
+Bytes received before that last flush can be lost. The port requests DTR and RTS together
+once for CDC-ACM. Terminals without modem control can still carry bytes.
 
 `Port::read(&mut buffer, deadline)` and `Port::write(bytes, deadline)` take an absolute
 `std::time::Instant` and return the number of bytes transferred in one chunk. Empty slices
@@ -74,7 +95,8 @@ Advance by the returned count and pass the same deadline for the rest of the mes
 reports acceptance by the driver. The caller handles acknowledgments.
 
 `poll` waits for readiness. Interrupts and stale readiness retry against the original deadline.
-In the last millisecond, the port sleeps for up to 100 microseconds after each empty poll.
+In the last millisecond, the port makes one sleep request of up to 100 microseconds after each empty poll.
+If a signal interrupts this sleep, the port checks the original deadline again.
 This limits CPU use and can delay noticing a byte until the next attempt. The descriptor stays
 nonblocking and the port checks the time again before transferring bytes. Scheduling or driver
 work can delay return even for a short transfer.
@@ -87,9 +109,12 @@ an invalid path, a nonterminal, an IOKit registry failure or an underlying I/O e
 ## Tests
 
 Synthetic sysfs trees and typed property maps exercise discovery on both hosts. A native scan
-checks distinct sorted paths. The macOS tests also check CoreFoundation conversion at byte
+checks distinct sorted paths. The test retries an invalidated scan up to twice.
+The macOS tests also check CoreFoundation conversion at byte
 boundaries. Pseudo-terminal pairs from `openpty` exercise raw binary data, short reads, exclusive
 open, reopening after drop, idle and expired deadlines, backpressure and peer closure.
+A Linux test stops output and consumes a line with echo on before the next open.
+It accepts saved echoes before the first write and checks that the second write arrives cleanly.
 
 The separate [serial discovery fuzz target](../../wallet-tools/fuzz/fuzz_targets/serial_discovery.rs)
 checks tty names, macOS callout paths, bounded text and hexadecimal identifiers. The `fuzzing`

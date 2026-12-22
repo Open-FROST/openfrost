@@ -2,11 +2,11 @@
 //! original scalar positions of the glyphs that survive, so a hit on the suffix finds the right
 //! character even if the identifier contains a literal ellipsis.
 
-use ofw_font::{ellipsize, layout_line, Font};
+use ofw_font::{layout_line, Font};
 
 use super::model::BoxLines;
 use super::paint_text::{BoxRows, BOX_PAD_X};
-use crate::fonts::measure_cells;
+use crate::fonts::{ellipsize, measure_cells};
 use crate::geometry::{Point, Rect};
 use crate::theme::TextStyle;
 use crate::widget::LayoutCx;
@@ -140,11 +140,11 @@ fn search_ends(len: usize, mut fits: impl FnMut(usize) -> bool) {
 }
 
 /// A mark belongs to its base, never to the inserted ellipsis. Move both cuts
-/// past zero-advance marks and keep the resulting source lengths separately.
+/// past the marks and keep the resulting source lengths separately.
 fn joined_ends(font: &Font<'_>, raw: &str, keep: usize) -> (String, (usize, usize)) {
     #[cfg(test)]
     tests::CHECKS.set(tests::CHECKS.get() + 1);
-    let mark = |c| font.advance(font.glyph(c)) == 0.0;
+    let mark = |c| crate::fonts::follows_base(font, c);
     let mut chars = raw.chars();
     let mut text: String = chars.by_ref().take(keep).collect();
     text.extend(chars.take_while(|&c| mark(c)));
@@ -183,5 +183,30 @@ mod tests {
         assert_eq!(head, tail);
         assert!(layout_line(font, &text, pt).width <= WIDTH);
         assert!(layout_line(font, &format!("a{text}a"), pt).width > WIDTH);
+    }
+
+    #[test]
+    fn a_middle_cut_respects_marks_with_positive_fallback_advances() {
+        let fonts = Fonts::bundled();
+        let font = fonts.for_style(TextStyle::Small);
+        for mark in ['\u{0483}', '\u{1ab0}', '\u{3099}', '\u{093e}'] {
+            let raw = format!("ab{mark}cdefg{mark}h");
+            let (shown, kept) = joined_ends(font, &raw, 2);
+            assert_eq!(shown, format!("ab{mark}…h"), "mark U+{:04X}", mark as u32);
+            assert_eq!(kept, (3, 1));
+        }
+    }
+
+    #[test]
+    fn narrow_prefix_fallback_cannot_drop_only_the_voicing_mark() {
+        let fonts = Fonts::bundled();
+        let font = fonts.for_style(TextStyle::Small);
+        let pt = Theme::light().font_size(TextStyle::Small);
+        let mut text = String::from("a\u{3099}bcdefgh");
+        let width = layout_line(font, "a…", pt).width;
+        let len = text.chars().count();
+        let kept = fit_ends(font, &mut text, len, pt, width);
+        assert_eq!(text, "…");
+        assert_eq!(kept, (0, 0));
     }
 }

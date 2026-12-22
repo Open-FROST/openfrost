@@ -122,8 +122,14 @@ keyrings reject this kind, and phone enrollment refuses it before any draw or pl
   deposit must leave no new item. The crate drops the secret immediately after the call.
   Before committing, enrollment opens the parsed candidate using a fresh `Keychain::read`.
   A failed read or wrap aborts enrollment. Only a successful deposit qualifies for guarded
-  rollback. If staging unwinds, the crate attempts guarded rollback, locks the interrupted
-  session and resumes the panic. Once rename starts, a panic leaves every item in place.
+  rollback. If staging unwinds, the crate locks the interrupted session before guarded rollback.
+  A returned rollback error ends recovery. If rollback itself panics, the crate checks ownership again.
+  If that check passes, the crate makes one more attempt to delete a pending native item and verify its absence.
+  It never repeats file or alias cleanup. A failed or panicking retry leaves recovery to the adapter.
+  The crate resumes the original panic even if dropping a secondary panic payload also panics.
+  It drops that destructor's panic payload under a separate guard. If this second destructor
+  also panics, recovery leaves its payload undropped to end a potentially endless chain.
+  The crate disables rollback before rename. Only a failed rename with an unchanged keyring on read-back permits rollback again.
 - **Unlock.** The crate lends the adapter a fresh 32-byte `Secret` buffer. The adapter checks
   the binary length before allocating or copying. It fills the buffer only for an exact match.
   It returns the actual length or an error. The crate checks the length before passing the
@@ -271,7 +277,9 @@ keyrings reject this kind, and phone enrollment refuses it before any draw or pl
   desktop floor raise, even when a listing, erase or key deletion failed, and a floor error takes
   precedence. `create` and `add` delete nothing in step 7 and only raise the desktop floor.
   Following design 21's rule that a failure after the rename locks the signer, every step-7 failure
-  locks the store session before returning `ChangeError::Cleanup`. The next unlock retries
+  locks the store session before returning `ChangeError::Cleanup`. If an adapter panics during
+  state adoption or step 7, the crate locks the active session before resuming the panic.
+  Rollback stays disabled after commit. The next unlock retries
   state, phone key and floor cleanup. Native recovery stays with the caller.
 - **Session and disk.** Only the newest session on a root stays live. Public `Store::open` (after
   the slot opens and before cleanup) and `Store::create` (after the commit) draw a session number
@@ -622,8 +630,9 @@ handle to wipe stack temporaries.
 
 Later phases extend this foundation without changing format 1.
 
-- **Security keys (`0x04`).** Add `ofw-fido` for CTAP 2.1 over NFC and USB HID, implement the FIDO
-  salt derivation (`L_fido`) and enable enrolling and opening kind `0x04` entries.
+- **Security keys (`0x04`).** [`ofw-fido`](ofw-fido.md) implements CTAP 2.1 and derives
+  `salt1` with `L_fido`. Connect it to NFC and USB HID and enable enrolling and opening
+  kind `0x04` entries.
 - **Touch ID (`0x05`).** Derive the RFC 9380 peer point (`L_peer`) in Rust, perform Secure Enclave
   ECDH on macOS and enable kind `0x05` entries.
 - **Desktop adapters.** Connect native `0x06` to macOS data-protection keychain and Linux
@@ -668,7 +677,8 @@ Later phases extend this foundation without changing format 1.
   rename preserves the item. Two roots share an adapter and floor in the pending enrollment
   test. Other tests check deletion by exact name, refusal without an adapter, failed rollback,
   recovery names for both new and retired items, and guarded rollback during unwinding.
-  A panic during rename leaves both items intact.
+  Tests interrupt rollback during root sync and native deletion. They check the new guard and preservation of the first panic.
+  A panic during rename or post-rename sync leaves both items intact.
 - Platform tests cover root syncs after `start` and rollback, failed renames and absent-alias
   deletion. They also cover `DirRoot` exclusive locking and non-file `keyring.tmp` removal
   (directories with files and Unix sockets).
