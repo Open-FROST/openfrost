@@ -234,7 +234,8 @@ pub(crate) fn declare_erase_syncs(calls: &[Call], trace: &str) -> BTreeSet<usize
     if calls[0].recorded {
         assert_eq!(calls[0].op, "flock", "{trace}: resumed step 1 flock");
         assert_eq!(calls[1].op, "read", "{trace}: resumed step 1 record read");
-        require_sync(calls, 2, &mut required, "resumed step 1 record dir", trace);
+        require_sync(calls, 2, &mut required, "resumed record file", trace);
+        require_sync(calls, 3, &mut required, "resumed record dir", trace);
     } else {
         let rec_rename = (0..calls.len() - 1)
             .find(|&i| calls[i].op == "rename" && !calls[i].recorded && calls[i + 1].recorded)

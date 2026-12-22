@@ -570,7 +570,9 @@ are gone.
 Erase deletes the store's `pwslot` items once a live item opens the keyring at or
 above the floor. The macOS delete query requests every exact match across the search list.
 A fresh erase syncs the directory after publishing the record. Until then, power loss
-can leave a locked wallet without a record. Erase and rollback check each deletion by name
+can leave a locked wallet without a record. Resume syncs the validated file and then the
+directory before any destructive step. A copied record can still have unsynced bytes.
+Erase and rollback check each deletion by name
 before the final file wipe. They retain the record if a match remains or the check fails. Erase
 deletes only its own folder's staging item.
 Erase and rollback sync the folder after wiping wallet entries. The last sync after record

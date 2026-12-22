@@ -189,3 +189,31 @@ fn a_resumed_erase_syncs_its_record_before_the_first_wipe() {
     let kept = files(&wdir) == before;
     assert!(kept, "the erase changed files before its sync");
 }
+
+/// A copied record may have no durable bytes, even when its name is already visible.
+#[test]
+fn copied_record_requires_both_barriers_before_any_erase_work() {
+    use crate::layout::{ERASE_FILE, ERASE_RECORD};
+    use crate::tests_create::private_file;
+
+    let tmp = TestDir::new("copied-record");
+    let (dir, mut kc) = (tmp.wallet(), MemoryKeychain::new());
+    keychain_wallet(&dir, &mut kc);
+    private_file(&dir.join(ERASE_FILE), ERASE_RECORD);
+    let before = files(&dir);
+    let accounts = unlock_items(&kc);
+    let prefix = ["flock", "read"];
+    for (offset, name) in [ERASE_FILE, "."].into_iter().enumerate() {
+        let at = prefix.len() + offset;
+        plan::arm_watching(Some((at, Mode::FailOnce)), Some(dir.clone()));
+        let result = erase_wallet(&dir, &mut kc);
+        let calls = plan::disarm_calls();
+        assert!(result.is_err());
+        assert_eq!(calls.len(), at + 1);
+        assert_eq!(calls[at].synced.as_deref(), Some(Path::new(name)));
+        assert_eq!(files(&dir), before);
+        assert_eq!(unlock_items(&kc), accounts);
+    }
+    erase_wallet(&dir, &mut kc).unwrap();
+    assert_erased(&dir);
+}

@@ -37,6 +37,14 @@ pub(crate) enum AtomicWriteError {
 
 /// Reads up to `cap` bytes from a `0600` regular single-link file, or `Ok(None)` when absent.
 pub(crate) fn read_capped(path: &Path, cap: usize) -> Result<Option<Vec<u8>>, ErrorKind> {
+    read_capped_with_file(path, cap).map(|read| read.map(|(_, bytes)| bytes))
+}
+
+/// Keep the descriptor so a recorded erase can sync the exact bytes it validated.
+pub(crate) fn read_capped_with_file(
+    path: &Path,
+    cap: usize,
+) -> Result<Option<(File, Vec<u8>)>, ErrorKind> {
     fault::point("read").map_err(|err| err.kind())?;
     let file = match open_file_read_hardened(path) {
         Ok(file) => file,
@@ -44,10 +52,11 @@ pub(crate) fn read_capped(path: &Path, cap: usize) -> Result<Option<Vec<u8>>, Er
         Err(err) => return Err(err.kind()),
     };
     let mut buf = Vec::new();
-    file.take(cap as u64)
+    (&file)
+        .take(cap as u64)
         .read_to_end(&mut buf)
         .map_err(|err| err.kind())?;
-    Ok(Some(buf))
+    Ok(Some((file, buf)))
 }
 
 /// Atomically writes `bytes` to `temp` (mode `0600`), syncs file and dir, renames and syncs dir.

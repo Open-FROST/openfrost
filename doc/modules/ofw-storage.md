@@ -118,7 +118,8 @@ Each desktop wallet lives inside one dedicated `0700` directory owned by the cur
   While the record exists, `probe_wallet` reports `WalletProbe::ErasePending`, and every open and
   create refuses with `StorageError::ErasePending`. A failure before the record's `rename` leaves
   the whole wallet. After rename, power loss can still leave a locked wallet without a record
-  until the directory sync. A resumed erase syncs the folder first. A failed sync stops it.
+  until the directory sync. On resume, erase syncs the validated record and then its
+  folder before any deletion. Either failure stops erase.
   Resume skips ownership proof for a missing keyring or a full magic different from `OFKR`.
   A torn wipe can change any of the four bytes. Other parse failures keep the record.
   After unlink, a failed sync can let a power loss restore the record alone. Unrelated

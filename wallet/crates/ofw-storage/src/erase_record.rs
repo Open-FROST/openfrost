@@ -7,7 +7,7 @@ use std::io::ErrorKind;
 use std::path::Path;
 use std::sync::Arc;
 
-use crate::fs_atomic::{read_capped, sync, write_atomic, AtomicWriteError};
+use crate::fs_atomic::{read_capped_with_file, sync, write_atomic, AtomicWriteError};
 use crate::fs_unix::unlink_at;
 use crate::layout::{ERASE_FILE, ERASE_RECORD, ERASE_TEMP_FILE};
 use crate::root::HardenedRoot;
@@ -17,22 +17,26 @@ const OP: &str = "erase_record";
 
 /// Reports whether `root` holds an erase-pending record.
 pub(crate) fn erase_pending(root: &HardenedRoot) -> Result<bool, StorageError> {
+    Ok(checked_record(root)?.is_some())
+}
+
+fn checked_record(root: &HardenedRoot) -> Result<Option<File>, StorageError> {
     root.verify_root_identity(OP)
         .map_err(|e| StorageError::Io(OP, e.kind()))?;
     read_erase_record(root.path())
 }
 
-/// Reports whether the directory `dir` holds an erase-pending record. Create, open, probe and
+/// Opens and validates any erase record in `dir`. Create, open, probe and
 /// erase all check the record through this function.
 ///
 /// Other content in `erase` is an error. So is an entry that isn't an owned single-link regular
 /// file without group or other bits, such as a `0644` file or a folder. Neither counts as an
 /// erase, and erase doesn't replace either, because a newer app may have written the entry. A
 /// record in a `0600` or `0400` file counts.
-pub(crate) fn read_erase_record(dir: &Path) -> Result<bool, StorageError> {
-    match read_capped(&dir.join(ERASE_FILE), ERASE_RECORD.len() + 1) {
-        Ok(None) => Ok(false),
-        Ok(Some(bytes)) if bytes == ERASE_RECORD => Ok(true),
+pub(crate) fn read_erase_record(dir: &Path) -> Result<Option<File>, StorageError> {
+    match read_capped_with_file(&dir.join(ERASE_FILE), ERASE_RECORD.len() + 1) {
+        Ok(None) => Ok(None),
+        Ok(Some((file, bytes))) if bytes == ERASE_RECORD => Ok(Some(file)),
         Ok(Some(_)) => Err(StorageError::Io(OP, ErrorKind::InvalidData)),
         Err(kind) => Err(StorageError::Io(OP, kind)),
     }
@@ -51,12 +55,15 @@ pub(crate) fn write_erase_record(root: &HardenedRoot) -> Result<(), StorageError
     })
 }
 
-/// Syncs the directory of a found record. A crash can leave a record that only the page cache
-/// holds, so a resumed erase makes the record durable before its first destructive step.
-pub(crate) fn sync_found_record(root: &HardenedRoot) -> Result<(), StorageError> {
-    let io = |kind| StorageError::Io(OP, kind);
-    root.verify_root_identity(OP).map_err(|e| io(e.kind()))?;
-    sync(&root.dir_fd()).map_err(|e| io(e.kind()))
+/// A copied record may have neither its bytes nor its directory entry on disk yet.
+pub(crate) fn sync_found_record(root: &HardenedRoot) -> Result<bool, StorageError> {
+    let Some(file) = checked_record(root)? else {
+        return Ok(false);
+    };
+    let io = |e: std::io::Error| StorageError::Io(OP, e.kind());
+    sync(&file).map_err(io)?;
+    sync(&root.dir_fd()).map_err(io)?;
+    Ok(true)
 }
 
 /// Deletes erase's record, last of every wallet entry, and syncs the directory.

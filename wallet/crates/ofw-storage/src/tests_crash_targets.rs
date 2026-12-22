@@ -62,7 +62,7 @@ pub(crate) fn check_create(calls: &[Call], kind: Create, trace: &str) {
 /// Inspect the fixture before the first numbered call, independent of the erase trace.
 pub(crate) fn erase_targets(case: &Case) -> Vec<&'static str> {
     let mut targets = if case.has_record() {
-        vec![WALLET]
+        vec![crate::layout::ERASE_FILE, WALLET]
     } else {
         RECORD.to_vec()
     };

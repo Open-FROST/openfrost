@@ -311,7 +311,7 @@ bit, except for a process with root's file access.
 
 | Step | Calls | Sync (or why none) | Durable after the step | Next call after a crash or power loss |
 | --- | --- | --- | --- | --- |
-| 1. Lock the directory, read the record and sync a found record's directory | `flock`, `read`, `sync` (resumed only) | None on fresh erase (read-only). Resume requires `sync` on the wallet dir (`erase.tmp` bytes were synced before `rename`, so this makes the found record entry durable, rules 2, 4 and 7). | Nothing new on fresh erase. Resume makes the found record durable. | Erase runs again. |
+| 1. Lock the directory and check for a record | `flock`, `read`, on resume `sync`, `sync` | Fresh erase only reads. Resume requires syncs on the validated `erase` file and then the wallet directory (rules 2, 4 and 7). | Nothing new on fresh erase. On resume the record bytes and name are durable. | Probe again before resuming. |
 | 2. Read and parse `keyring` | `read` | Read-only. | Nothing new | Erase runs again. |
 | 3. Write the erase record on a fresh erase | `unlink`, `create`, `write`, `sync`, `sync`, `rename`, `sync` | Required `sync` on `erase.tmp` (rule 2), pre-rename `sync` on wallet dir (rule 4) and post-rename `sync` on wallet dir (rule 4). | `erase` holding `OFERASE1` | Before rename, probe sees `Locked`. Until the last `sync`, power loss can leave the whole wallet with `erase.tmp` or with the record. Probe sees `Locked` or `ErasePending`. After sync, resume erase. |
 | 4. Prove ownership | `kc.get` and `Store::open` (with `sync`, `sync`, `readdir.states`) per live `pwslot` item | Open step 3's `sync` on `keyring` and wallet dir, erase-only housekeeping cleanup syncs and keychain floor raise (rules 2, 4 and 8). Proof itself stays in memory. | Any successful floor raise. Only completed and synced cleanup is durable. | Erase resumes. |
@@ -351,8 +351,9 @@ doesn't stop erase, because step 7 wipes the files anyway.
 
 ## Resumed erase
 
-A resumed erase runs steps 1 and 2, skips step 3 and runs steps 4 to 8. Its step 1 syncs the
-directory, because a crash can leave the record in the page cache only (rule 7). A failed sync
+A resumed erase runs steps 1 and 2, skips step 3 and runs steps 4 to 8. A copied record may still
+have unsynced bytes. Step 1 syncs the descriptor that supplied the validated bytes, then the
+directory. Neither barrier can replace the other. A failed sync
 stops the erase before any change, and the record stays. A missing keyring or a changed four-byte
 magic
 skips steps 4 and 5 only under a record. Step 7 writes zeros over `OFKR` and syncs the file
@@ -437,7 +438,7 @@ checks, and `src/tests_crash_recover.rs` runs recovery. `src/tests_crash_scenari
   keeps the value, and only a start without the item lacks the item before an open.
 - **Required syncs.** `src/tests_crash_syncs.rs` checks the positions of create and erase
   barriers. These include the parent sync, record write syncs, state write and adoption
-  syncs, keyring commit syncs, resumed-erase record sync, `Store::open`'s pre-cleanup syncs, each
+  syncs, keyring commit syncs, resumed-erase record and directory syncs, `Store::open`'s pre-cleanup syncs, each
   file wipe sync, the keyring's magic-first sync and rest sync, each state-dir sync before `rmdir`,
   the final wallet-dir sync before the record's `unlink`, and create's final post-unlink sync.
   Every sync has a classification. Only
