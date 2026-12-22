@@ -5,7 +5,7 @@ mod weight;
 use bitcoin::absolute::LockTime;
 use bitcoin::{transaction::Version, Psbt, Sequence};
 
-use crate::{add, inventory, keys::Keys, wire, Error, Import, Result, Review, Reviewed, Warning};
+use crate::{add, keys::Keys, wire, Error, Import, Result, Review, Reviewed, Warning};
 use ofw_select::HIGH_FEE_PERCENT;
 
 impl Import<'_> {
@@ -20,7 +20,7 @@ impl Import<'_> {
         let keys = Keys::new(self.wallet.descriptor())?;
         let mut review = Review::default();
         review.settings(&psbt, self.lock_time);
-        let prevouts = review.inputs(&psbt, &keys, &inventory(self.coins)?)?;
+        let prevouts = review.inputs(&psbt, &keys, self)?;
         let total = prevouts
             .iter()
             .try_fold(0, |sum, prev| add(sum, prev.value.to_sat()))?;

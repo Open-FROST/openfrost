@@ -3,30 +3,29 @@ use bitcoin::psbt::Input;
 use bitcoin::{OutPoint, Psbt, TapSighashType, TxOut};
 use ofw_wallet::verify_raw_tx;
 
-use crate::{keys::Keys, Error, Inventory, Result, Review, WalletCoin, Warning};
+use crate::{inventory, keys::Keys, Error, Import, Result, Review, WalletCoin, Warning};
 
 impl Review {
     pub(super) fn inputs(
         &mut self,
         p: &Psbt,
         keys: &Keys,
-        known: &Inventory,
+        reader: &Import<'_>,
     ) -> Result<Vec<TxOut>> {
+        let known = inventory(reader.coins)?;
         let mut outputs = Vec::with_capacity(p.inputs.len());
         for (vin, (txin, map)) in p.unsigned_tx.input.iter().zip(&p.inputs).enumerate() {
-            let point = txin.previous_output;
-            let coin = known.get(&point);
-            if coin.is_some()
-                && (map.final_script_sig.is_some() || map.final_script_witness.is_some())
-            {
+            let coin = known.get(&txin.previous_output);
+            let finalized = map.final_script_sig.is_some() || map.final_script_witness.is_some();
+            if coin.is_some() && finalized {
                 return Err(Error::FinalizedInput(vin));
             }
-            let prev = resolve(map, point).ok_or(Error::Prevout(vin))?;
+            let prev = resolve(map, txin.previous_output).ok_or(Error::Prevout(vin))?;
             if let Some(entry) = coin {
                 verify(keys, entry, map, &prev, vin)?;
                 self.owned_inputs.push(vin);
             } else {
-                if claims_wallet(map, keys) {
+                if claims_wallet(map, keys, reader, &prev) {
                     return Err(Error::UnknownCoin(vin));
                 }
                 self.warnings.push(Warning::ForeignInput(vin));
@@ -47,10 +46,12 @@ impl Review {
     }
 }
 
-fn claims_wallet(map: &Input, keys: &Keys) -> bool {
-    map.tap_key_origins
-        .values()
-        .any(|(_, source)| keys.claims(source))
+fn claims_wallet(map: &Input, keys: &Keys, reader: &Import<'_>, prev: &TxOut) -> bool {
+    reader.wallet.locate_script(&prev.script_pubkey).is_some()
+        || map
+            .tap_key_origins
+            .values()
+            .any(|(_, source)| keys.claims(source))
         || map
             .bip32_derivation
             .values()

@@ -222,3 +222,49 @@ fn omitted_origins_still_require_the_wallet_key_and_prevout() {
     p.inputs[1].witness_utxo = p.inputs[0].witness_utxo.clone();
     reject(&p, Error::WalletInput(1));
 }
+
+#[test]
+fn unknown_wallet_prevouts_cannot_become_foreign_by_stripping_origins() {
+    let mut p = proposal();
+    let data = context();
+    let snapshot = coins();
+    let reader = data.reader(&snapshot[1..]);
+    p.inputs[0] = bitcoin::psbt::Input {
+        witness_utxo: p.inputs[0].witness_utxo.take(),
+        ..Default::default()
+    };
+    let chain = KeychainKind::External;
+    for index in [4, data.wallet.derived_count(chain) - 1] {
+        let script = data.wallet.script_at(chain, index).unwrap();
+        p.inputs[0].witness_utxo.as_mut().unwrap().script_pubkey = script;
+        assert_eq!(
+            reader.parse(&p.serialize()).err(),
+            Some(Error::UnknownCoin(0))
+        );
+    }
+    p.inputs[0].final_script_witness = Some(Witness::new());
+    assert_eq!(
+        reader.parse(&p.serialize()).err(),
+        Some(Error::UnknownCoin(0))
+    );
+}
+
+#[test]
+fn replacement_snapshot_includes_original_inputs_with_current_freeze_policy() {
+    let mut p = proposal();
+    p.inputs[0].tap_key_origins.clear();
+    p.unsigned_tx.output[1].value = Amount::from_sat(1000);
+    let data = context();
+    let mut snapshot = coins();
+    assert_eq!(
+        data.reader(&snapshot[1..]).parse(&p.serialize()).err(),
+        Some(Error::UnknownCoin(0))
+    );
+    let checked = data.reader(&snapshot).parse(&p.serialize()).unwrap();
+    assert_eq!(checked.review().owned_inputs, [0, 1]);
+    snapshot[0].coin.frozen = true;
+    assert_eq!(
+        data.reader(&snapshot).parse(&p.serialize()).err(),
+        Some(Error::Frozen(0))
+    );
+}

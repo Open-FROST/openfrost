@@ -9,7 +9,9 @@ pub struct Import<'a> {
     pub wallet: &'a DerivationState,
     /// Retired addresses, open requests and payee history for this draft.
     pub history: &'a AddressHistory,
-    /// All known unspent wallet outputs including frozen outputs.
+    /// All unspent wallet coins, including frozen coins. For a verified
+    /// replacement also include the original wallet inputs spent only by the
+    /// conflicting payment. Use their independently verified values and policy.
     pub coins: &'a [WalletCoin],
     /// Warn on any other lock time.
     pub lock_time: LockTime,

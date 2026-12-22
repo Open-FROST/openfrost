@@ -55,7 +55,7 @@ pub use extraction::{Extraction, Finalized, MempoolResult, NeedsMempoolTest};
 pub use review::{Change, Import, Payment, Review, Reviewed, Warning};
 pub use wire::{MAX_BASE64_BYTES, MAX_PSBT_BYTES};
 
-/// An unspent output from the trusted wallet snapshot, with its descriptor location.
+/// An output eligible for review from the trusted wallet snapshot, with its descriptor location.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct WalletCoin {
     /// Outpoint in wire order, value in satoshis and local spend policy.

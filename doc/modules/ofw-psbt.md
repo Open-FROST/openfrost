@@ -46,7 +46,12 @@ index zero only.
 ## Import and review
 
 Build an `Import` with a complete snapshot of unspent coins, including frozen
-ones. Supply the expected lock time, current `DerivationState`, an
+ones. For a verified replacement, also include the original wallet inputs
+spent only by the conflicting payment. Verify those outpoints, amounts,
+descriptor locations and current freeze status independently. Include each
+coin once. Never populate the snapshot from the incoming packet.
+
+Supply the expected lock time, current `DerivationState`, an
 `AddressHistory` and this draft's change reservation, if any.
 Use `parse` for bytes from a file or decoded QR message. Use `parse_base64`
 for strict padded text without whitespace.
@@ -78,7 +83,9 @@ and matches the outpoint. When both appear they must agree. The reader checks
 the money supply bounds on both totals and rejects a negative fee.
 
 A known outpoint identifies a wallet input even if the sender removes its
-origin. A finalized wallet input is always an error. Each wallet input needs
+origin. A prevout script found anywhere in the issued range or gap without
+a matching snapshot coin fails with `UnknownCoin`, even after finalization.
+A finalized wallet input is always an error. Each wallet input needs
 the exact amount, derived script and internal key. Any supplied origin must
 match the full derivation path and fingerprint. The reader
 refuses script-path data, including all four BIP 174 hash preimage maps.

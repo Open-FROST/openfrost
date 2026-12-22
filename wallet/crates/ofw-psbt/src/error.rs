@@ -23,7 +23,7 @@ pub enum Error {
     Network,
     /// Missing, contradictory or invalid prevout at this input.
     Prevout(usize),
-    /// The input names a wallet origin but lacks a matching local coin.
+    /// The wallet script or origin has no eligible coin in this snapshot.
     UnknownCoin(usize),
     /// This coin must be unfrozen in the wallet first.
     Frozen(usize),
