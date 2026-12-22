@@ -25,12 +25,8 @@ fn build_export_import_sign_finalize_extract_and_verify_each_transport() {
     let export = Export::new(&p).unwrap();
     let descriptor = signing_wallet(1);
     let snapshot = coins();
-    let reader = Import {
-        wallet: &descriptor,
-        coins: &snapshot,
-        lock_time: lock(),
-        change_index: Some(12),
-    };
+    let data = fixture(&descriptor, Some(12));
+    let reader = data.reader(&snapshot);
     let qr = scan(&export);
     assert_eq!(qr, export.bytes());
     let file = reader.parse(export.bytes()).unwrap();
@@ -77,12 +73,9 @@ fn padded(size: usize) -> Psbt {
 fn file_and_clipboard_caps_are_independent_of_qr_capacity() {
     let p = padded(MAX_PSBT_BYTES);
     let export = Export::new(&p).unwrap();
-    let reader = Import {
-        wallet: &wallet(),
-        coins: &coins(),
-        lock_time: lock(),
-        change_index: Some(12),
-    };
+    let data = fixture(&wallet(), Some(12));
+    let snapshot = coins();
+    let reader = data.reader(&snapshot);
     assert_eq!(reader.parse_base64(&export.base64()).unwrap().psbt(), &p);
     assert_eq!(export.qr(200).err(), Some(UrEncodeError::TooLarge));
     assert_eq!(
@@ -136,12 +129,9 @@ fn multiple_payments_keep_their_values_and_order_without_change() {
     assert_eq!(s.change(), None);
     let p = crate::build(&signing_wallet(1), &s, &coins(), &scripts, None, lock()).unwrap();
     let export = Export::new(&p).unwrap();
-    let reader = Import {
-        wallet: &signing_wallet(1),
-        coins: &coins(),
-        lock_time: lock(),
-        change_index: None,
-    };
+    let data = fixture(&signing_wallet(1), None);
+    let snapshot = coins();
+    let reader = data.reader(&snapshot);
     let r = reader.parse(export.bytes()).unwrap();
     assert!(r.review().change.is_none());
     assert_eq!(r.review().recipients.len(), 2);
@@ -183,12 +173,9 @@ fn single_input(wallet: &WalletDescriptor) -> crate::Reviewed {
     let rate = FeeRate::from_sat_per_kvb(1000).unwrap();
     let s = manual(&[picked.coin], &[recipient], rate).unwrap();
     let packet = crate::build(wallet, &s, &[picked], &[payee()], None, lock()).unwrap();
-    let reader = Import {
-        wallet,
-        coins: &[picked],
-        lock_time: lock(),
-        change_index: None,
-    };
+    let data = fixture(wallet, None);
+    let snapshot = [picked];
+    let reader = data.reader(&snapshot);
     reader.parse(Export::new(&packet).unwrap().bytes()).unwrap()
 }
 
@@ -212,27 +199,16 @@ fn fixed_and_account_keys_without_origins_can_send() {
 fn originless_account_change_needs_a_pin_to_leave_the_payments() {
     let d = descriptor(&format!("tr({XPUB}/<0;1>/*)"));
     let p = crate::build(&d, &selection(), &coins(), &[payee()], Some(12), lock()).unwrap();
-    let mut reader = Import {
-        wallet: &d,
-        coins: &coins(),
-        lock_time: lock(),
-        change_index: Some(12),
-    };
+    let data = fixture(&d, Some(12));
+    let snapshot = coins();
+    let mut reader = data.reader(&snapshot);
     assert!(p.outputs[1].tap_key_origins.is_empty());
     let bytes = Export::new(&p).unwrap();
     let reviewed = reader.parse(bytes.bytes()).unwrap();
     assert_eq!(reviewed.review().change.as_ref().unwrap().index, 12);
     assert_eq!(reviewed.review().owned_inputs, [0, 1]);
-    reader.change_index = None;
-    assert_eq!(
-        reader
-            .parse(bytes.bytes())
-            .unwrap()
-            .review()
-            .recipients
-            .len(),
-        2
-    );
+    reader.change = None;
+    assert_eq!(reader.parse(bytes.bytes()).err(), Some(Error::Change));
 }
 
 #[test]

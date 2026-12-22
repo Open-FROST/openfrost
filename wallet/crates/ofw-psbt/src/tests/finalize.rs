@@ -1,5 +1,5 @@
 use super::*;
-use crate::{Error, Import, Reviewed, Warning};
+use crate::{Error, Reviewed, Warning};
 use bitcoin::bip32::{Xpriv, Xpub};
 use bitcoin::consensus::deserialize;
 use bitcoin::key::TapTweak;
@@ -30,14 +30,11 @@ pub(super) fn packet(id: u8) -> Psbt {
 }
 
 pub(super) fn read(p: &Psbt, known: &[WalletCoin]) -> Reviewed {
-    Import {
-        wallet: &signing_wallet(1),
-        coins: known,
-        lock_time: lock(),
-        change_index: None,
-    }
-    .parse(&p.serialize())
-    .unwrap()
+    let index = (!known.is_empty()).then_some(12);
+    fixture(&signing_wallet(1), index)
+        .reader(known)
+        .parse(&p.serialize())
+        .unwrap()
 }
 
 pub(super) fn sign(r: &Reviewed, id: u8, vin: usize, tweak: bool) -> [u8; 64] {
@@ -212,12 +209,9 @@ fn invalid_existing_wallet_signatures_fail_before_a_signing_request() {
     let mut p = packet(1);
     let sig = sign(&read(&p, &coins()), 1, 1, true);
     p.inputs[0].tap_key_sig = Some(bitcoin::taproot::Signature::from_slice(&sig).unwrap());
-    let reader = Import {
-        wallet: &signing_wallet(1),
-        coins: &coins(),
-        lock_time: lock(),
-        change_index: None,
-    };
+    let data = fixture(&signing_wallet(1), Some(12));
+    let snapshot = coins();
+    let reader = data.reader(&snapshot);
     assert_eq!(
         reader.parse(&p.serialize()).err(),
         Some(Error::Signature(0))

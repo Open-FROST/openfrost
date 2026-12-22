@@ -5,17 +5,13 @@ use bitcoin::{psbt::Output, Psbt, TxOut};
 use bitcoin::{taproot::TapTree, ScriptBuf, TapLeafHash};
 use ofw_wallet::KeychainKind;
 
-use crate::{keys::Keys, Change, Error, Payment, Result, Review, Warning};
+use crate::{
+    keys::Keys, Change, ChangeReservation, Error, Import, Payment, Result, Review, Warning,
+};
 
 impl Review {
-    pub(super) fn outputs(&mut self, p: &Psbt, keys: &Keys, expected: Option<u32>) -> Result<()> {
-        let pin = expected
-            .map(|index| {
-                keys.derive(KeychainKind::Internal, index, 0)
-                    .map(|d| (d.key, index))
-                    .map_err(|_| Error::Change)
-            })
-            .transpose()?;
+    pub(super) fn outputs(&mut self, p: &Psbt, keys: &Keys, reader: &Import<'_>) -> Result<()> {
+        let pin = reader.change.map(|r| change_key(keys, r)).transpose()?;
         for (vout, (out, map)) in p.unsigned_tx.output.iter().zip(&p.outputs).enumerate() {
             if !map.proprietary.is_empty() || !map.unknown.is_empty() {
                 self.warnings.push(Warning::OutputExtensions(vout));
@@ -23,9 +19,12 @@ impl Review {
             let payment = Payment {
                 vout,
                 output: out.clone(),
+                wallet_location: reader.wallet.locate_script(&out.script_pubkey),
             };
             if let Some(index) = change(keys, out, map, pin)? {
-                if self.change.is_some() {
+                if self.change.is_some()
+                    || payment.wallet_location != Some((KeychainKind::Internal, index))
+                {
                     return Err(Error::Change);
                 }
                 self.change = Some(Change { payment, index });
@@ -33,7 +32,7 @@ impl Review {
                 self.recipients.push(payment);
             }
         }
-        if expected.is_some() && self.change.as_ref().map(|c| c.index) != expected {
+        if self.change.as_ref().map(|c| c.index) != reader.change.map(ChangeReservation::index) {
             return Err(Error::Change);
         }
         Ok(())
@@ -41,6 +40,13 @@ impl Review {
 }
 
 type Pin = (XOnlyPublicKey, u32);
+
+fn change_key(keys: &Keys, reservation: &ChangeReservation) -> Result<Pin> {
+    let index = reservation.index();
+    keys.derive(KeychainKind::Internal, index, 0)
+        .map(|d| (d.key, index))
+        .map_err(|_| Error::Change)
+}
 
 fn location(keys: &Keys, map: &Output, pin: Option<Pin>) -> Result<Option<(KeychainKind, u32)>> {
     if map.tap_key_origins.is_empty() {

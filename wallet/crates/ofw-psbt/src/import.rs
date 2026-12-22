@@ -12,12 +12,12 @@ impl Import<'_> {
     /// Read a binary PSBT with no trailing data and check it for review.
     pub fn parse(&self, bytes: &[u8]) -> Result<Reviewed> {
         let psbt = wire::decode(bytes)?;
-        let network = self.wallet.network().to_network_kind();
+        let network = self.wallet.descriptor().network().to_network_kind();
         if psbt.xpub.keys().any(|xpub| xpub.network != network) {
             return Err(Error::Network);
         }
         let spent = crate::output_total(&psbt.unsigned_tx)?;
-        let keys = Keys::new(self.wallet)?;
+        let keys = Keys::new(self.wallet.descriptor())?;
         let mut review = Review::default();
         review.settings(&psbt, self.lock_time);
         let prevouts = review.inputs(&psbt, &keys, &inventory(self.coins)?)?;
@@ -25,7 +25,10 @@ impl Import<'_> {
             .iter()
             .try_fold(0, |sum, prev| add(sum, prev.value.to_sat()))?;
         review.fee = total.checked_sub(spent).ok_or(Error::Amount)?;
-        review.outputs(&psbt, &keys, self.change_index)?;
+        review
+            .warnings
+            .extend(self.check_outputs(&psbt.unsigned_tx)?);
+        review.outputs(&psbt, &keys, self)?;
         review.rate(&psbt, &prevouts)?;
         let reviewed = Reviewed {
             psbt,

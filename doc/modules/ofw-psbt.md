@@ -11,7 +11,12 @@ QR display and broadcast sit outside this crate.
 
 Call `build` with the wallet descriptor, an
 [`ofw-select`](ofw-select.md) selection, a trusted slice of `WalletCoin`,
-recipient scripts, the optional change child and the chosen lock time.
+recipient scripts, the optional reserved change index and the chosen lock time.
+For a draft with change, call `ChangeReservation::reserve` on the issuing
+wallet's current `DerivationState`. It reveals the next internal child.
+Persist the advance before using `reservation.index()` in the draft.
+Keep the reservation for import and later checks of this payment.
+Cancelling or abandoning a draft burns its index.
 Each wallet coin pairs a selector coin with its receive or change branch and
 child index. The wallet supplies the actual payment scripts in recipient order.
 The selector knows only their lengths and classes. The caller must bind each
@@ -41,7 +46,8 @@ index zero only.
 ## Import and review
 
 Build an `Import` with a complete snapshot of unspent coins, including frozen
-ones. Supply the expected lock time and, when known, the expected change child.
+ones. Supply the expected lock time, current `DerivationState`, an
+`AddressHistory` and this draft's change reservation, if any.
 Use `parse` for bytes from a file or decoded QR message. Use `parse_base64`
 for strict padded text without whitespace.
 The [`psbt_import` fuzz target](../../wallet-tools/fuzz/fuzz_targets/psbt_import.rs)
@@ -81,14 +87,49 @@ Only the default sighash is allowed. A wallet
 fingerprint on an unknown outpoint also fails. The reader treats a fingerprint
 as a claim that requires proof. Other inputs stay visible as foreign.
 
-Only one verified internal output may count as change. Its key, script, child
-and any supplied origin must agree. An expected child requires the matching
-change output and lets the wallet check it even without an origin.
-Without a pinned child the reader checks the child claimed in the packet.
-Every other output stays visible as a payment, including unmarked outputs
-and verified receive addresses. An output with a wallet key and an alternate
-Taproot tree stays visible as a payment. The reader checks its commitment
-and wallet derivation claims. It cannot satisfy a pinned change request.
+### Addresses and change
+
+The caller maintains both branches of `DerivationState` through the highest
+issued or used child plus the configured gap. For every output the reader
+looks up the exact script in this descriptor cache. The match appears in
+`Payment::wallet_location`. PSBT key origins cannot create or erase a match.
+Scripts beyond the cache can go unrecognized, so keep the issuance record
+current. A claimed change path outside the cache fails.
+
+Supply `AddressHistory` as sets of decoded output scripts. The checks apply
+even if the packet omits or contradicts wallet metadata.
+
+| Set or condition | Review result |
+| --- | --- |
+| `retired`, including spent, evicted and reorganized payments | Refuse with `RetiredAddress` |
+| `open_requests` | Refuse with `OpenRequest` |
+| `paid_before` | Warn with `PaidBefore` |
+| `other_drafts` | Warn with `OtherDraft` |
+| Multiple outputs pay one address | Warn with `DuplicatePayment` on each |
+
+Each result names the output position. Include all retired and open addresses
+on both chains. The caller keeps these records across restarts and supplies
+fresh records for each review.
+
+A reservation requires exactly one output to its internal script. Without
+a reservation any recognized internal output fails. The PSBT must supply
+the matching internal key. Any supplied origin must agree. Receive outputs
+remain visible as payments. An alternate Taproot tree changes the script
+even with the same internal key. The reader checks its commitment and
+wallet claims and keeps the payment visible.
+
+Keep each reservation with its own draft. Only the caller knows which
+versions replace the same payment. Reuse a reservation for a replacement
+only after verifying a common input across every live version. Exclude
+only that same payment from the history for the review, including its
+own reserved change. Every other transfer needs a fresh address.
+
+Repeat `Import::check_outputs` with current records on the reviewed
+transaction before signing and on the extracted transaction before
+broadcast. Stop on a refusal and show any new warnings. This method
+checks address use only. It also works on a decoded raw transaction.
+
+### Fee and warnings
 
 Show all `Review` payments, change, fee and warnings before asking for
 signatures. The fee in satoshis is exact for a transaction the wallet signs.
@@ -104,7 +145,7 @@ input. With any other input, show **Other inputs not checked**
 Each `ForeignInput` identifies an input by position. The estimate uses only
 the stated prevout scripts. Final scriptSig and witness bytes cannot change it.
 The Bitcoin library's `predict_weight` accounts for counts, outputs and
-witness framing. It rounds the total weight up to whole virtual bytes.
+witness framing. The review rounds the total weight up to whole virtual bytes.
 
 | Stated input type | Size assumption | Prediction constant |
 | --- | --- | --- |

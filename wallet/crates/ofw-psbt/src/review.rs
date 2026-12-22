@@ -1,18 +1,20 @@
-use crate::WalletCoin;
+use crate::{AddressHistory, ChangeReservation, WalletCoin};
 use bitcoin::absolute::LockTime;
 use bitcoin::{Psbt, Sequence, TxOut};
-use ofw_wallet::WalletDescriptor;
+use ofw_wallet::{DerivationState, KeychainKind};
 
 /// Trusted wallet state and expectations for a single review.
 pub struct Import<'a> {
-    /// The network-bound descriptor whose keys the signer controls.
-    pub wallet: &'a WalletDescriptor,
+    /// Current descriptor cache covering both issued ranges and their gaps.
+    pub wallet: &'a DerivationState,
+    /// Retired addresses, open requests and payee history for this draft.
+    pub history: &'a AddressHistory,
     /// All known unspent wallet outputs including frozen outputs.
     pub coins: &'a [WalletCoin],
     /// Warn on any other lock time.
     pub lock_time: LockTime,
-    /// Require change at this child, or use verified PSBT origins when absent.
-    pub change_index: Option<u32>,
+    /// Require this draft's reservation for change. None forbids change.
+    pub change: Option<&'a ChangeReservation>,
 }
 
 /// The immutable packet and the review for its wallet inputs.
@@ -45,6 +47,8 @@ pub struct Payment {
     pub vout: usize,
     /// Exact script and amount, even when the script has no address.
     pub output: TxOut,
+    /// Match in the wallet's issued range or gap, independent of PSBT hints.
+    pub wallet_location: Option<(KeychainKind, u32)>,
 }
 
 /// An output whose script and internal key match the change child.
@@ -89,6 +93,12 @@ pub enum Warning {
     InputExtensions(usize),
     /// Proprietary or unknown fields on this output.
     OutputExtensions(usize),
+    /// The wallet paid this address before.
+    PaidBefore(usize),
+    /// Another output in this transaction pays the same address.
+    DuplicatePayment(usize),
+    /// Another open draft pays this address.
+    OtherDraft(usize),
     /// Unexpected transaction version.
     Version(i32),
     /// The actual lock time differs from the wallet's expected value.

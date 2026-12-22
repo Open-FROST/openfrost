@@ -35,6 +35,10 @@ pub enum Error {
     Sighash(usize),
     /// Change is missing, ambiguous or inconsistent with the descriptor.
     Change,
+    /// This output pays a retired wallet address.
+    RetiredAddress(usize),
+    /// This output pays an address reserved by an open payment request.
+    OpenRequest(usize),
     /// No input belongs to this wallet.
     NoWalletInputs,
     /// Expected one signature for each wallet input in transaction order.

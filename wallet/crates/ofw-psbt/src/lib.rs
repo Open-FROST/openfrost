@@ -2,7 +2,8 @@
 //!
 //! [`build`] preserves the selector's input and payment order. [`Export`]
 //! provides file bytes, clipboard text and an animated QR encoder.
-//! [`Import`] checks untrusted packets against the wallet's own coin snapshot.
+//! [`Import`] checks packets against the wallet's coins, address history and
+//! change reservation. Repeat [`Import::check_outputs`] with current records.
 //! Show every [`Warning`] and payment in [`Review`] before requesting signatures.
 //!
 //! [`Reviewed::finalize`] verifies default-sighash wallet signatures and
@@ -35,6 +36,7 @@ use bitcoin::{OutPoint, Transaction, Txid};
 use ofw_select::Coin;
 use ofw_wallet::{verify_raw_tx, KeychainKind, MAX_MONEY};
 
+mod addresses;
 mod build;
 mod error;
 mod export;
@@ -45,6 +47,7 @@ mod keys;
 mod review;
 mod wire;
 
+pub use addresses::{AddressHistory, ChangeReservation};
 pub use build::build;
 pub use error::Error;
 pub use export::Export;

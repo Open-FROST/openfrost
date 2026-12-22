@@ -1,21 +1,16 @@
 use super::*;
-use crate::{Error, Import, Warning, MAX_BASE64_BYTES, MAX_PSBT_BYTES};
+use crate::{Error, Warning, MAX_BASE64_BYTES, MAX_PSBT_BYTES};
 use bitcoin::psbt::raw;
 use bitcoin::{Psbt, Sequence};
 use ofw_codec::base64;
 mod inputs;
 
-fn context<'a>(wallet: &'a WalletDescriptor, coins: &'a [WalletCoin]) -> Import<'a> {
-    Import {
-        wallet,
-        coins,
-        lock_time: lock(),
-        change_index: Some(12),
-    }
+fn context() -> Fixture {
+    fixture(&wallet(), Some(12))
 }
 
 pub(super) fn check(p: &Psbt) -> crate::Result<crate::Reviewed> {
-    context(&wallet(), &coins()).parse(&p.serialize())
+    context().reader(&coins()).parse(&p.serialize())
 }
 
 fn reject(p: &Psbt, error: Error) {
@@ -26,7 +21,7 @@ fn reject(p: &Psbt, error: Error) {
 fn clipboard_and_file_give_the_same_review() {
     let p = proposal();
     let encoded = base64::encode(&p.serialize());
-    let found = context(&wallet(), &coins()).parse_base64(&encoded).unwrap();
+    let found = context().reader(&coins()).parse_base64(&encoded).unwrap();
     assert_eq!(found.psbt(), check(&p).unwrap().psbt());
     let r = found.review();
     assert_eq!(r.recipients.len(), 1);
@@ -45,9 +40,9 @@ fn clipboard_and_file_give_the_same_review() {
 
 #[test]
 fn reject_oversize_before_format_and_decode_at_the_cap() {
-    let d = wallet();
+    let d = context();
     let c = coins();
-    let reader = context(&d, &c);
+    let reader = d.reader(&c);
     assert_eq!(
         reader.parse(&vec![0; MAX_PSBT_BYTES + 1]).err(),
         Some(Error::TooLarge)
@@ -76,9 +71,9 @@ fn reject_oversize_before_format_and_decode_at_the_cap() {
 
 #[test]
 fn reject_noncanonical_base64() {
-    let d = wallet();
+    let d = context();
     let c = coins();
-    let reader = context(&d, &c);
+    let reader = d.reader(&c);
     for text in ["#", "AB==", "cHNidP8=\n"] {
         assert_eq!(reader.parse_base64(text).err(), Some(Error::Base64));
     }
@@ -86,9 +81,9 @@ fn reject_noncanonical_base64() {
 
 #[test]
 fn no_truncation_trailing_maps_bad_keys_or_other_versions() {
-    let d = wallet();
+    let d = context();
     let c = coins();
-    let reader = context(&d, &c);
+    let reader = d.reader(&c);
     let mut data = proposal().serialize();
     data.pop();
     assert_eq!(reader.parse(&data).err(), Some(Error::Encoding));

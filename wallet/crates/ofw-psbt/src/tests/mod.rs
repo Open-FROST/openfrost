@@ -4,6 +4,7 @@ mod export;
 mod finalize;
 mod import;
 mod mixed;
+mod reuse;
 
 use bitcoin::absolute::LockTime;
 use bitcoin::{Script, ScriptBuf};
@@ -85,4 +86,43 @@ fn ready(result: crate::Extraction) -> crate::Finalized {
         panic!("wallet-only transaction should be ready");
     };
     done
+}
+
+struct Fixture {
+    wallet: ofw_wallet::DerivationState,
+    history: crate::AddressHistory,
+    change: Option<crate::ChangeReservation>,
+}
+
+fn fixture(descriptor: &WalletDescriptor, index: Option<u32>) -> Fixture {
+    const GAP: u32 = 4;
+    let mut wallet = ofw_wallet::DerivationState::new(descriptor.clone(), GAP).unwrap();
+    if descriptor.has_internal() {
+        for entry in coins() {
+            wallet.mark_used(entry.keychain, entry.index).unwrap();
+        }
+    }
+    let change = index.map(|index| {
+        if index > 0 {
+            wallet.mark_used(KeychainKind::Internal, index - 1).unwrap();
+        }
+        crate::ChangeReservation::reserve(&mut wallet).unwrap()
+    });
+    Fixture {
+        wallet,
+        history: Default::default(),
+        change,
+    }
+}
+
+impl Fixture {
+    fn reader<'a>(&'a self, coins: &'a [WalletCoin]) -> crate::Import<'a> {
+        crate::Import {
+            wallet: &self.wallet,
+            coins,
+            lock_time: lock(),
+            history: &self.history,
+            change: self.change.as_ref(),
+        }
+    }
 }

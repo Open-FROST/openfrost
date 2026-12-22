@@ -11,7 +11,8 @@ use crate::{add, fee, inventory, outpoint, signed_weight, Error, Result, WalletC
 /// Build a v0 PSBT with recipients in selection order and optional internal change.
 ///
 /// Supply the actual recipient scripts in payment order. The snapshot can also
-/// contain unselected coins. Specify a change index exactly when change exists.
+/// contain unselected coins. When the draft includes change, supply the
+/// index of its [`crate::ChangeReservation`].
 pub fn build(
     descriptor: &WalletDescriptor,
     selection: &Selection,

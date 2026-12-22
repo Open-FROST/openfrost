@@ -54,12 +54,12 @@ fn do_not_spend_unknown_or_frozen_wallet_coins() {
     let mut known = coins();
     known[1].coin.frozen = true;
     assert_eq!(
-        context(&wallet(), &known).parse(&p.serialize()).err(),
+        context().reader(&known).parse(&p.serialize()).err(),
         Some(Error::Frozen(1))
     );
     known[1] = known[0];
     assert_eq!(
-        context(&wallet(), &known).parse(&p.serialize()).err(),
+        context().reader(&known).parse(&p.serialize()).err(),
         Some(Error::DuplicateCoin)
     );
 }
@@ -80,8 +80,8 @@ fn missing_prevouts_bad_txids_and_conflicting_utxos_fail() {
         txid: outpoint.txid.to_byte_array(),
         vout: 0,
     };
-    let d = wallet();
-    let reader = context(&d, &known);
+    let d = context();
+    let reader = d.reader(&known);
     assert!(reader.parse(&p.serialize()).is_ok());
     p.inputs[0].witness_utxo = Some(old);
     assert!(reader.parse(&p.serialize()).is_ok());
@@ -168,7 +168,7 @@ fn high_fee_is_visible_and_extreme_rates_fit() {
     let mut known = coins();
     known[0].coin.value = MAX_MONEY - known[1].coin.value;
     p.inputs[0].witness_utxo.as_mut().unwrap().value = Amount::from_sat(known[0].coin.value);
-    let reviewed = context(&wallet(), &known).parse(&p.serialize()).unwrap();
+    let reviewed = context().reader(&known).parse(&p.serialize()).unwrap();
     assert!(reviewed.review().warnings.contains(&Warning::HighFee));
     assert!(reviewed.review().fee_rate_sat_per_kvb > 0);
 }
