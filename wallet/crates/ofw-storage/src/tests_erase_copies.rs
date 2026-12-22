@@ -12,12 +12,13 @@ use ofw_keyslot::{MissingFloor, StoreId};
 use crate::keychain::MemoryKeychain;
 use crate::keychain::{floor_account, pwslot_account, KeychainBackend, KeychainDomain};
 use crate::tests_create::{private_dir, private_file};
+use crate::tests_faulty_keychain::{on_nth, Fault, FaultyKeychain, Op};
 use crate::tests_lifecycle::{pw, TestDir, T0};
 use crate::unlock::{staging_account_for_dir, CreateAuth, WalletProbe};
 use crate::wallet_create::create_wallet;
-use crate::wallet_dir::{open_with_keychain, probe_wallet};
+use crate::wallet_dir::{open_with_keychain, open_with_password, probe_wallet};
 use crate::wallet_erase::{erase_wallet, EraseWarning};
-use crate::StorageError;
+use crate::{KeychainError, StorageError};
 
 const UNLOCK: KeychainDomain = KeychainDomain::UnlockSecret;
 
@@ -136,4 +137,78 @@ fn probe_names_the_warning_before_an_erase_of_a_keychain_wallet() {
     assert_eq!(warned, Some(EraseWarning::OtherCopiesLoseKeychainUnlock));
     assert_eq!(probe_wallet(&password, &kc).unwrap().erase_warning(), None);
     assert_eq!(WalletProbe::Empty.erase_warning(), None);
+}
+
+/// Creates a wallet whose staging deletion fails once, leaving `staging.<hash>` in the keychain
+/// next to the promoted `pwslot` item.
+fn create_leaving_staging(
+    wdir: &Path,
+    auth: CreateAuth<'_>,
+    inner: MemoryKeychain,
+) -> (StoreId, String, MemoryKeychain) {
+    let staging_del = |op, _, acct: &str| op == Op::Delete && acct.starts_with("staging.");
+    let locked = || Fault::Fail(KeychainError::AuthFailed);
+    let mut kc = FaultyKeychain::new(inner, on_nth(1, staging_del, locked));
+    let w = create_wallet(wdir, auth, &mut kc, T0).unwrap();
+    assert_eq!(w.keychain_cleanup_issue(), Some(KeychainError::AuthFailed));
+    let store = w.store_id();
+    drop(w);
+    let live = kc
+        .inner
+        .list_accounts(UNLOCK)
+        .unwrap()
+        .into_iter()
+        .find(|acct| acct.starts_with("pwslot."))
+        .expect("live pwslot");
+    (store, live, kc.inner)
+}
+
+/// Runs the failed-staging-delete -> copy -> erase-copy -> open-original sequence and checks that
+/// keychain unlock stays gone and the leftover staging item is deleted.
+fn assert_copy_erase_beats_leftover_staging(dir: &Path, auth: CreateAuth<'_>) -> MemoryKeychain {
+    let (original, copy) = (dir.join("a"), dir.join("b"));
+    let (store, live, mut kc) = create_leaving_staging(&original, auth, MemoryKeychain::new());
+    let staging = staging_account_for_dir(&original).unwrap();
+    assert!(has(&kc, UNLOCK, &live) && has(&kc, UNLOCK, &staging));
+    copy_wallet(&original, &copy);
+
+    erase_wallet(&copy, &mut kc).unwrap();
+    let floor = floor_account(store);
+    assert!(!has(&kc, UNLOCK, &live) && has(&kc, KeychainDomain::VersionFloor, &floor));
+    assert!(has(&kc, UNLOCK, &staging));
+
+    let probed = probe_wallet(&original, &kc).unwrap();
+    let no_kc = matches!(
+        probed,
+        WalletProbe::Locked {
+            has_keychain_unlock: false,
+            has_fallback_password: None,
+            ..
+        }
+    );
+    assert!(no_kc && probed.erase_warning().is_none(), "{probed:?}");
+
+    let opened = open_with_keychain(&original, &mut kc, MissingFloor::Refuse);
+    assert_eq!(opened.err(), Some(StorageError::NoKeychainSlot));
+    assert!(!has(&kc, UNLOCK, &live) && !has(&kc, UNLOCK, &staging));
+    kc
+}
+
+#[test]
+fn erasing_a_copy_blocks_keychain_unlock_even_after_a_failed_staging_delete() {
+    let dir = TestDir::new("erase-copy-staging");
+    let kc_only = dir.0.join("kc-only");
+    fs::create_dir(&kc_only).unwrap();
+    assert_copy_erase_beats_leftover_staging(&kc_only, CreateAuth::Keychain);
+
+    let fallback = dir.0.join("fallback");
+    fs::create_dir(&fallback).unwrap();
+    let pass = pw("correct-horse-fallback-copy-1");
+    let auth = CreateAuth::KeychainWithPasswordFallback {
+        typed: &pass,
+        retyped: &pass,
+    };
+    let mut kc = assert_copy_erase_beats_leftover_staging(&fallback, auth);
+    open_with_password(&fallback.join("a"), &pass, &mut kc, MissingFloor::Refuse)
+        .expect("fallback password still opens the original");
 }

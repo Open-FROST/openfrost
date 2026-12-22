@@ -53,6 +53,7 @@ cargo +nightly fuzz run --fuzz-dir . serial_discovery -- -max_total_time=60
 cargo +nightly fuzz run --fuzz-dir . nostr_link -- -max_total_time=60
 cargo +nightly fuzz run --fuzz-dir . nostr_outer -- -max_total_time=60
 cargo +nightly fuzz run --fuzz-dir . nostr_message -- -max_total_time=60
+cargo +nightly fuzz run --fuzz-dir . nostr_relay -- -max_total_time=60
 ```
 
 `cargo-fuzz` writes its build files, corpora and crash artifacts into `target/`, `corpus/` and
@@ -122,3 +123,4 @@ cargo +nightly fuzz check --fuzz-dir .
 | [`nostr_link`](fuzz_targets/nostr_link.rs) | `ofw-nostr` | It checks that only one flow accepts a link and that lowercase emission preserves the binding and channel. |
 | [`nostr_outer`](fuzz_targets/nostr_outer.rs) | `ofw-nostr` | It tries arbitrary JSON, raw and Base64 NIP-44 payloads, and signed events with arbitrary ciphertext. It checks an authenticated round trip and signs inner drafts with varied scopes, kinds, references and content. It reads signing creations with a pin, a trusted wallet and neither. |
 | [`nostr_message`](fuzz_targets/nostr_message.rs) | `ofw-nostr` | It decodes profiles, creation data, lobby messages, DKG payloads, signing tasks and addresses. It checks the consumed prefix byte for byte and rechecks the normalized encoding. A shortened registration must keep its base bytes and at least one valid label. |
+| [`nostr_relay`](fuzz_targets/nostr_relay.rs) | `ofw-nostr` | It parses arbitrary frames, signs a test event for verified EVENT round trips and exercises REQ, COUNT and CLOSE with varied ids and filter bounds. |

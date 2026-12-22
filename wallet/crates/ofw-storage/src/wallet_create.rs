@@ -1,9 +1,13 @@
 //! Wallet creation flows (`CreateAuth::{Keychain, Password, KeychainWithPasswordFallback}`).
 //!
-//! Every flow runs under create's erase record, from the lock to its last step. A failure while
-//! the record exists rolls the new wallet back. So create finishes, or leaves no wallet, or
-//! leaves its record with `ErasePending`. A failed sync after the record's removal returns
-//! `CreateNotDurable` and leaves the whole new wallet to the probe.
+//! Create writes its erase record after checking the directory, tightening its mode and setting
+//! the backup exclusion, and deletes the record as its last step. Before the record's `rename`, a
+//! failure leaves no record and removes a made directory after the lock. From the record's `rename`
+//! through its `unlink`, failures roll back under the record, except that a failed record write
+//! followed by a failed record read skips rollback, leaves the folder (possibly without a record,
+//! holding at most `erase.tmp`) and returns `ErasePending` for `probe_wallet` to pick the next
+//! call. A failed sync after the record's `unlink` returns `CreateNotDurable` and leaves the whole
+//! new wallet to the probe.
 
 #![forbid(unsafe_code)]
 
@@ -20,9 +24,11 @@ use crate::{KeychainError, StorageError};
 
 /// Creates a brand-new desktop wallet at `dir` sealed under an `ofw-keyslot` format 1 keyring.
 ///
-/// An error other than [`StorageError::CreateNotDurable`] leaves no wallet, or leaves create's
-/// record for erase with [`StorageError::ErasePending`]. After `CreateNotDurable` the app probes
-/// the folder again, because the folder can hold the whole new wallet.
+/// An error other than [`StorageError::CreateNotDurable`] leaves no wallet, or returns
+/// [`StorageError::ErasePending`] when create's record stays (or when a failed record write is
+/// followed by a failed record read, leaving the folder with at most `erase.tmp`). After
+/// `ErasePending` or `CreateNotDurable`, the app probes the folder with [`crate::probe_wallet`] to
+/// pick the next call.
 pub fn create_wallet(
     dir: &Path,
     auth: CreateAuth<'_>,

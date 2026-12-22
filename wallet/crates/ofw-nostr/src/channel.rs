@@ -187,7 +187,7 @@ impl Channel {
         }))
     }
 
-    fn check_envelope(&self, outer: &Event) -> Result<()> {
+    pub(crate) fn check_envelope(&self, outer: &Event) -> Result<()> {
         let id = hex::encode(&self.id());
         let draft = outer.draft();
         let matched = draft
