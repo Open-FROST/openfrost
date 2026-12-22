@@ -168,3 +168,31 @@ fn keyring_wipe_syncs_its_zeroed_magic_before_wiping_the_rest() {
         assert_magic_sync_stops_wipe(&dir.0.join(format!("fault-{mode:?}")), syncs[0], mode);
     }
 }
+
+/// A torn write can leave any subset of the magic unchanged, even the first byte.
+#[test]
+fn every_torn_magic_resumes_only_under_a_record() {
+    use crate::layout::{ERASE_FILE, ERASE_RECORD};
+    use crate::tests_create::{private_dir, private_file};
+
+    let tmp = TestDir::new("torn-magic");
+    let (mut kc, original) = three_slot_wallet(&tmp.wallet());
+    erase_wallet(&tmp.wallet(), &mut kc).unwrap();
+    for mask in 0..(1 << KEYRING_MAGIC.len()) {
+        let dir = private_dir(&tmp.0.join(format!("torn-{mask}")));
+        let mut torn = original.clone();
+        for (i, byte) in torn[..KEYRING_MAGIC.len()].iter_mut().enumerate() {
+            if mask & (1 << i) != 0 {
+                *byte = 0;
+            }
+        }
+        private_file(&dir.join(KEYRING_FILE), &torn);
+        if mask != 0 {
+            assert!(erase_wallet(&dir, &mut kc).is_err());
+            assert_eq!(fs::read(dir.join(KEYRING_FILE)).unwrap(), torn);
+        }
+        private_file(&dir.join(ERASE_FILE), ERASE_RECORD);
+        assert_eq!(erase_wallet(&dir, &mut kc), Ok(()), "mask {mask:04b}");
+        assert_erased(&dir);
+    }
+}

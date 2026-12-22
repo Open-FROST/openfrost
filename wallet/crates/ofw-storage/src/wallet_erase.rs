@@ -113,11 +113,11 @@ fn read_keyring_for_erase(
     }
 }
 
-/// Reports whether erase's wipe reached the keyring. The keyring wipe zeroes and syncs the magic
-/// `OFKR` before writing any later byte, so a power loss never leaves a zeroed later sector while
-/// the first byte stays nonzero.
+/// Only a recorded erase may treat a changed magic as a torn wipe. With the original magic
+/// the whole keyring must still parse, since no later byte changes before the magic sync.
 fn wipe_began(bytes: &[u8]) -> bool {
-    bytes.first() == Some(&0)
+    let magic = ofw_keyslot::KEYRING_MAGIC;
+    bytes.get(..magic.len()).is_some_and(|head| head != magic)
 }
 
 /// Deletes the store's items when a live item proved ownership, then the folder's staging item.

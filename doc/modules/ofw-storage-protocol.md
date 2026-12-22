@@ -36,7 +36,7 @@ Every step table below is checked against these ten rules:
 2. **File bytes need `fsync`.** Bytes written to a file, including a new file's bytes and zero-wipe
    writes, are durable only after `fsync` (`sync_all`) on that file succeeds.
 3. **Partial and reordered file writes.** Writes to one file before its `fsync` may persist in any
-   order and in part, down to one storage sector (for example 512 bytes), or stay unwritten.
+   order and in part, even inside the four-byte magic, or stay unwritten.
 4. **Directory entries need `fsync`.** Creating (`mkdir`, `open(O_CREAT)`), renaming (`rename`) or
    removing (`unlink`, `rmdir`) a directory entry is durable only after `fsync` on the directory
    that holds the entry succeeds.
@@ -52,7 +52,7 @@ Every step table below is checked against these ten rules:
    durable in the OS keychain. A failed or crashed keychain call may or may not have taken effect.
 9. **Process crash vs. power loss.** After a process crash without power loss, the OS page cache
    keeps completed syscalls. After a power loss, any change not covered by a completed `fsync` or
-   completed keychain call may revert, and an unsynced file write may persist in part by sector.
+   completed keychain call may revert, and an unsynced file write may persist in part.
 10. **Logical state scope.** These rules cover logical filesystem state. Copy-on-write filesystems
     (such as APFS snapshots) and flash wear leveling can still retain earlier physical blocks after
     a logical zero-wipe.
@@ -331,13 +331,13 @@ doesn't stop erase, because step 7 wipes the files anyway.
 
 A resumed erase runs steps 1 and 2, skips step 3 and runs steps 4 to 8. Its step 1 syncs the
 directory, because a crash can leave the record in the page cache only (rule 7). A failed sync
-stops the erase before any change, and the record stays. A missing keyring, or a keyring whose
-first byte is zero, skips steps 4 and 5. In step 7, the keyring wipe zeroes and syncs the 4-byte
-magic `OFKR` first—a required sync—before writing any byte past the magic. Under rule 3 (partial
-sector persistence), a power loss before the magic sync leaves every byte past the magic untouched
-(so the keyring either still parses or has byte 0 zeroed), and a power loss after the magic sync
-keeps byte 0 zeroed even if later sectors persist in part. The unlock items went before the wipe,
-so nothing proves or needs ownership once the wipe began. Any other read or parse failure stops the
+stops the erase before any change, and the record stays. A missing keyring or a changed four-byte magic
+skips steps 4 and 5 only under a record. Step 7 writes zeros over `OFKR` and syncs the file
+before touching the suffix. If none of that write persists, the entire original keyring parses.
+Any change within those four bytes signals a wipe, even when the first byte stays `O`.
+After the sync, the zero magic survives any partial suffix write. Keychain work came first.
+This rule cannot distinguish unrelated magic corruption under a record from a torn wipe.
+Any other read or parse failure stops the
 erase with the record kept, because the keyring may still open with a live item. A keyring in a
 newer format after a downgrade is one example. A crash before the record's `unlink` leaves the
 record, and the next erase resumes again.
@@ -357,9 +357,9 @@ record, and the next erase resumes again.
    keyring that another writer adds during create goes with the rollback. Every process of the
    app takes the lock first.
 4. **Power loss.** The crash harness models process crashes and single-call failures. Power loss
-   adds unsynced reversion and sector-granular partial file writes, as the
+   adds unsynced reversion and partial file writes, as the
    [Durability model](#durability-model) states. The declared per-step syncs, the magic-first
-   keyring wipe sync (tested against partial sector persistence in `tests_erase_wipe.rs`) and
+   keyring wipe sync (tested against torn writes in `tests_erase_wipe.rs`) and
    `ofw-keyslot`'s own crash harness cover those cases. Erase's step 8 tolerates a failed sync
    after the record's `unlink`, because a power loss only brings the record back in an empty
    directory. Create checks step 17's sync and returns `CreateNotDurable` when it fails.

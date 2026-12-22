@@ -548,11 +548,12 @@ empty, at `0700` and, once the exclusion succeeded, out of backups. Of the repor
 `CreateNotDurable` leaves the whole wallet.
 
 The protocol page states the ten-rule durability model that governs every step table: atomic
-renames, file-byte `fsync`, arbitrary partial persistence by sector before `fsync`, directory
+renames, file-byte `fsync`, arbitrary partial persistence before `fsync`, directory
 `fsync` for entries and metadata (`fchmod` and `fsetxattr`), cross-object ordering barriers,
 unknown state after a failed sync and keychain durability on return. Under that model, the keyring
-wipe zeroes and syncs its 4-byte `OFKR` magic before overwriting the remaining bytes so partial
-sector persistence cannot strand a resumed erase; `adopt_state` always syncs the active state
+wipe zeroes and syncs its four-byte magic before overwriting the rest. Under an erase record,
+any changed magic counts as a wipe, even if only the last byte changed. An intact magic still
+requires a parseable keyring. `adopt_state` always syncs the active state
 directory so reopening after a poisoned live write makes the renamed state durable;
 `repair_wallet_permissions` syncs the wallet directory after `fchmod`; and the crash harness
 declares every step's required syncs independently from the durability model rather than deriving

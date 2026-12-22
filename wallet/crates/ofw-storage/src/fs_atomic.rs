@@ -131,7 +131,7 @@ fn zero_wipe_fd(mut file: File, len: u64) -> io::Result<()> {
 }
 
 /// Overwrites a keyring descriptor by zeroing and syncing the magic before wiping the remaining
-/// bytes. Because writes before `fsync` may persist in any order down to one sector, syncing the
+/// bytes. Because writes before `fsync` can tear within the magic, syncing the
 /// magic first ensures later sectors never persist zeroed while `OFKR` stays intact.
 fn zero_wipe_keyring_fd(mut file: File, len: u64) -> io::Result<()> {
     let total = len.min(MAX_WIPE_BYTES);

@@ -117,8 +117,8 @@ Each desktop wallet lives inside one dedicated `0700` directory owned by the cur
   the whole wallet. A failure from the record's `rename` through its `unlink` leaves the record,
   and the next `erase_wallet` call resumes. A resumed erase first syncs the folder, because a crash can leave the record in the
   page cache only. A failed sync stops the erase before any change. A resumed erase skips the
-  proof of ownership only for a missing keyring, or one whose first byte is zero because the wipe
-  began. Any other unparseable keyring stops the resumed erase with the record kept. Unrelated
+  proof of ownership only for a missing keyring, or one with a full four-byte magic different from `OFKR`.
+  A torn wipe can change any of the four bytes. Any other unparseable keyring stops the resumed erase with the record kept. Unrelated
   user files stay in the directory. Create, open, probe and erase check the record through one
   function, `read_erase_record`. The check opens `erase` like every read open, so a `0400` record
   counts too. Such a file with other content is reported as `Io("erase_record", InvalidData)` by
@@ -319,7 +319,7 @@ that this crate cannot safely wipe.
   The default run sweeps five representative operations in about a minute on three cores. Run
   `cargo test -p ofw-storage -- --include-ignored every_call_of` for all 19 sweeps (including
   resumed-erase fixtures with populated temporary files). `tests_erase_wipe.rs` tests partial
-  sector persistence during the keyring wipe. Child
+  persistence and all byte combinations of a torn keyring magic. Child
   processes run create and the slot changes of an open wallet under the umasks `0477`, `0277` and
   `0177`. Create and a replacement expect `RestrictiveUmask` under each umask, because both make
   a folder. An add makes only a `0600` file, so the add expects `RestrictiveUmask` under `0477`
