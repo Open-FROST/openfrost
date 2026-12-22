@@ -101,14 +101,15 @@ test harnesses. The Frostsnap app from the pinned fork still serves the parked l
   `pkcs8` in the allowed set. Firmware upgrades stay in the Frostsnap app, so the wallet never
   ships Frostsnap's firmware files. The wallet tells the user when a device's firmware is too old
   for the pinned protocol.
-- **Air gap.** For signing, the wallet shows and scans animated UR `crypto-psbt` QR codes. For
-  pairing, keygen, backups, restore and `SyncNonceStreams` top-ups, it uses `ur:frost-envelope` QR
-  codes. Signing takes one round trip when one unreserved live stream holds enough usable
-  precommitted nonces ([Signer Protocol v2](../protocol.md#signer-protocol-v2)). Spends of 31 to
-  90 inputs need a wide-window sync first. After a restart, signing needs one extra hello scan, or
-  one refusal exchange when the user skips the hello.
-  [The signing exchange](phone-signer.md#signing-exchange) defines the PSBT fields and validation
-  requirements. File exchanges use `.psbt` for signing and `.frost` for envelopes.
+- **Air gap.** For signing, the wallet shows animated UR `psbt` QR codes and scans both `psbt` and
+  the deprecated `crypto-psbt`. For pairing, keygen, backups, restore and `SyncNonceStreams`
+  top-ups, it uses `ur:frost-envelope` QR codes. Signing with the OpenFROST PSBT fields takes one
+  round trip when one unreserved live stream holds enough usable precommitted nonces
+  ([Signer Protocol v2](../protocol.md#signer-protocol-v2)). Spends of 31 to 90 inputs need a
+  wide-window sync first. After a restart, signing needs one extra hello scan, or one refusal
+  exchange when the user skips the hello.
+  [The signing exchange](phone-signer.md#signing-exchange) defines the validation requirements.
+  File exchanges use `.psbt` for signing and `.frost` for envelopes.
 
   Every phone-signer reply is a QR code, so the wallet needs QR input before it can use a phone
   signer. Signer OS also supports files. Phase 3 adds QR input and output for phone support, and

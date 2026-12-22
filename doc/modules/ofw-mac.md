@@ -108,6 +108,21 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
 
 - `text_input.rs`, `text_input_batch.rs`, `text_input_sync.rs`, `text_input_drive.rs` and
   `text_input_pair.rs` hold the platform-free `ImeState` machine and batch delivery.
+  The driver asks `TextInputHost::refuse_ime_edit` before storing marked text or
+  buffering an insertion. The native host and the paired `App` host ask the focused
+  field to check the proposed value. Plain insertions include pending text from the
+  same press after function-key filtering. A replacement uses the field's composed
+  text and the converted scalar range. For a mark with an explicit range, the field
+  checks both the deletion and the complete replacement before either event runs.
+
+  A refusal ends the composition and aborts the press. The driver wipes marked
+  and pending input and discards the native input context. A later `unmarkText`
+  has nothing to commit. The native host clears its copies before announcing the
+  error because AppKit can call back during delivery.
+  The driver tracks UTF-16 widths for committed text separately while a mark
+  overlays the selection. Cancellation restores those widths, including any
+  preceding explicit deletion. Display placeholders can be narrower than the
+  scalars they replace, so the displayed string cannot recover those offsets.
   `text_input_key_down.rs`, `text_input_query.rs`, `text_input_widths.rs` and `text_input_utf16.rs`
   hold the `keyDown:` bracket, UTF-16 offset tracking and snapshot queries.
 - `text_input_mac.rs`, `text_input_mac_query.rs` and `text_input_ns.rs` attach the
@@ -402,8 +417,10 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   items, cells, row headers, menu items and radio buttons answer `isAccessibilitySelected`.
 - `a11y/custom_action.rs` registers `OFWCustomAction` to dispatch custom actions by stable token
   and `item.id` instead of localized name, and adds a toggle-selection action on press-and-toggle
-  rows. `a11y/action_tokens.rs` keys tokens by node and action kind, so a widget action id never
-  collides with the toggle item. A bridge sync ends a token when its node stops offering the action
+  rows. Nodes that offer `scroll_to` also get **Scroll to visible**. It dispatches
+  `A11yAction::ScrollTo` for the current target. `a11y/action_tokens.rs` keys tokens
+  by node and action kind to distinguish these actions from widget actions.
+  A bridge sync ends a token when its node stops offering the action
   or no longer passes the check that gates `accessibilityCustomActions` (effective tree, enabled,
   modal scope), so an old `OFWCustomAction` stays inert after the action or its hidden container
   comes back, once a sync saw it gone. A token survives a hide and a return between two syncs, and
@@ -592,6 +609,10 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   copy fails even when it is wiped. It reads a snapshot taken
   before the scan, since the scan would see the clone `App::a11y_snapshot` drops. `step_wipe.rs`
   also checks that the native substring callback returns the text and the actual range it lends.
+- `tests/validated_wipe.rs` checks that refused field and driver edits release no
+  unwiped text, including direct accessibility edits on disabled or read-only fields.
+  `tests/mac_hardening_ime_edits.rs` checks that a refused replacement clears even
+  the previous mark and leaves nothing for `unmarkText`.
 - `tests/mac_hardening.rs` verifies keystroke wiping, pasteboard checks and Carbon failure gating.
   `tests/secure_key_tracker.rs` checks that a secure repeat keeps its press's Command and Control,
   that a release drops after a focus move, a role change, a field change or an added modifier,

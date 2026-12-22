@@ -33,7 +33,7 @@ impl Table {
                 button: MouseButton::Left,
                 ..
             } => self.on_left_up(cx),
-            Event::Scroll { dy, at, .. } => self.on_scroll(cx, at, dy),
+            Event::Scroll { dx, dy, at } => self.on_scroll(cx, at, dx, dy),
             Event::Key {
                 key,
                 mods,
@@ -193,7 +193,12 @@ impl Table {
         Handled::No
     }
 
-    fn on_scroll(&mut self, cx: &mut EventCx, at: Point, dy: f32) -> Handled {
+    fn on_scroll(&mut self, cx: &mut EventCx, at: Point, dx: f32, dy: f32) -> Handled {
+        if self.pan(at, dx) {
+            cx.request_redraw(self);
+            return Handled::Yes;
+        }
+
         let bounds = Rect::from_origin_size(Point::ZERO, self.size);
         if !bounds.contains(at) || !dy.is_finite() || self.active_status().is_some() {
             return Handled::No;
@@ -233,7 +238,7 @@ impl Table {
         if at.y < 0.0 || at.y >= self.header_height || !at.x.is_finite() {
             return None;
         }
-        let target_x = f64::from(at.x);
+        let target_x = f64::from(at.x + self.horizontal.offset);
         let limit = f64::from(RESIZE_GRAB_HALF_WIDTH);
         let mut edge_x = 0.0_f64;
         let mut best: Option<(usize, f64)> = None;
@@ -251,7 +256,7 @@ impl Table {
         if !x.is_finite() || x < 0.0 {
             return None;
         }
-        let target_x = f64::from(x);
+        let target_x = f64::from(x + self.horizontal.offset);
         let mut cursor = 0.0_f64;
         for (idx, col) in self.columns.iter().enumerate() {
             let right = cursor + f64::from(col.width);

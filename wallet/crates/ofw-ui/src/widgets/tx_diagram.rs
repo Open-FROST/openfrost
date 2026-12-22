@@ -11,11 +11,11 @@ mod model;
 mod pages;
 mod paint;
 mod paint_text;
+mod side_box;
+mod warning;
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
-
-use ofw_font::display_safe;
 
 use self::a11y::{build_diagram_a11y, DiagramTarget, TargetMap};
 use self::layout::{compute_layout, DiagramLayout};
@@ -24,13 +24,13 @@ pub use self::model::{
 };
 use self::paint::paint_diagram;
 use crate::access::{A11yAction, A11yBuilder, A11yResult, A11yValue, NodeId};
+use crate::access_escape::a11y_label;
 use crate::event::{Event, Handled, Key, Mods, MouseButton};
 use crate::geometry::{Point, Rect, Size};
 use crate::render::PaintCx;
 use crate::widget::{EventCx, LayoutCx, Widget};
 
 const DEFAULT_NAME: &str = "Transaction diagram";
-const MAX_NAME_CHARS: usize = 160;
 const KEY_SCROLL_STEP: f32 = 36.0;
 
 /// `TxDiagram` renders a three-column transaction flow diagram. It switches to a scrollable linear
@@ -39,6 +39,7 @@ pub struct TxDiagram {
     id: NodeId,
     name: String,
     model: TxModel,
+    warning_keys: Vec<String>,
     force_linear: bool,
     layout: DiagramLayout,
     scroll_y: f32,
@@ -52,6 +53,7 @@ impl TxDiagram {
         TxDiagram {
             id: NodeId::next(),
             name: DEFAULT_NAME.to_string(),
+            warning_keys: a11y_details::warning_keys(&model),
             model,
             force_linear: false,
             layout: DiagramLayout::default(),
@@ -69,10 +71,7 @@ impl TxDiagram {
 
     /// `with_name` sets the sanitized accessible name on the outer diagram group.
     pub fn with_name(mut self, name: impl Into<String>) -> TxDiagram {
-        let safe = display_safe(&name.into(), MAX_NAME_CHARS);
-        if !safe.trim().is_empty() {
-            self.name = safe;
-        }
+        self.name = a11y_label(&name.into(), &self.name);
         self
     }
 
@@ -96,6 +95,9 @@ impl TxDiagram {
     /// the layout cut for the old model, so nothing paints or publishes that model's pages before
     /// the next layout.
     pub fn set_model(&mut self, model: TxModel) {
+        if self.model.warnings != model.warnings {
+            self.warning_keys = a11y_details::warning_keys(&model);
+        }
         self.model = model;
         self.scroll_y = 0.0;
         self.visual_page = 0;
@@ -186,7 +188,7 @@ impl TxDiagram {
     /// `handle_mouse_down` turns the page on a press on a pager the diagram's bounds show.
     fn handle_mouse_down(&mut self, cx: &mut EventCx, at: Point) -> Handled {
         let shown = Rect::from_origin_size(Point::ZERO, self.layout.size).contains(at);
-        let hit_pager = shown && self.layout.pager_rects().any(|r| r.contains(at));
+        let hit_pager = shown && self.layout.hits_pager(at, cx.origin());
         if hit_pager && self.layout.spec.pages > 1 {
             cx.request_focus(self, Some(self.id));
             return self.step_visual_page(1, cx);
@@ -257,6 +259,7 @@ impl Widget for TxDiagram {
             self.id,
             &self.name,
             &self.model,
+            &self.warning_keys,
             &self.layout,
             &self.a11y_targets,
             builder,

@@ -158,3 +158,14 @@ fn status_bar_gives_each_slot_one_identity_across_removal_and_reorder() {
     assert_eq!(slot_nodes(&app, 2)[0].0, two);
     app.a11y_snapshot().validate().expect("slots validate");
 }
+
+#[test]
+fn width_fit_keeps_an_overwide_backend_accent_on_the_first_line() {
+    // The backend name has one point after padding and the icon.
+    const NARROW: Size = Size::new(42.0, 400.0);
+    let plain = frame(offline("e"), NARROW);
+    let accent = frame(offline("e\u{301}"), NARROW);
+    let first = first_line_rows(WIDTH) * NARROW.w as usize;
+    assert!(plain[..first] != accent[..first]);
+    assert!(plain[first..] == accent[first..]);
+}

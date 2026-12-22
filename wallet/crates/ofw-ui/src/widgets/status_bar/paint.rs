@@ -1,9 +1,10 @@
 //! This module lays out and paints [`StatusBar`] backend health and signer presence items.
 
-use ofw_font::{ellipsize, layout_line, wrap, Font};
+use ofw_font::{layout_line, wrap, Font};
 use ofw_raster::Color;
 
 use super::{BackendStatus, SignerPresence, SignerStatusDot, StatusBar};
+use crate::fonts::ellipsize;
 use crate::geometry::{non_neg, Point, Rect, Size};
 use crate::render::PaintCx;
 use crate::theme::TextStyle;
@@ -53,7 +54,11 @@ impl StatusBar {
         let inner_w = room.w;
         let mut cursor = WrapCursor::new(PAD_X, PAD_Y, inner_w, row_h);
         let fit = LineFit::new(cx, (inner_w - ICON_SIZE - ICON_GAP).max(1.0));
-        self.backend_lines = fit.wrap(&format!("{name} {state}"));
+        self.backend_lines = if self.details.is_some() {
+            fit.state_first_lines(&name, &format!("{state}   /   Details"))
+        } else {
+            fit.wrap(&format!("{name} {state}"))
+        };
         if PAD_Y * 2.0 + self.backend_lines.len() as f32 * line_h > room.h {
             self.backend_lines = fit.state_first_lines(&name, &state);
         }
@@ -102,7 +107,9 @@ impl StatusBar {
         let row_h = if wrapped { lh.max(ICON_SIZE) } else { rect.h };
         let iy = rect.y + (row_h - ICON_SIZE).max(0.0) * 0.5;
         let icon = Rect::new(rect.x, iy, ICON_SIZE, ICON_SIZE);
-        paint_backend_icon(cx, &self.backend, icon, icon_color);
+        if self.notice.is_none() {
+            paint_backend_icon(cx, &self.backend, icon, icon_color);
+        }
         let top = if wrapped {
             rect.y
         } else {
@@ -246,25 +253,10 @@ impl<'f> LineFit<'f> {
         }
     }
 
-    /// `wrap` breaks `text` at spaces into lines that fit, and a word wider than a line at the
-    /// first character that does not fit, keeping at least one character per line.
+    /// A line can hold just one overwide letter and its accent. Splitting
+    /// that line again would put the accent on a line of its own.
     fn wrap(&self, text: &str) -> Vec<String> {
-        let mut out = Vec::new();
-        for line in wrap(self.font, text, self.pt, self.room) {
-            if self.fits(&line) {
-                out.push(line);
-                continue;
-            }
-            let mut cur = String::new();
-            for ch in line.chars() {
-                if !cur.is_empty() && !self.fits(&format!("{cur}{ch}")) {
-                    out.push(std::mem::take(&mut cur));
-                }
-                cur.push(ch);
-            }
-            out.extend(Some(cur).filter(|c| !c.is_empty()));
-        }
-        out
+        wrap(self.font, text, self.pt, self.room)
     }
 }
 

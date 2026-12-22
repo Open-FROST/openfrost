@@ -182,3 +182,76 @@ fn a_card_that_does_not_decode_gets_a_raw_scan() {
     let oversized = format!("{MAIN_WIF} {}", "a".repeat(2 * 1024 * 1024));
     assert_eq!(card_error(&oversized), Some(WalletError::InvalidWalletCard));
 }
+
+#[test]
+fn edit_decoders_use_the_same_key_check_as_plain_input() {
+    for sample in [
+        MAIN_WIF.replace('5', "%35"),
+        MAIN_WIF.replace('5', "\\u0035"),
+        MAIN_XPRV.replacen('x', "%78", 1),
+        BIP38_KEY.replacen('P', "\\u0050", 1),
+    ] {
+        assert_eq!(ofw_wallet::screen_plain_input(&sample), Ok(()));
+        let mut refused = false;
+        for decode in ofw_wallet::INPUT_DECODERS {
+            if let Some(decoded) = decode(&sample) {
+                let text = std::str::from_utf8(decoded.as_bytes()).unwrap();
+                refused |= ofw_wallet::screen_plain_input(text).err() == REFUSED;
+            }
+        }
+        assert!(refused);
+        assert_eq!(ofw_wallet::screen_input(&sample).err(), REFUSED);
+    }
+}
+
+fn forms(raw: &str) -> Vec<String> {
+    ofw_wallet::INPUT_DECODERS
+        .iter()
+        .filter_map(|decode| {
+            decode(raw).map(|s| std::str::from_utf8(s.as_bytes()).unwrap().to_owned())
+        })
+        .collect()
+}
+
+#[test]
+fn edit_decoders_consume_complete_json_escapes() {
+    for (raw, plain) in [
+        (r#"\""#, "\""),
+        (r"\\", "\\"),
+        (r"\/", "/"),
+        (r"\b", "\u{8}"),
+        (r"\f", "\u{c}"),
+        (r"\n", "\n"),
+        (r"\r", "\r"),
+        (r"\t", "\t"),
+        (r"\u00E9", "é"),
+        (r"\u2028", "\u{2028}"),
+        (r"\ud83d\uDE03", "😃"),
+        (r"\\u0078", r"\u0078"),
+    ] {
+        assert_eq!(forms(raw), [plain]);
+        let prefix = &MAIN_XPRV[..MAIN_XPRV.len() - 1];
+        let label = format!(r#"{{"label":"{raw}{prefix}"}}"#);
+        if raw != r"\\u0078" {
+            assert_eq!(ofw_wallet::screen_input(&label).err(), REFUSED);
+        }
+    }
+}
+
+#[test]
+fn edit_decoders_keep_mixed_and_partial_escapes_aligned() {
+    assert_eq!(forms(r"%41\u0042"), [r"A\u0042", "%41B", "AB"]);
+    let raw = r"%G1\uD800%41\z\uDD00\uZZZZ\n";
+    assert_eq!(
+        forms(raw),
+        [
+            r"%G1\uD800A\z\uDD00\uZZZZ\n",
+            "%G1\\uD800%41\\z\\uDD00\\uZZZZ\n",
+            "%G1\\uD800A\\z\\uDD00\\uZZZZ\n",
+        ]
+    );
+    let split = MAIN_WIF.replace('J', r"\u004a");
+    for encoded in [format!(r"\\u00a{split}"), split.replacen('5', "%35", 1)] {
+        assert_eq!(ofw_wallet::screen_input(&encoded).err(), REFUSED);
+    }
+}

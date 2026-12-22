@@ -3,13 +3,15 @@
 
 mod check;
 mod info;
+mod overview;
+pub use overview::SignerOverview;
 mod paint;
 mod paint_icons;
 
 use self::check::SignerCheckBox;
 use self::info::{
-    check_box_label, meta_summary, qr_button_label, state_description, state_value_text,
-    status_summary, tile_a11y_name,
+    check_box_label, meta_summary, qr_button, state_description, state_value_text, status_summary,
+    tile_a11y_name,
 };
 pub use self::info::{
     standard_assurance_warning, Assurance, SignerInfo, SignerTileState, SignerTransport,
@@ -54,8 +56,7 @@ impl SignerTile {
     /// [`SignerTileState::ShowQr`].
     pub fn new(info: SignerInfo) -> SignerTile {
         let checkbox = SignerCheckBox::new(check_box_label(&info), info.selected);
-        let action_btn = matches!(info.state, SignerTileState::ShowQr)
-            .then(|| Button::new(qr_button_label(&info)));
+        let action_btn = matches!(info.state, SignerTileState::ShowQr).then(|| qr_button(&info));
         SignerTile {
             id: NodeId::next(),
             info,

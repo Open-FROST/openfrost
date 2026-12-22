@@ -118,7 +118,7 @@ fn tx_diagram_exposes_exact_fee_inferred_change_and_sanitized_labels() {
         .description
         .as_deref()
         .unwrap_or("")
-        .contains("Wallet label, Vault\u{25CA}Coin"));
+        .contains("Wallet label, Vault[U+202E RLO]Coin"));
 }
 
 #[test]
@@ -173,4 +173,107 @@ fn tx_diagram_bounds_hostile_ten_thousand_output_psbt_and_empty_viewport() {
     app.a11y_snapshot()
         .validate()
         .expect("zero viewport validates");
+}
+
+#[test]
+fn transaction_name_warnings_sighash_and_wallet_labels_escape_tokens() {
+    let raw = "[LF]\u{200B}";
+    let escaped = "[U+005B]LF][U+200B ZWSP]";
+    let mut model = sample_model();
+    model.inputs[0].sighash_type = Some(raw.into());
+    model.inputs[0].label = Some(raw.into());
+    model.outputs[0].label = Some(raw.into());
+    model.warnings.push(raw.into());
+    let mut app = App::new(
+        Box::new(TxDiagram::new(model).with_name(raw)),
+        Theme::light(),
+    );
+    app.resize(Size::new(760.0, 360.0), 1.0);
+    let snap = app.a11y_snapshot();
+    let node = |name: &str| snap.nodes.iter().find(|n| n.name == name).unwrap();
+    assert_eq!(node(escaped).role, Role::Group);
+    let input = node("Input 1").description.as_deref().unwrap();
+    assert!(input.ends_with(&format!("sighash {escaped}. Wallet label, {escaped}")));
+    assert_eq!(
+        node("Output 1").description,
+        Some(format!("Wallet label, {escaped}"))
+    );
+    assert_eq!(
+        node("Transaction warning").value,
+        Some(A11yValue::Text(escaped.into()))
+    );
+}
+
+#[test]
+fn over_cap_amounts_are_invalid_in_both_directions_but_missing_stays_unknown() {
+    let mut model = sample_model();
+    model.inputs[0].value_sats = Some(MAX_BTC_SATS + 1);
+    model.inputs[1].value_sats = None;
+    model.outputs[0].value_sats = u64::MAX;
+    let mut app = App::new(Box::new(TxDiagram::new(model)), Theme::light());
+    app.resize(Size::new(760.0, 360.0), 1.0);
+    let snap = app.a11y_snapshot();
+    let amounts: Vec<_> = snap
+        .nodes
+        .iter()
+        .filter(|n| n.name == "Amount")
+        .map(|n| n.value.as_ref().unwrap())
+        .collect();
+    let invalid = A11yValue::Int {
+        value: None,
+        text: "Amount invalid".into(),
+    };
+    assert_eq!(amounts[0], &invalid);
+    assert_eq!(amounts[1], &A11yValue::unknown_int());
+    assert_eq!(amounts[2], &invalid);
+}
+
+#[test]
+fn invalid_fee_explains_the_failure_on_both_nodes() {
+    for (input, output, reason) in [
+        (MAX_BTC_SATS + 1, 0, "Input sum exceeds 21,000,000 BTC"),
+        (1, MAX_BTC_SATS + 1, "Output sum exceeds 21,000,000 BTC"),
+        (1, 2, "Outputs exceed inputs"),
+    ] {
+        let mut model = sample_model();
+        model.inputs = vec![sample_input(0, Some(input), None)];
+        model.outputs = vec![sample_output(0, output, false, None)];
+        let mut app = App::new(Box::new(TxDiagram::new(model)), Theme::light());
+        app.resize(Size::new(760.0, 360.0), 1.0);
+        let snap = app.a11y_snapshot();
+        let fees: Vec<_> = snap
+            .nodes
+            .iter()
+            .filter(|n| n.name == "Transaction fee")
+            .map(|n| n.value.clone())
+            .collect();
+        let invalid = A11yValue::Int {
+            value: None,
+            text: format!("Fee invalid. {reason}"),
+        };
+        assert_eq!(fees, vec![Some(invalid); 2]);
+    }
+}
+
+#[test]
+fn missing_to_invalid_changes_both_fee_values() {
+    let mut model = sample_model();
+    model.inputs = vec![sample_input(0, None, None)];
+    let mut app = App::new(Box::new(TxDiagram::new(model.clone())), Theme::light());
+    app.resize(Size::new(760.0, 360.0), 1.0);
+    let before = app.a11y_snapshot();
+    model.inputs[0].value_sats = Some(MAX_BTC_SATS + 1);
+    let _ = app.update_root(|r, _| {
+        let tx = (r as &mut dyn std::any::Any)
+            .downcast_mut::<TxDiagram>()
+            .unwrap();
+        tx.set_model(model);
+    });
+    let after = app.a11y_snapshot();
+    for node in before.nodes.iter().filter(|n| n.name == "Transaction fee") {
+        assert_eq!(node.value, Some(A11yValue::unknown_int()));
+        assert!(after
+            .events
+            .contains(&ofw_ui::A11yEvent::ValueChanged(node.id)));
+    }
 }

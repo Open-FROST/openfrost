@@ -14,12 +14,14 @@ use ofw_core_rpc::{
     AuthSource, Connector, CoreRpcClient, CoreRpcError, CoreUtxo, ListedDescriptor, RpcAuth,
     RpcLimits, SinceBlock, TxCategory, Txid, WalletTxEntry, WalletTxRaw, MAX_MONEY,
 };
+use ofw_fuzz::core_rpc_redaction::{
+    assert_descriptor_redacted, assert_since_block_redacted, assert_tx_entry_redacted,
+    assert_utxo_redacted,
+};
 use ofw_secret::Secret;
 
 const SAMPLE_TXID_HEX: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const MAX_DERIVATION_INDEX: u32 = (1u32 << 31) - 1;
-const LABEL_CANARY: &str = "ofw-redacted-label-canary";
-const DESC_CANARY: &str = "ofw-redacted-desc-canary";
 
 struct FuzzStream {
     reply: Vec<u8>,
@@ -120,49 +122,6 @@ fn make_client(
     let auth = AuthSource::Static(RpcAuth::user_password("fuzz", &pw).expect("auth"));
     let client = CoreRpcClient::new(conn, "127.0.0.1:8332", auth, limits).expect("client");
     (client, max_eof)
-}
-
-fn assert_tx_entry_redacted(entry: &WalletTxEntry) {
-    let mut mutated = entry.clone();
-    mutated.label = Some(LABEL_CANARY.to_owned());
-    assert_eq!(format!("{entry:?}"), format!("{mutated:?}"));
-    mutated.address = None;
-    let formatted = format!("{mutated:?}");
-    assert!(!formatted.contains(LABEL_CANARY));
-    assert!(!formatted.contains("label:"));
-}
-
-fn assert_since_block_redacted(since: &SinceBlock) {
-    let mut mutated = since.clone();
-    for entry in mutated.transactions.iter_mut().chain(&mut mutated.removed) {
-        entry.label = Some(LABEL_CANARY.to_owned());
-    }
-    assert_eq!(format!("{since:?}"), format!("{mutated:?}"));
-    for entry in mutated.transactions.iter_mut().chain(&mut mutated.removed) {
-        entry.address = None;
-    }
-    let formatted = format!("{mutated:?}");
-    assert!(!formatted.contains(LABEL_CANARY));
-    assert!(!formatted.contains("label:"));
-}
-
-fn assert_descriptor_redacted(item: &ListedDescriptor) {
-    let mut mutated = item.clone();
-    mutated.desc = DESC_CANARY.to_owned();
-    assert_eq!(format!("{item:?}"), format!("{mutated:?}"));
-    let formatted = format!("{mutated:?}");
-    assert!(!formatted.contains(DESC_CANARY));
-    assert!(!formatted.contains("desc:"));
-}
-
-fn assert_utxo_redacted(utxo: &CoreUtxo) {
-    let mut mutated = utxo.clone();
-    mutated.desc = Some(DESC_CANARY.to_owned());
-    assert_eq!(format!("{utxo:?}"), format!("{mutated:?}"));
-    mutated.address = None;
-    let formatted = format!("{mutated:?}");
-    assert!(!formatted.contains(DESC_CANARY));
-    assert!(!formatted.contains("desc:"));
 }
 
 fn check_tx_entry(entry: &WalletTxEntry) {

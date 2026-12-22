@@ -104,7 +104,8 @@ indexes, and commits nonce state before any signature share leaves.
 [The roadmap](../roadmap.md#limitations) tracks this nonce-generation fix until v2 adoption and
 its tests land.
 
-Animated QR uses UR `crypto-psbt`. File exchanges use `.psbt` files on a USB stick or SD card.
+Animated QR uses UR `psbt`, and the signer also reads the deprecated `crypto-psbt`. Its reply uses
+the type that it read. File exchanges use `.psbt` files on a USB stick or SD card.
 Phone signers use QR at first, while Signer OS supports both QR and files. Pairing, keygen,
 backups, restore and nonce top-ups stay in the offline envelope, because PSBT has no key-creation
 flow. OpenFROST offline signers speak [Signer Protocol v2](../protocol.md#signer-protocol-v2) in

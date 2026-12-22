@@ -1,6 +1,6 @@
 //! This module handles responsive multi-row placement and painting for [`Header`].
 
-use ofw_font::{ellipsize, layout_line, wrap};
+use ofw_font::{layout_line, wrap};
 use ofw_raster::Color;
 
 use super::Header;
@@ -290,7 +290,7 @@ fn paint_text(cx: &mut PaintCx, rect: Rect, text: &str, style: TextStyle, color:
         return;
     }
     let pt = cx.theme().font_size(style);
-    let shown = ellipsize(cx.fonts().for_style(style), text, pt, rect.w);
+    let shown = crate::fonts::ellipsize(cx.fonts().for_style(style), text, pt, rect.w);
     if shown.is_empty() {
         return;
     }

@@ -33,6 +33,11 @@ OpenFROST Wallet will connect Frostsnap devices over USB, in Frostsnap's own pro
 phase 3 adds the devices, keygen with check codes, the Signers view and a restore from devices.
 The wallet will name, back up, check and erase devices, and run Frostsnap's genuine-device check.
 
+The wallet's [serial layer](modules/ofw-serial.md) lists USB serial ports on macOS and Linux.
+Its `list_signer_ports()` filter selects Frostsnap's `303a:1001` id pair. A third-party signer
+with its own ids and the product name `FROST Signer` falls outside this filter. The product
+name rule below describes the Frostsnap app on the fork.
+
 Firmware upgrades stay in the Frostsnap app, so OpenFROST Wallet never ships Frostsnap's firmware
 files. The wallet will tell the user when a device's firmware is too old for the pinned protocol.
 [design/wallet.md](design/wallet.md#scope) describes the device support.

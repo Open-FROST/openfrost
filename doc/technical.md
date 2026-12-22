@@ -65,7 +65,7 @@ lists the gaps.
 | [Signer Protocol v1](protocol.md) | USB serial | The handshake and every v1 core message | Not merged by Frostsnap |
 | [Signer Protocol v2](protocol.md#signer-protocol-v2) (`0x4f02`) | USB serial, offline envelopes and FROST PSBTs | Signer-owned nonce generations on top of v1 | Planned (first stages in fork) |
 | Offline envelope | Animated QR codes or `.frost` files | Pairing, keygen, backups, restore and nonce top-ups | Planned |
-| FROST PSBT fields | Animated QR codes or `.psbt` files | One signature round trip on live streams | Planned |
+| [FROST PSBT fields](protocol/frost-psbt.md) | Animated QR codes or `.psbt` files | One signature round trip on live streams | Draft 0.6 |
 | [Nostr Coordination Protocol](protocol/nostr-coordination.md) | Nostr relays | Keygen, signatures and recovery between wallet apps | Draft 0.1 |
 
 ### Signer
@@ -91,11 +91,13 @@ each reply to its request and its signer. Backup words never travel in an envelo
 
 ### PSBT
 
-An offline signer gets a PSBT and returns the same PSBT with its signature share. The FROST fields
-follow the shape of BIP 373's MuSig2 fields. They carry the signer id, the nonce stream index,
-aggregate nonce data and the session binding. The fields use proprietary type `0xFC` with the
-prefix `openfrost`, because no FROST PSBT standard exists yet. The signer refuses unknown fields. The open
-spec, `doc/protocol/frost-psbt.md`, will hold the fields and their test vectors.
+An offline signer gets a PSBT and returns the same PSBT with its signature shares. Global fields
+carry the session, the request for one signer and the signer's nonce replies. Each signed input
+carries its aggregate nonce, and under the signer's share index, its nonce reference and its
+signature share, as BIP 373's MuSig2 fields sit under a participant's key. The fields use
+proprietary type `0xFC` with the identifier `openfrost`, because no FROST PSBT standard exists
+yet. The signer refuses unknown fields. [protocol/frost-psbt.md](protocol/frost-psbt.md) is Draft
+0.6 of the spec, and its vectors come before any signing code.
 
 ### Nostr
 
@@ -133,7 +135,7 @@ sequenceDiagram
   Note over S: The user confirms on the signer
   S->>S: Save the nonce state to storage
   S->>W: PSBT with a signature share
-  W->>W: Combine t shares and broadcast the transaction
+  W->>W: Combine a share from every chosen signer and broadcast
 ```
 
 A USB signer takes the same steps live, in Signer Protocol v1 or in Frostsnap's own protocol. The

@@ -242,6 +242,8 @@ impl Store {
             slot_set,
             master_key: master_key.unwrap_or(prev_mk),
         });
+        #[cfg(test)]
+        crate::change::tests_post_commit::observe(self);
     }
 
     pub(crate) fn into_slot_set(self) -> OpenedSlotSet {

@@ -6,11 +6,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ofw_ui::{A11yNode, A11ySnapshot, NodeId};
 
-/// `CustomActionKind` separates widget custom action ids from the synthetic toggle-selection item.
+/// `CustomActionKind` separates widget custom action ids from bridge actions.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum CustomActionKind {
     Widget(String),
     ToggleSelection,
+    ScrollTo,
 }
 
 impl CustomActionKind {
@@ -18,6 +19,7 @@ impl CustomActionKind {
     pub(crate) fn offered_by(&self, node: &A11yNode) -> bool {
         match self {
             CustomActionKind::Widget(id) => node.actions.custom.iter().any(|item| item.id == *id),
+            CustomActionKind::ScrollTo => node.actions.scroll_to,
             CustomActionKind::ToggleSelection => node.actions.press && node.actions.toggle,
         }
     }
