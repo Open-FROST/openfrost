@@ -90,7 +90,7 @@ fn baseline(s: Scenario) -> Vec<Call> {
 
 /// Runs a create whose call `target` fails. A failed sync in `required` interrupts the rollback,
 /// so create keeps its record and reports `ErasePending`.
-fn run_create(s: Scenario, target: (usize, Mode), required: &BTreeSet<usize>) {
+fn run_create(s: Scenario, target: (usize, Mode), required: &BTreeSet<usize>) -> Vec<Call> {
     let mut case = s.case();
     let (result, calls) = planned(Some(target), &mut case, |case| create(case, s.kind));
     let trace = describe(&format!("{s:?}"), target, &calls);
@@ -109,6 +109,7 @@ fn run_create(s: Scenario, target: (usize, Mode), required: &BTreeSet<usize>) {
     expect_committed_floor(&mut case, &trace);
     recover(&mut case, s.kind.password().as_ref(), &trace);
     assert_clean(&case, &trace);
+    calls
 }
 
 /// Checks that a rollback's baseline deletes the seeded orphan and the live item.
@@ -125,7 +126,7 @@ fn sweep_from(kind: Create, dir: Dir, first: impl Fn(&[Call]) -> usize) {
     let s = Scenario { kind, dir };
     let calls = baseline(s);
     let required = declare_create_syncs(&calls, kind, &format!("{s:?}"));
-    every_target(first(&calls)..calls.len(), |target| {
+    every_target(&calls, first(&calls), |target| {
         run_create(s, target, &required)
     });
 }

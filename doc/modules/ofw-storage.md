@@ -332,7 +332,8 @@ that this crate cannot safely wipe.
   `MemoryKeychain` and fails, drops or replaces single calls, so tests reach every create, erase
   and sweep failure path. `FloorRace` lets another copy change the floor item before a floor
   read. The crash harness in `tests_crash.rs`, `tests_crash_erase.rs` and `tests_crash_syncs.rs`
-  compares each synced descriptor against the expected file or folder. It fails or crashes every
+  compares each synced descriptor against the expected file or folder, including on
+  cleanup paths after an injected failure. It fails or crashes every
   numbered call of create, rollback, open, live write, repair and erase, as
   [ofw-storage-protocol.md](ofw-storage-protocol.md) describes. Each sweep runs in one thread.
   The default run sweeps eight representative operations, including standalone open. Run

@@ -2,7 +2,7 @@
 
 #![forbid(unsafe_code)]
 
-use crate::fault::plan::Call;
+use crate::fault::plan::{Call, Mode};
 use crate::layout::{ERASE_TEMP_FILE, KEYRING_FILE, KEYRING_TEMP_FILE};
 use crate::tests_crash_scenario::Create;
 use crate::tests_crash_support::Case;
@@ -100,4 +100,59 @@ fn append_root_wipes(targets: &mut Vec<&'static str>, case: &Case) {
         targets.push(ERASE_TEMP_FILE);
     }
     targets.extend([WALLET, WALLET]);
+}
+
+/// Faults can trigger new cleanup or leave different files for the wipe. Check every
+/// attempted sync against the preceding operation, even past the end of the common prefix.
+pub(crate) fn check_changes(calls: &[Call], fault: Option<(usize, Mode)>) {
+    for (i, call) in calls.iter().enumerate().filter(|(_, c)| c.op == "sync") {
+        let previous_failed =
+            fault.is_some_and(|(at, mode)| at + 1 == i || (at < i && mode == Mode::Crash));
+        // State cleanup still syncs the root after a failed removal. Open also
+        // syncs the root when the exclusion attempt failed.
+        let expected = if previous_failed {
+            WALLET
+        } else {
+            barrier_after(&calls[..i])
+        };
+        assert_eq!(
+            call.synced.as_deref(),
+            Some(std::path::Path::new(expected)),
+            "sync target at {i} after {} with {fault:?}",
+            calls[i - 1].op
+        );
+    }
+}
+
+fn barrier_after(before: &[Call]) -> &str {
+    let last = before.last().expect("sync without an operation");
+    match last.op {
+        "flock" => PARENT,
+        "rmdir" if !last.recorded => PARENT,
+        "rmdir" => WALLET,
+        "write" | "wipe" | "unlink" => last
+            .changed
+            .as_ref()
+            .and_then(|p| p.to_str())
+            .expect("unknown changed object"),
+        "read" if matches!(before, [lock, _] if lock.op == "flock" && last.recorded) => {
+            crate::layout::ERASE_FILE
+        }
+        "read" => KEYRING_FILE,
+        "sync" if before.iter().rev().nth(1).is_some_and(|c| c.op == "write") => {
+            write_parent(before)
+        }
+        "rename" => write_parent(before),
+        "sync" | "fstatat" | "setxattr" | "fstat" => WALLET,
+        op => panic!("undeclared sync after {op}"),
+    }
+}
+
+fn write_parent(before: &[Call]) -> &str {
+    let written = before.iter().rev().find(|c| c.op == "write").unwrap();
+    let file = written.changed.as_deref().expect("unknown write target");
+    file.parent()
+        .and_then(|p| p.to_str())
+        .filter(|p| !p.is_empty())
+        .unwrap_or(WALLET)
 }

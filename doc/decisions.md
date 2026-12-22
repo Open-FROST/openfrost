@@ -557,7 +557,9 @@ An intact magic still requires a parseable keyring. `adopt_state` always syncs t
 directory so reopening after a poisoned live write makes the renamed state durable.
 `repair_wallet_permissions` syncs the wallet directory after `fchmod`. The crash harness
 checks the device and inode of each synced descriptor against expected paths. It derives the
-wipe targets from the starting fixture. The sweeps include ordinary open, repair and live writes.
+baseline wipe targets from the starting fixture. It checks the trace through each fault and
+checks later syncs against the operations that ran during cleanup. The sweeps include ordinary
+open, repair and live writes.
 
 Create, slot changes and state writes refuse a umask that clears an owner bit of a new entry,
 with `RestrictiveUmask`. An owner guard's error, such as `BelowFloor`, wins over that report. New

@@ -154,7 +154,7 @@ fn stat_at(dir_fd: &File, name: &CString) -> io::Result<Option<libc::stat>> {
 #[cfg(unix)]
 pub(crate) fn unlink_at(dir_fd: &File, name: &str, remove_dir: bool) -> io::Result<()> {
     let cname = c_component(name)?;
-    crate::fault::point_on(if remove_dir { "rmdir" } else { "unlink" }, name)?;
+    crate::fault::point_on(if remove_dir { "rmdir" } else { "unlink" }, dir_fd, name)?;
     let flags = if remove_dir { libc::AT_REMOVEDIR } else { 0 };
     // SAFETY: `dir_fd` is a valid open directory FD and `cname` is a NUL-terminated component.
     if unsafe { libc::unlinkat(dir_fd.as_raw_fd(), cname.as_ptr(), flags) } == 0 {

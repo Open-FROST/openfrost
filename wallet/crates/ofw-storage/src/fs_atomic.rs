@@ -104,7 +104,7 @@ fn entry_name(path: &Path) -> io::Result<&str> {
 /// Creates a new `0600` temp file, writes `bytes` and calls `sync_all`.
 pub(crate) fn write_temp_and_sync(temp: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut file = create_file_0600_new(temp)?;
-    fault::point("write")?;
+    fault::change("write", &file, false)?;
     file.write_all(bytes)?;
     sync(&file)
 }
@@ -128,7 +128,7 @@ fn write_zero_chunks_and_sync(file: &mut File, mut remaining: u64) -> io::Result
     let zeros = [0u8; WIPE_CHUNK_LEN];
     while remaining > 0 {
         let chunk = usize::try_from(remaining.min(WIPE_CHUNK_LEN as u64)).unwrap_or(WIPE_CHUNK_LEN);
-        fault::point("wipe")?;
+        fault::change("wipe", file, false)?;
         file.write_all(&zeros[..chunk])?;
         remaining -= chunk as u64;
     }
@@ -151,7 +151,7 @@ fn zero_wipe_keyring_fd(mut file: File, len: u64) -> io::Result<()> {
     }
     let zeros = [0u8; KEYRING_MAGIC.len()];
     let head_len = usize::try_from(head).unwrap_or(KEYRING_MAGIC.len());
-    fault::point("wipe")?;
+    fault::change("wipe", &file, false)?;
     file.write_all(&zeros[..head_len])?;
     sync(&file)?;
     let rest = total - head;

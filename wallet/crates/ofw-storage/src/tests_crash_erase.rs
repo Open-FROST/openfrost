@@ -58,7 +58,7 @@ fn baseline(start: Erase) -> Vec<Call> {
 
 /// Runs an erase from `start` whose call `target` fails. A failed sync in `required` must stop
 /// the erase, which then keeps its record.
-fn run_erase(start: Erase, target: (usize, Mode), required: &BTreeSet<usize>) {
+fn run_erase(start: Erase, target: (usize, Mode), required: &BTreeSet<usize>) -> Vec<Call> {
     let mut case = start_case(start);
     let before = Before {
         items: case.own_accounts(KeychainDomain::UnlockSecret),
@@ -81,6 +81,7 @@ fn run_erase(start: Erase, target: (usize, Mode), required: &BTreeSet<usize>) {
     assert_same_dir(&case, &trace);
     recover(&mut case, None, &trace);
     assert_clean(&case, &trace);
+    calls
 }
 
 /// Checks that a fresh erase numbers the listings and the `fstatat` reads that pick what the
@@ -124,7 +125,7 @@ fn assert_temp_wipes(start: Erase, calls: &[Call], trace: &str) {
 fn every_call_of(start: Erase) {
     let calls = baseline(start);
     let required = declare_erase_syncs(&calls, &format!("{start:?} erase"));
-    every_target(0..calls.len(), |target| run_erase(start, target, &required));
+    every_target(&calls, 0, |target| run_erase(start, target, &required));
 }
 
 /// Returns the crash points after the record, after the last keychain deletion, after the

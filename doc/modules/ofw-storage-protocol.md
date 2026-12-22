@@ -421,7 +421,12 @@ checks, and `src/tests_crash_recover.rs` runs recovery. `src/tests_crash_scenari
   against the watched wallet, its parent and its entries. It records the relative path before
   the call can fail or the entry can move. `tests_crash_targets.rs` compares the ordered paths
   with the expected files and folders. Create declares paths by scenario. Erase takes its
-  wipe list from the starting fixture. A wrong descriptor or missing wipe fails the check.
+  wipe list from the starting fixture. A faulted run must match this trace through the
+  failed call, including its target. The plan also records the file at each write and
+  wipe, and the directory at each unlink. Every attempted sync in a faulted run must
+  cover the object required by the preceding operation. This includes rollback work
+  that only runs after a failure. Removing a made folder under a restrictive umask
+  requires a sync on its parent. A wrong descriptor or missing baseline wipe fails the check.
 - **Standalone operations.** Repair must retry a failed sync even after the mode changed.
   Open checks both wallet syncs, the live keyring and active generation. Each failed barrier
   refuses the session. Live writes check the temporary file and both generation directory

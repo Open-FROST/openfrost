@@ -29,15 +29,16 @@ fn every_call_of_a_permission_repair() {
     let (result, calls) = planned(None, &mut case, repair);
     result.unwrap();
     check(&calls, &[WALLET], "repair");
-    every_target(0..calls.len(), |target| {
+    every_target(&calls, 0, |target| {
         let mut case = Case::new("repair-run", true);
         let (result, calls) = planned(Some(target), &mut case, repair);
         let trace = describe("repair", target, &calls);
         assert!(result.is_err(), "{trace}");
-        let (retry, calls) = planned(None, &mut case, repair);
+        let (retry, retry_calls) = planned(None, &mut case, repair);
         retry.unwrap();
-        check(&calls, &[WALLET], &trace);
+        check(&retry_calls, &[WALLET], &trace);
         assert_eq!(case.mode(), PRIVATE, "{trace}");
+        calls
     });
 }
 
@@ -113,7 +114,7 @@ fn an_early_root_barrier_cannot_cover_open_cleanup() {
 #[test]
 fn every_call_of_a_standalone_open() {
     let calls = open_at(None);
-    every_target(0..calls.len(), |target| drop(open_at(Some(target))));
+    every_target(&calls, 0, |target| open_at(Some(target)));
 }
 
 fn write_at(target: Option<(usize, Mode)>) -> Vec<Call> {
@@ -143,5 +144,5 @@ fn write_at(target: Option<(usize, Mode)>) -> Vec<Call> {
 fn every_call_of_a_live_write() {
     let calls = write_at(None);
     check(&calls, &[TEMP, ACTIVE, ACTIVE], "live write");
-    every_target(0..calls.len(), |target| drop(write_at(Some(target))));
+    every_target(&calls, 0, |target| write_at(Some(target)));
 }

@@ -4,7 +4,6 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::ops::Range;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
@@ -204,15 +203,29 @@ pub(crate) fn planned<T>(
 ) -> (T, Vec<Call>) {
     plan::arm_watching(target, Some(case.dir.clone()));
     let out = op(case);
-    (out, plan::disarm_calls())
+    let calls = plan::disarm_calls();
+    if target.is_some() {
+        crate::tests_crash_targets::check_changes(&calls, target);
+    }
+    (out, calls)
 }
 
-/// Runs every target in `calls`, in both modes, and then fails once with every broken invariant,
+/// Matches each run through its fault to the checked baseline. Reports all broken invariants,
 /// one line per run. The runs share the caller's thread, so a sweep costs one core and leaves the
 /// machine to other tests.
-pub(crate) fn every_target(calls: Range<usize>, run: impl Fn((usize, Mode))) {
-    let targets = calls.flat_map(|at| [(at, Mode::Crash), (at, Mode::FailOnce)]);
-    let panics = targets.filter_map(|target| catch_unwind(AssertUnwindSafe(|| run(target))).err());
+pub(crate) fn every_target(
+    baseline: &[Call],
+    first: usize,
+    run: impl Fn((usize, Mode)) -> Vec<Call>,
+) {
+    let targets = (first..baseline.len()).flat_map(|at| [(at, Mode::Crash), (at, Mode::FailOnce)]);
+    let verify = |target: (usize, Mode)| {
+        let calls = run(target);
+        let at = target.0;
+        assert_eq!(&calls[..=at], &baseline[..=at], "through {target:?}");
+    };
+    let panics =
+        targets.filter_map(|target| catch_unwind(AssertUnwindSafe(|| verify(target))).err());
     let broken: Vec<String> = panics
         .map(|panic| match panic.downcast::<String>() {
             Ok(text) => *text,

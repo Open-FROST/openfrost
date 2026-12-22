@@ -6,6 +6,7 @@
 
 #![forbid(unsafe_code)]
 
+use std::fs::File;
 use std::io;
 
 /// Runs before one numbered call. A release build always lets the call run.
@@ -21,24 +22,24 @@ pub(crate) fn point(op: &'static str) -> io::Result<()> {
     plan::hit(op, false, None)
 }
 
-/// Runs before one numbered call that removes the entry `name`. A release build always lets the
-/// call run.
+/// Record the file a write changes, or the directory an unlink changes, independently
+/// of the descriptor passed to the next sync.
 #[cfg(not(test))]
 #[inline(always)]
-pub(crate) fn point_on(op: &'static str, _name: &str) -> io::Result<()> {
+pub(crate) fn change(op: &'static str, _file: &File, _temp: bool) -> io::Result<()> {
     point(op)
 }
 
-/// Runs before one numbered call that removes the entry `name`. The plan notes whether `name` is
-/// a temporary file that the protocol lets a run remove outside an erase record.
 #[cfg(test)]
-pub(crate) fn point_on(op: &'static str, name: &str) -> io::Result<()> {
+pub(crate) fn change(op: &'static str, file: &File, temp: bool) -> io::Result<()> {
+    plan::hit(op, temp, Some(file))
+}
+
+/// A temporary file may be removed even outside an erase record.
+pub(crate) fn point_on(op: &'static str, dir: &File, name: &str) -> io::Result<()> {
     use crate::layout::{ERASE_TEMP_FILE, KEYRING_TEMP_FILE, STATE_TEMP_FILE};
-    plan::hit(
-        op,
-        [ERASE_TEMP_FILE, KEYRING_TEMP_FILE, STATE_TEMP_FILE].contains(&name),
-        None,
-    )
+    let temp = [ERASE_TEMP_FILE, KEYRING_TEMP_FILE, STATE_TEMP_FILE].contains(&name);
+    change(op, dir, temp)
 }
 
 /// The test-only plan that numbers the calls and picks the ones that fail.
@@ -71,6 +72,8 @@ pub(crate) mod plan {
         pub(crate) temp: bool,
         /// Path relative to the watched wallet, matched to the descriptor at the barrier.
         pub(crate) synced: Option<PathBuf>,
+        /// Descriptor at the write, wipe or removal, before the sync.
+        pub(crate) changed: Option<PathBuf>,
     }
 
     #[derive(Default)]
@@ -78,6 +81,14 @@ pub(crate) mod plan {
         calls: Vec<Call>,
         target: Option<(usize, Mode)>,
         watch: Option<PathBuf>,
+    }
+
+    impl Plan {
+        fn holds(&self, name: &str) -> bool {
+            self.watch
+                .as_ref()
+                .is_some_and(|dir| dir.join(name).exists())
+        }
     }
 
     thread_local! {
@@ -89,15 +100,19 @@ pub(crate) mod plan {
         PLAN.with(|plan| {
             let mut plan = plan.borrow_mut();
             let index = plan.calls.len();
-            let holds =
-                |name: &str| (plan.watch.as_ref()).is_some_and(|dir| dir.join(name).exists());
-            let recorded = holds(crate::layout::ERASE_FILE);
-            let committed = holds(crate::layout::KEYRING_FILE);
-            let synced = file
+            let recorded = plan.holds(crate::layout::ERASE_FILE);
+            let committed = plan.holds(crate::layout::KEYRING_FILE);
+            let object = file
                 .zip(plan.watch.as_deref())
                 .and_then(|(fd, dir)| identify(fd, dir));
+            let (synced, changed) = if op == "sync" {
+                (object, None)
+            } else {
+                (None, object)
+            };
             plan.calls.push(Call {
                 synced,
+                changed,
                 op,
                 recorded,
                 committed,

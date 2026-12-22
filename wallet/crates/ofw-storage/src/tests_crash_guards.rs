@@ -83,6 +83,7 @@ mod tests {
     fn call(op: &'static str, recorded: bool, committed: bool, temp: bool) -> Call {
         Call {
             synced: None,
+            changed: None,
             op,
             recorded,
             committed,
