@@ -48,7 +48,12 @@ pub(crate) struct Chip {
 }
 
 impl SecureEnclave for Chip {
-    fn create(&mut self, tag: &str, _role: EnclaveRole) -> Result<Point, KeyError> {
+    fn create(&mut self, tag: &str, role: EnclaveRole) -> Result<Point, KeyError> {
+        match role {
+            EnclaveRole::TouchId => assert!(tag.contains(".ks.")),
+            #[cfg(feature = "mac-signer")]
+            EnclaveRole::Binding => assert!(tag.starts_with("org.openfrost.signer.bind.")),
+        }
         if self.keys.contains_key(tag) {
             return Err(KeyError::Unavailable);
         }

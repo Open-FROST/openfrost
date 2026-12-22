@@ -68,7 +68,7 @@ pub(super) fn check_create_floor(
     platform: Platform,
     store_id: StoreId,
 ) -> Result<(), FloorCheckError> {
-    if platform != Platform::Desktop {
+    if !platform.uses_floor() {
         return Ok(());
     }
     let Some(floor) = env.floor.as_deref_mut() else {

@@ -8,9 +8,8 @@ use super::factor::{FIDO_PARAMS_FIXED_LEN, PASSWORD_PARAMS_LEN, TRANSPORTS_MASK}
 use super::{
     expected_sealed_slot_set_len, FactorEntry, FactorKind, FactorParams, FidoUv, FormatError,
     Header, Keyring, PasswordParams, Platform, SecurityKeyParams, SlotRecord, FORMAT_VERSION,
-    KEYRING_MAGIC, MAX_FACTORS, MAX_FIDO_CRED_ID_LEN, MAX_KEYRING_LEN, MAX_SECURITY_KEYS_PER_SLOT,
-    MAX_SLOTS, MIN_FACTORS, MIN_FIDO_CRED_ID_LEN, MIN_SLOTS, PASSWORD_ALGORITHM_ARGON2ID,
-    WRAP_CT_LEN,
+    KEYRING_MAGIC, MAX_FIDO_CRED_ID_LEN, MAX_KEYRING_LEN, MAX_SECURITY_KEYS_PER_SLOT, MAX_SLOTS,
+    MIN_FACTORS, MIN_FIDO_CRED_ID_LEN, MIN_SLOTS, PASSWORD_ALGORITHM_ARGON2ID, WRAP_CT_LEN,
 };
 use crate::keys::{BindingId, Salt, SlotId, StoreId, ID_LEN, POINT_LEN, SALT_LEN};
 
@@ -68,6 +67,10 @@ fn parse_header(cur: &mut Cursor<'_>, expected_platform: Platform) -> Result<Hea
     if platform == Platform::Desktop && !binding_id.is_zero() {
         return Err(FormatError::NonZeroDesktopBindingId);
     }
+    #[cfg(feature = "mac-signer")]
+    if platform == Platform::MacSigner && binding_id.is_zero() {
+        return Err(FormatError::ZeroMacBindingId);
+    }
     let slot_count = cur.take_u8(FormatError::TruncatedHeader)?;
     if !(MIN_SLOTS..=MAX_SLOTS).contains(&usize::from(slot_count)) {
         return Err(FormatError::BadSlotCount);
@@ -119,7 +122,7 @@ fn parse_slots(
 fn parse_slot(cur: &mut Cursor<'_>, platform: Platform) -> Result<SlotRecord, FormatError> {
     let id = SlotId::new(cur.take_array::<ID_LEN>(FormatError::TruncatedSlot)?);
     let factor_count = cur.take_u8(FormatError::TruncatedSlot)?;
-    if !(MIN_FACTORS..=MAX_FACTORS).contains(&usize::from(factor_count)) {
+    if !(MIN_FACTORS..=platform.max_factors()).contains(&usize::from(factor_count)) {
         return Err(FormatError::BadFactorCount);
     }
     let entries = parse_factors(cur, platform, usize::from(factor_count))?;

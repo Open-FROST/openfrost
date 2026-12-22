@@ -19,6 +19,9 @@ type Point = [u8; POINT_LEN];
 pub enum EnclaveRole {
     /// Require private-key use and the current biometric set for each agreement.
     TouchId,
+    /// Non-biometric private key usage while unlocked, for rotating chip binding.
+    #[cfg(feature = "mac-signer")]
+    Binding,
 }
 
 /// A caller-owned adapter for P-256 Secure Enclave keys.

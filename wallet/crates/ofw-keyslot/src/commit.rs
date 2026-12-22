@@ -257,7 +257,7 @@ pub(crate) fn finish_floor_only_step_seven(
     store_id: StoreId,
     generation: u64,
 ) -> Result<(), ChangeError> {
-    if platform == Platform::Desktop {
+    if platform.uses_floor() {
         if let Some(floor) = env.floor.as_deref_mut() {
             floor
                 .raise(&store_id, generation)

@@ -64,7 +64,7 @@ impl PhoneWrapCtx {
     }
 
     fn seal_phone(&self, rng: &mut ScriptedEntropy) -> WrappedKey {
-        let mode = WrapMode::Phone {
+        let mode = WrapMode::Bound {
             binding: &self.binding,
             binding_id: self.bid,
             slot_id: self.sid,
@@ -83,7 +83,7 @@ impl PhoneWrapCtx {
     }
 
     fn open(&self) -> Result<MasterKey, WrapOpenError> {
-        let mode = WrapMode::Phone {
+        let mode = WrapMode::Bound {
             binding: &self.binding,
             binding_id: self.bid,
             slot_id: self.sid,
@@ -100,7 +100,7 @@ impl PhoneWrapCtx {
     }
 
     fn open_with_sk(&self, sk: &KemPrivateKey) -> Result<MasterKey, WrapOpenError> {
-        let mode = WrapMode::Phone {
+        let mode = WrapMode::Bound {
             binding: &self.binding,
             binding_id: self.bid,
             slot_id: self.sid,

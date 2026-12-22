@@ -53,6 +53,8 @@ in place.
 5. **The Mac signer.** Build an offline signer app for Macs with a Secure Enclave: Apple silicon,
    or Intel Macs with a T2 chip. It runs the shared Rust signer core and the wallet's own toolkit,
    `ofw-ui`. It reads the wallet's QR codes with the webcam, and the Secure Enclave seals its share.
+   [Platform 3](modules/ofw-keyslot.md#mac-signer-platform-3) is available behind the
+   `mac-signer` feature, off by default pending signed hardware tests.
 6. **OpenFROST Signer OS.** Bring the laptop signer back as a small, reproducible Linux image that
    turns a PC laptop into a dedicated signer from a USB stick. The [Signer OS plan](#signer-os)
    gives the boot, storage and signature requirements.

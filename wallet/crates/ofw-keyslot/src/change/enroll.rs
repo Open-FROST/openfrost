@@ -7,7 +7,7 @@ use crate::derive::{derive_slot_public_key, slot_seed, slot_transcript, TRANSCRI
 use crate::entropy::{draw_array, Draw, Entropy};
 use crate::format::{
     FactorEntry, FactorKind, FactorParams, Header, Keyring, PasswordParams, Platform, SlotRecord,
-    MAX_FACTORS, MAX_SECURITY_KEYS_PER_SLOT, MIN_FACTORS, WRAP_CT_LEN,
+    MAX_SECURITY_KEYS_PER_SLOT, MIN_FACTORS, WRAP_CT_LEN,
 };
 use crate::keychain::keychain_names;
 use crate::keys::{FactorOutput, MasterKey, RecipientPk, Salt, SlotId, StoreId, POINT_LEN};
@@ -33,7 +33,7 @@ pub(super) fn validate_new_slot(
     platform: Platform,
     slot: &NewSlot<'_>,
 ) -> Result<(), SlotConfigError> {
-    if !(MIN_FACTORS..=MAX_FACTORS).contains(&slot.factors.len()) {
+    if !(MIN_FACTORS..=platform.max_factors()).contains(&slot.factors.len()) {
         return Err(SlotConfigError::BadFactorCount);
     }
     let mut security_keys = 0;

@@ -1,19 +1,18 @@
 //! Factor lookup, validation and output collection for opening a slot.
 
 use super::types::{Inputs, MissingFloor, OpenError};
-use crate::derive::bind_message;
-use crate::format::{FactorEntry, FactorKind, FactorParams, Header, Keyring, Platform, SlotRecord};
+use crate::format::{FactorEntry, FactorKind, FactorParams, Header, Keyring, SlotRecord};
 use crate::keys::{BindingAnswer, FactorOutput, SlotId, StoreId};
-use crate::keystore_calls::{answer_checked, FILL_HIGH};
+use crate::keystore_calls::FILL_HIGH;
 use crate::password::derive_password_output;
-use crate::platform::{binding_alias, Env};
+use crate::platform::Env;
 
 pub(super) fn check_floor(
     env: &mut Env<'_>,
     header: &Header,
     missing: MissingFloor,
 ) -> Result<(), OpenError> {
-    if header.platform != Platform::Desktop {
+    if !header.platform.uses_floor() {
         return Ok(());
     }
     let Some(floor) = env.floor.as_deref_mut() else {
@@ -137,13 +136,17 @@ pub(super) fn collect_binding(
     slot: SlotId,
 ) -> Result<Option<BindingAnswer>, OpenError> {
     let header = keyring.header();
-    if header.platform != Platform::Phone {
+    if !header.platform.is_signer() {
         return Ok(None);
     }
-    let alias = binding_alias(header.binding_id);
-    let msg = bind_message(header.store_id, header.binding_id, slot);
-    let mut answer = BindingAnswer::zeroed();
-    answer_checked(env.keystore, &alias, &msg, answer.as_mut_bytes(), FILL_HIGH)
-        .map_err(OpenError::BindingKey)?;
+    let answer = crate::hardware::binding::answer(
+        env.keystore,
+        header.platform,
+        header.store_id,
+        header.binding_id,
+        slot,
+        FILL_HIGH,
+    )
+    .map_err(OpenError::BindingKey)?;
     Ok(Some(answer))
 }

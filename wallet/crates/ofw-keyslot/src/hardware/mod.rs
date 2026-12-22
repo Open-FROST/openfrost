@@ -1,5 +1,6 @@
 //! Platform operations used by enrollment and opening.
 
+pub(crate) mod binding;
 mod enclave;
 #[cfg(test)]
 pub(crate) mod fake;
@@ -43,9 +44,12 @@ impl FactorId {
 
     /// Application tag for this Touch ID key.
     pub fn touch_id_tag(self) -> String {
-        crate::keychain_names(self.store, self.slot, self.salt)
-            .application_tag()
-            .into()
+        let names = crate::keychain_names(self.store, self.slot, self.salt);
+        #[cfg(feature = "mac-signer")]
+        if self.platform == Platform::MacSigner {
+            return format!("org.openfrost.signer.{}", names.account());
+        }
+        names.application_tag().into()
     }
 
     pub(crate) fn output(

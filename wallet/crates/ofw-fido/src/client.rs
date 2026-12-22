@@ -1,8 +1,8 @@
 //! Drive the CTAP client once per keyslot operation. The caller owns framing and prompts.
 
 use ofw_keyslot::{
-    FactorId, FactorOutput, FidoUv, KeyError, Platform, SecurityKey, SecurityKeyParams,
-    TRANSPORT_NFC, TRANSPORT_USB,
+    FactorId, FactorOutput, FidoUv, KeyError, SecurityKey, SecurityKeyParams, TRANSPORT_NFC,
+    TRANSPORT_USB,
 };
 
 use crate::{
@@ -56,10 +56,10 @@ impl From<FidoError> for Failure {
 }
 
 fn relying_party(id: FactorId) -> RpId {
-    if id.platform == Platform::Desktop {
-        RpId::Wallet
-    } else {
+    if id.platform.is_signer() {
         RpId::Signer
+    } else {
+        RpId::Wallet
     }
 }
 

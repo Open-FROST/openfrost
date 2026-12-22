@@ -57,7 +57,7 @@ pub enum OpenError {
     Password(PasswordError),
     /// A platform factor failed, including a keychain read or length check.
     FactorKey(KeyError),
-    /// The phone chip-binding key failed.
+    /// The signer chip-binding key failed.
     BindingKey(KeyError),
     /// The HPKE wrap failed to open.
     WrapFailed,

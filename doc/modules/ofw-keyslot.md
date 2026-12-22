@@ -17,9 +17,9 @@ uses little-endian byte order, and every P-256 point uses 65-byte SEC1 uncompres
 starting with `0x04`.
 
 - **Header.** The 120-byte header `H` starts with magic `OFKR`, format byte `1`, platform byte
-  (`1` phone, `2` desktop), 16-byte `store_id` and 65-byte `sender_pk`. The first 87 bytes form the
-  static header `H_s`. The tail holds `generation` (`u64`), `state_gen` (`u64`), 16-byte
-  `binding_id` and `slot_count` (`1..=16`).
+  (`1` phone, `2` desktop wallet, `3` optional Mac signer), 16-byte `store_id` and
+  65-byte `sender_pk`. The first 87 bytes form the static header `H_s`. The tail holds
+  `generation` (`u64`), `state_gen` (`u64`), 16-byte `binding_id` and `slot_count` (`1..=16`).
 - **Records.** Each slot record carries a 16-byte `slot_id`, a `factor_count` (`1..=7`), factor
   entries in canonical order, a 65-byte HPKE `enc` point and a 48-byte `ct` ciphertext. Slot
   records strictly increase by `slot_id`. The slot description `D_i` holds `slot_id`,
@@ -63,7 +63,7 @@ after the label, except the domain tags for RFC 9380, which have no separator.
 ## Wraps (`wrap/`)
 
 Wraps use HPKE (RFC 9180) with DHKEM(P-256, HKDF-SHA256) (`0x0010`), HKDF-SHA256 (`0x0001`) and
-ChaCha20-Poly1305 (`0x0003`). Phone wraps use `mode_auth_psk` (`0x03`) with the 32-byte binding
+ChaCha20-Poly1305 (`0x0003`). Signer wraps use `mode_auth_psk` (`0x03`) with the 32-byte binding
 answer as PSK and `psk_id`. Desktop wraps use `mode_auth` (`0x02`).
 
 - **Transcript binding.** Every wrap passes `info = L_wrap || 0x00` and `aad = H || T_i`. Changing
@@ -108,6 +108,7 @@ the wrap and slot set open.
 
 ### Security key (0x04)
 
+Supply [`ofw_fido::KeyslotClient`](ofw-fido.md#connecting-a-keyslot) as the security key adapter.
 Use `NewFactor::SecurityKey { require_uv: true }` unless the user opts out of verification.
 Each slot can hold up to four keys. The crate sorts by salt and rejects equal salts
 before credential creation. `SecurityKey::create` returns the actual verification path
@@ -150,6 +151,38 @@ verify deletion reports `EnclaveRollback`. If keychain rollback also fails,
 `KeychainRollback` takes precedence. The adapter must keep its own recovery record
 for interrupted operations. Resolve ownership before cleanup after a crash, guard
 refusal or uncertain rename. The crate never sweeps other wallet keys by prefix.
+
+## Mac signer (platform 3)
+
+The `mac-signer` Cargo feature is **off by default**. It enables `Platform::MacSigner`
+and the binding role for the Enclave adapter. Without it the parser returns
+`UnknownPlatform` for code 3. The profile is conditional on signed hardware tests
+([decision 56](../decisions.md#56-give-the-mac-signer-a-separate-chip-bound-keyring-profile)).
+
+- A slot holds one to six factors. It allows one password, up to four security keys
+  and one Touch ID key. The signer uses the RP id `openfrost:signer` and the Touch ID
+  tag `org.openfrost.signer.ks.<store>.<slot>.<salt8>`. Ids use lowercase hex.
+- Each create or re-key draws a fresh nonzero 16-byte `binding_id`. Adds retain it.
+  The adapter inserts a non-biometric device-only key under
+  `org.openfrost.signer.bind.<binding_id>`. It must support private key usage
+  without prompting while the device is unlocked.
+- For each slot, hash `store_id || binding_id || slot_id` to P-256 under
+  `P256_XMD:SHA-256_SSWU_RO_` with domain tag `openfrost/keyslot/v1/bind-peer`
+  and no trailing zero. Use the raw ECDH x-coordinate as the 32-byte binding
+  answer. Every wrap requires AuthPSK. Its PSK id uses
+  `openfrost/keyslot/v1/psk-id || 0x00 || binding_id || slot_id`.
+- The Mac uses the same version floor checks as the desktop wallet when a
+  `VersionFloor` is supplied. The signer should supply one and use `RekeyClock`
+  for monthly re-keys. Re-keying uses the stored recipient keys. It needs no
+  new Touch ID or CTAP assertion for unchanged slots.
+- Step 7 deletes the previous binding key by tag and public key and checks
+  absence. An uncertain rename preserves both keys. The adapter needs durable
+  recovery and erase records for keys that the live keyring no longer names.
+  Reopening alone cannot confirm their retirement. Verified deletion protects
+  file-only copies. Anyone who captured a binding answer still has that input.
+- Before enabling this profile, test noninteractive raw ECDH, reboot and update
+  persistence, lock behavior, biometric invalidation, access groups and verified
+  deletion on signed hardware. Confirm the RP id and USB HID flow on real keys.
 
 ## Desktop keychain (`keychain/`)
 
@@ -226,18 +259,19 @@ keyrings reject this kind, and phone enrollment refuses it before any draw or pl
   returns `Start::Empty`. When `keyring` exists, `start` leaves the root unsynced so an uncertain
   rename is never made durable before authentication, parses the file without authentication and
   returns `Start::Keyring`.
-- **Open.** `Store::open` reads the desktop version floor through `VersionFloor::read` when
+- **Open.** `Store::open` reads the wallet or Mac signer version floor through `VersionFloor::read` when
   `env.floor` is `Some`, refusing unreadable floors with `OpenError::FloorUnreadable`, lower
   generations with `OpenError::BelowFloor` and missing floors with `OpenError::FloorMissing` unless
   the caller passes `MissingFloor::Accept`. Callers must pass `MissingFloor::Accept` only after the
   user confirms opening with no floor. When `env.floor` is `None`, or on the phone, no floor check
-  runs. `Store::open` locates the requested slot, checks that a slot with a password factor has `Inputs::password`
-  and runs `Password::validate` before any keystore call (returning `OpenError::MissingPassword` or
-  `OpenError::Password` before querying a factor). Before prompting any factor or querying the
+  runs. `Store::open` locates the requested slot, checks that a slot with a password factor
+  has `Inputs::password` and runs `Password::validate` before any keystore call. A missing or
+  invalid password gives `OpenError::MissingPassword` or `OpenError::Password`.
+  Before prompting any factor or querying the
   binding key, `Store::open` reads `<root>/keyring` and compares the bytes against `keyring`,
   refusing mismatches with `OpenError::KeyringChanged` and read errors with `OpenError::Io`. It then
   collects factor outputs in canonical order and drops those outputs right after it derives
-  `seed_i`. It derives `(sk_i, pk_i)`, drops `seed_i`, reads the phone binding answer and opens the
+  `seed_i`. It derives `(sk_i, pk_i)`, drops `seed_i`, reads any signer binding answer and opens the
   wrap. It drops `sk_i` and the binding answer before it verifies the slot set. It records a new
   session number with `Root::set_session`, so this handle becomes the only live session on the root.
   Post-unlock cleanup is its last step before it returns `(Store, Fresh)`. Safety, sync, floor and
@@ -290,10 +324,10 @@ keyrings reject this kind, and phone enrollment refuses it before any draw or pl
   `ChangeCause::BindingAnswerMismatch`. The crate raises `KeyError::BlankAnswer` itself, and an
   adapter never returns this error.
 - **Write order.** Every change follows seven steps. Step 1 holds the root's lock, which `Root`
-  keeps for its whole life. Step 2 makes the new binding key for a create or a re-key on the phone.
+  keeps for its whole life. Step 2 makes the new binding key for a signer create or re-key.
   Step 3 writes the new state directory for a create or a re-key. It seals the directory under the
   new state key and syncs the directory's files, the directory and the root directory. Steps 4 to 7
-  follow the binding checks below. On the phone, the change asks twice for every binding answer that
+  follow the binding checks below. On either signer, the change asks twice for every binding answer that
   seals a wrap, into buffers that start as `0x00` and `0xFF`. It compares the two answers in
   constant time and rolls back with `ChangeCause::BindingAnswerMismatch` if they differ or if an
   adapter leaves bytes unwritten. The double query catches a single wrong answer from the keystore.
@@ -302,7 +336,7 @@ keyrings reject this kind, and phone enrollment refuses it before any draw or pl
   can't open the remaining slots without their factors. The risk is the same for an add, whose round
   trip opens only the new slot. `answer_checked` refuses an all-zero answer, and the two fills catch
   an adapter that leaves bytes unwritten. Re-keys (`remove`, `replace`, `rekey`) create the new
-  phone binding key and collect double-checked binding answers for every remaining slot into wiping
+  signer binding key and collect double-checked binding answers for every remaining slot into wiping
   storage before erasing any leftover `state-<g+1>` directory and writing `state-<g+1>` under the
   new state key. Right before erasing a leftover `state-<g+1>` (or `state-0000000000000001` for
   `create`), `write_rekey_state` reads `<root>/keyring` (and, for an open desktop store, reads the
@@ -322,9 +356,9 @@ keyrings reject this kind, and phone enrollment refuses it before any draw or pl
   `CleanupIssue::KeyringChanged`, `CleanupIssue::BelowFloor`, `CleanupIssue::Floor` or
   `CleanupIssue::Io`. Otherwise it deletes the plan's obsolete state directories, syncs the root and
   deletes obsolete binding and factor keys, and it treats `KeyError::NotFound` as already deleted.
-  It verifies the plan by listing again. A removal or replacement then retires the exact native
-  item as described above. A failed state listing still permits this retirement after the
-  floor and keyring checks, since the old slot identifies the item. Step 7 keeps the listing
+  It verifies the plan by listing again. It then retires any previous Mac binding key
+  and any native items of the removed or replaced slot. A failed state listing still permits
+  retirement after the floor and keyring checks, since the old slot identifies the item. Step 7 keeps the listing
   error. Unless the re-read stopped it, step 7 then tries the
   desktop floor raise, even when a listing, erase or key deletion failed, and a floor error takes
   precedence. `create` and `add` delete nothing in step 7 and only raise the desktop floor.
@@ -377,8 +411,8 @@ keyrings reject this kind, and phone enrollment refuses it before any draw or pl
   floor rise before a failed first draw still locks the session. When the guard passes, rollback
   tries to remove newly created keys, the new keychain item, `keyring.tmp` and the staged state
   directory. It tries to sync the root after erasures. A staging or write failure normally
-  returns `ChangeError::NotCommitted`. Failure to confirm native deletion takes precedence
-  and gives `ChangeError::KeychainRollback`. If the disk keyring changed or the
+  returns `ChangeError::NotCommitted`. Failure to confirm native deletion gives
+  `ChangeError::EnclaveRollback` or `ChangeError::KeychainRollback`. If the disk keyring changed or the
   floor refuses, the change deletes nothing, locks the session and returns
   `ChangeError::StaleStore` (`StoreExists` for `create`), `ChangeError::BelowFloor` or
   `ChangeError::FloorUnreadable`. A floor above `g`
@@ -476,8 +510,8 @@ Callers supply four traits bundled in `Env` plus an `Entropy` source.
   security level, algorithm, purpose and per-use authentication policy, replace any existing key
   when `create` receives an alias that already exists, copy each 32-byte answer directly into
   `out`, zero temporary platform arrays and return `Ok(())` when `delete` receives an absent alias.
-  This crate never creates an alias that a live keyring names. Desktop callers pass
-  `DesktopKeystore` for native keychain items or `NoKeystore` when they need no adapter.
+  This crate never creates an alias that a live keyring names. Use `HardwareKeystore` to add
+  CTAP and Enclave operations to existing adapters.
 - **`Root` and `DirRoot`.** `Root` manages `keyring`, `keyring.tmp`, `state-*` entries and the
   newest session number in memory (`set_session` and `session`). Every `Root` implementation holds
   the store root's exclusive lock for its whole life, and callers keep one `Root` for the whole
@@ -519,7 +553,7 @@ Earlier steps may already have written to the platform or disk.
 | `StoreId` | `openfrost/keyslot/v1/draw/store-id` | 16 | plain array | `create` (1) |
 | `SenderKey` | `openfrost/keyslot/v1/draw/sender-key` | 32 | `Secret` | `create` (1) |
 | `MasterKey` | `openfrost/keyslot/v1/draw/master-key` | 32 | `Secret` | `create`, `remove`, `replace`, `rekey` (1) |
-| `BindingId` | `openfrost/keyslot/v1/draw/binding-id` | 16 | plain array | phone `create`, `remove`, `replace`, `rekey` (1) |
+| `BindingId` | `openfrost/keyslot/v1/draw/binding-id` | 16 | plain array | signer `create`, `remove`, `replace`, `rekey` (1) |
 | `SlotId` | `openfrost/keyslot/v1/draw/slot-id` | 16 | plain array | `create`, `add`, `replace` (1) |
 | `FactorSalt` | `openfrost/keyslot/v1/draw/factor-salt` | 32 | plain array | `create`, `add`, `replace` (1 per new factor) |
 | `KeychainSecret` | `openfrost/keyslot/v1/draw/keychain-secret` | 32 | `Secret` | desktop `create`, `add`, `replace` (1 per new keychain factor) |
@@ -534,6 +568,11 @@ Earlier steps may already have written to the platform or disk.
   error fails the operation closed.
 
 ## Dependencies
+
+The direct `p256` dependency enables `hash2curve` with default features off.
+It shares the version already used by HPKE. Only public inputs enter the
+hash-to-curve implementation. Production ECDH for these keys stays in the
+Secure Enclave. The test chip uses RustCrypto ECDH.
 
 This crate builds `hpke` 0.13.0 from `wallet/patches/hpke-0.13.0`, under decision 27's amendment.
 The published manifest turns on the default features of `aead`, `aes-gcm` and `chacha20poly1305`.
@@ -768,7 +807,12 @@ Later phases extend this foundation without changing format 1.
   both outputs, transcript and seed. The peer comes from vendored RustCrypto. The
   Python reference uses that point for ECDH and independently computes the CTAP
   output and the rest of the keyring. Tests mutate lengths, points and platform
-  and exercise enrollment, removal, rollback and an uncertain rename.
+  and exercise enrollment, removal, rollback and an uncertain rename. The Mac case also checks
+  the binding peer, PSK id, AuthPSK wrap and binding rotation. Both cases use the fake
+  CTAP key's PIN credential (64-byte id from 0 through 63, AAGUID of repeated `ee`,
+  USB, credential scalar of repeated `62` and verified credential secret of repeated
+  `b0`). The fake Enclave uses 32-byte scalars of repeated `01` for the first key
+  and `02` for the second. On the Mac the binding key comes first.
 - External vectors in `tests/vectors/` (`messages.txt`, `argon2id.txt`, `derive_keypair.txt`,
   `derive.txt`, `hpke.txt`, `wrap.txt`, `slot_set.txt`, `keyrings.txt`, `rekey.txt`,
   `negative.txt`) verify exact byte-for-byte agreement and negative error rejections against an

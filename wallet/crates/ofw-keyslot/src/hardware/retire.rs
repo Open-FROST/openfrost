@@ -18,6 +18,12 @@ impl Retired {
         exclude: Option<SlotId>,
     ) -> Result<Self, ChangeError> {
         let mut retired = Self::default();
+        #[cfg(feature = "mac-signer")]
+        if kr.header().platform == crate::Platform::MacSigner {
+            let key = super::binding::mac_key(keys, kr.header().binding_id)
+                .map_err(|e| ChangeError::NotCommitted(ChangeCause::Keystore(e)))?;
+            retired.enclave.push(key);
+        }
         if let Some(id) = exclude {
             retired.slot(kr, id);
         }

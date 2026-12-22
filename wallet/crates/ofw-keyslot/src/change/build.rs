@@ -4,20 +4,20 @@ use super::enroll::verify_enrollment;
 use super::guards::StageError;
 use super::ChangeCause;
 use crate::commit::{verify_owner, Created};
-use crate::derive::{bind_message, derive_state_key, TRANSCRIPT_LEN};
+use crate::derive::{derive_state_key, TRANSCRIPT_LEN};
 use crate::entropy::{draw_array, draw_secret, Draw, Entropy, SECRET_DRAW_LEN};
 use crate::format::{FactorEntry, Header, Keyring, Platform, SlotRecord};
 use crate::keys::{
     BindingAnswer, BindingId, MasterKey, RecipientPk, SenderSk, SlotId, StateKey, StoreId,
 };
-use crate::keystore_calls::{answer_checked, FILL_HIGH, FILL_LOW};
+use crate::keystore_calls::{FILL_HIGH, FILL_LOW};
 use crate::password::Password;
 use crate::platform::{binding_alias, state_dir_name, Env, KeyRole};
 use crate::slot_set::{open_slot_set, seal_slot_set, OpenedSlotSet, SlotSetEntry};
 use crate::store::Store;
 use crate::wrap::{seal_wrap, WrapMode, WrapSealError};
 
-/// Public description, secret recipient key and optional phone binding answer of one slot.
+/// Public description, secret recipient key and optional chip binding answer of one slot.
 pub(super) struct SlotMaterial {
     pub(super) id: SlotId,
     pub(super) entries: Vec<FactorEntry>,
@@ -40,7 +40,7 @@ pub(super) fn copy_sender_sk(src: &SenderSk) -> SenderSk {
     dst
 }
 
-/// Draws a new master key, derives the state key and creates the phone binding key.
+/// Draws a new master key, derives the state key and creates the chip binding key.
 pub(super) fn prepare_rekey_keys(
     env: &mut Env<'_>,
     rng: &mut dyn Entropy,
@@ -83,13 +83,17 @@ fn make_binding_key(
     current_binding: Option<BindingId>,
     created: &mut Created,
 ) -> Result<BindingId, ChangeCause> {
-    if platform != Platform::Phone {
+    if !platform.is_signer() {
         return Ok(BindingId::ZERO);
     }
     let binding_id =
         BindingId::new(draw_array(rng, Draw::BindingId).map_err(ChangeCause::Entropy)?);
     if current_binding == Some(binding_id) {
         return Err(ChangeCause::BindingIdCollision);
+    }
+    #[cfg(feature = "mac-signer")]
+    if platform == Platform::MacSigner {
+        return crate::hardware::binding::create_mac(env.keystore, binding_id, created);
     }
     let alias = binding_alias(binding_id);
     // An adapter can make the key and then fail a check, so the alias is recorded first and a
@@ -195,7 +199,7 @@ fn wrap_mode_for_seal<'a>(
     binding: Option<&'a BindingAnswer>,
 ) -> Result<WrapMode<'a>, ChangeCause> {
     match (header.platform, binding) {
-        (Platform::Phone, Some(answer)) => Ok(WrapMode::Phone {
+        (platform, Some(answer)) if platform.is_signer() => Ok(WrapMode::Bound {
             binding: answer,
             binding_id: header.binding_id,
             slot_id,
@@ -223,7 +227,7 @@ fn build_sealed_pair(
     (record, entry)
 }
 
-/// Queries the phone binding key twice for `slot_id` and verifies both answers match.
+/// Queries the chip binding key twice for `slot_id` and verifies both answers match.
 pub(super) fn fetch_binding(
     env: &mut Env<'_>,
     platform: Platform,
@@ -231,17 +235,22 @@ pub(super) fn fetch_binding(
     binding_id: BindingId,
     slot_id: SlotId,
 ) -> Result<Option<BindingAnswer>, ChangeCause> {
-    if platform != Platform::Phone {
+    if !platform.is_signer() {
         return Ok(None);
     }
-    let alias = binding_alias(binding_id);
-    let msg = bind_message(store_id, binding_id, slot_id);
-    let mut first = BindingAnswer::zeroed();
-    answer_checked(env.keystore, &alias, &msg, first.as_mut_bytes(), FILL_LOW)
-        .map_err(ChangeCause::Keystore)?;
-    let mut second = BindingAnswer::zeroed();
-    answer_checked(env.keystore, &alias, &msg, second.as_mut_bytes(), FILL_HIGH)
-        .map_err(ChangeCause::Keystore)?;
+    let mut query = |fill| {
+        crate::hardware::binding::answer(
+            env.keystore,
+            platform,
+            store_id,
+            binding_id,
+            slot_id,
+            fill,
+        )
+        .map_err(ChangeCause::Keystore)
+    };
+    let first = query(FILL_LOW)?;
+    let second = query(FILL_HIGH)?;
     if !bool::from(first.ct_eq(&second)) {
         return Err(ChangeCause::BindingAnswerMismatch);
     }

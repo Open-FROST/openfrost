@@ -21,9 +21,10 @@ the client's fixed 7,609-byte buffer. A selection with no supported transport
 in common with the entry fails before any command.
 
 The client chooses `openfrost:wallet` for the desktop wallet and `openfrost:signer`
-for the signer. It checks the PIN retry state and asks for explicit confirmation
-before the last attempt. It never retries a command on its own. The token path,
-permission, RP id and fresh key agreement belong to just that operation.
+for both signers, including the optional Mac profile. It checks the PIN retry
+state and asks for explicit confirmation before the last attempt. It never retries a command
+on its own. The token path, permission, RP id and fresh key agreement belong
+to just that operation.
 `last_error()` preserves the protocol reason for a `KeyError::Unavailable`.
 Transport and prompt errors pass through directly.
 
@@ -31,7 +32,8 @@ The keyslot round trip calls `create` once and `assertion` twice. Each assertion
 uses `Salt1::derive` with the full store id, slot id and factor salt. The fake
 authenticator test reproduces the security key output in the combined
 [`hardware.txt`](../../wallet/crates/ofw-keyslot/tests/vectors/hardware.txt)
-fixture and checks that the three key agreements differ.
+fixture and checks that the three key agreements differ. A store test creates
+the keyring on disk, parses it again and opens the slot through the client.
 
 ## Unlock
 

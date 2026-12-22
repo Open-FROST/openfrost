@@ -193,7 +193,7 @@ fn wrap_mode_for_open<'a>(
     binding: Option<&'a BindingAnswer>,
 ) -> Result<WrapMode<'a>, OpenError> {
     match (header.platform, binding) {
-        (Platform::Phone, Some(binding)) => Ok(WrapMode::Phone {
+        (platform, Some(binding)) if platform.is_signer() => Ok(WrapMode::Bound {
             binding,
             binding_id: header.binding_id,
             slot_id: slot,

@@ -149,7 +149,7 @@ impl Store {
     }
 
     fn raise_desktop_floor(&mut self, env: &mut Env<'_>) -> Result<(), CleanupError> {
-        if self.platform() == Platform::Desktop {
+        if self.platform().uses_floor() {
             if let Some(floor) = env.floor.as_deref_mut() {
                 if let Err(err) = floor.raise(&self.store_id(), self.generation()) {
                     self.lock();

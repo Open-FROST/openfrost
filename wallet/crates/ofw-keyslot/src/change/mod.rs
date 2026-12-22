@@ -188,7 +188,7 @@ impl Store {
             .map(|id| id.expect("replace enrolls one new slot"))
     }
 
-    /// Re-keys the store without changing its slots, drawing a new master key and phone binding key.
+    /// Re-keys the store without changing its slots, drawing a new master key and signer binding key.
     pub fn rekey(
         &mut self,
         env: &mut Env<'_>,

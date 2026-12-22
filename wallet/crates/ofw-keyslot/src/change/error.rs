@@ -60,7 +60,7 @@ pub enum ChangeCause {
     SlotIdCollision,
     /// The drawn binding identifier collided with the current binding key.
     BindingIdCollision,
-    /// Two queries to the phone binding key returned different answers while sealing.
+    /// Two queries to the chip binding key returned different answers while sealing.
     BindingAnswerMismatch,
     /// Sealing an HPKE wrap failed.
     WrapSealFailed,
@@ -87,7 +87,7 @@ impl fmt::Display for ChangeCause {
                 f.write_str("the drawn binding identifier collided with the current binding key")
             }
             ChangeCause::BindingAnswerMismatch => {
-                f.write_str("the phone binding key returned two different answers")
+                f.write_str("the chip binding key returned two different answers")
             }
             ChangeCause::WrapSealFailed => f.write_str("sealing a slot wrap failed"),
             ChangeCause::ValidationFailed => f.write_str("validating the staged keyring failed"),

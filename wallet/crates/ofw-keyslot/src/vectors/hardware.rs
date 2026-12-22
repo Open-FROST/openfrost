@@ -34,6 +34,9 @@ fn draws(c: &Case) -> ScriptedEntropy {
     ] {
         rng.queue(draw, c.hex(key));
     }
+    if let Some(binding) = c.opt_raw("binding_id") {
+        rng.queue(Draw::BindingId, ofw_codec::hex::decode(binding).unwrap());
+    }
     rng
 }
 
@@ -140,3 +143,14 @@ fn refuses_off_curve_points_and_touch_on_phone() {
         FormatError::DisallowedFactorForPlatform
     );
 }
+
+#[cfg(not(feature = "mac-signer"))]
+#[test]
+fn mac_signer_is_disabled_by_default() {
+    let mut ring = desktop().hex("keyring");
+    ring[KEYRING_MAGIC.len() + 1] = 3;
+    rejects(&ring, FormatError::UnknownPlatform);
+}
+
+#[cfg(feature = "mac-signer")]
+mod mac;

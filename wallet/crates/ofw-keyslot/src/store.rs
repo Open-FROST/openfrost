@@ -215,7 +215,7 @@ impl Store {
     /// Reads the desktop version floor when `env.floor` is `Some`, refusing an unreadable floor
     /// or one above this store's generation.
     pub(crate) fn check_desktop_floor(&self, env: &mut Env<'_>) -> Result<(), FloorCheckError> {
-        if self.platform() != Platform::Desktop {
+        if !self.platform().uses_floor() {
             return Ok(());
         }
         let Some(floor) = env.floor.as_deref_mut() else {
