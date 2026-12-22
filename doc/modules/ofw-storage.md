@@ -114,7 +114,8 @@ Each desktop wallet lives inside one dedicated `0700` directory owned by the cur
      with a required directory `sync_all` before removing the record. For `keyring`, the wipe
      zeroes and syncs the 4-byte `OFKR` magic before overwriting and syncing the remaining bytes,
      so a power loss never leaves a zeroed later sector next to an intact magic. Hard-linked files
-     are unlinked without changes to their targets.
+     are unlinked without changes to their targets. A regular file in place of a generation
+     folder gets the same checks and wipe as a `state` file.
   4. Delete the record, last. The directory stays, because erase can't prove that the wallet
      made the directory. The caller can remove the empty directory.
 

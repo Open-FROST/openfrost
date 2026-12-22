@@ -323,7 +323,8 @@ bit, except for a process with root's file access.
 
 Step 5 requires a live proof. Steps 5 and 6 need a keychain backend. Step 7 changes no mode. It
 removes an empty entry without an owner bit with `unlink` or `rmdir`,
-without a wipe. A written file without the owner's write bit stops erase with the record kept.
+without a wipe. A regular file at the generation name itself gets the same checks and
+wipe as a `state` file. A written file without the owner's write bit stops erase with the record kept.
 Erase reports success once the record's `unlink` succeeds. A failed directory sync after the
 `unlink` only lets a power loss bring the record back, and the next erase then finishes.
 

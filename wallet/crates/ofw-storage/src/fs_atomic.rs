@@ -181,8 +181,8 @@ pub(crate) fn wipe_and_unlink_at(dir_fd: &File, name: &str) -> io::Result<()> {
 
 /// Erases `root_fd/<name>` by wiping its `state` and `state.tmp` and removing the then-empty
 /// directory. An owned directory without all owner bits goes with `rmdir` alone, which fails
-/// unless the directory is empty. The call unlinks a symlink or file at `name` without following
-/// the entry. Any other content makes the final `unlinkat` fail, so the erase never descends
+/// unless the directory is empty. A file in place of the directory gets the same wipe checks as
+/// its children would. Any other content makes the final `unlinkat` fail, so erase never descends
 /// below the state directory.
 pub(crate) fn erase_state_dir_at(root_fd: &File, name: &str) -> io::Result<()> {
     if dir_lacks_owner_bits_at(root_fd, name)? {
@@ -192,7 +192,7 @@ pub(crate) fn erase_state_dir_at(root_fd: &File, name: &str) -> io::Result<()> {
         Ok(fd) => fd,
         Err(err) if err.kind() == ErrorKind::NotFound => return Ok(()),
         Err(err) if matches!(err.raw_os_error(), Some(libc::ENOTDIR | libc::ELOOP)) => {
-            return unlink_at(root_fd, name, false);
+            return wipe_and_unlink_at(root_fd, name);
         }
         Err(err) => return Err(err),
     };
