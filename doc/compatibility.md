@@ -8,7 +8,7 @@ wallet. OpenFROST builds on Frostsnap's code, so Frostsnap is the first test of 
 | Case | Status | Reason |
 | --- | --- | --- |
 | Frostsnap devices in OpenFROST Wallet | Planned | Wallet phase 3 connects Frostsnap devices over USB. The wallet is in phase 1. |
-| OpenFROST signers in the Frostsnap app | Not merged | Frostsnap hasn't merged the Signer Protocol ([frostsnap#696](https://github.com/frostsnap/frostsnap/pull/696)). The Frostsnap app doesn't open signers from other manufacturers. |
+| OpenFROST signers in the Frostsnap app | Not supported | Frostsnap hasn't merged v1 ([frostsnap#696](https://github.com/frostsnap/frostsnap/pull/696)), and OpenFROST signers will adopt [Signer Protocol v2](protocol.md#signer-protocol-v2) (`0x4f02`). The Frostsnap app speaks v1 only, so merging v1 will not support v2 signers. |
 | Phone signers in the Frostsnap app | Not supported | The Frostsnap app doesn't speak the offline envelope or PSBT-style signing. |
 | Nostr coordination with a Frostsnap app | Planned | OpenFROST wrote the spec from Frostsnap's code and vectors. OpenFROST Wallet adds Nostr in phase 5. |
 | Backup words from a Frostsnap device to an OpenFROST signer | Untried | Both use the `frost_backup` format. `signer-core`'s tests restore such words, but not words from a real device. |
@@ -61,6 +61,11 @@ Nobody has built the app from the fork and run it with an OpenFROST signer. The 
 signer has code for a serial cable to that app. The development signer uses a pseudo-terminal,
 which the app can't open.
 
+OpenFROST's own signers will adopt [Signer Protocol v2](protocol.md#signer-protocol-v2) (`0x4f02`)
+in a coming release and refuse v1 requests. Because the Frostsnap app speaks v1 only, OpenFROST
+signers will not work with the Frostsnap app even if upstream merges `frostsnap#696`. OpenFROST
+plans no v2 support in the Frostsnap app.
+
 ## Phones
 
 A phone signer is always offline and talks to its wallet app only by animated QR codes. It uses
@@ -107,9 +112,11 @@ open format, with no upstream PR, so the Frostsnap app doesn't read the card.
 
 Without the card, the two apps will share a wallet by restore or by descriptor.
 
-- **Restore.** The Frostsnap app restores a wallet from its signers with `frostsnap_core`'s
-  restoration flow, and OpenFROST Wallet will use the same flow. A wallet on Frostsnap devices can
-  then move between the apps. A wallet with phone signers can't move into the Frostsnap app.
+- **Restore.** The Frostsnap app restores a wallet from Frostsnap devices with `frostsnap_core`'s
+  restoration flow. OpenFROST Wallet will use that same flow for both v1 and v2 signers. A wallet
+  on Frostsnap devices can move between the apps. OpenFROST v2 and phone signers cannot join a
+  Frostsnap app restore. Moving a mixed wallet into the Frostsnap app needs enough compatible
+  signers to reach the threshold.
 - **Descriptor.** The Frostsnap app's code exports a Taproot descriptor. OpenFROST Wallet phase 2
   loads a descriptor as a watch-only wallet.
 

@@ -605,6 +605,72 @@ studio repository, because the phone-signer machine shares that design.
 A moved folder's staging item survives an erase of the moved folder. Open never promotes a staging
 item, so the surviving item can never unlock the store, even from its old path.
 
+## 51. The signer names its nonce streams in generations
+
+The signer chooses its own nonce streams in random generations. The wallet never creates a stream id
+or asks a v2 signer to open a wallet-chosen stream. At every start, restore and import, the signer
+draws an independent random 16-byte `GenerationId`. `NONCE_SLOTS` in `signer-core` drops from 8 to
+4. For each of its four slots, the signer draws a random 16-byte stream id and 32 bytes of seed material. No id or
+seed comes from another value, the device secret alone or disk state. The signer starts each new
+stream at index `0`, wipes old seeds and saved shares and drops queued nonce jobs. It commits the
+new state in one atomic write before answering any nonce or signing request. Until that commit
+succeeds, the signer shows "This signer can't save its state." For a restore, the restored share and
+the new generation go in that same atomic commit. Each seal draws a fresh random AEAD nonce. A
+running process keeps its live generation across unlocks only when one file read passes both
+checks. Those exact bytes must match the retained SHA-256 hash and decrypt to the retained live
+`GenerationId`.
+
+Each FROST signature share uses a one-time secret binonce `(d, e)`, and reusing a binonce can
+reveal the signer's share. Two shares on one binonce leave three unknowns, and a third share
+solves for the share, so every binonce must be used at most once. Under Signer Protocol v1, the
+wallet names stream ids through `OpenNonceStreams` and keeps every cached stream across
+connections. The signer opens or evicts slots to match the wallet's list. A signer started from
+restored or rolled-back state holds older slot indexes than the wallet. On a top-up, that signer
+produces used nonces from its older index. The wallet then moves its stream view back over those
+used indexes ([frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694)). Two signers
+started from copied state hold the same slots and sign different sessions at the same index.
+Emptying slots alone breaks signing, because a v1 wallet keeps stale public nonces for the same
+stream ids.
+
+Opening a fresh generation at every start also defeats silent rollback without trusting the
+wallet. Without a hardware counter, an older state partition put back whole looks clean to
+software checks. On a phone, per-session security-chip entropy gives each start fresh randomness
+even after a rollback. The laptop signer has no separate hardware entropy source for generation
+opening and relies on OS randomness. Its docs therefore forbid running a signer in a snapshotted
+or cloned virtual machine.
+
+A v2 signer commits updated nonce state to disk before any byte of a signature share leaves the
+signer. On any commit failure, the signer wipes the shares and releases nothing. It refuses
+`OpenNonceStreams`. On every signing
+request, both before prompting and again when the user confirms, the signer checks four
+unconditional refusal rules in order. First, it refuses any generation or stream outside the live
+generation. Second, it refuses any request that breaks signing bounds, including 0 or over 90
+sign items. Third, if a live slot holds the request's `session_id`, it refuses another stream or
+a different request digest. Fourth, for any request that is not an exact replay under rule 3, it
+refuses any starting index below the stream's next unused index. Within the live generation, an
+exact replay matches a live slot's `session_id` and request digest. That replay still shows the
+confirmation prompt and requires the user's hold before returning the saved shares without using
+a nonce. After a restart, the new generation wipes saved shares and unconditionally refuses every
+earlier replay. A crash during a signature then costs a new signing round with every co-signer
+and never causes nonce reuse.
+
+The wire change is [Signer Protocol v2](protocol.md#signer-protocol-v2), named "Signer Protocol,
+OpenFROST generations". It uses wire version `0x4f02` and reserves `0x4fxx` for OpenFROST so a
+future upstream v2 cannot collide with this protocol. It adds the `nonce_generations` feature flag
+and appends `SyncNonceStreams` and `GenerationNonces` without changing any v1 encoding.
+OpenFROST's Frostsnap fork holds the first stages of v2. OpenFROST's signers (`signer-core`) and
+OpenFROST Wallet will adopt v2 in a coming release. Frostsnap devices stay on v1, and OpenFROST
+Wallet will talk v1 to Frostsnap devices without change.
+
+This decision replaces [decision 5](#5-fresh-nonce-streams-wait-for-upstream-frostsnap694), which
+kept v1's wallet-named streams on disk and waited for upstream `frostsnap#694`. Upstream closed
+[frostsnap#697](https://github.com/frostsnap/frostsnap/pull/697) unmerged, and that proposal
+covered only an honest wallet. For v2 signers, this decision replaces `OpenNonceStreams`,
+`NonceResponse`, wallet-driven slot eviction and v1's cross-restart replay rule. It also drops
+design 21's earlier restore gate, which trusted the wallet to confirm retirement of old streams.
+Once `signer-core` signers adopt v2, they refuse v1 requests and will not work with v1-only
+wallet builds, such as the draft-PR Frostsnap app build.
+
 ## 52. Ordinary text fields validate the whole proposed edit
 
 The wallet refuses private key formats in ordinary text. An edit can complete
