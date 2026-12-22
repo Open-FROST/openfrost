@@ -113,3 +113,5 @@ fn bad_signature_never_returns_a_factor_output() {
     assert_eq!(client.last_error(), Some(FidoError::BadSignature));
     assert_eq!(prompts.pins, 1);
 }
+
+mod store;
