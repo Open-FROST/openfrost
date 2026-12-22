@@ -80,6 +80,9 @@ Each desktop wallet lives inside one dedicated `0700` directory owned by the cur
   changed. `HardenedRoot` and `WalletStates` verify
   `(dev, ino)` against the held `dir_fd` before path operations. `WalletStates::read_and_unseal`
   also opens `state-<state_gen>` with `open_dir_hardened` before reading `state`.
+- **State listings.** Both startup and erase count all wallet folder entries, including
+  unrelated names. Above 4,096 entries the listing fails with `InvalidData`. Erase collects
+  its full list before wiping files, so it never wipes a partial list.
 - **Atomic durability.** Live writes stage into `state.tmp` or `keyring.tmp` with
   `create_new(true)` and mode `0o600`, then run `file.sync_all()`. Next come pre-rename
   `dir_fd.sync_all()`, `rename` and post-rename `dir_fd.sync_all()`. Pre-rename failures roll back

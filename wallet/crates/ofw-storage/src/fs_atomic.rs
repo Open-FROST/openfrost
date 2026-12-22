@@ -203,20 +203,28 @@ pub(crate) fn erase_state_dir_at(root_fd: &File, name: &str) -> io::Result<()> {
     unlink_at(root_fd, name, true)
 }
 
+/// Bound both the scan and the names held for sorting, even for unrelated entries.
+const MAX_WALLET_ENTRIES: usize = 4096;
+
+pub(crate) fn list_state_names(root: &Path, matches: fn(&str) -> bool) -> io::Result<Vec<String>> {
+    let mut names = Vec::new();
+    for (index, entry) in std::fs::read_dir(root)?.enumerate() {
+        if index == MAX_WALLET_ENTRIES {
+            return Err(ErrorKind::InvalidData.into());
+        }
+        if let Some(name) = entry?.file_name().to_str().filter(|name| matches(name)) {
+            names.push(name.to_owned());
+        }
+    }
+    names.sort();
+    Ok(names)
+}
+
 /// Erases only allowlisted wallet files (`state-*/{state,state.tmp}`, `keyring.tmp`, `keyring` and
 /// `erase.tmp`) via `*at` descriptors anchored to the locked `root_fd`. The erase record stays.
 pub(crate) fn erase_wallet_dir_entries(root_path: &Path, root_fd: &File) -> io::Result<()> {
-    let mut state_dirs = Vec::new();
     fault::point("readdir.erase")?;
-    for entry in std::fs::read_dir(root_path)? {
-        if let Some(name) = entry?.file_name().to_str() {
-            if is_hex_state_dir(name) {
-                state_dirs.push(name.to_owned());
-            }
-        }
-    }
-    state_dirs.sort();
-    for name in &state_dirs {
+    for name in &list_state_names(root_path, is_hex_state_dir)? {
         erase_state_dir_at(root_fd, name)?;
     }
     wipe_and_unlink_at(root_fd, KEYRING_TEMP_FILE)?;

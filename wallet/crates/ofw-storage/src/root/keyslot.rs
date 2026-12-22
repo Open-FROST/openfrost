@@ -3,13 +3,14 @@
 
 #![forbid(unsafe_code)]
 
-use std::fs;
 use std::io::ErrorKind;
 
 use ofw_keyslot::{IoError, Root, MAX_KEYRING_LEN, STATE_DIR_PREFIX};
 
 use super::{map_io, HardenedRoot};
-use crate::fs_atomic::{erase_state_dir_at, read_capped, rename, sync, write_temp_and_sync};
+use crate::fs_atomic::{
+    erase_state_dir_at, list_state_names, read_capped, rename, sync, write_temp_and_sync,
+};
 use crate::fs_open::{check_regular_single_link, is_umask_error, open_file_read_hardened};
 use crate::fs_unix::unlink_at;
 use crate::layout::{is_hex_state_dir, KEYRING_FILE, KEYRING_TEMP_FILE};
@@ -73,17 +74,8 @@ impl Root for HardenedRoot {
 
     fn states(&mut self) -> Result<Vec<String>, IoError> {
         self.verify_root_identity("states")?;
-        let mut names = Vec::new();
         crate::fault::point("readdir.states").map_err(|e| map_io("states", e))?;
-        for entry in fs::read_dir(&self.path).map_err(|e| map_io("states", e))? {
-            if let Some(name) = entry.map_err(|e| map_io("states", e))?.file_name().to_str() {
-                if is_safe_state_name(name) {
-                    names.push(name.to_owned());
-                }
-            }
-        }
-        names.sort();
-        Ok(names)
+        list_state_names(&self.path, is_safe_state_name).map_err(|e| map_io("states", e))
     }
 
     fn erase_state(&mut self, name: &str) -> Result<(), IoError> {

@@ -19,7 +19,8 @@ change, one keychain call, or one read that decides what undo or erase may delet
   `fstatat`. A `read` call reads `keyring`, `erase` or a `state` file. A `readdir` call lists the
   directory before create writes its record, so the listing decides what a rollback may wipe.
 - A `readdir.states` call lists the state folders for `ofw-keyslot`'s cleanup. A
-  `readdir.erase` call lists the state folders that erase's wipe removes. An `lstat` call checks
+  `readdir.erase` call lists the state folders that erase's wipe removes. Both listings fail
+  with `InvalidData` above 4,096 entries, counting even names they skip. An `lstat` call checks
   for `keyring.tmp` on a partial restore or reads a new directory's mode, device and inode
   after `mkdir`. An `fstat` call reads the mode after create or repair. An `fstatat` call
   reads an entry's type, links and mode
