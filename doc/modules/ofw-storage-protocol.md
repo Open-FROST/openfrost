@@ -408,8 +408,11 @@ record, and the next erase resumes again.
 `src/tests_crash.rs`, `src/tests_crash_erase.rs` and `src/tests_crash_session.rs` run each
 operation once without faults and number its calls. They then run the operation again for every
 numbered call, once with a failure and once with a crash. Each sweep runs in one thread. The default run
-sweeps seven representative operations. The command
+sweeps eight representative operations, including standalone open. The command
 `cargo test -p ofw-storage -- --include-ignored every_call_of` runs all 22 sweeps.
+Standalone open starts with both temporary files present. Each trace checks the order of
+their removals, the exclusion attempt and the syncs on the active folder and wallet folder.
+A successful open must remove both temporary files.
 `src/tests_crash_checks.rs`, `src/tests_crash_guards.rs` and `src/tests_crash_syncs.rs` hold the
 checks, and `src/tests_crash_recover.rs` runs recovery. `src/tests_crash_scenario.rs` and
 `src/tests_crash_fixtures.rs` make the scenarios.

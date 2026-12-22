@@ -335,7 +335,7 @@ that this crate cannot safely wipe.
   compares each synced descriptor against the expected file or folder. It fails or crashes every
   numbered call of create, rollback, open, live write, repair and erase, as
   [ofw-storage-protocol.md](ofw-storage-protocol.md) describes. Each sweep runs in one thread.
-  The default run sweeps seven representative operations. Run
+  The default run sweeps eight representative operations, including standalone open. Run
   `cargo test -p ofw-storage -- --include-ignored every_call_of` for all 22 sweeps (including
   resumed-erase fixtures with populated temporary files). `tests_erase_wipe.rs` tests partial
   persistence and all byte combinations of a torn keyring magic. Child

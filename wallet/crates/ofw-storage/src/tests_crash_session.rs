@@ -5,9 +5,10 @@
 use ofw_keyslot::MissingFloor;
 
 use crate::fault::plan::{Call, Mode};
-use crate::layout::KEYRING_FILE;
+use crate::layout::{KEYRING_FILE, KEYRING_TEMP_FILE};
 use crate::tests_crash_support::{describe, every_target, planned, Case};
 use crate::tests_crash_targets::{check, ACTIVE, TEMP, WALLET};
+use crate::tests_create::private_file;
 use crate::tests_lifecycle::T0;
 use crate::{
     create_wallet, open_with_keychain, repair_wallet_permissions, CreateAuth, OpenedWallet,
@@ -54,7 +55,14 @@ fn reopen(case: &mut Case) -> Result<OpenedWallet, StorageError> {
 fn open_at(target: Option<(usize, Mode)>) -> Vec<Call> {
     let (mut case, wallet) = populated();
     drop(wallet);
+    private_file(&case.dir.join(KEYRING_TEMP_FILE), b"old keyring");
+    private_file(&case.dir.join(TEMP), b"old state");
     let (result, calls) = planned(target, &mut case, reopen);
+    check_open(&calls, result.is_ok());
+    if result.is_ok() {
+        assert!(!case.dir.join(KEYRING_TEMP_FILE).exists());
+        assert!(!case.dir.join(TEMP).exists());
+    }
     if let Some(target) = target {
         let trace = describe("open", target, &calls);
         if calls[target.0].op == "sync" {
@@ -71,11 +79,40 @@ fn open_at(target: Option<(usize, Mode)>) -> Vec<Call> {
     calls
 }
 
+/// Step 5a covers both the temporary keyring removal and the exclusion attempt.
+/// A fault can end the sequence early, but cannot reorder its operations.
+fn check_open(calls: &[Call], completed: bool) {
+    let expected = [
+        "sync", "sync", "unlink", "sync", "unlink", "setxattr", "sync",
+    ];
+    let ops: Vec<_> = calls
+        .iter()
+        .map(|c| c.op)
+        .filter(|op| expected.contains(op))
+        .collect();
+    assert!(expected.starts_with(&ops), "open step 5a: {ops:?}");
+    if completed || ops.contains(&"setxattr") {
+        assert_eq!(ops, expected, "open step 5a");
+    }
+    let targets = [KEYRING_FILE, WALLET, ACTIVE, WALLET];
+    let attempted = ops.iter().filter(|&&op| op == "sync").count();
+    check(calls, &targets[..attempted], "open");
+}
+
 #[test]
-#[ignore = "full crash sweep: cargo test -p ofw-storage -- --include-ignored every_call_of"]
+#[should_panic(expected = "open step 5a")]
+fn an_early_root_barrier_cannot_cover_open_cleanup() {
+    let mut calls = open_at(None);
+    let unlink = calls.iter().rposition(|c| c.op == "unlink").unwrap();
+    let last = calls.iter().rposition(|c| c.op == "sync").unwrap();
+    let early = calls.remove(last);
+    calls.insert(unlink, early);
+    check_open(&calls, true);
+}
+
+#[test]
 fn every_call_of_a_standalone_open() {
     let calls = open_at(None);
-    check(&calls, &[KEYRING_FILE, WALLET, ACTIVE, WALLET], "open");
     every_target(0..calls.len(), |target| drop(open_at(Some(target))));
 }
 
