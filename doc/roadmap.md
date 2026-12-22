@@ -38,11 +38,12 @@ in place.
    the wallet. The wallet and signers will share `ofw-keyslot` for keyrings and `ofw-fido`
    for security keys.
 3. **PSBT-style signing.** Give every offline signer one round trip for each signature, by
-   animated UR `crypto-psbt` QR codes or by `.psbt` files, like Coldcard with Sparrow. Nonces come
+   animated UR `psbt` QR codes or by `.psbt` files, like Coldcard with Sparrow. Nonces come
    from pre-committed nonce streams, so a signature needs no separate nonce exchange. The FROST data
    travels in OpenFROST PSBT fields, modelled on BIP 373's MuSig2 fields. The fields use proprietary
-   type `0xFC` with the prefix `openfrost` until a FROST PSBT standard exists. Publish the open spec
-   with vectors at `doc/protocol/frost-psbt.md`. Pairing, keygen, backups, restore and nonce
+   type `0xFC` with the prefix `openfrost` until a FROST PSBT standard exists.
+   [protocol/frost-psbt.md](protocol/frost-psbt.md) is Draft 0.6 of the open spec. Implement it
+   in the signer core and the wallet, and publish its vectors. Pairing, keygen, backups, restore and nonce
    top-ups stay in the offline envelope.
 4. **The phone setup program.** Set up each phone for one role, as a signer or as a wallet. Make
    stock Android the main path, with GrapheneOS as an option. Never create a share on the computer.
