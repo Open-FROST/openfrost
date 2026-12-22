@@ -132,6 +132,11 @@ and the tree schema.
   wallet's storage key in the keychain. The [sync protocol](modules/ofw-wallet-sync-protocol.md)
   starts with one 16 MiB snapshot. Later work will move raw transaction bytes out of the snapshot
   so confirmed history can grow past that limit.
+  The sync engine merged with known gaps, and app code must not call it until a follow-up
+  fixes them. Some marks become permanent from evidence that can change: a conflicted parent,
+  temporary coinbase immaturity, and an evicted fallback spender. Coinbases with no anchor skip
+  the position checks. Eviction of untrusted records is not one bounded pass, so hostile server
+  data can fill the snapshot and slow the wallet.
 - **3, signers.** Phase 3 connects Frostsnap devices over USB and phone signers by QR, with
   keygen, live signer checks and a restore from devices. [`ofw-serial`](modules/ofw-serial.md)
   finds USB serial ports, filters candidates by Frostsnap's USB ids and carries bytes on macOS
