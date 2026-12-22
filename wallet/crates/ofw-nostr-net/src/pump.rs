@@ -113,7 +113,7 @@ impl Pump<'_> {
         }
         // The session is being discarded. Its timers cannot prevent a
         // normal WebSocket close and the TLS alert on a usable socket.
-        let _ = self.connection.close(Instant::now() + CLOSE_LIMIT);
+        let _ = self.timers.shutdown(|end| self.connection.close(end));
         Ok(())
     }
 
@@ -209,3 +209,6 @@ mod writes;
 
 mod timers;
 pub(crate) use timers::Timers;
+
+#[cfg(test)]
+mod budgets;

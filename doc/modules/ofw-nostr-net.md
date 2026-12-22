@@ -74,6 +74,8 @@ It defers any subscription CLOSE until the current frame finishes.
 A failed write can still leave a publication unsettled.
 Automatic CLOSE messages share one two-second budget across an expiry pass.
 Requests that become due while the worker sends those messages join the same pass.
+Both the caller's clock and the transport clock limit the batch. A clock advance
+can use up the remaining budget between writes or during a retry.
 The driver samples the transport clock first. A slow caller clock can only shorten the budget.
 A timeout during a partial TLS record or WebSocket frame ends the connection.
 The driver tracks TLS record lengths to distinguish incomplete records from quiet waits.
@@ -81,8 +83,8 @@ A complete message or control frame leaves the connection usable at the deadline
 The worker retires expired requests before it delivers replies.
 Call `request_stop` to signal shutdown. `stop` and drop also join the thread.
 The worker tries a normal close on a usable socket. It gives the WebSocket close and
-TLS alert a shared 200 ms budget independent of pending requests. It abandons an
-interrupted frame.
+TLS alert a fresh 200 ms budget on both clocks. Pending requests cannot shorten
+it. The worker abandons an interrupted frame.
 Workers check for a stop before starting TCP. A TCP connect or system trust check already in progress can delay the join.
 
 ## Several relays
