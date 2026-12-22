@@ -49,13 +49,13 @@ pub enum OpenError {
     Io(IoError),
     /// The requested slot identifier is not present in the keyring.
     SlotNotFound,
-    /// The slot holds a factor kind unsupported in this build (security key, Touch ID or keychain).
+    /// The slot holds a factor kind unsupported in this build (security key or Touch ID).
     UnsupportedFactor(FactorKind),
     /// Opening this slot requires a password, while none was provided in [`Inputs`].
     MissingPassword,
     /// The provided password failed validation or derivation.
     Password(PasswordError),
-    /// A phone hardware factor key failed.
+    /// A platform factor failed, including a keychain read or length check.
     FactorKey(KeyError),
     /// The phone chip-binding key failed.
     BindingKey(KeyError),

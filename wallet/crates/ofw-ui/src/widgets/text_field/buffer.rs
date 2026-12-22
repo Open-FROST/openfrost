@@ -1,19 +1,25 @@
 //! This module manages raw UTF-8 text storage, scalar selections, IME preedit and word jumps for
 //! [`super::TextField`].
 
+use super::screen::Input;
 use ofw_font::display_safe;
 
 /// Default maximum character count for unbounded text fields.
 const DEFAULT_MAX_CHARS: usize = 4_096;
 /// Hard ceiling for explicit `TextField::max_chars` limits.
-const HARD_MAX_CHARS: usize = 65_536;
+pub(super) const HARD_MAX_CHARS: usize = 65_536;
 
 /// `Preedit` holds active provisional IME text replacing a scalar range in committed text.
-#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct Preedit {
     pub(super) replace: (usize, usize),
     pub(super) text: String,
     pub(super) caret: usize,
+}
+
+impl Drop for Preedit {
+    fn drop(&mut self) {
+        crate::wipe_string(&mut self.text);
+    }
 }
 
 /// `TextBuffer` stores raw UTF-8 text and selection offsets in Unicode scalar values.
@@ -23,6 +29,12 @@ pub(super) struct TextBuffer {
     pub(super) caret: usize,
     pub(super) preedit: Option<Preedit>,
     pub(super) max_chars: usize,
+}
+
+impl Drop for TextBuffer {
+    fn drop(&mut self) {
+        crate::wipe_string(&mut self.committed);
+    }
 }
 
 impl TextBuffer {
@@ -60,14 +72,10 @@ impl TextBuffer {
         }
     }
 
-    pub(super) fn set_max_chars(&mut self, max: usize) {
-        let cap = max.min(HARD_MAX_CHARS);
-        self.max_chars = cap;
-        self.preedit = None;
-        let truncated = take_chars(&self.committed, cap);
-        if truncated.len() != self.committed.len() {
-            self.committed = truncated;
-        }
+    pub(super) fn truncate(&mut self, end: usize) {
+        let kept = self.committed[..end].to_owned();
+        crate::wipe_string(&mut self.committed);
+        self.committed = kept;
         let len = self.scalar_len();
         self.anchor = self.anchor.min(len);
         self.caret = self.caret.min(len);
@@ -75,6 +83,7 @@ impl TextBuffer {
 
     pub(super) fn set_text(&mut self, text: &str) {
         self.preedit = None;
+        crate::wipe_string(&mut self.committed);
         self.committed = take_chars(text, self.max_chars);
         let end = self.scalar_len();
         self.anchor = end;
@@ -97,34 +106,10 @@ impl TextBuffer {
         changed
     }
 
-    pub(super) fn insert_at_selection(&mut self, text: &str) -> bool {
-        self.preedit = None;
-        let sel = self.committed_selection();
-        self.replace_range(sel, text)
-    }
-
-    pub(super) fn delete_backward(&mut self) -> bool {
-        self.preedit = None;
-        let (start, end) = self.committed_selection();
-        if start < end {
-            return self.replace_range((start, end), "");
-        }
-        if start == 0 {
-            return false;
-        }
-        self.replace_range((start - 1, start), "")
-    }
-
-    pub(super) fn delete_forward(&mut self) -> bool {
-        self.preedit = None;
-        let (start, end) = self.committed_selection();
-        if start < end {
-            return self.replace_range((start, end), "");
-        }
-        if end >= self.scalar_len() {
-            return false;
-        }
-        self.replace_range((end, end + 1), "")
+    pub(super) fn composition_range(&self) -> (usize, usize) {
+        self.preedit
+            .as_ref()
+            .map_or_else(|| self.committed_selection(), |p| p.replace)
     }
 
     pub(super) fn selected_raw(&self) -> &str {
@@ -155,10 +140,7 @@ impl TextBuffer {
             self.preedit = None;
             return;
         }
-        let replace = self
-            .preedit
-            .as_ref()
-            .map_or_else(|| self.committed_selection(), |p| p.replace);
+        let replace = self.composition_range();
         let len = self.scalar_len();
         let replace = (
             replace.0.min(len),
@@ -189,17 +171,9 @@ impl TextBuffer {
         changed
     }
 
-    pub(super) fn commit_preedit(&mut self, text: &str) -> bool {
-        let range = match self.preedit.take() {
-            Some(p) => p.replace,
-            None => self.committed_selection(),
-        };
-        self.replace_range(range, text)
-    }
-
-    pub(super) fn composed_raw(&self) -> String {
+    pub(super) fn composed_raw(&self) -> Input {
         let Some(p) = &self.preedit else {
-            return self.committed.clone();
+            return Input(self.committed.clone());
         };
         let start_b = scalar_to_byte(&self.committed, p.replace.0);
         let end_b = scalar_to_byte(&self.committed, p.replace.1);
@@ -207,12 +181,12 @@ impl TextBuffer {
         out.push_str(&self.committed[..start_b]);
         out.push_str(&p.text);
         out.push_str(&self.committed[end_b..]);
-        out
+        Input(out)
     }
 
     pub(super) fn safe_display(&self) -> String {
         // display_safe with usize::MAX maps every scalar 1:1 so offsets remain exact.
-        display_safe(&self.composed_raw(), usize::MAX)
+        display_safe(&self.composed_raw().0, usize::MAX)
     }
 
     pub(super) fn marked_range(&self) -> Option<(usize, usize)> {
@@ -252,7 +226,7 @@ impl TextBuffer {
 }
 
 fn take_chars(text: &str, max: usize) -> String {
-    text.chars().take(max).collect()
+    text[..scalar_to_byte(text, max)].to_owned()
 }
 
 pub(super) fn scalar_to_byte(text: &str, scalar_index: usize) -> usize {

@@ -2,6 +2,8 @@
 
 #![forbid(unsafe_code)]
 
+#[path = "loopback_mock/bounds.rs"]
+mod bounds;
 #[path = "loopback_mock/mod.rs"]
 mod mock_bitcoind;
 
@@ -11,7 +13,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use mock_bitcoind::handlers::{
-    DETACHED_BLOCK_HASH, PRUNED_BLOCK_HASH, PRUNED_TXID, UNPRUNED_BLOCK_HASH,
+    DETACHED_BLOCK_HASH, PRUNED_BLOCK_HASH, PRUNED_TXID, TIP_HEIGHT, UNPRUNED_BLOCK_HASH,
+    UNPRUNED_TXID,
 };
 use mock_bitcoind::MockBitcoind;
 use ofw_core_rpc::{
@@ -81,11 +84,12 @@ fn list_since_block_passes_all_flag_pairs_and_parses_change_pair() {
     let rem_only = client
         .list_since_block("openfrost-watch", Some(detached), 3, true, false)
         .unwrap();
-    assert_since_counts(&rem_only, 2, 1);
+    assert_since_counts(&rem_only, 1, 1);
+    assert_conflicted_receive(&rem_only);
     let on_chain = client
         .list_since_block("openfrost-watch", Some(active), 2, true, false)
         .unwrap();
-    assert_since_counts(&on_chain, 2, 0);
+    assert_only_unconfirmed(&on_chain);
     let chg_only = client
         .list_since_block("openfrost-watch", None, 4, false, true)
         .unwrap();
@@ -95,20 +99,41 @@ fn list_since_block_passes_all_flag_pairs_and_parses_change_pair() {
         .unwrap();
     assert_since_counts(&neither, 2, 0);
     assert_since_block_wire_params(&server);
+    let parent = client.get_block_hash(TIP_HEIGHT - 1).unwrap();
+    assert_eq!(on_chain.last_block, parent);
+}
+
+fn assert_only_unconfirmed(result: &ofw_core_rpc::SinceBlock) {
+    assert_since_counts(result, 1, 0);
+    assert_eq!(result.transactions[0].txid.to_hex(), UNPRUNED_TXID);
+    assert_eq!(result.transactions[0].confirmations, 0);
+}
+
+fn assert_conflicted_receive(result: &ofw_core_rpc::SinceBlock) {
+    let conflicted = &result.removed[0];
+    assert_eq!(conflicted.category, TxCategory::Receive);
+    assert!(conflicted.confirmations < 0);
+    assert!(result
+        .transactions
+        .iter()
+        .all(|tx| tx.txid != conflicted.txid));
 }
 
 fn assert_change_pair(both: &ofw_core_rpc::SinceBlock) {
-    assert_eq!(both.transactions.len(), 4);
-    assert_eq!(both.transactions[1].abandoned, Some(true));
-    assert_eq!(both.transactions[2].category, TxCategory::Send);
-    assert_eq!(both.transactions[3].category, TxCategory::Receive);
-    assert_eq!(both.transactions[2].txid, both.transactions[3].txid);
-    assert_eq!(both.transactions[2].vout, Some(1));
-    assert_eq!(both.transactions[3].vout, Some(1));
-    assert_eq!(both.transactions[2].amount_sats, -400_000);
-    assert_eq!(both.transactions[3].amount_sats, 400_000);
-    assert_eq!(both.removed.len(), 1);
-    assert_eq!(both.removed[0].category, TxCategory::Orphan);
+    assert_since_counts(both, 3, 3);
+    assert_eq!(both.transactions[0].abandoned, Some(true));
+    let pair = &both.transactions[1..];
+    assert_eq!(pair[0].category, TxCategory::Send);
+    assert_eq!(pair[1].category, TxCategory::Receive);
+    assert_eq!(pair[0].txid, pair[1].txid);
+    assert_eq!(pair[0].vout, Some(0));
+    assert_eq!(pair[1].vout, Some(0));
+    assert_eq!(pair[0].amount_sats, -400_000);
+    assert_eq!(pair[1].amount_sats, 400_000);
+    assert_conflicted_receive(both);
+    // The new chain confirms the change transaction from the detached block.
+    assert_eq!(both.removed[1].confirmations, 3);
+    assert_eq!(&both.removed[1..], pair);
     assert_eq!(both.last_block.to_hex(), UNPRUNED_BLOCK_HASH);
 }
 
@@ -132,6 +157,43 @@ fn assert_since_block_wire_params(server: &MockBitcoind) {
         assert_eq!(call.params[3], Value::Bool(rem));
         assert_eq!(call.params[4], Value::Bool(chg));
     }
+}
+
+#[test]
+fn list_since_block_reuses_the_cursor_at_the_change_height() {
+    let (_server, _cookie, mut client) = start_client("cursor-token", RpcLimits::DEFAULT);
+    let first = client.list_since_block("w", None, 3, true, true).unwrap();
+    assert_since_counts(&first, 4, 0);
+    assert_eq!(first.transactions[0].confirmations, 70_001);
+    assert_ne!(first.last_block.to_hex(), UNPRUNED_BLOCK_HASH);
+    assert_eq!(first.transactions[2].block_hash, Some(first.last_block));
+    assert_eq!(first.transactions[2].confirmations, 3);
+
+    let next = client
+        .list_since_block("w", Some(first.last_block), 1, true, true)
+        .unwrap();
+    assert_only_unconfirmed(&next);
+    assert_eq!(next.last_block.to_hex(), UNPRUNED_BLOCK_HASH);
+
+    let deep = client
+        .list_since_block("w", None, i32::MAX as u32, false, false)
+        .unwrap();
+    assert_since_counts(&deep, 2, 0);
+    assert_eq!(deep.last_block, client.get_block_hash(0).unwrap());
+}
+
+#[test]
+fn mock_empty_cursor_returns_the_same_history_as_null() {
+    use mock_bitcoind::{handlers::dispatch, MockState};
+
+    let reply = |cursor| {
+        let mut state = MockState::default();
+        dispatch(&mut state, "/wallet/w", 1, "listsinceblock", &[cursor])
+    };
+    let history = reply(Value::Null);
+    assert_eq!(history.0, "200 OK");
+    assert_eq!(reply(Value::String(String::new())), history);
+    assert_ne!(reply(Value::String("x".into())).0, "200 OK");
 }
 
 #[test]
@@ -235,49 +297,4 @@ fn list_since_block_enforces_response_byte_and_value_caps() {
         Err(CoreRpcError::Json(_))
     ));
     assert_eq!(server2.state.lock().expect("state").recorded.len(), 1);
-}
-
-fn raw_mock_request(addr: std::net::SocketAddr, request: &str) -> String {
-    use std::io::{Read, Write};
-    use std::net::TcpStream;
-
-    let mut tcp = TcpStream::connect(addr).expect("connect mock");
-    tcp.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
-    tcp.write_all(request.as_bytes()).expect("write request");
-    let mut resp = String::new();
-    let _ = tcp.read_to_string(&mut resp);
-    resp
-}
-
-fn build_header_probe(token: &str, total_headers: usize, content_len: Option<usize>) -> String {
-    let auth = ofw_codec::base64::encode(format!("__cookie__:{token}").as_bytes());
-    let body = r#"{"jsonrpc":"2.0","id":1,"method":"getwalletinfo","params":[]}"#;
-    let len = content_len.unwrap_or(body.len());
-    let mut req =
-        format!("POST / HTTP/1.1\r\nAuthorization: Basic {auth}\r\nContent-Length: {len}\r\n");
-    for i in 2..total_headers {
-        req.push_str(&format!("X-Pad-{i}: 1\r\n"));
-    }
-    req.push_str("\r\n");
-    if content_len.is_none() {
-        req.push_str(body);
-    }
-    req
-}
-
-#[test]
-fn loopback_mock_enforces_exact_64_header_and_body_bounds() {
-    let token = "mock-bounds-token";
-    let server = MockBitcoind::start(&format!("__cookie__:{token}"));
-    let ok_63 = raw_mock_request(server.addr, &build_header_probe(token, 63, None));
-    assert!(ok_63.starts_with("HTTP/1.1 200 OK"), "63 headers: {ok_63}");
-    let ok_64 = raw_mock_request(server.addr, &build_header_probe(token, 64, None));
-    assert!(ok_64.starts_with("HTTP/1.1 200 OK"), "64 headers: {ok_64}");
-    let bad_65 = raw_mock_request(server.addr, &build_header_probe(token, 65, None));
-    assert!(bad_65.is_empty(), "65 headers must be rejected: {bad_65}");
-    let bad_body = raw_mock_request(
-        server.addr,
-        &build_header_probe(token, 2, Some(1024 * 1024 + 1)),
-    );
-    assert!(bad_body.is_empty(), "oversized body must be rejected");
 }

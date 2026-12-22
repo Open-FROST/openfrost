@@ -154,8 +154,8 @@ fn classify_first_byte(byte: u8) -> StalledPeerOutcome {
     }
 }
 
-fn read_stalled_peer(
-    mut tcp: TcpStream,
+pub(crate) fn read_stalled_peer(
+    mut reader: impl Read,
     done_rx: &mpsc::Receiver<()>,
     mut aborted: bool,
     mut finish_after_read: bool,
@@ -165,7 +165,7 @@ fn read_stalled_peer(
     loop {
         aborted = aborted || poll_done(done_rx, &mut finish_after_read);
         let expired = Instant::now() >= deadline;
-        match tcp.read(&mut first) {
+        match reader.read(&mut first) {
             Ok(1) => {
                 hold_until_done(done_rx, deadline, aborted || finish_after_read);
                 return classify_first_byte(first[0]);
@@ -173,6 +173,7 @@ fn read_stalled_peer(
             Ok(_) => return StalledPeerOutcome::NoBytes,
             Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
             Err(err) if err.kind() == io::ErrorKind::WouldBlock && !expired => {
+                // The first byte can reach an accepted socket after the sender disconnects.
                 thread::sleep(Duration::from_millis(5));
             }
             Err(_) => return StalledPeerOutcome::NoBytes,

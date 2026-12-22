@@ -62,9 +62,10 @@ lists the gaps.
 
 | Protocol | Link | Content | Status |
 | --- | --- | --- | --- |
-| [Signer Protocol v1](protocol.md) | USB serial | The handshake and every core message | Not merged by Frostsnap |
+| [Signer Protocol v1](protocol.md) | USB serial | The handshake and every v1 core message | Not merged by Frostsnap |
+| [Signer Protocol v2](protocol.md#signer-protocol-v2) (`0x4f02`) | USB serial, offline envelopes and FROST PSBTs | Signer-owned nonce generations on top of v1 | Planned (first stages in fork) |
 | Offline envelope | Animated QR codes or `.frost` files | Pairing, keygen, backups, restore and nonce top-ups | Planned |
-| FROST PSBT fields | Animated QR codes or `.psbt` files | One signature round trip | Planned |
+| [FROST PSBT fields](protocol/frost-psbt.md) | Animated QR codes or `.psbt` files | One signature round trip on live streams | Draft 0.6 |
 | [Nostr Coordination Protocol](protocol/nostr-coordination.md) | Nostr relays | Keygen, signatures and recovery between wallet apps | Draft 0.1 |
 
 ### Signer
@@ -77,7 +78,9 @@ A Signer Protocol v1 signer is a USB CDC-ACM serial device with the product stri
 The wallet app sends its magic bytes. The signer replies with `AnnounceSigner`, which names its
 manufacturer, model, protocol version and software version. After the ack, both sides exchange
 `frostsnap_core` messages in frames. The Rust types are the authority, so a signer in another
-language must match their bincode bytes.
+language must match their bincode bytes. The same document names
+[Signer Protocol v2](protocol.md#signer-protocol-v2) (`0x4f02`), which replaces wallet-named
+streams with signer-owned nonce generations, and records its adoption status.
 
 ### Envelope
 
@@ -88,11 +91,13 @@ each reply to its request and its signer. Backup words never travel in an envelo
 
 ### PSBT
 
-An offline signer gets a PSBT and returns the same PSBT with its signature share. The FROST fields
-follow the shape of BIP 373's MuSig2 fields. They carry the signer id, the nonce stream index,
-aggregate nonce data and the session binding. The fields use proprietary type `0xFC` with the
-prefix `openfrost`, because no FROST PSBT standard exists yet. The signer refuses unknown fields. The open
-spec, `doc/protocol/frost-psbt.md`, will hold the fields and their test vectors.
+An offline signer gets a PSBT and returns the same PSBT with its signature shares. Global fields
+carry the session, the request for one signer and the signer's nonce replies. Each signed input
+carries its aggregate nonce, and under the signer's share index, its nonce reference and its
+signature share, as BIP 373's MuSig2 fields sit under a participant's key. The fields use
+proprietary type `0xFC` with the identifier `openfrost`, because no FROST PSBT standard exists
+yet. The signer refuses unknown fields. [protocol/frost-psbt.md](protocol/frost-psbt.md) is Draft
+0.6 of the spec, and its vectors come before any signing code.
 
 ### Nostr
 
@@ -130,7 +135,7 @@ sequenceDiagram
   Note over S: The user confirms on the signer
   S->>S: Save the nonce state to storage
   S->>W: PSBT with a signature share
-  W->>W: Combine t shares and broadcast the transaction
+  W->>W: Combine a share from every chosen signer and broadcast
 ```
 
 A USB signer takes the same steps live, in Signer Protocol v1 or in Frostsnap's own protocol. The
@@ -247,7 +252,8 @@ A nonce used in two signatures gives away the share. A signer keeps eight nonce 
 stream's seed and next index. It saves the slot before a signature share leaves the signer. A
 failed save stops the signer. The signer never goes back to an earlier index.
 
-A signer started from old or copied state can reuse a nonce, because the wallet app keeps every
-stream that it cached. The fix belongs in the pinned fork, as
-[frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694) tracks. Never restore or
-copy a state directory before the fix lands.
+Under v1, a signer started from old or copied state can reuse a nonce, because the wallet app
+keeps every stream that it cached. [Signer Protocol v2](protocol.md#signer-protocol-v2) solves
+this in the fork with signer-owned nonce generations, replacing the upstream wait in
+[frostsnap#694](https://github.com/frostsnap/frostsnap/issues/694). Never restore or copy a state
+directory until `signer-core` and OpenFROST Wallet adopt v2.

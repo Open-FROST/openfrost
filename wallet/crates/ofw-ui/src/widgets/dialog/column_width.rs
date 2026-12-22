@@ -76,6 +76,16 @@ impl ColumnWidthDialog {
         self
     }
 
+    /// Check edits to the width field before the dialog receives them.
+    pub fn with_validator(
+        mut self,
+        check: crate::widgets::text_field::TextValidator,
+        decoders: &'static [crate::widgets::text_field::TextDecoder],
+    ) -> Self {
+        self.field = self.field.with_validator(check).with_decoders(decoders);
+        self
+    }
+
     /// `field_id` assigns an explicit [`NodeId`] to the numeric width [`TextField`].
     pub fn field_id(mut self, id: NodeId) -> ColumnWidthDialog {
         self.field = self.field.with_id(id);

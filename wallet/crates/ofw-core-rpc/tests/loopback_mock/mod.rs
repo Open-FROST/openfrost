@@ -126,7 +126,9 @@ const MAX_MOCK_HEADER_BYTES: usize = 64 * 1024;
 const MAX_MOCK_HEADERS: usize = 64;
 const MAX_MOCK_BODY_BYTES: usize = 1024 * 1024;
 
-fn read_http_post(stream: &mut TcpStream) -> std::io::Result<(String, Option<String>, Vec<u8>)> {
+pub(super) fn read_http_post(
+    stream: impl Read,
+) -> std::io::Result<(String, Option<String>, Vec<u8>)> {
     let mut reader = BufReader::new(stream);
     let mut remaining = MAX_MOCK_HEADER_BYTES;
     let start_line = read_bounded_line(&mut reader, &mut remaining)?;
@@ -148,7 +150,7 @@ fn read_http_post(stream: &mut TcpStream) -> std::io::Result<(String, Option<Str
 }
 
 fn read_headers(
-    reader: &mut BufReader<&mut TcpStream>,
+    reader: &mut BufReader<impl Read>,
     remaining: &mut usize,
 ) -> std::io::Result<(Option<String>, usize)> {
     let mut auth = None;
@@ -190,7 +192,7 @@ fn parse_header_line(
 }
 
 fn read_bounded_line(
-    reader: &mut BufReader<&mut TcpStream>,
+    reader: &mut BufReader<impl Read>,
     remaining: &mut usize,
 ) -> std::io::Result<String> {
     let mut line = String::new();

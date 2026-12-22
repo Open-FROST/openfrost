@@ -169,3 +169,106 @@ fn an_identifier_is_read_but_takes_no_caret_or_selection_move() {
         }
     }
 }
+
+#[test]
+fn blank_parts_cannot_hide_a_script_beyond_the_node_cap() {
+    let blank = " ".repeat(PART_CHARS * MAX_PARTS);
+    let snap = app_for(&format!("{blank}5120aa")).a11y_snapshot();
+    assert_eq!(
+        texts(&snap, node(&snap, "Output 1"), "Script"),
+        one("Script", "5120aa")
+    );
+    let snap = app_for(&blank).a11y_snapshot();
+    assert!(texts(&snap, node(&snap, "Output 1"), "Script").is_empty());
+}
+
+#[test]
+fn painted_identifiers_use_glyph_cells_in_window_points() {
+    use ofw_ui::{Column, Fonts, Padding, TextStyle};
+
+    let theme = Theme::light().with_text_scale(2.0);
+    let mut model = model("5120aa");
+    model.inputs[0].outpoint = "Wé1:0".into();
+    model.outputs[0].address = None;
+    let root = Column::new()
+        .padding(Padding::all(16.0))
+        .push(TxDiagram::new(model));
+    let mut app = App::new(Box::new(root), theme);
+    app.resize(Size::new(680.0, 700.0), 1.5);
+    let snap = app.a11y_snapshot();
+    snap.validate().unwrap();
+    let fonts = Fonts::bundled();
+    let font = fonts.for_style(TextStyle::Small);
+    let pt = theme.font_size(TextStyle::Small);
+    for name in ["Outpoint", "Script"] {
+        let n = node(&snap, name);
+        let text = n.text.as_ref().unwrap();
+        assert_eq!(text.char_bounds.len(), text.scalar_len());
+        let line = ofw_font::layout_line(font, &text.value, pt);
+        for (cell, glyph) in text.char_bounds.iter().zip(line.glyphs) {
+            assert_eq!(cell.x, n.bounds.x + glyph.x);
+            assert_eq!(cell.y, n.bounds.y);
+            assert!(cell.w > 0.0 && cell.h == n.bounds.h);
+        }
+    }
+}
+
+#[test]
+fn a_middle_ellipsis_leaves_only_the_painted_characters_hittable() {
+    let snap = app_for("5120aa").a11y_snapshot();
+    let address = node(&snap, "Address");
+    let info = address.text.as_ref().unwrap();
+    assert_eq!(info.char_bounds.len(), ADDRESS.len());
+    let head = info.range_bounds((0, 1)).unwrap();
+    let last = ADDRESS.len() - 1;
+    let tail = info.range_bounds((last, last + 1)).unwrap();
+    let mid = ADDRESS.len() / 2;
+    assert!(info.char_bounds[mid].is_empty());
+    assert!(!head.is_empty() && head.x == address.bounds.x);
+    assert!(tail.x > head.right() && tail.right() <= address.bounds.right());
+    let script = node(&snap, "Script");
+    assert!(script.bounds.is_empty() && script.text.as_ref().unwrap().char_bounds.is_empty());
+}
+
+#[test]
+fn the_paint_cap_cannot_assign_the_last_glyph_to_an_unpainted_character() {
+    let mut model = model(&"ab".repeat(PART_CHARS / 2 + 1));
+    model.outputs[0].address = None;
+    let mut app = App::new(Box::new(TxDiagram::new(model)), Theme::light());
+    app.resize(Size::new(760.0, 400.0), 1.0);
+    let snap = app.a11y_snapshot();
+    let first = node(&snap, "Script, part 1 of 2").text.as_ref().unwrap();
+    assert_eq!(first.char_bounds.len(), PART_CHARS);
+    assert!(!first.char_bounds[PART_CHARS - 2].is_empty());
+    assert!(first.char_bounds[PART_CHARS - 1].is_empty());
+    let second = node(&snap, "Script, part 2 of 2");
+    assert!(second.bounds.is_empty() && second.text.as_ref().unwrap().char_bounds.is_empty());
+}
+
+#[test]
+fn scrolling_moves_a_literal_ellipsis_with_the_other_cells() {
+    let mut model = model("5120aa");
+    model.outputs[0].address = Some("a…b".into());
+    let diagram = TxDiagram::new(model).force_linear(true);
+    let mut app = App::new(Box::new(diagram), Theme::light());
+    app.resize(Size::new(400.0, 120.0), 1.0);
+    let before = app.a11y_snapshot();
+    let output = node(&before, "Outputs").id;
+    let old = node(&before, "Address");
+    assert_eq!(
+        app.perform_a11y(output, A11yAction::ScrollTo, None).0,
+        A11yResult::Handled
+    );
+    let after = app.a11y_snapshot();
+    let new = node(&after, "Address");
+    assert!(new.bounds.y < old.bounds.y);
+    for address in [old, new] {
+        let text = address.text.as_ref().unwrap();
+        let mark = text.range_bounds((1, 2)).unwrap();
+        assert!(!mark.is_empty());
+        assert_eq!(mark.y, address.bounds.y);
+    }
+}
+
+#[path = "tx_support/identifier_edges.rs"]
+mod edges;

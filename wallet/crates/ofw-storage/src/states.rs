@@ -132,7 +132,11 @@ impl WalletStates {
     }
 
     /// Reads and unseals `state-<state_gen>/state`, keeping the redacted cause of a failure.
-    fn read_and_unseal(&self, state_gen: u64, key: &StateKey) -> Result<WalletData, StorageError> {
+    fn read_and_unseal(
+        &self,
+        state_gen: u64,
+        key: &StateKey,
+    ) -> Result<(WalletData, File), StorageError> {
         let io = |kind: ErrorKind| StorageError::Io(READ_STATE, kind);
         self.verify_root().map_err(io)?;
         let key_arr: &[u8; 32] = key
@@ -140,27 +144,29 @@ impl WalletStates {
             .try_into()
             .map_err(|_| StorageError::InvalidInput)?;
         let dir = self.state_dir_path(state_gen);
-        let (_dir_fd, _) = open_dir_hardened(&dir).map_err(|err| io(err.kind()))?;
+        let (dir_fd, _) = open_dir_hardened(&dir).map_err(|err| io(err.kind()))?;
         let bytes = read_capped(&dir.join(STATE_FILE), MAX_SEALED_FILE_BYTES + 1)
             .map_err(io)?
             .ok_or(io(ErrorKind::NotFound))?;
-        unseal_state(&bytes, state_gen, key_arr)
+        Ok((unseal_state(&bytes, state_gen, key_arr)?, dir_fd))
     }
 
     /// Adopts `state-<state_gen>` as the live state, keeping the redacted cause of a failure.
+    ///
+    /// Syncs the state directory after unsealing so an unsynced `state` rename from a poisoned
+    /// live write or crash is durable before open hands out the wallet.
     pub(crate) fn adopt_state(
         &mut self,
         state_gen: u64,
         key: &StateKey,
     ) -> Result<(), StorageError> {
-        let parsed = self.read_and_unseal(state_gen, key)?;
+        let (parsed, dir_fd) = self.read_and_unseal(state_gen, key)?;
         let dir = self.state_dir_path(state_gen);
+        let io = |err: std::io::Error| StorageError::Io("adopt_state", err.kind());
         if fs::symlink_metadata(dir.join(STATE_TEMP_FILE)).is_ok() {
-            let io = |err: std::io::Error| StorageError::Io("adopt_state", err.kind());
-            let (dir_fd, _) = open_dir_hardened(&dir).map_err(io)?;
             unlink_at(&dir_fd, STATE_TEMP_FILE, false).map_err(io)?;
-            sync(&dir_fd).map_err(io)?;
         }
+        sync(&dir_fd).map_err(io)?;
         let mut key_copy = Secret::try_with_capacity(32).map_err(|_| FormatError::Capacity)?;
         key_copy
             .push_bytes(key.as_bytes())
@@ -269,7 +275,7 @@ impl States for WalletStates {
     }
 
     fn check(&mut self, state_gen: u64, key: &StateKey) -> Result<(), StateError> {
-        let parsed = self
+        let (parsed, _) = self
             .read_and_unseal(state_gen, key)
             .map_err(to_state_error)?;
         drop(parsed);

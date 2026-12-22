@@ -56,8 +56,7 @@ impl TextField {
             Key::Right => self.move_right(cx, mods),
             Key::Home => self.move_to(cx, 0, mods.shift),
             Key::End => self.move_to(cx, self.buf.scalar_len(), mods.shift),
-            Key::Backspace => self.on_backspace(cx),
-            Key::Delete => self.on_delete(cx),
+            Key::Backspace | Key::Delete => self.on_delete(cx, key),
             Key::Tab if !mods.cmd && !mods.ctrl && !mods.alt => self.cancel_preedit_for_tab(cx),
             _ => Handled::No,
         }
@@ -96,10 +95,10 @@ impl TextField {
         if self.read_only || self.buf.preedit.is_some() {
             return Handled::Yes;
         }
-        let selected = self.buf.selected_raw().to_string();
-        if !selected.is_empty() {
-            cx.set_clipboard(self, selected);
-            let changed = self.buf.delete_backward();
+        let range = self.buf.committed_selection();
+        if range.0 != range.1 && self.accept_event(cx, range, "", false) {
+            cx.set_clipboard(self, self.buf.selected_raw().to_owned());
+            let changed = self.buf.replace_range(range, "");
             self.finish_edit(cx, changed);
         }
         Handled::Yes
@@ -153,21 +152,32 @@ impl TextField {
         cx.request_redraw(self);
     }
 
-    fn on_backspace(&mut self, cx: &mut EventCx) -> Handled {
+    fn on_delete(&mut self, cx: &mut EventCx, key: Key) -> Handled {
         if self.read_only {
             return Handled::Yes;
         }
-        let changed = self.buf.delete_backward();
-        self.finish_edit(cx, changed);
-        Handled::Yes
+        let (start, end) = self.buf.committed_selection();
+        let range = if start != end {
+            (start, end)
+        } else if key == Key::Backspace {
+            (start.saturating_sub(1), end)
+        } else {
+            (start, end + 1)
+        };
+        self.replace_committed(cx, range, "")
     }
 
-    fn on_delete(&mut self, cx: &mut EventCx) -> Handled {
-        if self.read_only {
-            return Handled::Yes;
+    fn replace_committed(
+        &mut self,
+        cx: &mut EventCx,
+        range: (usize, usize),
+        text: &str,
+    ) -> Handled {
+        if self.accept_event(cx, range, text, false) {
+            self.buf.preedit = None;
+            let changed = self.buf.replace_range(range, text);
+            self.finish_edit(cx, changed);
         }
-        let changed = self.buf.delete_forward();
-        self.finish_edit(cx, changed);
         Handled::Yes
     }
 
@@ -175,9 +185,7 @@ impl TextField {
         if self.disabled || self.read_only || !cx.is_focused(self, self.id) {
             return Handled::No;
         }
-        let changed = self.buf.insert_at_selection(text);
-        self.finish_edit(cx, changed);
-        Handled::Yes
+        self.replace_committed(cx, self.buf.committed_selection(), text)
     }
 
     fn on_ime_preedit(&mut self, cx: &mut EventCx, text: &str, caret: usize) -> Handled {
@@ -196,24 +204,42 @@ impl TextField {
         if self.disabled || self.read_only || !cx.is_focused(self, self.id) {
             return Handled::No;
         }
+        if !self.accept_event(cx, self.buf.composition_range(), text, false) {
+            return Handled::Yes;
+        }
+        self.committed_preedit = false;
         self.buf.update_preedit(text, caret);
         self.refresh_scroll(cx);
         cx.request_redraw(self);
         Handled::Yes
     }
 
+    /// Whether the last marked edit ended with an explicit IME commit, even if its text was unchanged.
+    pub fn committed_preedit(&self) -> bool {
+        self.committed_preedit
+    }
+
     fn on_ime_commit(&mut self, cx: &mut EventCx, text: &str) -> Handled {
         if self.disabled || self.read_only || !cx.is_focused(self, self.id) {
             return Handled::No;
         }
-        let changed = self.buf.commit_preedit(text);
-        self.finish_edit(cx, changed);
-        Handled::Yes
+        self.committed_preedit = self.has_preedit();
+        if self.committed_preedit {
+            cx.request_layout(self);
+        }
+        self.replace_committed(cx, self.buf.composition_range(), text)
     }
 
     fn on_ime_replace(&mut self, cx: &mut EventCx, range: (usize, usize), text: &str) -> Handled {
         if self.disabled || self.read_only || !cx.is_focused(self, self.id) {
             return Handled::No;
+        }
+        if !self.accept_event(cx, range, text, true) {
+            return Handled::Yes;
+        }
+        self.committed_preedit = self.has_preedit();
+        if self.committed_preedit {
+            cx.request_layout(self);
         }
         let materialized = self.buf.materialize_preedit();
         let replaced = self.buf.replace_range(range, text);

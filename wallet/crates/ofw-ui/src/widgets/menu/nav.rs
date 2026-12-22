@@ -28,7 +28,7 @@ impl Menu {
                 key,
                 mods,
                 down: true,
-            } => self.on_key_down(cx, key, mods),
+            } => self.on_key_down(cx, super::actions::menu_key(key), mods),
             _ => Handled::No,
         }
     }

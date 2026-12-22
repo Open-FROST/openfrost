@@ -1,10 +1,10 @@
 //! This module paints transport icons, state shapes, checkboxes and clipped text lines for
 //! [`super::SignerTile`].
 
-use ofw_font::ellipsize;
 use ofw_raster::Color;
 
 use super::info::{SignerTileState, SignerTransport};
+use crate::fonts::ellipsize;
 use crate::geometry::{Point, Rect, Size};
 use crate::render::PaintCx;
 use crate::theme::{TextStyle, CORNER_RADIUS};
@@ -35,6 +35,7 @@ pub(super) fn paint_transport_icon(
     color: Color,
 ) {
     match transport {
+        SignerTransport::File => crate::widgets::icons::paint_file_symbol(cx, rect, color),
         SignerTransport::Usb => paint_usb_symbol(cx, rect, color),
         SignerTransport::Qr => paint_qr_symbol(cx, rect, color),
         SignerTransport::Nostr => paint_nostr_symbol(cx, rect, color),

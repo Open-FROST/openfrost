@@ -88,6 +88,7 @@ impl<'a> A11yBuilder<'a> {
     fn enter_record(&mut self, widget: &dyn Widget, kids: usize, slot: Option<usize>) -> usize {
         let parent = self.current().zip(slot);
         let record = WidgetRecord {
+            origin: self.origin(),
             raw: widget.id(),
             type_id: <dyn Any as Any>::type_id(widget as &dyn Any),
             parent: None,

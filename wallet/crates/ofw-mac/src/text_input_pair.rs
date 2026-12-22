@@ -11,6 +11,10 @@ use crate::text_input::{
 struct PairHost<'a, H>(&'a mut H, &'a mut ImeState);
 
 impl<H: TextInputHost> TextInputHost for PairHost<'_, H> {
+    fn refuse_ime_edit(&mut self, text: &str, range: Option<(usize, usize)>, marked: bool) -> bool {
+        self.0.refuse_ime_edit(text, range, marked)
+    }
+
     fn snapshot(&self) -> A11ySnapshot {
         self.0.snapshot()
     }

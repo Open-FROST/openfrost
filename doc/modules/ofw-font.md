@@ -168,6 +168,9 @@ license in `OFL.txt`. `ofw_font::REGULAR` and `ofw_font::SEMIBOLD` hold the two 
 
 ## Untrusted text (`safe.rs`)
 
+- `is_label_content` checks one source character for a visible base. It uses the same
+  hidden and replacement ranges as `display_safe`. It also excludes whitespace and
+  combining marks. A label can still include marks alongside a visible base.
 - `display_safe` replaces every control character, every hidden or reordering character, U+0149
   and every private-use character with `◊`. Private-use characters have no agreed meaning, and a
   bundled font can draw them as marks with zero advance.

@@ -1,12 +1,16 @@
 //! This module holds [`App`], the headless retained-mode core driving layout, focus, events,
 //! rendering and accessibility snapshots.
 
+#[path = "app_activation.rs"]
+mod activation;
 #[path = "app_capture.rs"]
 mod capture;
 #[path = "app_menu.rs"]
 mod menu;
 #[path = "app_publish.rs"]
 mod publish;
+#[path = "app_screen.rs"]
+mod screen;
 #[path = "app_state.rs"]
 mod state;
 #[path = "app_wipe.rs"]
@@ -57,12 +61,14 @@ pub struct App {
     /// goes with `snapshot`, so the clipboard guard, the keyboard gate and accessibility actions
     /// read the same publish.
     build: BuildRecord,
+    speech: state::LiveSpeech,
     /// These records come from the last clean publish of the current root tree, so a composition
     /// cancel under a duplicate-id lock still finds its pre-lock owner widget.
     clean_records: Option<Records>,
     retired_secure: BTreeSet<NodeId>,
     pointer_capture: Option<PointerCapture>,
     held_buttons: Vec<MouseButton>,
+    held_activation: Option<Vec<crate::Key>>,
     cursor: Cursor,
     pending_cursor_reset: bool,
     /// This flag tells that the host may show another cursor than `cursor`. Only `republish`
@@ -84,7 +90,6 @@ impl App {
         let fonts = Fonts::bundled();
         let (focus, snapshot, build) =
             initial_focus_and_snapshot(root.as_mut(), &theme, &fonts, &mut id_map, size);
-        let clean_records = (!snapshot.locked).then(|| build.records.clone());
         App {
             root,
             theme,
@@ -96,11 +101,13 @@ impl App {
             scale: DEFAULT_SCALE,
             focus,
             id_map,
+            clean_records: (!snapshot.locked).then(|| build.records.clone()),
             snapshot,
-            clean_records,
             retired_secure: BTreeSet::new(),
+            speech: state::LiveSpeech::new(&build.records),
             build,
             pointer_capture: None,
+            held_activation: None,
             held_buttons: Vec::new(),
             cursor: Cursor::Default,
             pending_cursor_reset: false,
@@ -117,7 +124,7 @@ impl App {
     /// `set_title` names the synthetic window root and publishes any semantic change. When the
     /// root widget publishes its own `Window` node, that node's name stands.
     pub fn set_title(&mut self, title: impl Into<String>) {
-        self.title = title.into();
+        self.title = crate::access_escape::a11y_label(&title.into(), DEFAULT_TITLE);
         self.publish_a11y(Vec::new(), false);
     }
 
@@ -188,6 +195,9 @@ impl App {
     /// `dispatch_input` routes `ev` to the widgets. While the window is locked, no event reaches a
     /// widget. The app still handles a window event itself after this call.
     fn dispatch_input(&mut self, ev: &Event) -> (Handled, EventOutcome) {
+        if self.repeat_on_button(ev) {
+            return (Handled::Yes, EventOutcome::default());
+        }
         if self.is_locked() {
             return (Handled::No, EventOutcome::default());
         }
@@ -260,29 +270,5 @@ impl App {
     /// drains.
     pub fn take_a11y_events(&mut self) -> Vec<A11yEvent> {
         std::mem::take(&mut self.snapshot.events)
-    }
-
-    /// `perform_a11y` hands an accessibility action to the widget that published the node `id`.
-    /// It refuses while the window is locked.
-    pub fn perform_a11y(
-        &mut self,
-        id: NodeId,
-        action: A11yAction,
-        value: Option<A11yValue>,
-    ) -> (A11yResult, Vec<AppEffect>) {
-        if self.is_locked() {
-            return (A11yResult::Unsupported, Vec::new());
-        }
-        if let Some(blocked) = check_a11y_gate(&self.snapshot, id, &action) {
-            return (blocked, Vec::new());
-        }
-        let origin = self
-            .snapshot
-            .node(id)
-            .map_or(Point::ZERO, |node| node.bounds.origin());
-        let result = self.run_a11y_action(id, origin, action.clone(), value);
-        // Whatever the answer, the widget may have changed state or queued work, such as marking
-        // itself invalid, so the call always drains and publishes.
-        self.finish_a11y_action(id, action, result, origin)
     }
 }

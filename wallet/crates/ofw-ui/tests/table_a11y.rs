@@ -253,3 +253,44 @@ fn hidden_status_and_empty_tables_publish_no_status_row() {
         }
     }
 }
+
+#[test]
+fn table_metadata_and_cells_escape_without_splitting_tokens_at_the_byte_limit() {
+    const RAW: &str = "A\u{202E}[";
+    const SPOKEN: &str = "A[U+202E RLO][U+005B]";
+    let mut columns = sample_columns();
+    columns[0].title = RAW.into();
+    let mut model = TestModel::generated(1, Rc::default(), Rc::default());
+    model.set_cell(0, 0, RAW.into());
+    model.set_cell(0, 1, "[".repeat(10_000));
+    let table = Table::new(columns, Box::new(model)).with_name(RAW);
+    let mut app = make_app(table, VIEWPORT, 1.0);
+    let snap = app.a11y_snapshot();
+    assert_eq!(snap.nodes.iter().filter(|n| n.name == SPOKEN).count(), 2);
+    let row = row_node_at(&snap, 0);
+    let cell = |i: usize| snap.node(row.children[i]).unwrap().value.as_ref().unwrap();
+    assert_eq!(cell(0), &A11yValue::Text(SPOKEN.into()));
+    let token = "[U+005B]";
+    let full = token.repeat((64 * 1024 - '…'.len_utf8()) / token.len());
+    assert_eq!(cell(1), &A11yValue::Text(format!("{full}…")));
+    with_table(&mut app, |t| t.set_status(Some(RAW.into())));
+    let snap = app.a11y_snapshot();
+    assert_eq!(table_node(&snap).description.as_deref(), Some(SPOKEN));
+    assert!(snap
+        .nodes
+        .iter()
+        .any(|n| n.role == Role::Row && n.name == SPOKEN));
+}
+
+#[test]
+fn long_blank_status_keeps_rows_and_column_fallbacks() {
+    let mut cols = sample_columns();
+    cols[0].title = " ".repeat(161);
+    let model = TestModel::generated(1, Rc::default(), Rc::default());
+    let table = Table::new(cols, Box::new(model)).status(Some(" ".repeat(161)));
+    let app = make_app(table, VIEWPORT, 1.0);
+    let snap = app.a11y_snapshot();
+    assert_eq!(table_node(&snap).description, None);
+    assert!(snap.nodes.iter().any(|n| n.name == "Column 1"));
+    assert!(!row_node_at(&snap, 0).children.is_empty());
+}

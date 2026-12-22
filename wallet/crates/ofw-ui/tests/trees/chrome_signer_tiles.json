@@ -48,7 +48,7 @@
       "parent": 1,
       "children": [],
       "role": "CheckBox",
-      "name": "Select Signer 1, Desk USB",
+      "name": "Select Signer 1",
       "value": {
         "kind": "bool",
         "value": false
@@ -151,7 +151,7 @@
       "parent": 3,
       "children": [],
       "role": "CheckBox",
-      "name": "Select Signer 2, Airgap Cam",
+      "name": "Select Signer 2",
       "value": {
         "kind": "bool",
         "value": true
@@ -217,7 +217,7 @@
       "bounds": {
         "x": 64,
         "y": 113.8076171875,
-        "w": 352.8388671875,
+        "w": 432.17822265625,
         "h": 15.7294921875
       },
       "clip": {
@@ -232,15 +232,15 @@
       "parent": 3,
       "children": [],
       "role": "Button",
-      "name": "Show QR for Signer 2, Airgap Cam",
+      "name": "Show QR for Signer 2",
       "states": ["focusable"],
       "actions": {
         "standard": ["press", "focus"]
       },
       "bounds": {
-        "x": 426.8388671875,
+        "x": 506.17822265625,
         "y": 89.15283203125,
-        "w": 235.1611328125,
+        "w": 155.82177734375,
         "h": 32
       },
       "clip": {
@@ -277,7 +277,7 @@
       "parent": 6,
       "children": [],
       "role": "CheckBox",
-      "name": "Select Signer 3, Office Phone",
+      "name": "Select Signer 3",
       "value": {
         "kind": "bool",
         "value": true
@@ -380,7 +380,7 @@
       "parent": 8,
       "children": [],
       "role": "CheckBox",
-      "name": "Select Signer 4, Vault Key",
+      "name": "Select Signer 4",
       "value": {
         "kind": "bool",
         "value": true

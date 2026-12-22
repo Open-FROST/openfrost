@@ -16,7 +16,8 @@ pub const BROADCAST_TXID: &str = "cccccccccccccccccccccccccccccccccccccccccccccc
 pub const SAMPLE_RAW_TX: &str = "020000000100000000000000000000000000000000000000000000000000000000000000000000000000ffffffff0100e1f505000000000000000000";
 
 const PRUNE_HEIGHT: u64 = 850_000;
-const TIP_HEIGHT: u64 = 870_000;
+pub const TIP_HEIGHT: u64 = 870_000;
+pub(super) const PAYMENT_HEIGHT: u64 = 800_000;
 
 pub fn dispatch(
     state: &mut MockState,
@@ -60,9 +61,19 @@ fn handle_get_block_hash(id: u64, params: &[Value]) -> (&'static str, String) {
         return err_json(id, -8, "Missing block height");
     };
     match num.as_u64() {
-        Some(800_000) => ok_json(id, &format!(r#""{PRUNED_BLOCK_HASH}""#)),
-        Some(TIP_HEIGHT) => ok_json(id, &format!(r#""{UNPRUNED_BLOCK_HASH}""#)),
+        Some(height) if height <= TIP_HEIGHT => {
+            ok_json(id, &format!(r#""{}""#, block_hash(height)))
+        }
         _ => err_json(id, -8, "Block height out of range"),
+    }
+}
+
+// Encode other heights directly so the mock can recognize any cursor it returns.
+pub(super) fn block_hash(height: u64) -> String {
+    match height {
+        PAYMENT_HEIGHT => PRUNED_BLOCK_HASH.into(),
+        TIP_HEIGHT => UNPRUNED_BLOCK_HASH.into(),
+        _ => format!("{height:064x}"),
     }
 }
 

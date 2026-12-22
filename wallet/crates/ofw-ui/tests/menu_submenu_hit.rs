@@ -33,7 +33,7 @@ fn spec(levels: usize) -> MenuSpec {
     for level in (1..=levels).rev() {
         let sub = MenuEntry::Submenu {
             title: format!("Level {level}"),
-            spec: inner,
+            spec: inner.with_submenu_id(level as u32),
         };
         inner = MenuSpec {
             items: vec![sub, item(level as u32, "Other")],
