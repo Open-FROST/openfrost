@@ -52,9 +52,11 @@ Use `Outside` for the first review of a new payment from another app.
 Use `Import` for local drafts, returned packets and replacements. Both
 take a complete snapshot of unspent wallet coins, including frozen ones.
 For a verified replacement, also include the original wallet inputs
-spent only by the conflicting payment. Verify those outpoints, amounts,
-descriptor locations and current freeze status independently. Include each
-coin once. Never populate the snapshot from the incoming packet.
+spent only by the conflicting payment. Exclude outputs created by the
+versions being replaced. They cannot survive the replacement.
+Verify each coin's outpoint, amount, descriptor location and current freeze
+status independently. Include each coin once. Never populate the snapshot
+from the incoming packet.
 
 Supply the expected lock time, current `DerivationState` and
 `AddressHistory`. For `Import` also supply the draft's change reservation,
@@ -146,12 +148,13 @@ omits or contradicts wallet metadata.
 | Multiple outputs pay one outside address | Warn with `DuplicatePayment` on each |
 | Receive index without an active reservation for this draft | Refuse with `ReusedAddress` |
 | Duplicate or previously paid wallet address, or another draft’s wallet address | Refuse with `ReusedAddress` or `Change` |
-| Address of a wallet coin spent here | Refuse with `RetiredAddress` |
+| Address of any wallet coin in the trusted snapshot, including unspent coins | Refuse with `RetiredAddress` |
 
 Address warnings and errors name the output position. A change mismatch
 can apply to the whole transaction. Include all retired and open addresses
 on both chains. The caller keeps these records across restarts and supplies
-fresh records for each review.
+fresh records for each review. The reader treats every snapshot coin's
+address as retired, even when sync has yet to record the payment.
 
 Send a self-transfer, consolidation or CPFP child to a fresh index.
 A payment to a wallet receive address passes only at an index the caller

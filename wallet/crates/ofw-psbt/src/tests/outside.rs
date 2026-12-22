@@ -158,3 +158,31 @@ fn an_advance_cannot_hide_a_second_wallet_output_or_spent_wallet_input() {
     );
     assert_eq!(data.wallet.highest_revealed(Internal), None);
 }
+
+#[test]
+fn an_unspent_snapshot_coin_retires_its_address_before_sync_catches_up() {
+    let mut data = fixture(&wallet(), None);
+    data.wallet =
+        ofw_wallet::DerivationState::new(wallet(), ofw_wallet::DEFAULT_GAP_LIMIT).unwrap();
+    let snapshot = coins();
+    let unspent = snapshot[0];
+    let mut p = proposal();
+    p.inputs.remove(0);
+    p.unsigned_tx.input.remove(0);
+    p.outputs.pop();
+    p.unsigned_tx.output.pop();
+    let output = &mut p.unsigned_tx.output[0];
+    output.script_pubkey = data
+        .wallet
+        .script_at(unspent.keychain, unspent.index)
+        .unwrap();
+    output.value = bitcoin::Amount::from_sat(9_000);
+    let expected = Some(Error::RetiredAddress(0));
+    let bytes = p.serialize();
+    assert_eq!(outside(&mut data, &snapshot).parse(&bytes).err(), expected);
+    assert_eq!(data.wallet.highest_revealed(External), None);
+    assert!(data.history.reserved_receives.is_empty());
+    let reader = data.reader(&snapshot);
+    assert_eq!(reader.parse(&bytes).err(), expected);
+    assert_eq!(reader.check_outputs(&p.unsigned_tx).err(), expected);
+}
