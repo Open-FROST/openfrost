@@ -16,7 +16,8 @@ fn busy_second_reaches_older_history_in_four_pages() {
         s.event(0, &signed(4, 4, "older"));
         s.end(0);
     }
-    assert!(matches!(s.read.request(0), Some(Client::Req(..))));
+    s.count(0, 1, false);
+    s.request(0);
     s.end(0);
     s.read.tick(DEADLINE);
     let batch = s.finish();
@@ -85,27 +86,20 @@ fn timed_history(s: &mut Script<'_>, n: u64) {
 }
 
 #[test]
-fn nip01_only_relay_can_finish_one_or_many_events_without_count() {
+fn a_relay_refusing_count_leaves_a_repeated_boundary_unchecked() {
     let c = channel();
     for n in [1, 10] {
         let mut s = Script::new(&c);
         s.connect(0);
         timed_history(&mut s, n);
-        if n == 1 {
-            let Some(Client::Req(_, f)) = s.read.request(0) else {
-                panic!()
-            };
-            assert_eq!((f.until, f.limit), (Some(1), Some(2)));
-            s.event(0, &signed(4, 1, ""));
-            s.end(0);
-        }
-        let Some(Client::Req(_, f)) = s.read.request(0) else {
-            panic!("unexpected COUNT")
-        };
-        assert_eq!(f.until, Some(0));
-        s.end(0);
+        assert!(matches!(s.read.request(0), Some(Client::Count(..))));
+        s.reply(
+            0,
+            &format!(r#"["CLOSED","{}","unsupported: COUNT"]"#, s.id(0)),
+        );
+        assert_eq!(s.read.status(0), Some(Status::Failed(Fault::Unchecked)));
         s.read.tick(DEADLINE);
-        assert!(s.finish().complete());
+        assert!(!s.finish().complete());
     }
 }
 
@@ -148,7 +142,7 @@ fn hidden_cap_above_last_filled_limit_needs_exact_count() {
 }
 
 #[test]
-fn hidden_cap_followed_by_older_event_invalidates_a_short_probe() {
+fn a_checked_boundary_allows_older_history_after_a_short_probe() {
     let c = channel();
     let mut s = Script::new(&c);
     s.connect(0);
@@ -160,14 +154,10 @@ fn hidden_cap_followed_by_older_event_invalidates_a_short_probe() {
         s.event(0, &first);
         s.end(0);
     }
-    let Some(Client::Req(_, f)) = s.read.request(0) else {
-        panic!()
-    };
-    assert_eq!(f.until, Some(9));
+    s.count(0, 1, false);
+    assert!(s.request(0).contains(r#""until":9"#));
     s.event(0, &signed(4, 9, "older"));
-    assert_eq!(s.read.status(0), Some(Status::Failed(Fault::Unchecked)));
-    s.read.tick(DEADLINE);
-    assert!(!s.finish().complete());
+    assert_eq!(s.read.status(0), Some(Status::Reading));
 }
 
 #[test]
@@ -201,11 +191,6 @@ fn capped_until(s: &mut Script<'_>, cap: usize) {
         }
         s.end(0);
     }
-    if let Some(Client::Req(_, f)) = s.read.request(0) {
-        assert_eq!((f.until, f.limit), (Some(SECOND), Some(2)));
-        s.event(0, &ties[0]);
-        s.end(0);
-    }
     assert!(matches!(s.read.request(0), Some(Client::Count(..))));
     s.count(0, cap as u64 + 1, false);
     assert_eq!(s.read.status(0), Some(Status::Failed(Fault::Unchecked)));
@@ -221,7 +206,7 @@ fn smaller_timed_cap_needs_count_even_after_a_full_plain_page() {
 }
 
 #[test]
-fn smaller_timed_cap_of_one_cannot_pass_the_two_event_probe() {
+fn smaller_timed_cap_of_one_requires_count() {
     let c = channel();
     let mut s = Script::new(&c);
     capped_until(&mut s, 1);

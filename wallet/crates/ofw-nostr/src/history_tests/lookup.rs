@@ -197,10 +197,11 @@ fn complete(c: &Channel, epoch: Option<&Event>) -> Batch {
     s.read = Read::new(c, [0], 2, START);
     s.connect(0);
     if let Some(event) = epoch {
-        for _ in 0..4 {
+        for _ in 0..3 {
             s.event(0, event);
             s.end(0);
         }
+        s.count(0, 1, false);
     } else {
         s.end(0);
     }
@@ -221,8 +222,11 @@ fn unchecked_candidate_survives_a_complete_empty_retry() {
         s.event(0, &boundary);
         s.end(0);
     }
+    s.count(0, 1, false);
+    s.request(0);
     let creation = signed(40, 1, "old");
     s.event(0, &outer(&c, &creation, 1));
+    s.reply(0, &format!(r#"["EOSE","{}",["auth"]]"#, s.id(0)));
     assert_eq!(s.read.status(0), Some(Status::Failed(Fault::Unchecked)));
     s.read.tick(DEADLINE);
     let batch = s.finish();

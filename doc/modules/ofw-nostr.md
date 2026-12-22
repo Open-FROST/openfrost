@@ -203,18 +203,12 @@ Each relay starts with 500 events, newest first. A short page can reflect
 a relay's own cap. The cursor includes the oldest second again and tracks
 every distinct matching id in it, including undecryptable events. If the
 page stays in that second, the reader doubles the limit up to 10,001.
-Reaching an earlier second closes the boundary. A short larger probe
-must repeat every known id once and add none. It must return fewer than
-500 events and fewer than the largest distinct page with an `until` filter.
-The first page has no time filter and may have a higher cap.
-
-For a lone event the reader can ask for two and check for the same id.
-If only the first page held more than one event, this probe still needs
-an exact COUNT. After either accepted short result the reader checks
-that older history is empty. An older event contradicts the probe and
-leaves the read incomplete. Ambiguous ties need an exact COUNT for that
-second. A relay that always returns just one event and hides all older
-history is indistinguishable from one with only that event.
+Reaching an earlier second closes the boundary. A larger probe that
+adds no new ids in the same second needs an exact COUNT. The same
+check applies at the maximum probe size. A relay may lower its cap
+between requests, even to one event. A short repeat cannot prove that
+the reader saw every event. If COUNT is unavailable, approximate or
+inconsistent, that boundary stays unchecked and the read is incomplete.
 
 The batch holds up to 10,000 distinct accepted envelopes and 32 MiB of
 canonical event JSON across all relays. The reader also bounds each relay
@@ -232,8 +226,8 @@ A later CLOSED fails the read. A refused COUNT leaves a second unchecked.
 
 Give `Lookup::observe` local and live envelopes. Signing creators supply
 a wallet with exact assignments. When `start` succeeds, run a read and
-pass the batch to `finish`. Even the event that contradicts a short probe
-can contain a valid creation. The lookup keeps the earliest verified
+pass the batch to `finish`. An unchecked boundary can still contain a
+valid creation. The lookup keeps the earliest verified
 candidate in replay order across attempts. It retries incomplete reads
 after 2, 4, 8, 16 and 32 seconds. A complete read or the sixth attempt
 selects the candidate. Only a search with no candidate allows publication.
