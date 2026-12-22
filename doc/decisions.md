@@ -362,7 +362,8 @@ inspect. FROST signing still needs support for the OpenFROST fields. The signer 
 nonces in nonce streams, so signing needs no separate nonce exchange. The core refuses used nonce
 indices and saves nonce state before a signature share leaves.
 
-Animated QR uses UR `crypto-psbt`, and files use `.psbt`. The FROST fields follow the shape of
+Animated QR uses UR `psbt`, and readers also accept the deprecated `crypto-psbt` that the
+Frostsnap app writes (amended 2026-12-18 by FROST PSBT Draft 0.3). Files use `.psbt`. The FROST fields follow the shape of
 BIP 373's MuSig2 fields. They use proprietary type `0xFC` with the `openfrost` prefix while no
 FROST PSBT standard exists. The planned open spec, `doc/protocol/frost-psbt.md`, will include
 vectors. The spec will give other manufacturers a path to a shared FROST PSBT standard. Signers
@@ -569,17 +570,13 @@ Desktop storage re-keys only on an explicit change, such as a password replaceme
 monthly re-key stays on the phone.
 
 Probe checks each item by name and reads no secret. It reports the fallback password as unknown
-unless every password slot has its keychain item. A native keychain factor in `ofw-keyslot` would
-remove that doubt, and the roadmap lists the factor as later work. Every listing of a keychain
-service returns at most 4,096 accounts. Above that cap, open's sweep reports the failure, and erase
-stops with its record kept.
+unless every password slot has its keychain item. `ofw-keyslot` now supports a native keychain
+factor. Probe can distinguish the two kinds once the wallet switches to that factor. Every
+listing of a keychain service returns at most 4,096 accounts. Above that cap, open's sweep
+reports the failure, and erase stops with its record kept.
 
 Storage names each random draw in a registry, `StorageDraw`, like the registry in `ofw-keyslot`.
 Tests trace the draws, so a new draw can't appear without a name.
-
-Design 24 still describes the older keychain schema. A proposed amendment brings design 24's names,
-cleanup and erase rules to this schema. Dan reviews the amendment and commits the amendment in the
-studio repository, because the phone-signer machine shares that design.
 
 A moved folder's staging item survives an erase of the moved folder. The item opens the store
 only from its old path.
@@ -636,3 +633,29 @@ dispatch-time `Tab` mutation in `app_keyboard.rs` and unconditional
 `DialogSheet::resolve_initial_focus`. The new model also replaces `MenuLayer::layout` initial
 focus, the single-slot `Held` field in `LayerState`, and silent focus loss inside open modals
 during `FocusManager::reconcile`.
+
+## 52. Ordinary text fields validate the whole proposed edit
+
+The wallet refuses private key formats in ordinary text. An edit can complete
+a key started in an earlier edit. A payment link or a label file can also
+introduce a key when its escapes are decoded. A check in a view cannot see
+every edit path, and a check on the latest piece can miss the assembled value.
+
+The toolkit’s `TextField` owns the edit. It knows the selection, marked range
+and character limit. It checks the proposed text and each registered decoding
+before changing the buffer, notifying the form or publishing the result.
+When the limit would shorten an insertion, it checks both the full proposal
+and the value that fits. A refusal preserves accepted text, cancels composition,
+wipes owned copies and reports the error on the field.
+
+The application supplies the policy. Every new ordinary wallet field uses
+the shared constructor, including fields inside dialogs. A wrapper that
+builds its own field must forward the validator and decoders. A new input
+format that decodes text must register its decoding and test split edits.
+Public wallet operations still check arguments that can arrive without a view.
+
+A native input method asks the focused field to preview the same edit before
+buffering text or dispatching a replacement. On refusal it discards the mark
+and pending input, preserving the offsets of the committed text. The field
+also checks the delivered edit because focus or text can change between
+preview and delivery.

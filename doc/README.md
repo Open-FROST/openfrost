@@ -49,6 +49,8 @@ These docs are for developers of wallet apps that coordinate FROST signers.
 - [protocol/nostr-coordination.md](protocol/nostr-coordination.md) is Draft 0.1 of the Nostr
   Coordination Protocol. Wallet apps at different sites use it for keygen, signatures and recovery
   over Nostr relays. [protocol/vectors/](protocol/vectors/README.md) holds its wire vectors.
+- [protocol/frost-psbt.md](protocol/frost-psbt.md) is Draft 0.6 of the FROST PSBT fields. An
+  offline signer uses them to sign every input of a spend in one PSBT round trip.
 
 ## Design
 
@@ -94,16 +96,22 @@ These docs are for developers who work on this repository's code.
 - [wallet-tools/fuzz/README.md](../wallet-tools/fuzz/README.md) tells you how to run the wallet's
   fuzz targets.
 - [wallet-tools/vectors/README.md](../wallet-tools/vectors/README.md) tells you how to make the
-  keyslot test vectors from an implementation apart from the Rust code.
+  keyslot and security key test vectors independently of the Rust code.
 - `cargo doc --workspace --no-deps --open` builds the API docs for every signer crate. Run the same
   command in `wallet/` for the wallet's crates.
 - [modules/signer-core.md](modules/signer-core.md),
   [modules/signer-desktop.md](modules/signer-desktop.md) and
   [modules/signer-laptop.md](modules/signer-laptop.md) describe each crate's internals.
+- [modules/ofw-camera.md](modules/ofw-camera.md) describes camera access on macOS, frame wiping
+  and animated QR scans.
 - [modules/ofw-codec.md](modules/ofw-codec.md) covers strict hex and Base64 and the buffers
   for secret input and output.
 - [modules/ofw-core-rpc.md](modules/ofw-core-rpc.md) describes the Bitcoin Core JSON-RPC client,
   wiped cookie auth, fixed-point parsing, and watch-only wallet calls.
+- [modules/ofw-electrum.md](modules/ofw-electrum.md) describes the Electrum client and its
+  TLS deadline tests.
+- [modules/ofw-fido.md](modules/ofw-fido.md) describes the CTAP 2.1 client, PIN and built-in
+  verification, and security key enrollment and unlock.
 - [modules/ofw-font.md](modules/ofw-font.md) describes how the wallet reads its font, draws glyphs
   and lays out text, and gives the bundled font's source.
 - [modules/ofw-http.md](modules/ofw-http.md) describes the HTTP client and how it keeps Basic auth
@@ -118,10 +126,16 @@ These docs are for developers who work on this repository's code.
   QR reader with their limits and fuzz targets.
 - [modules/ofw-secret.md](modules/ofw-secret.md) describes the wallet's buffer for secrets and its
   limits.
+- [modules/ofw-select.md](modules/ofw-select.md) describes manual and automatic coin selection,
+  send max, Taproot weights and fee warnings.
+- [modules/ofw-serial.md](modules/ofw-serial.md) describes USB serial discovery, candidate signer
+  ids, exclusive raw ports and deadlines on macOS and Linux.
 - [modules/ofw-storage.md](modules/ofw-storage.md) describes the desktop wallet's sealed storage,
   its Keychain and password unlock, and its resumable erase.
 - [modules/ofw-storage-protocol.md](modules/ofw-storage-protocol.md) lists each step of the
   desktop wallet's create, create rollback and erase, with the state after a crash at each step.
+- [modules/ofw-app.md](modules/ofw-app.md) describes the wallet window, its demo data and
+  the keyboard commands for Transactions and Coins.
 - [modules/ofw-ui.md](modules/ofw-ui.md) describes the wallet's headless widget core, layout,
   events, focus, theme, widgets and accessibility tree.
 - [modules/ofw-mac.md](modules/ofw-mac.md) describes the macOS AppKit window layer, input
@@ -154,6 +168,7 @@ The vendored crates keep their upstream docs.
 - The `bitcoin_hashes` crate has [CHANGELOG.md](../wallet/vendor/bitcoin_hashes/CHANGELOG.md) and [README.md](../wallet/vendor/bitcoin_hashes/README.md).
 - The `blake2` crate has [CHANGELOG.md](../wallet/vendor/blake2/CHANGELOG.md) and [README.md](../wallet/vendor/blake2/README.md).
 - The `block-buffer` crate has [CHANGELOG.md](../wallet/vendor/block-buffer/CHANGELOG.md) and [README.md](../wallet/vendor/block-buffer/README.md).
+- The `cbc` crate has [CHANGELOG.md](../wallet/vendor/cbc/CHANGELOG.md) and [README.md](../wallet/vendor/cbc/README.md).
 - The `cc` crate has [CHANGELOG.md](../wallet/vendor/cc/CHANGELOG.md) and [README.md](../wallet/vendor/cc/README.md).
 - The `cfg-if` crate has [CHANGELOG.md](../wallet/vendor/cfg-if/CHANGELOG.md) and [README.md](../wallet/vendor/cfg-if/README.md).
 - The `chacha20` crate has [CHANGELOG.md](../wallet/vendor/chacha20/CHANGELOG.md) and [README.md](../wallet/vendor/chacha20/README.md).
@@ -166,6 +181,7 @@ The vendored crates keep their upstream docs.
 - The `ctr` crate has [CHANGELOG.md](../wallet/vendor/ctr/CHANGELOG.md) and [README.md](../wallet/vendor/ctr/README.md).
 - The `der` crate has [CHANGELOG.md](../wallet/vendor/der/CHANGELOG.md) and [README.md](../wallet/vendor/der/README.md).
 - The `digest` crate has [CHANGELOG.md](../wallet/vendor/digest/CHANGELOG.md) and [README.md](../wallet/vendor/digest/README.md).
+- The `ecdsa` crate has [CHANGELOG.md](../wallet/vendor/ecdsa/CHANGELOG.md) and [README.md](../wallet/vendor/ecdsa/README.md).
 - The `elliptic-curve` crate has [CHANGELOG.md](../wallet/vendor/elliptic-curve/CHANGELOG.md) and [README.md](../wallet/vendor/elliptic-curve/README.md).
 - The `ff` crate has [CHANGELOG.md](../wallet/vendor/ff/CHANGELOG.md) and [README.md](../wallet/vendor/ff/README.md).
 - The `find-msvc-tools` crate has [CHANGELOG.md](../wallet/vendor/find-msvc-tools/CHANGELOG.md) and [README.md](../wallet/vendor/find-msvc-tools/README.md).
@@ -187,12 +203,14 @@ The vendored crates keep their upstream docs.
 - The `quote` crate has [README.md](../wallet/vendor/quote/README.md).
 - The `rand_core` 0.6.4 crate has [CHANGELOG.md](../wallet/vendor/rand_core-0.6.4/CHANGELOG.md) and [README.md](../wallet/vendor/rand_core-0.6.4/README.md).
 - The `rand_core` 0.9.5 crate has [CHANGELOG.md](../wallet/vendor/rand_core/CHANGELOG.md) and [README.md](../wallet/vendor/rand_core/README.md).
+- The `rfc6979` crate has [CHANGELOG.md](../wallet/vendor/rfc6979/CHANGELOG.md) and [README.md](../wallet/vendor/rfc6979/README.md).
 - The `sec1` crate has [CHANGELOG.md](../wallet/vendor/sec1/CHANGELOG.md) and [README.md](../wallet/vendor/sec1/README.md).
 - The `secp256k1` crate has [CHANGELOG.md](../wallet/vendor/secp256k1/CHANGELOG.md) and [README.md](../wallet/vendor/secp256k1/README.md).
 - The `secp256k1-sys` crate has [CHANGELOG.md](../wallet/vendor/secp256k1-sys/CHANGELOG.md) and [README.md](../wallet/vendor/secp256k1-sys/README.md).
 - The `sha1` crate has [CHANGELOG.md](../wallet/vendor/sha1/CHANGELOG.md) and [README.md](../wallet/vendor/sha1/README.md).
 - The `sha2` crate has [CHANGELOG.md](../wallet/vendor/sha2/CHANGELOG.md) and [README.md](../wallet/vendor/sha2/README.md).
 - The `shlex` crate has [CHANGELOG.md](../wallet/vendor/shlex/CHANGELOG.md) and [README.md](../wallet/vendor/shlex/README.md).
+- The `signature` crate has [CHANGELOG.md](../wallet/vendor/signature/CHANGELOG.md) and [README.md](../wallet/vendor/signature/README.md).
 - The `subtle` crate has [CHANGELOG.md](../wallet/vendor/subtle/CHANGELOG.md), [CONTRIBUTING.md](../wallet/vendor/subtle/CONTRIBUTING.md) and [README.md](../wallet/vendor/subtle/README.md).
 - The `syn` crate has [README.md](../wallet/vendor/syn/README.md).
 - The `typenum` crate has [CHANGELOG.md](../wallet/vendor/typenum/CHANGELOG.md) and [README.md](../wallet/vendor/typenum/README.md).

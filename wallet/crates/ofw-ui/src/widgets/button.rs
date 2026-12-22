@@ -4,7 +4,7 @@
 mod input;
 mod paint;
 
-use ofw_font::display_safe;
+use crate::access_escape::paint_label;
 
 use crate::access::{
     A11yAction, A11yBuilder, A11yEvent, A11yNode, A11yResult, A11yValue, NodeId, Role, States,
@@ -26,10 +26,12 @@ pub(super) type PressHandler = Box<dyn FnMut(&Button, &mut EventCx)>;
 pub struct Button {
     pub(super) id: NodeId,
     pub(super) label: String,
-    accessible_name: Option<String>,
+    name: String,
+    description: Option<String>,
     pub(super) primary: bool,
     pub(super) disabled: bool,
     pub(super) pressed: bool,
+    pub(super) capturing: bool,
     pub(super) focus_ring: FocusRingStyle,
     pub(super) size: Size,
     pub(super) last_theme: Theme,
@@ -42,13 +44,16 @@ pub struct Button {
 impl Button {
     /// `new` builds a button with a sanitized `text` label, using `"Button"` when blank.
     pub fn new(text: impl Into<String>) -> Button {
+        let text = text.into();
         Button {
             id: NodeId::next(),
-            label: sanitize_label(&text.into()),
-            accessible_name: None,
+            label: sanitize_label(&text),
+            name: crate::access_escape::a11y_label(&text, FALLBACK_LABEL),
+            description: None,
             primary: false,
             disabled: false,
             pressed: false,
+            capturing: false,
             focus_ring: FocusRingStyle::Default,
             size: Size::ZERO,
             last_theme: Theme::light(),
@@ -57,6 +62,12 @@ impl Button {
             pending_a11y: Vec::new(),
             pending_focus: None,
         }
+    }
+
+    /// Attach a short accessible explanation to the button.
+    pub fn description(mut self, raw: &str) -> Self {
+        self.description = Some(crate::access_escape::a11y_label(raw, ""));
+        self
     }
 
     /// `with_id` assigns an explicit [`NodeId`] to this button.
@@ -81,6 +92,7 @@ impl Button {
     pub fn set_disabled(&mut self, disabled: bool) {
         self.disabled = disabled;
         if disabled {
+            self.capturing = false;
             self.pressed = false;
         }
     }
@@ -94,12 +106,6 @@ impl Button {
     /// `on_press` registers the handler invoked on click, `Enter`, `Space` or accessibility press.
     pub fn on_press(mut self, handler: impl FnMut(&Button, &mut EventCx) + 'static) -> Button {
         self.on_press = Some(Box::new(handler));
-        self
-    }
-
-    /// A composite button can give the painted label a separately escaped name.
-    pub(super) fn with_accessible_name(mut self, name: String) -> Button {
-        self.accessible_name = Some(name);
         self
     }
 
@@ -162,12 +168,8 @@ impl Widget for Button {
     }
 
     fn build_a11y(&self, builder: &mut A11yBuilder) -> Option<NodeId> {
-        let mut node = A11yNode::new(
-            self.id,
-            Role::Button,
-            self.accessible_name.as_deref().unwrap_or(&self.label),
-            builder.bounds(self.size),
-        );
+        let mut node = A11yNode::new(self.id, Role::Button, &self.name, builder.bounds(self.size));
+        node.description = self.description.clone();
         if self.disabled {
             node.states.insert(States::DISABLED);
         } else {
@@ -222,7 +224,7 @@ impl Widget for Button {
 }
 
 fn sanitize_label(raw: &str) -> String {
-    let safe = display_safe(raw, MAX_LABEL_CHARS);
+    let safe = paint_label(raw, MAX_LABEL_CHARS);
     if safe.trim().is_empty() {
         FALLBACK_LABEL.to_string()
     } else {

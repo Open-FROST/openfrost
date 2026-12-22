@@ -92,7 +92,8 @@ nonce index that it already used, and must persist nonce state before it returns
 The known rollback problem still needs the fix that [the roadmap](../roadmap.md#limitations)
 describes.
 
-Animated QR uses UR `crypto-psbt`. File exchanges use `.psbt` files on a USB stick or SD card.
+Animated QR uses UR `psbt`, and the signer also reads the deprecated `crypto-psbt`. Its reply uses
+the type that it read. File exchanges use `.psbt` files on a USB stick or SD card.
 Phone signers use QR at first, while Signer OS supports both QR and files. Pairing, keygen,
 backups, restore and nonce top-ups stay in the offline envelope, because PSBT has no key-creation
 flow. This plan changes the signing container. Signer Protocol v1 doesn't change.

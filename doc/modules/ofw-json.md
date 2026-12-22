@@ -4,6 +4,10 @@
 `Limits` bounds input bytes, value count and nesting depth. The parser
 rejects duplicate object keys and lone UTF-16 surrogates.
 
+`decode_escape` reads one escape from a leading backslash with the same
+string parser, including both halves of a surrogate pair. It returns the
+scalar and bytes consumed, or `None` for an invalid or incomplete escape.
+
 ## Secrets in memory
 
 `parse_extract` streams one top-level string to the caller. Nostr uses

@@ -9,6 +9,7 @@ use ofw_font::display_safe;
 use super::model::MAX_SCRIPT_CHARS;
 use super::side_box::SideBox;
 use crate::access::{A11yBuilder, A11yKey, A11yNode, A11yValue, Role, States, TextInfo};
+use crate::access_escape::complete_prefix;
 use crate::geometry::Rect;
 
 /// `MAX_IDENTIFIER_PARTS` caps the nodes one identifier takes. Four parts of hex digits hold
@@ -29,27 +30,33 @@ pub(super) struct Identifier<'a> {
 }
 
 /// `split` cuts `raw` into parts of at most `MAX_SCRIPT_CHARS` characters, each made safe to show,
-/// and counts the characters past the last part. The flag reports a skipped blank prefix. In
-/// that case none of the published parts appear on the capped line.
-fn split(raw: &str) -> (Vec<String>, usize, bool) {
-    let mut skipped = false;
-    let mut chars = raw.chars();
+/// and counts the characters past the last part.
+fn split(raw: &str) -> (Vec<String>, usize) {
+    // Sanitize across boundaries. Leave room for a lookahead mark and for
+    // display_safe's overflow ellipsis, neither of which can enter the last part.
+    const LOOKAHEAD: usize = 2;
+    let safe = display_safe(raw, MAX_SCRIPT_CHARS * MAX_IDENTIFIER_PARTS + LOOKAHEAD);
+    let mut rest = safe.as_str();
     let mut parts = Vec::new();
-    while parts.len() < MAX_IDENTIFIER_PARTS {
-        let part: String = chars.by_ref().take(MAX_SCRIPT_CHARS).collect();
+    while !rest.is_empty() && parts.len() < MAX_IDENTIFIER_PARTS {
+        let part = complete_prefix(rest, MAX_SCRIPT_CHARS);
         if part.is_empty() {
+            // No node can hold this sequence. The last node reports the
+            // omitted suffix, even when the very first sequence is too long.
+            if parts.is_empty() {
+                parts.push(String::new());
+            }
             break;
         }
-        // Leading blank parts spend no nodes. Check after sanitizing because even a newline
-        // has a visible replacement. Keep whitespace inside a nonblank identifier.
-        let safe = display_safe(&part, MAX_SCRIPT_CHARS);
-        if parts.is_empty() && safe.trim().is_empty() {
-            skipped = true;
-            continue;
-        }
-        parts.push(safe);
+        parts.push(part.to_string());
+        rest = &rest[part.len()..];
     }
-    (parts, chars.count(), skipped)
+    let hidden = if rest.is_empty() {
+        0
+    } else {
+        raw.chars().count() - parts.iter().map(|p| p.chars().count()).sum::<usize>()
+    };
+    (parts, hidden)
 }
 
 /// `emit_identifier` publishes `id` beneath the entry keyed `key`, one read-only text node a part.
@@ -62,13 +69,13 @@ pub(super) fn emit_identifier(
     b: &mut A11yBuilder,
 ) {
     let line = item.rows(b.origin()).primary;
-    let (parts, hidden, skipped) = split(id.raw);
+    let (parts, hidden) = split(id.raw);
     let count = parts.len();
     for (i, text) in parts.into_iter().enumerate() {
         let left_out = if i + 1 == count { hidden } else { 0 };
         let name = part_name(id, i + 1, count, left_out);
-        let limit = id.paint_limit.filter(|_| i == 0 && !skipped);
-        let (bounds, char_bounds) = part_bounds(item, line, limit, &text, count);
+        let limit = id.paint_limit.filter(|_| i == 0);
+        let (bounds, char_bounds) = part_bounds(item, line, limit, &text, count > 1 || hidden > 0);
         let node_id = b.id_for_key(key.clone().part(id.name).part(i.to_string()));
         let mut node = A11yNode::new(node_id, Role::Text, name, bounds);
         node.states.insert(States::READ_ONLY);
@@ -87,14 +94,20 @@ fn part_bounds(
     line: Rect,
     limit: Option<usize>,
     text: &str,
-    count: usize,
+    has_more: bool,
 ) -> (Rect, Vec<Rect>) {
-    let Some(cap) = limit else {
-        return (Rect::new(line.x, line.y, 0.0, 0.0), Vec::new());
+    let empty = Rect::new(line.x, line.y, 0.0, 0.0);
+    let Some(cap) = limit.filter(|&cap| cap > 0) else {
+        return (empty, Vec::new());
     };
     let len = text.chars().count();
-    let shown = if len > cap || count > 1 { cap - 1 } else { len };
-    (line, item.bounds(line, len, shown))
+    let shown = if len > cap || has_more {
+        complete_prefix(text, cap - 1).chars().count()
+    } else {
+        len
+    };
+    let cells = item.bounds(line, len, shown);
+    (if cells.is_empty() { empty } else { line }, cells)
 }
 
 /// `part_name` names part `k` of `count`, and says on that part how much the parts leave out.
@@ -114,4 +127,29 @@ fn part_name(id: &Identifier<'_>, k: usize, count: usize, left_out: usize) -> St
         name.push_str(&format!(", {n} more {unit}{plural} not shown"));
     }
     name
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::model::empty_side_lines;
+    use super::{part_bounds, Rect, SideBox};
+    use crate::{Fonts, LayoutCx, Point, Theme};
+
+    #[test]
+    fn zero_paint_limit_exposes_no_identifier_cells() {
+        let (theme, fonts) = (Theme::light(), Fonts::bundled());
+        let cx = LayoutCx::new(&theme, &fonts, 1.0);
+        let rect = Rect::new(0.0, 0.0, 200.0, 80.0);
+        let mut lines = empty_side_lines(true);
+        lines.primary = "ab".into();
+        let item = SideBox::new(&cx, rect, lines);
+        let line = item.rows(Point::ZERO).primary;
+        for has_more in [false, true] {
+            let (bounds, cells) = part_bounds(&item, line, Some(0), "ab", has_more);
+            assert!(bounds.is_empty() && cells.is_empty());
+        }
+        let (bounds, cells) = part_bounds(&item, line, Some(2), "ab", false);
+        assert_eq!(bounds, line);
+        assert_eq!(cells.len(), 2);
+    }
 }

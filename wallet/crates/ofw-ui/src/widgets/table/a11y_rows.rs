@@ -3,19 +3,18 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
-use ofw_font::display_safe;
+use crate::access_escape::a11y_cell;
 
 use super::a11y::make_table_info;
 use super::a11y_actions::A11yTarget;
 use super::paint::MAX_CELL_CHARS;
-use super::{Table, MAX_A11Y_NAME_CHARS};
+use super::Table;
 use crate::access::{A11yBuilder, A11yKey, A11yNode, A11yValue, NodeId, Role, SetInfo, States};
 use crate::geometry::Rect;
 
 const A11Y_PROXY_MARGIN: usize = 64;
 /// This limit matches the 64 KiB imported label limit in the wallet accessibility design.
 const MAX_A11Y_CELL_BYTES: usize = 64 * 1024;
-const ELLIPSIS: char = '…';
 
 type CellCacheMap = BTreeMap<(usize, u64, usize, bool), String>;
 
@@ -65,7 +64,7 @@ impl Table {
             return None;
         }
         let body_clip = Rect::new(0.0, self.header_height, self.size.w, self.body_height());
-        if let Some(status) = self.active_status() {
+        if let Some(status) = self.accessible_status() {
             self.a11y_cells.borrow_mut().store(rev, BTreeMap::new());
             b.with_clip(body_clip, |b| self.emit_status_row(b, status));
             return None;
@@ -124,7 +123,7 @@ impl Table {
         let raw_id = b.id_for_key(self.status_a11y_key());
         let row_h = self.row_height.min(self.body_height());
         let bounds = Rect::new(0.0, self.header_height, self.size.w, row_h).translate(b.origin());
-        let safe = display_safe(status, MAX_A11Y_NAME_CHARS);
+        let safe = status.to_string();
         let mut node = A11yNode::new(raw_id, Role::Row, safe.clone(), bounds);
         node.value = Some(A11yValue::Text(safe));
         b.add_leaf(node);
@@ -170,13 +169,8 @@ impl Table {
             return text.clone();
         }
         let raw = self.model.cell(row, col);
-        let safe = if full {
-            safe_a11y_cell_text(&raw)
-        } else {
-            let mut text = display_safe(&raw, MAX_CELL_CHARS);
-            text.shrink_to_fit();
-            text
-        };
+        let chars = if full { usize::MAX } else { MAX_CELL_CHARS };
+        let safe = a11y_cell(&raw, MAX_A11Y_CELL_BYTES, chars);
         emit.next.insert(cache_key, safe.clone());
         safe
     }
@@ -197,13 +191,35 @@ impl Table {
             let bounds = Rect::new(self.column_x(x), row_y, col.width, self.row_height)
                 .translate(b.origin());
             let mut cell = A11yNode::new(cell_id, Role::Cell, String::new(), bounds);
-            cell.value = Some(A11yValue::Text(text));
+            cell.value = Some(match self.model.cell_integer(row, col_idx) {
+                Some(value) => A11yValue::int(value, text),
+                None => A11yValue::Text(text),
+            });
+            cell.description = self.warning_description(row, col_idx);
             cell.clip = Some(bounds);
             cell.relations.headers = vec![header_ids[col_idx]];
             cell.table_info = Some(make_table_info(rows, cols, Some(row), Some(col_idx), None));
             b.add_leaf(cell);
             x += f64::from(col.width);
         }
+    }
+
+    fn warning_description(&self, row: usize, col: usize) -> Option<String> {
+        if let Some(n) = self.model.confirmations(row, col).filter(|n| *n > 0) {
+            let unit = if n == 1 {
+                "confirmation"
+            } else {
+                "confirmations"
+            };
+            let noun = if self.model.confirmations_are_outputs() {
+                "output"
+            } else {
+                "payment"
+            };
+            return Some(format!("This {noun} has {n} {unit}."));
+        }
+        let raw = self.model.cell_warning(row, col)?;
+        Some(crate::access_escape::a11y_label(raw, "Warning"))
     }
 
     fn emit_proxy_row(&self, b: &mut A11yBuilder, row: usize, key: u64) -> NodeId {
@@ -260,29 +276,6 @@ fn row_publish_priority(row: usize, emit: &RowEmitCx<'_>, proxies: &BTreeSet<usi
     } else {
         3
     }
-}
-
-fn safe_a11y_cell_text(raw: &str) -> String {
-    let clipped = raw.len() > MAX_A11Y_CELL_BYTES;
-    let head = &raw[..floor_char_boundary(raw, MAX_A11Y_CELL_BYTES)];
-    let mut safe = display_safe(head, MAX_A11Y_CELL_BYTES);
-    if safe.len() > MAX_A11Y_CELL_BYTES || clipped {
-        let max_prefix = MAX_A11Y_CELL_BYTES - ELLIPSIS.len_utf8();
-        if safe.len() > max_prefix {
-            safe.truncate(floor_char_boundary(&safe, max_prefix));
-        }
-        safe.push(ELLIPSIS);
-    }
-    safe.shrink_to_fit();
-    safe
-}
-
-fn floor_char_boundary(text: &str, limit: usize) -> usize {
-    let mut end = limit.min(text.len());
-    while end > 0 && !text.is_char_boundary(end) {
-        end -= 1;
-    }
-    end
 }
 
 #[cfg(test)]

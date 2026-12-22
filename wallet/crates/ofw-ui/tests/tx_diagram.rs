@@ -227,3 +227,53 @@ fn over_cap_amounts_are_invalid_in_both_directions_but_missing_stays_unknown() {
     assert_eq!(amounts[1], &A11yValue::unknown_int());
     assert_eq!(amounts[2], &invalid);
 }
+
+#[test]
+fn invalid_fee_explains_the_failure_on_both_nodes() {
+    for (input, output, reason) in [
+        (MAX_BTC_SATS + 1, 0, "Input sum exceeds 21,000,000 BTC"),
+        (1, MAX_BTC_SATS + 1, "Output sum exceeds 21,000,000 BTC"),
+        (1, 2, "Outputs exceed inputs"),
+    ] {
+        let mut model = sample_model();
+        model.inputs = vec![sample_input(0, Some(input), None)];
+        model.outputs = vec![sample_output(0, output, false, None)];
+        let mut app = App::new(Box::new(TxDiagram::new(model)), Theme::light());
+        app.resize(Size::new(760.0, 360.0), 1.0);
+        let snap = app.a11y_snapshot();
+        let fees: Vec<_> = snap
+            .nodes
+            .iter()
+            .filter(|n| n.name == "Transaction fee")
+            .map(|n| n.value.clone())
+            .collect();
+        let invalid = A11yValue::Int {
+            value: None,
+            text: format!("Fee invalid. {reason}"),
+        };
+        assert_eq!(fees, vec![Some(invalid); 2]);
+    }
+}
+
+#[test]
+fn missing_to_invalid_changes_both_fee_values() {
+    let mut model = sample_model();
+    model.inputs = vec![sample_input(0, None, None)];
+    let mut app = App::new(Box::new(TxDiagram::new(model.clone())), Theme::light());
+    app.resize(Size::new(760.0, 360.0), 1.0);
+    let before = app.a11y_snapshot();
+    model.inputs[0].value_sats = Some(MAX_BTC_SATS + 1);
+    let _ = app.update_root(|r, _| {
+        let tx = (r as &mut dyn std::any::Any)
+            .downcast_mut::<TxDiagram>()
+            .unwrap();
+        tx.set_model(model);
+    });
+    let after = app.a11y_snapshot();
+    for node in before.nodes.iter().filter(|n| n.name == "Transaction fee") {
+        assert_eq!(node.value, Some(A11yValue::unknown_int()));
+        assert!(after
+            .events
+            .contains(&ofw_ui::A11yEvent::ValueChanged(node.id)));
+    }
+}

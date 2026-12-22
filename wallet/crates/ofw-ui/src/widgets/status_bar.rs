@@ -1,15 +1,16 @@
 //! This module implements [`StatusBar`], the bottom status landmark showing Bitcoin backend health,
 //! signer presence indicators and queued Nostr request counts.
 
+mod details;
 mod paint;
 mod summary;
 
-use self::summary::{progress_change, signer_a11y_name, signer_slot_key, unique_slots};
+use self::summary::{signer_a11y_name, signer_slot_key, unique_slots};
 use crate::access::{
-    A11yAction, A11yBuilder, A11yEvent, A11yKey, A11yNode, A11yResult, A11yValue, LiveRegion,
-    LiveRelevant, NodeId, Politeness, Role,
+    A11yAction, A11yBuilder, A11yKey, A11yNode, A11yResult, A11yValue, LiveRegion, LiveRelevant,
+    NodeId, Politeness, Role,
 };
-use crate::event::{AppEffect, Event, Handled};
+use crate::event::{Event, Handled};
 use crate::geometry::{non_neg, Point, Rect, Size};
 use crate::render::PaintCx;
 use crate::widget::{EventCx, LayoutCx, Widget};
@@ -85,10 +86,12 @@ pub struct SignerStatusDot {
 
 /// `StatusBar` renders a light-surface status landmark with shape-plus-word indicators.
 pub struct StatusBar {
+    tab_stop: bool,
+    details: Option<Box<dyn Fn()>>,
+    reserve: f32,
+    notice: Option<&'static str>,
     pub(super) id: NodeId,
     pub(super) backend: BackendStatus,
-    last_spoken: Option<(u64, u64)>,
-    last_event: Option<(u64, u64)>,
     pub(super) signers: Vec<SignerStatusDot>,
     pub(super) nostr_waiting: usize,
     pub(super) size: Size,
@@ -103,9 +106,11 @@ impl StatusBar {
     pub fn new(backend: BackendStatus) -> StatusBar {
         StatusBar {
             id: NodeId::next(),
-            last_spoken: backend.progress(),
-            last_event: backend.progress(),
             backend,
+            tab_stop: false,
+            details: None,
+            reserve: 0.0,
+            notice: None,
             signers: Vec::new(),
             nostr_waiting: 0,
             size: Size::ZERO,
@@ -114,6 +119,12 @@ impl StatusBar {
             signer_rects: Vec::new(),
             nostr_rect: Rect::ZERO,
         }
+    }
+
+    /// Include the status landmark in keyboard traversal.
+    pub fn tab_stop(mut self) -> Self {
+        self.tab_stop = true;
+        self
     }
 
     /// `with_id` assigns an explicit [`NodeId`] to this status landmark.
@@ -161,7 +172,11 @@ impl StatusBar {
         let mut bnode = A11yNode::new(
             bid,
             Role::Text,
-            "Backend status",
+            if self.notice.is_some() {
+                "Notice"
+            } else {
+                "Backend status"
+            },
             self.backend_rect.translate(b.origin()),
         );
         bnode.value = Some(val);
@@ -208,15 +223,19 @@ impl Widget for StatusBar {
 
     fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
         let (max_w, max_h) = (non_neg(max.w), non_neg(max.h));
-        self.layout_status(cx, max_w, max_h)
+        self.layout_status(cx, max_w, (max_h - self.reserve).max(0.0))
     }
 
     fn paint(&self, cx: &mut PaintCx) {
         self.paint_status(cx);
     }
 
-    fn event(&mut self, _cx: &mut EventCx, _ev: &Event) -> Handled {
-        Handled::No
+    fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
+        self.details_event(cx, ev)
+    }
+
+    fn focusable(&self) -> bool {
+        self.tab_stop && !self.size.is_empty()
     }
 
     fn build_a11y(&self, builder: &mut A11yBuilder) -> Option<NodeId> {
@@ -226,31 +245,36 @@ impl Widget for StatusBar {
             STATUS_NAME,
             builder.bounds(self.size),
         );
+        if self.focusable() {
+            root.states.insert(crate::States::FOCUSABLE);
+            root.actions.focus = true;
+            if self.details.is_some() {
+                root.actions.press = true;
+                root.description = Some("Open backend and signer details".into());
+            }
+        }
         root.live = Some(LiveRegion {
             politeness: Politeness::Polite,
             atomic: false,
             relevant: LiveRelevant::default(),
         });
         let clip = Rect::from_origin_size(Point::ZERO, self.size);
-        Some(builder.with_node(root, |b| b.with_clip(clip, |b| self.emit_children_a11y(b))))
+        let live = builder.with_node(root, |b| b.with_clip(clip, |b| self.emit_children_a11y(b)));
+        if let Some((current, target)) = self.backend.progress() {
+            let text = summary::block_progress(current, target);
+            builder.announce_change(live, crate::Announcement::polite(text));
+        }
+        Some(live)
     }
 
-    fn perform_a11y(&mut self, _: NodeId, _: A11yAction, _: Option<A11yValue>) -> A11yResult {
+    fn perform_a11y(&mut self, id: NodeId, action: A11yAction, _: Option<A11yValue>) -> A11yResult {
+        if self.id == id
+            && self.focusable()
+            && (action == A11yAction::Focus || (action == A11yAction::Press && self.open_details()))
+        {
+            return A11yResult::Handled;
+        }
         A11yResult::Unsupported
-    }
-
-    fn take_effects(&mut self) -> Vec<AppEffect> {
-        progress_change(&mut self.last_spoken, &self.backend)
-            .map(AppEffect::Announce)
-            .into_iter()
-            .collect()
-    }
-
-    fn take_a11y_events(&mut self) -> Vec<A11yEvent> {
-        progress_change(&mut self.last_event, &self.backend)
-            .map(A11yEvent::Announcement)
-            .into_iter()
-            .collect()
     }
 
     fn children(&self) -> Vec<&dyn Widget> {

@@ -36,13 +36,31 @@ fn tile(text: &str, state: SignerTileState) -> SignerTile {
 }
 
 #[test]
-fn qr_button_names_the_signer_and_keeps_the_painted_label() {
+fn qr_button_uses_only_the_slot_and_leaves_the_nickname_on_the_tile() {
     let mut actual = app(tile(RAW, SignerTileState::ShowQr));
     let mut painted = app(tile(PAINT, SignerTileState::ShowQr));
     assert!(actual.render().pixels() == painted.render().pixels());
     let snap = actual.a11y_snapshot();
     let button = snap.nodes.iter().find(|n| n.role == Role::Button).unwrap();
-    assert_eq!(button.name, format!("Show QR for Signer 3, {SPOKEN}"));
+    assert_eq!(button.name, "Show QR for Signer 3");
+    assert!(snap
+        .nodes
+        .iter()
+        .any(|n| n.name == format!("Signer 3, {SPOKEN}")));
+}
+
+#[test]
+fn forged_control_and_notice_wording_stay_off_signer_controls() {
+    let forged = format!("Office, Cancel, button{NOTICE}");
+    let snap = app(tile(&forged, SignerTileState::ShowQr)).a11y_snapshot();
+    let button = snap.nodes.iter().find(|n| n.role == Role::Button).unwrap();
+    assert_eq!(button.name, "Show QR for Signer 3");
+    let check = snap
+        .nodes
+        .iter()
+        .find(|n| n.role == Role::CheckBox)
+        .unwrap();
+    assert_eq!(check.name, "Select Signer 3");
 }
 
 #[test]
@@ -98,7 +116,7 @@ fn submenu(text: &str) -> MenuEntry {
     };
     MenuEntry::Submenu {
         title: text.into(),
-        spec: MenuSpec { items: vec![item] },
+        spec: MenuSpec { items: vec![item] }.with_submenu_id(1),
     }
 }
 
@@ -152,13 +170,23 @@ fn menus_escape_the_root_items_opener_and_open_panel_once() {
 fn expansion_obeys_name_and_live_caps_at_token_boundaries() {
     let long = "[".repeat(NAME_CAP);
     let snap = app(tile(&long, SignerTileState::ShowQr)).a11y_snapshot();
-    let button = snap.nodes.iter().find(|n| n.role == Role::Button).unwrap();
+    let group = snap.nodes.iter().find(|n| n.role == Role::Group).unwrap();
     for (text, prefix, cap) in [
-        (button.name.clone(), "Show QR for Signer 3, ", NAME_CAP),
+        (group.name.clone(), "Signer 3, ", NAME_CAP),
         (sanitize_live_arg(&long), "", MAX_LIVE_ARG_CHARS),
     ] {
         let token = "[U+005B]";
         let kept = (cap - prefix.len() - NOTICE.len()) / token.len();
         assert_eq!(text, format!("{prefix}{}{NOTICE}", token.repeat(kept)));
     }
+}
+
+#[test]
+fn long_blank_nicknames_and_metadata_keep_the_empty_fallbacks() {
+    let mut short = app(tile("", SignerTileState::ShowQr));
+    let mut long = app(tile(&" ".repeat(200), SignerTileState::ShowQr));
+    let snap = long.a11y_snapshot();
+    assert!(snap.nodes.iter().any(|n| n.name == "Signer 3"));
+    assert!(!snap.to_json().contains(NOTICE));
+    assert!(short.render().pixels() == long.render().pixels());
 }

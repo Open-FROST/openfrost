@@ -269,3 +269,6 @@ fn scrolling_moves_a_literal_ellipsis_with_the_other_cells() {
         assert_eq!(mark.y, address.bounds.y);
     }
 }
+
+#[path = "tx_support/identifier_edges.rs"]
+mod edges;

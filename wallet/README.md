@@ -1,8 +1,18 @@
 # OpenFROST Wallet
 
-This workspace holds OpenFROST Wallet, the reference desktop wallet. The wallet is at phase 0, so
-it has no app yet. [doc/design/wallet.md](../doc/design/wallet.md) has the design. Decisions 25 to
-27 in [doc/decisions.md](../doc/decisions.md) give the reasons for its dependency rules.
+This workspace holds OpenFROST Wallet, the reference desktop wallet. Phase 1 includes a
+[macOS demo](../doc/modules/ofw-app.md) with fake data. It shows transactions, coins,
+payment requests, address lookup, signer details, settings and a simulated signing flow.
+Settings previews wallet exports and label imports in memory. In Send,
+choose **Fill example** to try a payment. Broadcast changes only the open fixture.
+The macOS bridge still needs to follow
+text size and reduced motion preferences. Phase 2 will connect real signet data.
+
+Run `cargo run --offline --locked -p ofw-app --example demo` from this directory on macOS.
+Never send funds to the demo addresses. The demo has no signing keys and saves no changes.
+
+[doc/design/wallet.md](../doc/design/wallet.md) has the design. Decisions 25 to 27 in
+[doc/decisions.md](../doc/decisions.md) explain the dependency rules.
 
 The workspace is separate from the signers' workspace, with its own `Cargo.lock`.
 `.cargo/config.toml` takes every crate from `vendor/` and turns off Cargo's network access, so

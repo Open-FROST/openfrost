@@ -122,14 +122,21 @@ fn paint_tx_center(cx: &mut PaintCx, model: &TxModel, layout: &DiagramLayout) {
         (1.5, theme.ink)
     };
     cx.stroke_rect(rect, w, col);
-    let y = rect.y + BOX_PAD_Y + paint_tx_heading(cx, rect, rect.y + BOX_PAD_Y, warn);
-    paint_tx_body(cx, rect, y, fee, model);
+    let width = (rect.w - BOX_PAD_X * 2.0).max(0.0);
+    if width == 0.0 {
+        return;
+    }
+    let inner = Rect::new(rect.x + BOX_PAD_X, rect.y, width, rect.h);
+    cx.push_clip(inner);
+    let top = rect.y + BOX_PAD_Y;
+    let y = top + paint_tx_heading(cx, inner, top, warn);
+    paint_tx_body(cx, inner, y, fee, model);
     paint_warnings(cx, &layout.card);
+    cx.pop_clip();
 }
 
 fn paint_tx_body(cx: &mut PaintCx, rect: Rect, mut y: f32, fee: TxFee, model: &TxModel) {
-    let (theme, x) = (*cx.theme(), rect.x + BOX_PAD_X);
-    let w = (rect.w - BOX_PAD_X * 2.0).max(0.0);
+    let (theme, x, w) = (*cx.theme(), rect.x, rect.w);
     let (fee_line, rate_line) = fee_display_parts(fee, model.weight_wu);
     let small = TextStyle::Small;
     y += draw_amount(cx, Point::new(x, y), w, &fee_line, theme.ink);
@@ -155,7 +162,7 @@ fn paint_warnings(cx: &mut PaintCx, card: &TxCard) {
 
 fn paint_tx_heading(cx: &mut PaintCx, rect: Rect, y: f32, warn: bool) -> f32 {
     let theme = *cx.theme();
-    let mut hx = rect.x + BOX_PAD_X;
+    let mut hx = rect.x;
     let pt = theme.font_size(TextStyle::Strong);
     let lh = cx
         .fonts()
@@ -168,7 +175,7 @@ fn paint_tx_heading(cx: &mut PaintCx, rect: Rect, y: f32, warn: bool) -> f32 {
         paint_warning_triangle(cx, Rect::new(hx, iy, icon, icon), theme.wait);
         hx += icon + 6.0;
     }
-    let head_w = (rect.right() - BOX_PAD_X - hx).max(0.0);
+    let head_w = (rect.right() - hx).max(0.0);
     draw_line(
         cx,
         Point::new(hx, y),

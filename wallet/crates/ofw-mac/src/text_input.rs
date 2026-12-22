@@ -120,6 +120,7 @@ impl ImeState {
         self.committing_owner = None;
         self.saw_published_marked = false;
         if had {
+            self.plain_widths.cancel_mark();
             self.advance_epoch();
         }
         had.then_some(DiscardedComposition { owner })
@@ -191,7 +192,7 @@ impl ImeState {
                 text: String::new(),
             });
         }
-        self.plain_widths.record_insert(snapshot, rep, &text);
+        self.plain_widths.record_mark(snapshot, rep, &text);
         let caret = self.store_marked(&text, selected.location, snapshot.focus);
         out.push(Event::ImePreedit { text, caret });
         out
@@ -218,6 +219,7 @@ impl ImeState {
         let mut out = Vec::new();
         self.flush_pending_insert(&mut out);
         if let Some(marked) = self.marked.take() {
+            self.plain_widths.commit_mark();
             self.advance_epoch();
             self.committing_owner = self.composing_node.take();
             self.saw_published_marked = false;

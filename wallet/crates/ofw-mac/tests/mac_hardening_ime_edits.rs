@@ -26,6 +26,9 @@ struct SyncingHost {
 }
 
 impl TextInputHost for SyncingHost {
+    fn refuse_ime_edit(&mut self, text: &str, range: Option<(usize, usize)>, marked: bool) -> bool {
+        self.app.refuse_ime_edit(text, range, marked).is_some()
+    }
     fn snapshot(&self) -> A11ySnapshot {
         self.app.a11y_snapshot()
     }
@@ -144,6 +147,26 @@ impl Widget for BareField {
     fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
         Vec::new()
     }
+}
+
+#[test]
+fn a_refused_replacement_cannot_linger_in_the_native_marked_buffer() {
+    let field = TextField::new().with_validator(|s| {
+        if s == "denied" {
+            Err("Refused.")
+        } else {
+            Ok(())
+        }
+    });
+    let id = field.id();
+    let mut host = host_with(Box::new(field), id);
+    mark(&mut host, "ordinary");
+    mark(&mut host, "denied");
+    assert_eq!(host.ime.marked_text(), None);
+    drive_ime_unmark_text(&mut host);
+    let snapshot = host.snapshot();
+    let info = snapshot.node(id).unwrap().text.as_ref().unwrap();
+    assert!(info.value.is_empty() && info.marked_range.is_none());
 }
 
 /// `type_key` types `text` through one buffered `keyDown:` whose key event reaches the field first.

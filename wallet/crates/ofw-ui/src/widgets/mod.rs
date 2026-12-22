@@ -40,14 +40,11 @@ pub use tx_diagram::{
 };
 
 /// Only the slot and fixed words go in the trusted prefix. The nickname shares their cap.
-fn signer_name(lead: &str, slot: u16, nickname: &str) -> String {
+fn signer_name(slot: u16, nickname: &str) -> String {
     use crate::access_escape::{a11y_name, MAX_NAME_CHARS};
 
-    let prefix = format!("{lead}Signer {slot}");
-    if ofw_font::display_safe(nickname, MAX_NAME_CHARS)
-        .trim()
-        .is_empty()
-    {
+    let prefix = format!("Signer {slot}");
+    if nickname.chars().all(crate::access_escape::label_space) {
         return prefix;
     }
     a11y_name(&format!("{prefix}, "), nickname, MAX_NAME_CHARS)
@@ -59,15 +56,12 @@ pub(crate) fn join_bounded_name(prefix: &str, suffix: &str, max_chars: usize) ->
     if max_chars == 0 {
         return String::new();
     }
-    let pre_len = prefix.chars().count();
-    if pre_len >= max_chars {
-        return prefix.chars().take(max_chars).collect();
+    let mut chars = prefix.chars().chain(suffix.chars());
+    let mut title: String = chars.by_ref().take(max_chars).collect();
+    if chars.next().is_some() {
+        let keep = crate::access_escape::complete_prefix(&title, max_chars - 1);
+        title.truncate(keep.len());
+        title.push('…');
     }
-    let suf_len = suffix.chars().count();
-    if pre_len + suf_len <= max_chars {
-        return format!("{prefix}{suffix}");
-    }
-    let keep = max_chars.saturating_sub(pre_len + 1);
-    let cut: String = suffix.chars().take(keep).collect();
-    format!("{prefix}{cut}\u{2026}")
+    title
 }

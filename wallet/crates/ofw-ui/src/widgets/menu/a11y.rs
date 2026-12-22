@@ -24,7 +24,6 @@ struct EntryMeta {
 
 struct SubmenuEmit<'a> {
     raw_id: NodeId,
-    item_key: A11yKey,
     title: &'a str,
     spec: &'a MenuSpec,
 }
@@ -126,11 +125,10 @@ impl Menu {
         meta: EntryMeta,
         state: &mut EmitState,
     ) {
-        let raw_id = b.id_for_key(item_key.clone());
+        let raw_id = b.id_for_key(item_key);
         if let MenuEntry::Submenu { title, spec } = entry {
             let sub = SubmenuEmit {
                 raw_id,
-                item_key,
                 title,
                 spec,
             };
@@ -169,7 +167,7 @@ impl Menu {
         let d = meta.depth + 1;
         let live = b.with_node(node, |b| {
             if expanded {
-                self.emit_sub_panel(b, &sub.item_key, &safe, sub.spec, d, state);
+                self.emit_sub_panel(b, sub.raw_id, &safe, sub.spec, d, state);
             }
         });
         self.record_target(sub.raw_id, live, &state.path);
@@ -181,7 +179,7 @@ impl Menu {
     fn emit_sub_panel(
         &self,
         b: &mut A11yBuilder,
-        item_key: &A11yKey,
+        opener: NodeId,
         title: &str,
         spec: &MenuSpec,
         depth: usize,
@@ -192,7 +190,8 @@ impl Menu {
             .get(depth)
             .map_or(Rect::ZERO, |p| p.rect)
             .translate(b.origin());
-        let panel_key = item_key.clone().part("panel");
+        // Children share the opener's identity without copying its ancestry.
+        let panel_key = A11yKey::model("ofw-ui:submenu-panel", opener.raw());
         let sid = b.id_for_key(panel_key.clone());
         let sub_node = A11yNode::new(sid, Role::Menu, title, rect);
         let _ = b.with_node(sub_node, |b| {

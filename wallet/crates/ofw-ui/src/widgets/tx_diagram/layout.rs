@@ -25,10 +25,19 @@ pub(super) struct DiagramLayout {
     pub(super) outputs_group: Rect,
     pub(super) details_group: Rect,
     pub(super) inputs: Vec<SideBox>,
-    pub(super) in_pager_rect: Option<Rect>,
     pub(super) outputs: Vec<SideBox>,
-    pub(super) out_pager_rect: Option<Rect>,
     pub(super) card: TxCard,
+}
+
+/// Use the same window-space edge rounding as PaintCx::push_clip. A narrow
+/// strip can gain or lose its last pixel when the diagram moves.
+pub(super) fn painted_bounds(rect: Rect, scale: f32) -> Rect {
+    let pixels = rect.to_device(scale);
+    if pixels.w > 0.0 && pixels.h > 0.0 {
+        rect
+    } else {
+        Rect::new(rect.x, rect.y, 0.0, 0.0)
+    }
 }
 
 impl DiagramLayout {
@@ -39,17 +48,21 @@ impl DiagramLayout {
     /// `pager_slots` gives the rect of each pager by its purpose: the input side's last box, the
     /// output side's last box and the row around the warning pager's label, `None` where the page
     /// paints no such pager.
-    pub(super) fn pager_slots(&self) -> [Option<Rect>; 3] {
+    pub(super) fn pager_slots(&self, origin: Point) -> [Option<Rect>; 3] {
         let note = self.card.note.as_ref().map(|n| {
             let pad = target_pad(n.rect.h);
             Rect::new(n.rect.x, n.rect.y - pad, n.rect.w, n.rect.h + 2.0 * pad)
         });
-        [self.in_pager_rect, self.out_pager_rect, note]
+        [pager(&self.inputs), pager(&self.outputs), note].map(|slot| {
+            slot.filter(|rect| !painted_bounds(rect.translate(origin), self.card.scale).is_empty())
+        })
     }
 
-    /// `pager_rects` lists the rects that turn the page.
-    pub(super) fn pager_rects(&self) -> impl Iterator<Item = Rect> {
-        self.pager_slots().into_iter().flatten()
+    pub(super) fn hits_pager(&self, at: Point, origin: Point) -> bool {
+        self.pager_slots(origin)
+            .into_iter()
+            .flatten()
+            .any(|rect| rect.contains(at))
     }
 }
 
@@ -146,6 +159,13 @@ fn layout_linear(
     )
 }
 
+fn pager(boxes: &[SideBox]) -> Option<Rect> {
+    boxes
+        .last()
+        .filter(|item| item.lines.is_label)
+        .map(|item| item.rect)
+}
+
 fn finish_layout(
     size: Size,
     content_h: f32,
@@ -155,8 +175,6 @@ fn finish_layout(
     (inputs, outputs, mut card): (Vec<SideBox>, Vec<SideBox>, TxCard),
 ) -> DiagramLayout {
     card.translate(groups[1].origin());
-    let pager =
-        |paged: bool, boxes: &[SideBox]| boxes.last().filter(|_| paged).map(|item| item.rect);
     DiagramLayout {
         size,
         content_h,
@@ -166,8 +184,6 @@ fn finish_layout(
         tx_group: groups[1],
         outputs_group: groups[2],
         details_group: Rect::new(0.0, 0.0, size.w, size.h),
-        in_pager_rect: pager(ps.inputs.paged, &inputs),
-        out_pager_rect: pager(ps.outputs.paged, &outputs),
         inputs,
         outputs,
         card,
@@ -189,8 +205,6 @@ fn shift_layout(layout: &mut DiagramLayout, scroll_y: f32) {
     layout.inputs_group = layout.inputs_group.translate(d);
     layout.tx_group = layout.tx_group.translate(d);
     layout.outputs_group = layout.outputs_group.translate(d);
-    layout.in_pager_rect = layout.in_pager_rect.map(|r| r.translate(d));
-    layout.out_pager_rect = layout.out_pager_rect.map(|r| r.translate(d));
     for item in layout.inputs.iter_mut().chain(&mut layout.outputs) {
         item.rect = item.rect.translate(d);
     }

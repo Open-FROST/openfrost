@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use ofw_font::display_safe;
+use crate::access_escape::paint_label;
 
 use crate::access_escape::a11y_label;
 use crate::widgets::{join_bounded_name, signer_name, Button};
@@ -38,7 +38,9 @@ impl Assurance {
 pub enum SignerTransport {
     /// The signer connects over USB.
     Usb,
-    /// The signer exchanges PSBTs over QR codes or files.
+    /// The signer exchanges files.
+    File,
+    /// The signer exchanges QR codes.
     Qr,
     /// The signer communicates over Nostr relays.
     Nostr,
@@ -49,6 +51,7 @@ impl SignerTransport {
     pub const fn label(self) -> &'static str {
         match self {
             SignerTransport::Usb => "USB",
+            SignerTransport::File => "File",
             SignerTransport::Qr => "QR",
             SignerTransport::Nostr => "Nostr",
         }
@@ -116,7 +119,7 @@ pub fn standard_assurance_warning(signers: &[SignerInfo]) -> Option<String> {
 
 /// `tile_group_name` gives the painted title, with `◊` for each character paint can't show.
 pub(super) fn tile_group_name(info: &SignerInfo) -> String {
-    let nick = display_safe(&info.nickname, MAX_TEXT_CHARS);
+    let nick = paint_label(&info.nickname, MAX_TEXT_CHARS);
     if nick.trim().is_empty() {
         format!("Signer {}", info.slot)
     } else {
@@ -127,21 +130,19 @@ pub(super) fn tile_group_name(info: &SignerInfo) -> String {
 /// `tile_a11y_name` names the tile for accessibility. Each character the title paints as `◊`
 /// gets its own token there, so a listener can tell the characters apart.
 pub(super) fn tile_a11y_name(info: &SignerInfo) -> String {
-    signer_name("", info.slot, &info.nickname)
+    signer_name(info.slot, &info.nickname)
 }
 
 pub(super) fn check_box_label(info: &SignerInfo) -> String {
-    signer_name("Select ", info.slot, &info.nickname)
+    format!("Select Signer {}", info.slot)
 }
 
 pub(super) fn qr_button(info: &SignerInfo) -> Button {
-    let lead = "Show QR for ";
-    let label = join_bounded_name(lead, &tile_group_name(info), MAX_TEXT_CHARS);
-    Button::new(label).with_accessible_name(signer_name(lead, info.slot, &info.nickname))
+    Button::new(format!("Show QR for Signer {}", info.slot))
 }
 
 pub(super) fn device_summary(info: &SignerInfo) -> String {
-    device_fields(info, |raw| display_safe(raw, MAX_TEXT_CHARS))
+    device_fields(info, |raw| paint_label(raw, MAX_TEXT_CHARS))
 }
 
 fn device_fields(info: &SignerInfo, render: impl Fn(&str) -> String) -> String {
@@ -173,7 +174,7 @@ pub(super) fn status_summary(info: &SignerInfo) -> String {
 pub(super) fn visible_status_text(info: &SignerInfo) -> String {
     match &info.state {
         SignerTileState::Error { recovery } => {
-            let safe = display_safe(recovery, MAX_TEXT_CHARS);
+            let safe = paint_label(recovery, MAX_TEXT_CHARS);
             format!(
                 "{} · Error. {}",
                 info.transport.label(),

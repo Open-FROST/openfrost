@@ -234,3 +234,57 @@ fn panic_during_ime_commit_preserves_owner_for_recovery() {
     let cancelled = |ev: &Event| matches!(ev, Event::ImePreedit { text, .. } if text.is_empty());
     assert!(probe.events.borrow().last().is_some_and(cancelled));
 }
+
+#[test]
+fn refusing_plain_and_marked_edits_preserves_committed_utf16_offsets() {
+    for marks in [0, 1, 2] {
+        let id = NodeId::next();
+        let field = TextField::new().with_id(id).with_validator(|s| {
+            if s.contains('!') {
+                Err("Refused.")
+            } else {
+                Ok(())
+            }
+        });
+        let mut app = App::new(Box::new(field), Theme::light());
+        assert!(app.set_focus(Some(id)).0);
+        let mut ime = ImeState::new();
+        let none = Utf16Range::NOT_FOUND;
+        let insert = ofw_mac::text_input::drive_insert_text;
+        insert(&mut app, &mut ime, "A\u{E0100}BC".into(), none);
+        for mark in ["a", "longer"].into_iter().take(marks) {
+            drive_set_marked_text(&mut app, &mut ime, mark.into(), none, none);
+        }
+        insert(&mut app, &mut ime, "!".into(), none);
+        assert!(!ime.has_marked_text());
+        insert(&mut app, &mut ime, "Z".into(), Utf16Range::new(3, 1));
+        let tree = app.a11y_snapshot();
+        assert_eq!(tree.node(id).unwrap().text.as_ref().unwrap().value, "A◊ZC");
+    }
+}
+
+#[test]
+fn an_explicit_mark_restores_widths_after_its_committed_deletion() {
+    use ofw_mac::text_input::{drive_begin_key_down, drive_finish_key_down, drive_insert_text};
+    let id = NodeId::next();
+    let field = TextField::new().with_id(id).with_validator(|s| {
+        if s.contains('!') {
+            Err("Refused.")
+        } else {
+            Ok(())
+        }
+    });
+    let mut app = App::new(Box::new(field), Theme::light());
+    assert!(app.set_focus(Some(id)).0);
+    let mut ime = ImeState::new();
+    let none = Utf16Range::NOT_FOUND;
+    assert!(drive_begin_key_down(&mut app, &mut ime));
+    drive_insert_text(&mut app, &mut ime, "XA\u{e0100}BC".into(), none);
+    drive_finish_key_down(&mut app, &mut ime, None);
+    let first = Utf16Range::new(0, 1);
+    drive_set_marked_text(&mut app, &mut ime, "mark".into(), none, first);
+    drive_insert_text(&mut app, &mut ime, "!".into(), none);
+    drive_insert_text(&mut app, &mut ime, "Z".into(), Utf16Range::new(3, 1));
+    let tree = app.a11y_snapshot();
+    assert_eq!(tree.node(id).unwrap().text.as_ref().unwrap().value, "A◊ZC");
+}

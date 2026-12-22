@@ -34,7 +34,7 @@ pub(super) fn build_submenu_node(
 
 pub(super) fn build_leaf_node(raw_id: NodeId, entry: &MenuEntry, bounds: Rect) -> A11yNode {
     let mut node = leaf_node_base(raw_id, entry, bounds);
-    if let Some(hint) = entry_shortcut(entry) {
+    if let Some(hint) = entry_shortcut(entry, |label| a11y_label(label, "")) {
         node.description = Some(format!("Shortcut {hint}"));
     }
     node
@@ -109,7 +109,7 @@ pub(super) fn entry_key_tag(entry: &MenuEntry) -> String {
         MenuEntry::Item { id, .. }
         | MenuEntry::CheckItem { id, .. }
         | MenuEntry::RadioItem { id, .. } => format!("cmd-{id}"),
-        MenuEntry::Submenu { title, .. } => format!("sub-{}", a11y_label(title, "Submenu")),
+        MenuEntry::Submenu { spec, .. } => format!("sub-{}", spec.id),
         MenuEntry::Separator => "sep".to_string(),
     }
 }

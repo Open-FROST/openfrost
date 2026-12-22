@@ -1,8 +1,6 @@
 //! This module defines [`TxModel`], [`TxInput`], [`TxOutput`], [`TxFee`] and exact integer fee
 //! calculation for [`super::TxDiagram`].
 
-use ofw_font::display_safe;
-
 use crate::access::A11yValue;
 use crate::access_escape::a11y_label;
 use crate::widgets::sats::{
@@ -20,8 +18,19 @@ pub(super) const MAX_LABEL_CHARS: usize = 160;
 /// characters one identifier node of `Linear details` holds.
 pub(super) const MAX_SCRIPT_CHARS: usize = 65_536;
 
+macro_rules! redacted {
+ ($($name:ident),*)=>{$(
+ impl std::fmt::Debug for $name {
+ fn fmt(&self,f:&mut std::fmt::Formatter<'_>)->std::fmt::Result{
+ f.write_str(concat!(stringify!($name),"([redacted])"))
+ }
+ }
+ )*}
+}
+redacted!(TxInput, TxOutput, TxModel);
+
 /// `TxInput` describes one transaction input rendered in [`super::TxDiagram`].
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct TxInput {
     /// This text holds the `txid:vout` outpoint string.
     pub outpoint: String,
@@ -38,7 +47,7 @@ pub struct TxInput {
 }
 
 /// `TxOutput` describes one transaction output rendered in [`super::TxDiagram`].
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct TxOutput {
     /// This zero-based index identifies the output inside the transaction.
     pub index: usize,
@@ -66,7 +75,7 @@ pub enum TxFee {
 }
 
 /// `TxModel` holds the validated transaction data rendered by [`super::TxDiagram`].
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct TxModel {
     /// This field holds the transaction version number.
     pub version: i32,
@@ -131,10 +140,10 @@ pub(super) fn fee_a11y_parts(model: &TxModel) -> (A11yValue, Option<String>) {
                 .and_then(|w| format_fee_rate_tenths(sats, w)),
         ),
         TxFee::Unknown => (A11yValue::unknown_int(), Some("Fee unknown.".to_string())),
-        TxFee::Invalid(reason) => (
-            A11yValue::unknown_int(),
-            Some(format!("Fee invalid. {reason}")),
-        ),
+        fee @ TxFee::Invalid(_) => {
+            let (text, _) = fee_display_parts(fee, model.weight_wu);
+            (A11yValue::Int { value: None, text }, None)
+        }
     }
 }
 
@@ -167,11 +176,11 @@ pub(super) fn empty_side_lines(inputs: bool) -> BoxLines {
 }
 
 pub(super) fn input_box_lines(inp: &TxInput) -> BoxLines {
-    let primary = safe_or(&inp.outpoint, "Input");
+    let primary = primary_line(&inp.outpoint, MAX_LABEL_CHARS, "Input");
     let tag = inp
         .label
         .as_deref()
-        .map(|l| display_safe(l, MAX_LABEL_CHARS))
+        .map(|l| crate::access_escape::paint_label(l, MAX_LABEL_CHARS))
         .filter(|s| !s.trim().is_empty())
         .map(|lbl| format!("Wallet label, {lbl}"));
     let amount = amount_text(inp.value_sats, "Amount unknown");
@@ -187,13 +196,13 @@ pub(super) fn output_box_lines(out: &TxOutput) -> BoxLines {
     let primary = out
         .address
         .as_deref()
-        .map(|a| display_safe(a, MAX_SCRIPT_CHARS))
+        .map(|a| primary_line(a, MAX_SCRIPT_CHARS, ""))
         .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| safe_script_or(&out.script_hex, "Output script"));
+        .unwrap_or_else(|| primary_line(&out.script_hex, MAX_SCRIPT_CHARS, "Output script"));
     let lbl = out
         .label
         .as_deref()
-        .map(|l| display_safe(l, MAX_LABEL_CHARS))
+        .map(|l| crate::access_escape::paint_label(l, MAX_LABEL_CHARS))
         .filter(|s| !s.trim().is_empty());
     let tag = match (out.is_inferred_change, lbl) {
         (true, Some(l)) => Some(format!("Believed change · Wallet label, {l}")),
@@ -220,7 +229,7 @@ pub(super) fn tx_meta_line(model: &TxModel) -> String {
 }
 
 pub(super) fn safe_or(raw: &str, fallback: &str) -> String {
-    let safe = display_safe(raw, MAX_LABEL_CHARS);
+    let safe = crate::access_escape::paint_label(raw, MAX_LABEL_CHARS);
     if safe.trim().is_empty() {
         fallback.to_string()
     } else {
@@ -228,13 +237,18 @@ pub(super) fn safe_or(raw: &str, fallback: &str) -> String {
     }
 }
 
-pub(super) fn safe_script_or(raw: &str, fallback: &str) -> String {
-    let safe = display_safe(raw, MAX_SCRIPT_CHARS);
-    if safe.trim().is_empty() {
-        fallback.to_string()
-    } else {
-        safe
+/// Skip leading spaces before applying either cap. Controls and line separators
+/// paint as visible lozenges, even when Unicode classifies them as whitespace.
+pub(super) fn identifier_text(raw: &str) -> &str {
+    raw.trim_start_matches(crate::access_escape::label_space)
+}
+
+fn primary_line(raw: &str, cap: usize, fallback: &str) -> String {
+    let safe = crate::access_escape::paint_label(identifier_text(raw), cap);
+    if safe.is_empty() {
+        return fallback.to_string();
     }
+    safe
 }
 
 /// `safe_label` makes an optional label safe to show, or gives `None` when it is blank.

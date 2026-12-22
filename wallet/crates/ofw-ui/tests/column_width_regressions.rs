@@ -212,3 +212,56 @@ fn column_width_clears_the_composition_error_on_every_composition_end() {
         assert!(!is_invalid(&app, fid), "{how:?} left the composition error");
     }
 }
+
+fn composing_width() -> (App, NodeId) {
+    let (fid, ok) = (NodeId::next(), NodeId::next());
+    let dialog = ColumnWidthDialog::new("Col", 120.)
+        .field_id(fid)
+        .confirm_id(ok)
+        .with_validator(
+            |s| {
+                if s.contains('!') {
+                    Err("Refused.")
+                } else {
+                    Ok(())
+                }
+            },
+            &[],
+        );
+    let mut app = App::new(Box::new(dialog), Theme::light());
+    let _ = app.set_focus(Some(fid));
+    app.handle(Event::ImePreedit {
+        text: "2".into(),
+        caret: 1,
+    });
+    app.perform_a11y(ok, A11yAction::Press, None);
+    (app, fid)
+}
+
+#[test]
+fn a_refusal_ends_the_width_composition_error_on_every_path() {
+    for native in [true, false] {
+        let (mut app, fid) = composing_width();
+        let composing = |app: &App| {
+            app.a11y_snapshot()
+                .nodes
+                .iter()
+                .any(|n| n.name == "Width error")
+        };
+        assert!(composing(&app));
+        if native {
+            assert!(app.refuse_ime_edit("!", None, false).is_some());
+        } else {
+            let _ = app.update_root(|r, _| {
+                (r.children_mut()[0] as &mut dyn Any)
+                    .downcast_mut::<TextField>()
+                    .unwrap()
+                    .set_value("!");
+            });
+        }
+        assert!(!composing(&app));
+        let snapshot = app.a11y_snapshot();
+        let field = snapshot.node(fid).unwrap();
+        assert_eq!(field.description.as_deref(), Some("Refused."));
+    }
+}

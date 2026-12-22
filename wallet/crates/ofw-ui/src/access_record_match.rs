@@ -21,6 +21,7 @@ impl Records {
         for record in self.widgets.drain(len..) {
             for live in record.own {
                 let _ = self.publisher.remove(&live);
+                let _ = self.speech.remove(&live);
             }
         }
     }
@@ -29,6 +30,7 @@ impl Records {
     pub(crate) fn clear_collided(&mut self, collided: &BTreeSet<NodeId>) {
         for id in collided {
             let _ = self.publisher.remove(id);
+            let _ = self.speech.remove(id);
             let _ = self.declarer.remove(id);
         }
     }

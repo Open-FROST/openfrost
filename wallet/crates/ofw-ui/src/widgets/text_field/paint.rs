@@ -61,7 +61,9 @@ impl TextField {
         if self.size.is_empty() {
             return;
         }
-        let bounds = self.local_rect();
+        let mut bounds = self.local_rect();
+        bounds.h = self.validation.field_height;
+        self.paint_error(cx);
         self.paint_box(cx, bounds);
         let clip = bounds.inset(BORDER_INVALID);
         if clip.is_empty() {
@@ -79,7 +81,7 @@ impl TextField {
             cx.stroke_dashed_rect(bounds, BORDER_NORMAL, DASH_LEN, DASH_GAP, theme.ink);
             return;
         }
-        let (width, border) = if self.invalid {
+        let (width, border) = if self.invalid || self.validation_error().is_some() {
             (BORDER_INVALID, theme.bad)
         } else {
             (BORDER_NORMAL, theme.ink)
@@ -234,5 +236,43 @@ fn paint_bordered(cx: &mut PaintCx, bounds: Rect, width: f32, border: Color, fil
     let inner = bounds.inset(width);
     if !inner.is_empty() {
         cx.fill_rounded_rect(inner, (CORNER_RADIUS - width).max(0.0), fill);
+    }
+}
+
+impl TextField {
+    pub(super) fn layout_error(
+        &mut self,
+        cx: &super::LayoutCx,
+        w: f32,
+        h: f32,
+        max: f32,
+    ) -> crate::Size {
+        self.validation.field_height = h;
+        self.validation.lines.clear();
+        let Some(reason) = self.validation_error() else {
+            return crate::Size::new(w, h);
+        };
+        let style = TextStyle::Small;
+        let font = cx.fonts().for_style(style);
+        self.validation.lines =
+            ofw_font::wrap(font, reason, cx.theme().font_size(style), w.max(1.0));
+        let extra = cx.line_height(style) * self.validation.lines.len() as f32;
+        crate::Size::new(w, (h + extra).min(max))
+    }
+
+    fn paint_error(&self, cx: &mut PaintCx) {
+        if self.validation_error().is_none() {
+            return;
+        }
+        let style = TextStyle::Small;
+        let font = cx.fonts().for_style(style);
+        let step = font.line_metrics(cx.theme().font_size(style)).height();
+        let mut y = self.validation.field_height;
+        cx.push_clip(self.local_rect());
+        for line in &self.validation.lines {
+            cx.draw_text(line, Point::new(0.0, y), style, cx.theme().bad);
+            y += step;
+        }
+        cx.pop_clip();
     }
 }

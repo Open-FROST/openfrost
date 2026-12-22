@@ -228,3 +228,24 @@ fn ime_replace_updates_scalar_range() {
         .validate()
         .expect("ime replace validates");
 }
+
+#[test]
+fn a_painted_trailing_accent_stays_in_the_visible_range() {
+    let mut ids = NodeIdMap::new();
+    let id = ids.id_for_key(A11yKey::widget("accent"));
+    let field = TextField::new().with_id(id).with_value("e\u{301}");
+    let app = field_app(field, id, ids);
+    let snap = app.a11y_snapshot();
+    snap.validate().unwrap();
+    let node = snap.node(id).unwrap();
+    let text = node.text.as_ref().unwrap();
+    let clip = node.clip.unwrap_or(node.bounds);
+    let last = text
+        .char_bounds
+        .iter()
+        .rposition(|rect| rect.intersect(clip).is_some());
+    assert_eq!(last, Some(1));
+    assert_eq!(text.range_bounds((1, 2)), text.range_bounds((0, 1)));
+    assert_eq!(text.caret, 2);
+    assert_eq!(text.range_bounds((1, 1)), text.range_bounds((2, 2)));
+}

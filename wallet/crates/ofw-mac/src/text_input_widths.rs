@@ -14,12 +14,49 @@ use crate::text_input_utf16::Utf16Range;
 pub(crate) struct PlainUtf16Widths {
     node: Option<NodeId>,
     widths: Vec<u8>,
+    committed: Option<Vec<u8>>,
 }
 
 impl PlainUtf16Widths {
     pub(crate) fn clear(&mut self) {
         self.node = None;
         self.widths.clear();
+        self.committed = None;
+    }
+
+    pub(crate) fn record_mark(
+        &mut self,
+        snapshot: &A11ySnapshot,
+        range: Option<(usize, usize)>,
+        text: &str,
+    ) {
+        // An explicit replacement first commits the deletion. A normal mark
+        // only covers the old selection, even across several preedit updates.
+        let committed = match range {
+            Some((start, end)) => self.widths_for(snapshot, None).map(|mut base| {
+                base.drain(start..end);
+                base
+            }),
+            None => self
+                .committed
+                .take()
+                .or_else(|| self.widths_for(snapshot, None)),
+        };
+        self.record_insert(snapshot, range, text);
+        self.committed = committed;
+        if text.is_empty() {
+            self.cancel_mark();
+        }
+    }
+
+    pub(crate) fn cancel_mark(&mut self) {
+        if let Some(widths) = self.committed.take() {
+            self.widths = widths;
+        }
+    }
+
+    pub(crate) fn commit_mark(&mut self) {
+        self.committed = None;
     }
 
     pub(crate) fn record_insert(
@@ -40,6 +77,7 @@ impl PlainUtf16Widths {
             self.clear();
             return;
         };
+        self.commit_mark();
         let mut base = self.resolve_widths(node_id, info);
         let (start, end) = range.unwrap_or_else(|| active_span(info));
         let start = start.min(base.len());
