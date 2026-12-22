@@ -254,3 +254,27 @@ impl KeychainTrack {
         }
     }
 }
+
+impl DerivationState {
+    /// A reveal or a past use can outlive the transaction that first advanced the cursor.
+    pub(crate) fn restore_cursors(
+        &mut self,
+        keychain: KeychainKind,
+        revealed: Option<u32>,
+        used: Option<u32>,
+    ) -> Result<(), WalletError> {
+        let Some(highest) = revealed.max(used) else {
+            return Ok(());
+        };
+        if highest >= self.max_index_for(keychain)? {
+            return Err(WalletError::DerivationLimitReached);
+        }
+        let track = self
+            .track_mut(keychain)
+            .ok_or(WalletError::NoInternalKeychain)?;
+        track.highest_revealed = revealed;
+        track.highest_used = used;
+        self.ensure_lookahead(keychain)?;
+        Ok(())
+    }
+}

@@ -142,7 +142,9 @@ These docs are for developers who work on this repository's code.
 - [modules/ofw-mac.md](modules/ofw-mac.md) describes the macOS AppKit window layer, input
   translation, text input, menu bar and clipboard.
 - [modules/ofw-wallet.md](modules/ofw-wallet.md) describes the watch-only wallet engine's
-  descriptors, address derivation, and transaction and header verification.
+  descriptors, address derivation, transaction and header verification, history and snapshots.
+- [modules/ofw-wallet-sync-protocol.md](modules/ofw-wallet-sync-protocol.md) defines how
+  sync verifies updates, resolves conflicts, limits storage and recovers from failures.
 
 ## Repository
 
