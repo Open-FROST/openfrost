@@ -35,7 +35,10 @@ Every invariant below holds after every sync, poll, drain, or error call.
   or omits or demotes an active-chain anchor. Re-confirming the same `(height, block_hash)` keeps
   the stored raw bytes and any `SpvVerified { tx_index }` evidence. Electrum never upgrades
   `CoreConfirmed` without a Merkle proof. Every confirmed coinbase reserves position zero.
-  Every non-coinbase transaction needs a distinct slot at or above one. Each same-block
+  Anchored rewards take their blocks first. Visit implied rewards by increasing latest
+  possible height and take the earliest free block for each. Reject if any misses its
+  deadline on sync or reload. These placements never become anchors or change the
+  confirmation bounds. Every non-coinbase transaction needs a distinct slot at or above one. Each same-block
   parent must fit before its child, including when Core supplies no position for a parent
   or an intermediate transaction. Inferred positions never become proof evidence.
 - **I4 (Header chain and MTP continuity).** `headers.checkpoint` advances only inside a full commit,
@@ -63,8 +66,8 @@ Every invariant below holds after every sync, poll, drain, or error call.
     conflict while the descendant proof holds. Keep the original report for a later fork.
     Check confirmed inputs even when the server reported a conflict.
   - Start a greedy pass with the disproved, immature, effectively server-conflicted and
-    value-excluded records and their descendants outside the canonical set. Visit undecided transactions in
-    descending order of confirmation, active mempool status, source trust and txid.
+    value-excluded records and their descendants outside the canonical set. Visit undecided
+    transactions in descending order of confirmation, active mempool status, source trust and txid.
     Consider each with its undecided stored ancestors as a package. If a required ancestor
     lost, an input was already claimed or two package members spend one input, reject the
     candidate and its descendants. Otherwise accept the whole package and reject all

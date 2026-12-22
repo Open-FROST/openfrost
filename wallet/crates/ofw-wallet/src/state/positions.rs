@@ -1,6 +1,6 @@
 //! Check whether the same-block ancestors fit before every proved position.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use bitcoin::Txid;
 
@@ -14,13 +14,16 @@ impl WalletState {
         latest: &Heights,
         edges: &Relations,
     ) -> Result<(), WalletError> {
+        self.check_reward_slots(latest)?;
         let fixed = self.fixed_heights(latest, edges)?;
         let mut entries = Vec::new();
         for (&id, &height) in &fixed {
             let record = &self.txs[&id];
-            let position = record
-                .anchor
-                .and_then(|a| a.position(record.verified.is_coinbase()));
+            // Reward slots were checked separately, including flexible heights.
+            if record.verified.is_coinbase() {
+                continue;
+            }
+            let position = record.anchor.and_then(|a| a.position(false));
             entries.push((height, position, id));
         }
         // Place the ancestors with the tightest deadline first. Unconstrained
@@ -31,6 +34,35 @@ impl WalletState {
             for &(height, _, id) in block {
                 order.place(self, &fixed, height, id)?;
             }
+        }
+        Ok(())
+    }
+
+    // Every implied reward needs position zero in a distinct block by its
+    // maturity deadline. The earliest free slot leaves all later choices open.
+    fn check_reward_slots(&self, latest: &Heights) -> Result<(), WalletError> {
+        let mut occupied = BTreeSet::new();
+        let mut deadlines = Vec::new();
+        for (id, &height) in latest {
+            let record = &self.txs[id];
+            if record.verified.is_coinbase() {
+                if record.anchor.is_some() {
+                    occupied.insert(height);
+                } else {
+                    deadlines.push(height);
+                }
+            }
+        }
+        deadlines.sort_unstable();
+        let mut next = 0;
+        for deadline in deadlines {
+            while occupied.contains(&next) {
+                next += 1;
+            }
+            if next > deadline {
+                return Err(InvalidTransaction);
+            }
+            next += 1;
         }
         Ok(())
     }

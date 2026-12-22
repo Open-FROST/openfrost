@@ -169,7 +169,9 @@ a missing active confirmation in a server response before building this batch.
   conflict. A confirmed descendant overrides it for as long as the proof holds.
 - `state/positions.rs` checks that every proved position leaves enough distinct slots for
   its same-block ancestors. It starts with the earliest proved position and works back through
-  any Core confirmations. These temporary positions never enter the snapshot.
+  any Core confirmations. It checks that each implied coinbase can take position zero
+  in a distinct block before maturity, skipping blocks with anchored rewards. These
+  temporary positions never enter the snapshot.
 - `state/relations.rs` indexes parents, children and input contenders. It filters only
   incoming components disconnected from both the wallet and stored records. Foreign
   evidence stays out of the wallet history view.

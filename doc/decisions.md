@@ -758,7 +758,11 @@ rank order and admits each with all the stored ancestors it still needs. Each pa
 each record once. No priority edges can form cycles.
 
 A confirmed child implies confirmation of its stored parents. The wallet derives the latest
-height each could have used. A confirmation overrides a conflicting server report for
+height each could have used. Every confirmed coinbase needs its own block at position zero.
+Anchors reserve their blocks first. The wallet checks that the remaining rewards fit by
+their maturity deadlines without recording any inferred positions.
+
+A confirmation overrides a conflicting server report for
 as long as the proof survives. The wallet keeps the report so it can apply again on a fork.
 Only impossible input indices or amounts give lasting disproof. The wallet checks pending
 spends of coinbase outputs against the current tip on every rebuild.

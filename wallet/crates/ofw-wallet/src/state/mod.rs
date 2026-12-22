@@ -13,6 +13,8 @@ mod positions;
 #[cfg(test)]
 mod property_tests;
 mod relations;
+#[cfg(test)]
+mod reward_tests;
 mod snapshot;
 #[cfg(test)]
 mod tests;
