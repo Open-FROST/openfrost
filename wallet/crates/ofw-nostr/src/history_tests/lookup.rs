@@ -267,3 +267,25 @@ fn partial_candidate_blocks_publication_after_six_incomplete_reads() {
     }
     assert_eq!(lookup.decision(), Decision::Use(first.id()));
 }
+
+#[test]
+fn lost_batch_retries_lookup_without_forgetting_the_candidate() {
+    let c = lobby();
+    let mut lookup = Lookup::new(&c, None).unwrap();
+    let inner = signed(40, 1, "old");
+    let batch = partial(&c, &[&outer(&c, &inner, 1)]);
+    assert!(lookup.start(START, 1));
+    lookup.finish(&batch, START).unwrap();
+    assert!(lookup.start(DEADLINE, 2));
+    assert_eq!(lookup.lost(1, DEADLINE), Err(Error::Unexpected));
+    lookup.lost(2, DEADLINE).unwrap();
+    let retry = DEADLINE + Duration::from_secs(4);
+    assert_eq!(lookup.decision(), Decision::Ready(retry));
+    assert!(!lookup.start(retry, 2));
+    for round in 3..=6 {
+        assert!(lookup.start(Duration::MAX, round));
+        assert_eq!(lookup.finish(&batch, DEADLINE), Err(Error::Unexpected));
+        lookup.lost(round, Duration::MAX).unwrap();
+    }
+    assert_eq!(lookup.decision(), Decision::Use(inner.id()));
+}

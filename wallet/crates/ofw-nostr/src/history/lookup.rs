@@ -143,7 +143,22 @@ impl<'a> Lookup<'a> {
                 break;
             }
         }
-        if batch.complete() || self.attempts == ATTEMPTS {
+        self.advance(batch.complete(), now);
+        Ok(())
+    }
+
+    /// Count a lost batch as one incomplete attempt. Keep any known creation.
+    /// Pass the round from `start` only when no batch can be processed.
+    pub fn lost(&mut self, round: u64, now: Duration) -> Result<()> {
+        self.rounds.retire(round)?;
+        if self.decision == Decision::Reading {
+            self.advance(false, now);
+        }
+        Ok(())
+    }
+
+    fn advance(&mut self, complete: bool, now: Duration) {
+        if complete || self.attempts == ATTEMPTS {
             self.decision = self
                 .candidate
                 .map_or(Decision::Publish, |(_, id)| Decision::Use(id));
@@ -151,7 +166,6 @@ impl<'a> Lookup<'a> {
             self.decision = Decision::Ready(now.saturating_add(self.delay));
             self.delay = backoff(self.delay);
         }
-        Ok(())
     }
 }
 

@@ -191,6 +191,11 @@ processing other messages.
    replay gate even if the read is incomplete. Lobby messages and held Finish
    lookups wait for this gate.
 
+If a batch is lost, call `Replay::lost` or `Lookup::lost` with the active
+round and current time. It counts as one incomplete attempt. A duplicate
+report or a late batch cannot change the schedule. Pass any available
+partial batch through the normal path to keep its events.
+
 Each relay starts with 500 events, newest first. A short page can reflect
 a relay's own cap. The cursor includes the oldest second again and tracks
 every distinct matching id in it, including undecryptable events. If the
@@ -311,7 +316,7 @@ Drain `take_effect` at construction and after each change.
 | 7. Signing | Stage 2 | The wire types, creation checks, chat and addresses are covered. Task authorization, nonce storage, blinding, session ids and signing rounds remain. |
 | 8. Recovery | Stage 2 | Metadata, posts and references are covered. The pool, search and newest Finish rule remain. |
 | 9. Other manufacturers | Covered | Optional labels on Register and Share. The signer announcement supplies the fields in stage 2. |
-| 10. History | Stage 2a | Sessions, paged reads, outer deduplication, replay timing, creation lookups and send outcomes. Storage and live delivery remain. |
+| 10. History | Stage 2b | Sessions, timed page caps, outer deduplication, replay and lookup retries after lost batches, creation candidates and send outcomes. The driver handles relay I/O. Storage and live delivery to the wallet remain. |
 | 11. Security | Stage 2 | Input bounds, signature checks and secret redaction are covered. Sealed storage, signer checks and protocol guarantees remain. |
 | 12. Compatibility | Stage 2 | The draft's stricter checks are covered. Live Frostsnap interoperability remains. |
 | 13. Open questions | Not planned | No speculative wire changes. Secret redaction and the receiver checks apply now. |
