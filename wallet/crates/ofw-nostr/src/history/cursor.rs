@@ -144,10 +144,16 @@ impl Cursor {
             .ok_or(Fault::Limit)?;
         self.received += 1;
         let time = event.draft().created_at;
-        if until.is_some_and(|end| time > end) || self.oldest.is_some_and(|last| time > last) {
+        if until.is_some_and(|end| time > end) {
             return Err(Fault::Newer);
         }
         channel.check_envelope(event).map_err(|_| Fault::Filter)?;
+        if self.oldest.is_some_and(|last| time > last) {
+            // The relay broke page order. This matching envelope can
+            // still establish a creation in the incomplete batch.
+            self.status = Status::Failed(Fault::Newer);
+            return Ok(());
+        }
         self.boundary(time, event.id())
     }
 

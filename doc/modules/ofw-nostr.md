@@ -227,8 +227,10 @@ A later CLOSED fails the read. A refused COUNT leaves a second unchecked.
 Give `Lookup::observe` local and live envelopes. Signing creators supply
 a wallet with exact assignments. When `start` succeeds, run a read and
 pass the batch to `finish`. An unchecked boundary can still contain a
-valid creation. The lookup keeps the earliest verified
-candidate in replay order across attempts. It retries incomplete reads
+valid creation. An out-of-order event still enters the partial batch
+if it matches the filter, decrypts and fits the limits. The lookup keeps
+the earliest verified candidate in replay order across attempts.
+It retries incomplete reads
 after 2, 4, 8, 16 and 32 seconds. A complete read or the sixth attempt
 selects the candidate. Only a search with no candidate allows publication.
 A local or live creation settles the search immediately and preserves

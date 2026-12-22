@@ -293,3 +293,5 @@ fn lost_batch_retries_lookup_without_forgetting_the_candidate() {
     }
     assert_eq!(lookup.decision(), Decision::Use(inner.id()));
 }
+
+mod order;
