@@ -173,7 +173,13 @@ fn declare_create_commit_syncs(
         .unwrap_or_else(|| panic!("{trace}: missing step 11 keyring rename"));
     declare_atomic_rename(calls, kr_rename, syncs, "step 10-11 keyring", trace);
     assert_eq!(calls[kr_rename + 2].op, "read", "{trace}: step 12 adopt");
-    require_sync(calls, kr_rename + 3, syncs, "step 12 adopt state", trace);
+    assert_eq!(
+        calls[kr_rename + 3].op,
+        "unlink",
+        "{trace}: step 12 temporary"
+    );
+    assert!(calls[kr_rename + 3].temp);
+    require_sync(calls, kr_rename + 4, syncs, "step 12 adopt state", trace);
     if kind == Create::Fallback {
         let add_rename = (kr_rename + 1..calls.len())
             .find(|&i| calls[i].op == "rename" && calls[i].committed && calls[i].recorded)

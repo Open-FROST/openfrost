@@ -84,7 +84,8 @@ Each desktop wallet lives inside one dedicated `0700` directory owned by the cur
   `create_new(true)` and mode `0o600`, then run `file.sync_all()`. Next come pre-rename
   `dir_fd.sync_all()`, `rename` and post-rename `dir_fd.sync_all()`. Pre-rename failures roll back
   memory and leave disk untouched. Post-rename `sync_all` failures align memory with disk and
-  poison further writes until reopen. `States::adopt` removes any leftover `state.tmp` file and
+  poison further writes until reopen. Adoption attempts to unlink `state.tmp` through the
+  active directory descriptor. Only an absent name is harmless. Adoption then
   always syncs the active state directory so an unsynced `state` rename from a poisoned live write
   or crash is durable before open hands out the wallet.
   Every removal of `keyring.tmp`, `state.tmp` or a `state-<16 hex>` directory runs through `*at`

@@ -158,7 +158,7 @@ lock, so the answer is the same on every system.
 | 9. Write `state-0000000000000001/state` | `read`, `fstatat`, `mkdir`, `lstat`, `unlink`, `create`, `write`, `sync`, `sync`, `rename`, `sync`, `sync` | Required `sync` on `state.tmp` (rule 2), pre- and post-rename `sync` on `state-0000000000000001` (rule 4), then `sync` on wallet dir (rule 4). | `state-0000000000000001/state` and its folder entry | Erase finishes the rollback and wipes the state. |
 | 10. Write `keyring.tmp` | `read`, `kc.get`, `read`, `unlink`, `create`, `write`, `sync`, `sync` | Required `sync` on `keyring.tmp` (rule 2), then `sync` on wallet dir (rule 4). | `keyring.tmp` | Erase finishes the rollback and wipes the file. |
 | 11. Commit `keyring.tmp` as `keyring` | `rename`, `sync` | Required `sync` on wallet dir (rules 1 and 4; file bytes synced in step 10). | The wallet, under the record | Erase finishes the rollback and wipes the wallet. |
-| 12. Adopt the first state | `read`, `sync` | Required `sync` on `state-0000000000000001` (shared `adopt_state` barrier, rule 4). | Adopted state entry (already synced in step 9) | Erase finishes the rollback. |
+| 12. Adopt the first state | `read`, `unlink`, `sync` | Required `sync` on `state-0000000000000001` (shared `adopt_state` barrier, rule 4). | Adopted state entry (already synced in step 9) | Erase finishes the rollback. |
 | 13. Raise the floor and read the floor back | `kc.get`, `kc.set`, `kc.get` | Keychain call (rule 8), verified by read-back. | `floor.<store>` | Erase finishes the rollback and keeps the floor item. |
 | 14. Promote the secret and read the item back | `kc.set`, `kc.get` | Keychain call (rule 8), verified by constant-time read-back. | `pwslot.<store>.<slot>` | Erase proves ownership through the item and deletes the item. |
 | 15. Delete the staging item | `kc.delete` | Keychain call (rule 8); failure leaves a cleanup warning only. | No staging item | Erase finishes the rollback. |
@@ -232,7 +232,7 @@ Open runs these steps in this order under the lock.
 | 2. Refuse a record and read the keyring | `read`, `read`, on absence `readdir.states` and possibly `lstat` | Read only | Nothing new | Probe distinguishes a pending erase, a partial restore, a locked wallet and an empty folder. |
 | 3. Open a slot with a live item or password | `kc.get` or password ordering via `kc.list`, `read`, `sync`, `sync`, `readdir.states`, floor checks and possible raise | Required `sync` on `keyring` and wallet dir after authentication (rules 2, 4 and 6). A deferred generation removal can add another root sync and listing. | Keyring and floor under rule 8 | Open runs again. |
 | 4. Confirm the floor once more (`settle_floor`) | `kc.get`, optional `kc.get` + `kc.set` + `kc.get` | Keychain call (rule 8). | `floor.<store>` at or above keyring generation | Open runs again. |
-| 5. Adopt the active state (`adopt_state`) | `read`, optional `unlink` (`state.tmp`), `sync` | Required `sync` on active `state-<state_gen>` dir (rule 4); makes any unsynced `state` rename from a poisoned live write or crash durable before handing out the wallet. | Active `state` entry and any `state.tmp` removal | Open runs again. |
+| 5. Adopt the active state (`adopt_state`) | `read`, `unlink` (`state.tmp`), `sync` | Required `sync` on active `state-<state_gen>` dir (rule 4); makes any unsynced `state` rename from a poisoned live write or crash durable before handing out the wallet. | Active `state` entry and any `state.tmp` removal | Open runs again. |
 | 5a. Remove `keyring.tmp` and apply backup exclusion | `unlink`, `setxattr`, `sync` | Required wallet directory sync (rules 4 and 5) | Removal and any successful exclusion | Open runs again. |
 | 6. Sweep leftover unlock items | `kc.delete` (`staging`), `kc.list`, `kc.delete` (orphans) | Keychain calls (rule 8); failures become `keychain_cleanup_issue`. | No leftover staging item or orphan `pwslot` item | Open runs again. |
 
@@ -249,6 +249,8 @@ holds an unfinished enrollment. When `open_with_keychain` finds no live `pwslot`
 the keyring (or finds a keyring without password slots), it deletes any leftover `staging.<hash>`
 item and returns `NoKeychainSlot`, `WrongCredentials` or `UnsupportedFactor`.
 
+Adoption always attempts the descriptor-relative removal of `state.tmp`. Only a missing entry
+counts as success without removal. Any other error stops adoption before the directory sync.
 A failed adoption in step 5 leaves what steps 3 and 4 made durable: the synced keyring and
 any raised floor. A failure in step 6 leaves the wallet open.
 `OpenedWallet::keychain_cleanup_issue` reports the first failure, and the next open tries again.

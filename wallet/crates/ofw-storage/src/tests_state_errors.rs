@@ -56,17 +56,40 @@ fn reopening_after_a_poisoned_write_syncs_the_active_state_folder() {
     plan::arm_watching(None, Some(wdir.clone()));
     let reopened = open_with_keychain(&wdir, &mut kc, MissingFloor::Refuse).unwrap();
     let trace = plan::disarm_calls();
-    let calls: Vec<_> = trace.iter().map(|call| call.op).collect();
     assert_eq!(reopened.snapshot(), Some(&b"after"[..]));
     drop(reopened);
 
-    let state_read = calls.iter().rposition(|op| *op == "read").unwrap();
-    assert_eq!(calls.get(state_read + 1), Some(&"sync"), "{calls:?}");
-
+    let read = trace.iter().rposition(|call| call.op == "read").unwrap();
+    assert_eq!(trace[read + 1].op, "unlink");
+    let sync = read + 2;
+    assert_eq!(trace[sync].op, "sync");
     let active = std::path::Path::new(crate::tests_crash_targets::ACTIVE);
-    assert_eq!(trace[state_read + 1].synced.as_deref(), Some(active));
-    plan::arm(Some((state_read + 1, Mode::FailOnce)));
+    assert_eq!(trace[sync].synced.as_deref(), Some(active));
+    plan::arm(Some((sync, Mode::FailOnce)));
     let err = open_with_keychain(&wdir, &mut kc, MissingFloor::Refuse).unwrap_err();
     plan::disarm();
     assert!(matches!(err, StorageError::Io("adopt_state", _)), "{err:?}");
+}
+
+/// The absence check must itself be fallible. A failed removal must stop adoption before sync.
+#[test]
+fn adoption_always_checks_the_temporary_entry_and_propagates_errors() {
+    let dir = TestDir::new("adopt-unlink");
+    let (path, mut kc) = (dir.wallet(), MemoryKeychain::new());
+    drop(create_wallet(&path, CreateAuth::Keychain, &mut kc, T0).unwrap());
+    let mut open = || open_with_keychain(&path, &mut kc, MissingFloor::Refuse);
+    plan::arm(None);
+    drop(open().unwrap());
+    let calls = plan::disarm();
+    let at = calls.iter().rposition(|op| *op == "read").unwrap() + 1;
+    assert_eq!(calls[at], "unlink");
+    let temp = path.join(crate::tests_crash_targets::TEMP);
+    fs::write(&temp, b"not committed").unwrap();
+    plan::arm(Some((at, Mode::FailOnce)));
+    let error = open().unwrap_err();
+    assert_eq!(plan::disarm().len(), at + 1);
+    assert!(matches!(error, StorageError::Io("adopt_state", _)));
+    assert_eq!(fs::read(&temp).unwrap(), b"not committed");
+    drop(open().unwrap());
+    assert!(!temp.exists());
 }

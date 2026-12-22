@@ -161,11 +161,9 @@ impl WalletStates {
         key: &StateKey,
     ) -> Result<(), StorageError> {
         let (parsed, dir_fd) = self.read_and_unseal(state_gen, key)?;
-        let dir = self.state_dir_path(state_gen);
         let io = |err: std::io::Error| StorageError::Io("adopt_state", err.kind());
-        if fs::symlink_metadata(dir.join(STATE_TEMP_FILE)).is_ok() {
-            unlink_at(&dir_fd, STATE_TEMP_FILE, false).map_err(io)?;
-        }
+        // unlink_at accepts a missing entry. Every other failure must stop adoption.
+        unlink_at(&dir_fd, STATE_TEMP_FILE, false).map_err(io)?;
         sync(&dir_fd).map_err(io)?;
         let mut key_copy = Secret::try_with_capacity(32).map_err(|_| FormatError::Capacity)?;
         key_copy
