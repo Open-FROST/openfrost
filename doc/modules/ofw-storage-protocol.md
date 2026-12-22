@@ -462,7 +462,8 @@ checks, and `src/tests_crash_recover.rs` runs recovery. `src/tests_crash_scenari
 - a keychain create whose floor read fails,
 - a fresh erase with an orphaned item and an obsolete state folder,
 - an erase without a floor item, and an erase without a keychain item,
-- an erase of a moved wallet with a leftover staging item, and an erase of a copy below the floor,
+- a resumed erase after a crash at `kc.set.pwslot` and a folder rename, keeping the original
+  staging item byte for byte, and an erase of a copy below the floor,
 - a resumed erase from a crash right after the record, after the last keychain deletion, after
   the keyring's wipe and after the keyring's `unlink`,
 - a resumed erase of an interrupted create with populated `state.tmp`, `keyring.tmp` and

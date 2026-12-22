@@ -36,7 +36,7 @@ pub(crate) struct Case {
     pub(crate) kc: PlannedKeychain,
     /// Lists the items of the wallet's store that every run must keep with their values, because
     /// nothing proves ownership of the items.
-    pub(crate) kept: Vec<(KeychainDomain, String, Vec<u8>)>,
+    pub(crate) kept: Vec<(KeychainDomain, String, ofw_secret::Secret)>,
     /// Marks a keyring below its floor, which no recovery can open.
     pub(crate) below_floor: bool,
     /// Holds the device and inode of a directory that every run must keep.
@@ -99,7 +99,7 @@ impl Case {
     /// Adds the existing item `(domain, account)` to the items that every run must keep.
     pub(crate) fn keep(&mut self, domain: KeychainDomain, account: &str) {
         let value = self.kc.inner.get(domain, account).unwrap().unwrap();
-        let kept = (domain, account.to_owned(), value.as_bytes().to_vec());
+        let kept = (domain, account.to_owned(), value);
         self.kept.push(kept);
     }
 
@@ -125,7 +125,7 @@ impl Case {
         }
         for (domain, account, value) in &self.kept {
             let item = self.kc.inner.get(*domain, account).unwrap();
-            let kept = item.is_some_and(|item| item.as_bytes() == value.as_slice());
+            let kept = item.is_some_and(|item| item.as_bytes() == value.as_bytes());
             assert!(kept, "{trace}: lost or changed the kept item {account}");
         }
     }
