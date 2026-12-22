@@ -176,6 +176,11 @@ zero live OS keychain writes. `NoKeychain` disables keychain storage and version
 explicit password-only environments. Real keychains always return `supports_floor() == true` so a
 locked or unavailable keychain fails closed rather than bypassing rollback checks.
 
+- **Persistence.** Create reads the promoted secret back at promotion and just before deleting
+  the record. A mismatch rolls back the wallet. These checks establish current visibility only.
+  Power-loss recovery assumes completed keychain changes persist. The macOS backend cannot
+  verify that assumption. A lost live item can strand a keychain-only wallet. A lost deletion
+  can restore unlock on a copy. A lost floor update can allow an older generation.
 - **Service domains.** `KeychainDomain::UnlockSecret` uses `org.openfrost.wallet.unlock`, and
   `KeychainDomain::VersionFloor` uses `org.openfrost.wallet.floor`.
   `MacKeychain::with_service_prefix` overrides the reverse-DNS prefix for isolated testing.

@@ -48,8 +48,9 @@ Every step table below is checked against these ten rules:
 7. **A failed sync leaves state unknown.** When `fsync` fails, or the process crashes before
    `fsync` returns, the preceding writes or directory changes may or may not have reached stable
    storage. Recovery must stay safe under both outcomes.
-8. **Keychain items are durable on return.** A `kc.set` or `kc.delete` call that returns `Ok` is
-   durable in the OS keychain. A failed or crashed keychain call may or may not have taken effect.
+8. **Conditional keychain persistence.** The tables assume a successful `kc.set` or `kc.delete`
+   survives power loss. The macOS backend cannot establish this. A read-back checks current
+   visibility only. A failed or interrupted call may or may not have taken effect.
 9. **Process crash vs. power loss.** After a process crash without power loss, the OS page cache
    keeps completed syscalls. After a power loss, any change not covered by a completed `fsync` or
    completed keychain call may revert, and an unsynced file write may persist in part.
@@ -162,9 +163,10 @@ lock, so the answer is the same on every system.
 | 14. Promote the secret and read the item back | `kc.set`, `kc.get` | Keychain call (rule 8), verified by constant-time read-back. | `pwslot.<store>.<slot>` | Erase proves ownership through the item and deletes the item. |
 | 15. Delete the staging item | `kc.delete` | Keychain call (rule 8); failure leaves a cleanup warning only. | No staging item | Erase finishes the rollback. |
 | 16. Add the fallback password with `Store::add` | `kc.get`, three pairs of `kc.get` and `read`, `unlink`, `create`, `write`, `sync`, `sync`, `rename`, `sync`, step 13's floor calls, one more `kc.get` | Required `sync` on `keyring.tmp` (rule 2), pre- and post-rename `sync` on wallet dir (rule 4), then floor keychain calls (rule 8). | The second slot and raised floor | Erase finishes the rollback. |
+| 16a. Verify the live secret again after staging cleanup and any fallback | `kc.get` | Constant-time read-back under the record (rule 8) | Nothing new | Erase finishes the rollback. |
 | 17. Delete the record | `unlink`, `sync` | Required `sync` on wallet dir (rules 4 and 7); failure returns `CreateNotDurable`. | The finished wallet | Before `unlink`: erase runs. After `unlink` and before `sync`: probe sees `ErasePending` or `Locked`. After `sync`: open runs. |
 
-A password create skips steps 7, 14, 15 and 16. Before step 8 it deletes a stale staging item of
+A password create skips steps 7, 14, 15, 16 and 16a. Before step 8 it deletes a stale staging item of
 the folder with `kc.delete`. Step 16 reuses the session's state, so `Store::add` writes no state.
 With `NoKeychain`, a password create also skips the floor calls of steps 8, 10 and 13 and the
 staging deletion. A keychain create refuses `NoKeychain` before step 1.
@@ -373,6 +375,11 @@ record, and the next erase resumes again.
    empty folder without an owner bit. A crash between a file's `create` and its check leaves such
    an empty file. Erase removes such entries inside a wallet folder. A made wallet folder without
    an owner bit stays, and the user removes the folder.
+
+8. **Keychain persistence.** A wallet directory sync covers no keychain item. Loss of the promoted
+   item after the last read-back can strand a finished keychain-only wallet. A fallback password
+   remains usable if enrolled. A lost floor raise can weaken rollback detection. A reverted
+   deletion can restore unlock to a surviving copy. The harness checks visible results only.
 
 ## Harness
 

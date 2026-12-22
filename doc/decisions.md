@@ -550,7 +550,10 @@ empty, at `0700` and, once the exclusion succeeded, out of backups. Of the repor
 The protocol page states the ten-rule durability model that governs every step table: atomic
 renames, file-byte `fsync`, arbitrary partial persistence before `fsync`, directory
 `fsync` for entries and metadata (`fchmod` and `fsetxattr`), cross-object ordering barriers,
-unknown state after a failed sync and keychain durability on return. Under that model, the keyring
+unknown state after a failed sync and conditional keychain persistence. Create verifies the live
+secret on promotion and again just before removing the record. These reads establish visibility.
+Power-loss safety still depends on the backend persisting writes and deletions on return.
+The macOS adapter cannot verify that assumption. Under these rules, the keyring
 wipe zeroes and syncs its four-byte magic before overwriting the rest. Under an erase record,
 any changed magic counts as a wipe, even if only the last byte changed. An intact magic still
 requires a parseable keyring. `adopt_state` always syncs the active state

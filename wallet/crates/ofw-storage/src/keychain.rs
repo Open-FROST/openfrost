@@ -90,6 +90,10 @@ pub fn floor_account(store_id: StoreId) -> String {
 }
 
 /// Injectable platform keychain backend storing small secrets and version floors by domain.
+///
+/// The power-loss protocol requires successful writes and deletions to survive a restart.
+/// Read-back checks visibility only. The macOS adapter cannot establish this persistence
+/// condition, so the guarantee across power loss is conditional.
 pub trait KeychainBackend {
     /// Reads the item for `(domain, account)` directly into a wiping [`Secret`], or `Ok(None)`.
     fn get(&self, domain: KeychainDomain, account: &str) -> Result<Option<Secret>, KeychainError>;
