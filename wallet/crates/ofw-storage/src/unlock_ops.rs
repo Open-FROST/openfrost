@@ -132,8 +132,8 @@ pub(crate) fn try_live_pwslots(
 /// Opens a keyring via live `pwslot.*` items and deletes any leftover staging item on miss.
 ///
 /// Create promotes and verifies the live `pwslot` item before removing its erase record, so a
-/// folder without an erase record never holds an unfinished enrollment. Never promoting a staging
-/// item ensures that erasing a copy permanently removes keychain unlock.
+/// folder without an erase record never holds an unfinished enrollment. Older readers can still
+/// promote leftover staging items and recreate a deleted live item.
 pub(crate) fn open_via_keychain(
     root: &mut HardenedRoot,
     states: &mut WalletStates,

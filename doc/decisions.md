@@ -574,18 +574,15 @@ Erase is plain. It deletes the store's `pwslot` items once a live item opens the
 above the floor. The macOS delete query requests every exact match across the search list.
 Erase and rollback check each deletion by name before wiping files. They retain the record
 if any match remains or the check fails. Erase deletes only its own folder's staging item.
-It never deletes another folder's
-staging item. Erase keeps no registry of folders. Every copy of a store shares the store's
-items, so erasing one copy costs every other copy its keychain unlock. A copy without a fallback
-password then no longer opens. `WalletProbe::erase_warning` names this loss, and the app shows the
-warning before asking for consent to erase. Every pending record gets the same warning, even
-before ownership is known. A snapshot taken after promotion can revoke the original wallet's
-only credential on resumed erase. Open never promotes a leftover `staging` item (and probe never counts it
-as keychain unlock), because create always writes and verifies the live `pwslot` item under its
-erase record before removing the record. Erasing one copy therefore keeps keychain unlock gone on
-every other copy even when staging deletion failed at create. The registry that kept the items for
-other copies had two races, and a moved folder defeated the registry. Plain erase removes the
-registry with both residuals.
+Every copy shares the store's items. Erasing one copy can cost every other copy its keychain
+unlock. A copy without a fallback password can become inaccessible. The app shows
+`WalletProbe::erase_warning` before asking for consent. Every pending record gets the warning.
+A snapshot taken after promotion can revoke the original wallet's only credential on resume.
+
+Current readers never promote a leftover staging item. Create verifies the live item under
+the record and probe ignores staging. An older reader that promotes staging can recreate
+a deleted live item from the original folder. Revocation depends on all readers following
+the current rule. The earlier folder registry had two races and lost track of moved folders.
 
 Erase keeps `floor.<store>`, so a restored archive of an erased store can't open below its last
 generation. A rolled-back create keeps its floor item too, and the item holds no secret. Each
@@ -617,8 +614,8 @@ Design 24 still describes the older keychain schema. A proposed amendment brings
 cleanup and erase rules to this schema. Dan reviews the amendment and commits the amendment in the
 studio repository, because the phone-signer machine shares that design.
 
-A moved folder's staging item survives an erase of the moved folder. Open never promotes a staging
-item, so the surviving item can never unlock the store, even from its old path.
+A moved folder can leave a staging item at the old path. It still contains a slot password.
+Treat it as a secret even though current readers ignore it during unlock.
 
 ## 51. The signer names its nonce streams in generations
 

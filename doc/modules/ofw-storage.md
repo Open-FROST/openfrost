@@ -214,12 +214,12 @@ locked or unavailable keychain fails closed rather than bypassing rollback check
   first enrollment pass uses the secret in memory, and the second pass uses the readback. After
   `Store::create` commits, the secret goes to `pwslot.<store_id>.<slot_id>`. The staging item is
   deleted only after the promoted item reads back equal in constant time. A failed deletion shows
-  in `OpenedWallet::keychain_cleanup_issue`. Open never promotes a leftover staging item—create
-  always writes and verifies the live `pwslot` item under its erase record before removing the
-  record, so a wallet without an erase record never holds an unfinished enrollment. Open's sweep
-  deletes any leftover staging item (and a failed keychain open deletes it too) so a plain erase
-  of a copy permanently removes keychain unlock. Create hands out the wallet only after its last
-  step deletes the record and syncs the directory.
+  in `OpenedWallet::keychain_cleanup_issue`. Create hands out the wallet only after the record's
+  removal and directory sync. Current readers never promote staging. They attempt to delete
+  leftovers after unlock or a keychain miss.
+- **Older readers.** A leftover staging item still contains a valid slot password. An older reader
+  that promotes it can recreate the deleted live item from the original path. Current readers
+  could then open another copy again. Revocation assumes every reader ignores staging on unlock.
 - **Failed creation (`new_wallet.rs`).** Create writes the erase record right after its entry check,
   its mode fix and its backup exclusion. It deletes the record as its last step, after the fallback
   password. Every failure after the record write completes, while the record exists, rolls the new

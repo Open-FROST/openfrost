@@ -89,8 +89,8 @@ these checks.
    erase delete the folder's own `staging` item. Erase never deletes another folder's staging item.
 3. **Copies.** Every copy of a store shares the store's `pwslot` items. Erasing one copy deletes
    the items, so every other copy loses its keychain unlock. A copy without a fallback password
-   then no longer opens. Open never promotes a leftover `staging` item, so a failed staging
-   deletion at create can't bring keychain unlock back after another copy is erased. The app shows
+   then loses its only credential. This guarantee requires every reader to ignore staging
+   on unlock (residual 2) and depends on rule 8. The app shows
    `WalletProbe::erase_warning` before fresh and resumed erase. A pending record always warns.
    It might come from a snapshot taken after promotion, while another copy still relies on that item.
 4. **Floor.** No call deletes `floor.<store>`. A restored archive of an erased store thus can't
@@ -117,10 +117,9 @@ these checks.
    probe reports `ErasePending`, and erase runs after the warning and user confirmation. The probe reports `PermissionsChanged` for a found
    folder that create didn't reach with its mode fix. The repair then clears the extra bits, and
    create runs. A crash under a narrowing umask can leave a folder that needs the user (residual 7).
-8. **No secret outlives its proof.** Erase deletes every unlock item of the store once a live
-   item proves ownership. Without the proof, the items stay. Open never promotes a staging item, so
-   a staging item left after a failed cleanup or a moved folder (residual 2) can never restore
-   keychain unlock.
+8. **Revocation.** Erase deletes every searchable unlock item of the store once a live
+   item proves ownership. Without the proof, the items stay. Only create promotes staging.
+   A leftover staging item remains a secret even after erase.
 9. **Rollback.** Every create failure after step 6 completes, while the record exists, erases the
    new wallet under the record. The erase deletes the store's `pwslot` items, the folder's staging
    item and the files, and the record goes last. A made directory then goes too. A found directory
@@ -189,8 +188,7 @@ follow-up record read also fails runs no rollback, leaves the directory as is (p
 record, holding at most `erase.tmp`) and returns `ErasePending`; the app must probe the folder to
 pick the next call. A failed staging deletion in step 15 only leaves the staging item.
 `OpenedWallet::keychain_cleanup_issue` reports the failure, and the next open deletes the item
-again. Because open never promotes a staging item, that leftover item can never restore keychain
-unlock.
+again. Current readers never promote this item on open.
 
 A power loss after a failed sync in step 17 could bring the record back over a wallet that the
 caller already filled (rule 7). So create hands out the wallet only after that sync. A failed
@@ -358,9 +356,10 @@ record, and the next erase resumes again.
    `0700` is the private mode.
 2. **Staging of a moved folder.** The staging item's name holds the folder's path. A folder that
    moves after a crashed create or a failed staging deletion leaves its staging item behind,
-   because erase deletes only the folder's own staging item. Open never promotes a staging item,
-   so the leftover item can't unlock the store even from the old path. The next create at the old
-   path overwrites or deletes the item.
+   because erase deletes only the folder's own staging item. Current readers ignore staging
+   during unlock. An older reader that promotes staging can recreate the shared live item
+   by opening a surviving copy at the old path. Even a current reader can then unlock with
+   the recreated item. The next create at the old path tries to overwrite or delete staging.
 3. **A writer that ignores the lock.** The record covers every wallet entry of the folder. A
    keyring that another writer adds during create goes with the rollback. Every process of the
    app takes the lock first.
