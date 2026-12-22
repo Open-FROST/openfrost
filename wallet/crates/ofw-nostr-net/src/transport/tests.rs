@@ -145,3 +145,16 @@ fn ciphertext_without_plaintext_cannot_restart_the_idle_wait() {
         );
     }
 }
+
+#[test]
+fn a_sub_microsecond_timer_keeps_a_nonzero_socket_timeout() {
+    struct NearlyDue;
+    impl IoTimer for NearlyDue {
+        fn wait(&self) -> io::Result<Duration> {
+            Ok(Duration::from_nanos(1))
+        }
+    }
+    let end = Instant::now() + Duration::from_secs(1);
+    let wait = attempt(end, None, false, &NearlyDue, Ok).unwrap();
+    assert_eq!(wait, Duration::from_micros(1));
+}

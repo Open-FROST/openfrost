@@ -15,6 +15,8 @@ use std::{
 // Limit each write to one TLS record so partial progress cannot prolong
 // a large socket write indefinitely.
 const WRITE_CHUNK: usize = 16 * 1024;
+// A zero timeval disables socket timeouts.
+const MIN_SOCKET_WAIT: Duration = Duration::from_micros(1);
 const STOP_POLL: Duration = Duration::from_millis(50);
 pub(crate) type Stop = Arc<AtomicBool>;
 
@@ -103,7 +105,7 @@ pub(crate) fn attempt<T>(
             }
             wait = wait.min(STOP_POLL);
         }
-        match op(wait) {
+        match op(wait.max(MIN_SOCKET_WAIT)) {
             Err(e) if retryable(&e) => continue,
             Err(error) => {
                 // A terminal failure may have consumed the last timer slice.
