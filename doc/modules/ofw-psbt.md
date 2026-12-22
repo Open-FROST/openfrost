@@ -115,11 +115,19 @@ even if the packet omits or contradicts wallet metadata.
 | `open_requests` | Refuse with `OpenRequest` |
 | `paid_before` | Warn with `PaidBefore` |
 | `other_drafts` | Warn with `OtherDraft` |
-| Multiple outputs pay one address | Warn with `DuplicatePayment` on each |
+| Multiple outputs pay one outside address | Warn with `DuplicatePayment` on each |
+| Duplicate wallet address, previous wallet payee or another draft's wallet address | Refuse with `ReusedAddress` |
+| Address of a wallet coin spent here | Refuse with `RetiredAddress` |
 
 Each result names the output position. Include all retired and open addresses
 on both chains. The caller keeps these records across restarts and supplies
 fresh records for each review.
+
+Send a self-transfer, consolidation or CPFP child to a fresh index.
+For local self-payments, reveal and persist fresh receive indexes in
+`reserved_receives` for this draft before handing out the packet.
+A receive index at or below the last issued or used index is refused
+unless it belongs to this draft. Cancellation burns those indexes.
 
 A reservation requires exactly one output to its internal script. Without
 a reservation any recognized internal output fails. On both branches the reader derives the script and internal key. Output

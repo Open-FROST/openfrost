@@ -35,7 +35,11 @@ fn unmarked_receive_outputs_match_the_issued_range_and_last_gap_child() {
     let mut p = proposal();
     data.wallet.mark_used(External, 40).unwrap();
     let (issued, _, _) = data.wallet.reveal_next(External).unwrap();
-    for index in [0, issued, issued + data.wallet.gap_limit()] {
+    for index in [0, issued] {
+        p.unsigned_tx.output[0].script_pubkey = data.wallet.script_at(External, index).unwrap();
+        refuse_both(&data, &p, Error::ReusedAddress(0));
+    }
+    for index in [issued + 1, issued + data.wallet.gap_limit()] {
         p.unsigned_tx.output[0].script_pubkey = data.wallet.script_at(External, index).unwrap();
         let r = review(&data, &p).unwrap();
         assert_eq!(
@@ -118,4 +122,55 @@ fn current_history_is_checked_again_on_the_raw_outputs() {
         data.reader(&coins()).check_outputs(tx).err(),
         Some(Error::OpenRequest(0))
     );
+}
+
+fn refuse_both(data: &Fixture, p: &Psbt, expected: Error) {
+    let snapshot = coins();
+    let reader = data.reader(&snapshot);
+    assert_eq!(reader.parse(&p.serialize()).err(), Some(expected));
+    assert_eq!(reader.check_outputs(&p.unsigned_tx).err(), Some(expected));
+}
+
+#[test]
+fn a_cancelled_receive_request_cannot_become_a_self_payment() {
+    let mut data = fixture(&wallet(), Some(12));
+    let mut p = proposal();
+    let (_, _, issued) = data.wallet.reveal_next(External).unwrap();
+    p.unsigned_tx.output[0].script_pubkey = issued;
+    refuse_both(&data, &p, Error::ReusedAddress(0));
+}
+
+#[test]
+fn duplicate_payments_to_a_fresh_wallet_address_are_refused() {
+    let data = fixture(&wallet(), Some(12));
+    let mut p = proposal();
+    p.unsigned_tx.output[0].script_pubkey = data.wallet.script_at(External, 5).unwrap();
+    let mut duplicate = p.unsigned_tx.output[0].clone();
+    duplicate.value = Amount::from_sat(1);
+    p.unsigned_tx.output.push(duplicate);
+    p.outputs.push(Output::default());
+    refuse_both(&data, &p, Error::ReusedAddress(0));
+}
+
+#[test]
+fn spending_a_coin_retires_its_address_even_when_history_lags() {
+    let mut data = fixture(&wallet(), Some(12));
+    let mut p = proposal();
+    data.wallet = ofw_wallet::DerivationState::new(wallet(), 20).unwrap();
+    p.unsigned_tx.output[0].script_pubkey = data.wallet.script_at(External, 4).unwrap();
+    data.wallet.mark_used(Internal, 11).unwrap();
+    data.wallet.reveal_next(Internal).unwrap();
+    refuse_both(&data, &p, Error::RetiredAddress(0));
+}
+
+#[test]
+fn a_self_payment_can_revisit_only_its_own_active_reservation() {
+    let mut data = fixture(&wallet(), Some(12));
+    let mut p = proposal();
+    let (index, _, issued) = data.wallet.reveal_next(External).unwrap();
+    p.unsigned_tx.output[0].script_pubkey = issued;
+    data.history.reserved_receives.insert(index);
+    assert!(review(&data, &p).is_ok());
+    data.history.reserved_receives.clear();
+    refuse_both(&data, &p, Error::ReusedAddress(0));
 }

@@ -13,6 +13,8 @@ pub struct AddressHistory {
     pub retired: BTreeSet<ScriptBuf>,
     /// Wallet addresses reserved by open payment requests.
     pub open_requests: BTreeSet<ScriptBuf>,
+    /// Active receive indexes reserved for this draft's self-payments only.
+    pub reserved_receives: BTreeSet<u32>,
     /// Recipients of earlier payments by this wallet.
     pub paid_before: BTreeSet<ScriptBuf>,
     /// Recipients of other open drafts.
@@ -49,18 +51,19 @@ impl Import<'_> {
         for out in &tx.output {
             *counts.entry(&out.script_pubkey).or_insert(0usize) += 1;
         }
+        let spent = self.spent_scripts(tx)?;
         let mut warnings = Vec::new();
         let mut found_change = false;
         for (vout, out) in tx.output.iter().enumerate() {
             let script = &out.script_pubkey;
-            self.history.check(script, vout, &mut warnings)?;
-            if let Some((KeychainKind::Internal, index)) = self.wallet.locate_script(script) {
-                if found_change || !self.reserved(index, script) {
-                    return Err(Error::Change);
-                }
-                found_change = true;
+            if spent.contains(script) {
+                return Err(Error::RetiredAddress(vout));
             }
-            if counts.get(script).is_some_and(|&n| n > 1) && self.is_address(script) {
+            self.history.check(script, vout, &mut warnings)?;
+            let duplicate = counts.get(script).is_some_and(|&n| n > 1);
+            if let Some(location) = self.wallet.locate_script(script) {
+                self.check_wallet_output(location, script, vout, duplicate, &mut found_change)?;
+            } else if duplicate && self.is_address(script) {
                 warnings.push(Warning::DuplicatePayment(vout));
             }
         }
@@ -68,6 +71,48 @@ impl Import<'_> {
             return Err(Error::Change);
         }
         Ok(warnings)
+    }
+
+    // The spent coin itself proves prior use even before sync updates history.
+    fn spent_scripts(&self, tx: &Transaction) -> Result<BTreeSet<ScriptBuf>> {
+        let points: BTreeSet<_> = tx.input.iter().map(|i| i.previous_output).collect();
+        self.coins
+            .iter()
+            .filter(|c| points.contains(&crate::outpoint(c.coin)))
+            .map(|c| {
+                self.wallet
+                    .script_at(c.keychain, c.index)
+                    .map_err(|_| Error::Descriptor)
+            })
+            .collect()
+    }
+
+    fn check_wallet_output(
+        &self,
+        (kind, index): (KeychainKind, u32),
+        script: &Script,
+        vout: usize,
+        duplicate: bool,
+        found_change: &mut bool,
+    ) -> Result<()> {
+        if self.history.paid_before.contains(script) || self.history.other_drafts.contains(script) {
+            return Err(Error::ReusedAddress(vout));
+        }
+        match kind {
+            KeychainKind::Internal => {
+                if *found_change || !self.reserved(index, script) {
+                    return Err(Error::Change);
+                }
+                *found_change = true;
+            }
+            KeychainKind::External => {
+                let reserved = self.history.reserved_receives.contains(&index);
+                if duplicate || (issued(self.wallet, kind, index) && !reserved) {
+                    return Err(Error::ReusedAddress(vout));
+                }
+            }
+        }
+        Ok(())
     }
 
     fn is_address(&self, script: &Script) -> bool {
@@ -101,4 +146,8 @@ impl AddressHistory {
         }
         Ok(())
     }
+}
+
+fn issued(wallet: &DerivationState, kind: KeychainKind, index: u32) -> bool {
+    wallet.highest_revealed(kind).max(wallet.highest_used(kind)) >= Some(index)
 }

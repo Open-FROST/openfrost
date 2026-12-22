@@ -37,6 +37,8 @@ pub enum Error {
     Change,
     /// This output pays a retired wallet address.
     RetiredAddress(usize),
+    /// A self-payment would reuse a wallet address.
+    ReusedAddress(usize),
     /// This output pays an address reserved by an open payment request.
     OpenRequest(usize),
     /// No input belongs to this wallet.
