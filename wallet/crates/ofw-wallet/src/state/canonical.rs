@@ -80,8 +80,7 @@ fn rank(records: &Records, confirmed: &Heights, id: Txid) -> (bool, bool, bool, 
 #[derive(Default)]
 pub(super) struct Selection {
     pub reasons: BTreeMap<Txid, Option<NonCanonicalReason>>,
-    // Each input owes its priority to the record that brought the package in.
-    pub claims: BTreeMap<OutPoint, Txid>,
+    pub claims: BTreeSet<OutPoint>,
 }
 
 impl Selection {
@@ -99,7 +98,7 @@ impl Selection {
         for id in ranked.into_iter().rev() {
             if !selected.reasons.contains_key(&id) {
                 if let Some(package) = selected.package(records, id) {
-                    selected.accept(records, edges, id, package);
+                    selected.accept(records, edges, package);
                 } else {
                     selected.reject(edges, id, NonCanonicalReason::Conflict);
                 }
@@ -172,7 +171,7 @@ impl Selection {
                 continue;
             }
             for op in inputs(&records[&id]) {
-                if self.claims.contains_key(&op) || !claims.insert(op) {
+                if self.claims.contains(&op) || !claims.insert(op) {
                     return None;
                 }
                 if records.contains_key(&op.txid) {
@@ -183,17 +182,11 @@ impl Selection {
         Some(package)
     }
 
-    fn accept(
-        &mut self,
-        records: &Records,
-        edges: &Relations,
-        root: Txid,
-        package: BTreeSet<Txid>,
-    ) {
+    fn accept(&mut self, records: &Records, edges: &Relations, package: BTreeSet<Txid>) {
         for id in package {
             self.reasons.insert(id, None);
             for op in inputs(&records[&id]) {
-                self.claims.insert(op, root);
+                self.claims.insert(op);
                 for &other in &edges.spenders[&op] {
                     if other != id {
                         self.reject(edges, other, NonCanonicalReason::Conflict);

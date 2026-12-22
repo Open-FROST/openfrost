@@ -16,13 +16,12 @@ pub(super) struct Resolution {
 }
 
 impl WalletState {
-    pub(super) fn resolve(&self) -> Result<Resolution, WalletError> {
-        let edges = Relations::new(&self.txs)?;
-        let confirmed = heights(&self.txs, &edges)?;
+    pub(super) fn resolve(&self, edges: &Relations) -> Result<Resolution, WalletError> {
+        let confirmed = heights(&self.txs, edges)?;
         let mut excluded = BTreeSet::new();
         loop {
-            let selected = Selection::choose(self, &edges, &confirmed, &excluded)?;
-            let views = self.summarize(&edges, &confirmed, &selected);
+            let selected = Selection::choose(self, edges, &confirmed, &excluded)?;
+            let views = self.summarize(edges, &confirmed, &selected);
             let Some(next) = excess(&views)? else {
                 return Ok(Resolution {
                     views,

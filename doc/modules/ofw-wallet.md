@@ -192,13 +192,15 @@ a missing active confirmation in a server response before building this batch.
   exceeds `MAX_MONEY`, it excludes the largest positive untrusted pending net gain,
   breaking ties by higher txid. It repeats canonical selection after each exclusion.
   A rival can now claim a released input. Exclusions are derived on sync and restore.
-- `state/eviction.rs` protects confirmed and locally trusted history, live wallet spends,
-  broadcasts, labels, output flags and every funding ancestor. It removes eligible
-  transactions with all their descendants. When a winning package loses its priority,
-  retained rivals stay conflicted. A protected value exclusion keeps any evidence it needs.
-  The wallet measures whole snapshots with the encoder and checks retained decisions after
-  eviction. One `SyncWarning::EvictedUntrusted` counts every removal. If protected history
-  exceeds 16 MiB, `WalletError::SnapshotFull` leaves the committed wallet unchanged.
+- `state/eviction.rs` protects confirmed and locally trusted history, broadcasts, labels,
+  output flags and their funding. Automatic protection of a live spend requires trusted
+  wallet outputs for every input. Unverified pairs and mixed spends with foreign parents
+  share the raw byte budget. Sync considers eligible value exclusions first, then other
+  eligible roots. Each group uses ascending txid order. It removes whole descendant
+  branches and subtracts each removed record's raw and encoded bytes once.
+  The remaining evidence determines the new winners and value exclusions. One
+  `SyncWarning::EvictedUntrusted` counts every removal. If protected history exceeds
+  16 MiB, `WalletError::SnapshotFull` leaves the committed wallet unchanged.
 
 ## Snapshot format, version 1
 
@@ -220,7 +222,7 @@ The fields below occur once, in this order.
    A 32-bit header count precedes the contiguous 80-byte headers after the checkpoint.
 4. A 32-bit transaction count, then records in ascending `bitcoin::Txid` order. Each record has
    the txid, raw transaction byte field and one status byte. Status 0 adds active mempool and
-   source trust flags, each a byte of 0 or 1. Status 1 records a backend or preserved conflict.
+   source trust flags, each a byte of 0 or 1. Status 1 records a backend conflict or disconnection.
    Bit 2 (value 4) persists an impossible input index or amount on either status.
    Temporary immaturity depends on the current tip and never sets this bit.
    Repeating the pending claim cannot clear that bit. Status 2 adds a

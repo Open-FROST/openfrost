@@ -740,9 +740,17 @@ Balances and spendable outputs are rebuilt on restore.
 Rewriting the whole snapshot costs more as history grows. The wallet caps the encoded bytes
 at 16 MiB before sealing. Sync measures the complete candidate before publishing it.
 A server can send enough untrusted unconfirmed transactions to fill that space. Sync therefore
-limits their eligible raw bytes to 2 MiB by default. It considers eligible roots in ascending
-txid order and removes each with its descendants. Decision 55 explains which evidence must
-stay. The wallet reports the total number of records removed.
+limits their eligible raw bytes to 2 MiB by default. A server can supply both a receipt and
+its spend or attach foreign funding to a wallet spend. Automatic spend protection requires
+trusted wallet outputs for every input. Confirmations, local trust, broadcasts, labels and
+output flags protect records and their funding. A value exclusion gives its support no
+special protection.
+
+Sync counts raw and encoded bytes once. It visits eligible value exclusions first, then
+the other eligible roots, in ascending txid order within each group. It removes each root
+with its descendants and subtracts each removed record once using the snapshot encoder.
+The record count has fixed width. Decision 55 explains how the survivors determine the
+new balance. The wallet reports the total number of records removed.
 
 If protected history alone exceeds the cap, sync returns `SnapshotFull` and keeps the last
 committed wallet. The [sync protocol](modules/ofw-wallet-sync-protocol.md) specifies which
@@ -771,8 +779,7 @@ If pending receipts push the balance over the money limit, the wallet excludes o
 gain and runs selection again. These exclusions depend on the current evidence and stay
 out of the snapshot.
 
-Eviction must preserve the result for every retained transaction. It removes a transaction
-with its descendants. A protected descendant keeps all of its funding. When an evicted
-child gave an ancestor priority, a retained rival must stay conflicted. The wallet checks
-that removing evidence cannot revive a value-excluded receipt. These checks cost extra
-work under storage pressure. They let a reload reproduce the same spend decisions.
+Eviction removes evidence. It must leave every surviving report intact. The wallet runs
+selection again on the remaining records, exactly as on restore. A rival can win when a
+strong child disappears. A receipt can fit once another receipt leaves. Neither decision
+should persist as a server conflict.

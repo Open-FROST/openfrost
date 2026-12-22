@@ -84,7 +84,8 @@ fn i8_retains_the_funding_record_of_a_protected_spend() {
     let mut state = wallet();
     let parent = received(1);
     let child = payment(&[first(&parent)], 5, own(), 0);
-    let mut update = core(1, vec![pending(parent), pending(child)]);
+    let mut update = core(1, vec![pending(parent), pending(child.clone())]);
+    update.broadcast_txids.insert(child.txid());
     update.max_untrusted_bytes = 0;
     state.apply_sync_update(update).unwrap();
     assert_eq!(roundtrip(&state).txs().len(), 2);

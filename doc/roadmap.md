@@ -135,10 +135,8 @@ and the tree schema. [design/focus.md](design/focus.md) sets out the ordered foc
   wallet's storage key in the keychain. The [sync protocol](modules/ofw-wallet-sync-protocol.md)
   starts with one 16 MiB snapshot. Later work will move raw transaction bytes out of the snapshot
   so confirmed history can grow past that limit.
-  The sync engine merged with known gaps, and app code must not call it until a follow-up
-  fixes them. Evicting a fallback spender can leave a permanent conflict.
-  Eviction of untrusted records is not one bounded pass, so hostile server
-  data can fill the snapshot and slow the wallet.
+  App code must wait for a bound on value selection. A hostile batch can still force a
+  full scan for each value exclusion.
 - **3, signers.** Phase 3 connects Frostsnap devices over USB and phone signers by QR, with
   keygen, live signer checks and a restore from devices. [`ofw-serial`](modules/ofw-serial.md)
   finds USB serial ports, filters candidates by Frostsnap's USB ids and carries bytes on macOS

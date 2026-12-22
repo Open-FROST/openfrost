@@ -79,24 +79,24 @@ Every invariant below holds after every sync, poll, drain, or error call.
     canonical transaction with the largest positive wallet inflow less wallet inputs.
     Break ties by higher txid. Repeat the pass until the balance fits. Each pass adds
     one exclusion. Recompute the exclusion set on every rebuild and never serialize it.
-- **I8 (Stable eviction).** Filter only incoming components unrelated to both the wallet
+- **I8 (Bounded eviction).** Filter only incoming components unrelated to both the wallet
   and the stored index. Keep foreign evidence connected through ancestors, descendants
   and competing spends. A stored confirmation survives loss of its last wallet descendant.
-  - Limit eligible raw bytes to `2 MiB` by default. Protect confirmed and locally trusted
-    transactions, live wallet spends, broadcasts, labeled records and explicit output flags.
-    Protect all their ancestors, even for a losing spend with change. A source trust flag
-    alone gives no protection.
-  - Consider eligible roots in ascending txid order. Remove a root only with all its
-    descendants. A losing branch claims no inputs. For a winning branch, persist
-    `server_conflicted` on retained rivals of the inputs claimed by its packages.
-    This includes a parent's input when the removed child gave that parent priority.
-  - A retained value exclusion may depend on a smaller receipt. Check proposed removals
-    against the derived value decisions. If needed, prefer removing an eligible excluded
-    branch first. Keep evidence needed to preserve a protected exclusion.
-  - Measure whole candidates with the snapshot encoder. Recompute the canonical set
-    after removal. Every retained decision must agree. Count all removals, including
-    descendants, in one `EvictedUntrusted` warning. If the encoded wallet still exceeds
-    `16 MiB`, return `SnapshotFull` and leave the committed state untouched.
+  - Limit eligible raw bytes to `2 MiB` by default. Protect confirmations, locally trusted
+    transactions, broadcasts, labeled records and explicit output flags. Protect a live
+    spend automatically only if every input spends a trusted wallet output. Protect the
+    ancestors of these records, including funding for a losing broadcast. A source trust
+    flag alone gives no protection. Unverified receipt and spend pairs, mixed spends and
+    their foreign ancestors count against both limits unless explicitly protected.
+  - Count every eligible record, including receipts supporting a value exclusion. Measure
+    the full snapshot with the encoder. Visit eligible excluded roots first, then the
+    other eligible roots, each group in ascending txid order. While over either limit,
+    remove a root with all its descendants. Subtract each removed record's raw and encoded
+    size once. The transaction count has fixed width and retained records never change.
+  - Repeat I7 once after all removals. A rival can now win and a prior value exclusion
+    can disappear. Never turn a local decision into a server report. Count each removal
+    once in `EvictedUntrusted`. If protected history alone exceeds `16 MiB`, return
+    `SnapshotFull` and leave the committed state untouched.
 - **I9 (Liveness).** Stale or unworkable push tips clear `pending_tip` immediately. Resumable
   session staging guarantees multi-pass headers, forks, and gap discovery advance on retry. Pending
   Core rescans re-clamp against advancing `prune_height`.
@@ -203,7 +203,10 @@ The seeded test compares 2,000 stores with up to 40 transactions over up to 12 i
 outpoints. It shuffles and splits updates, compares the selected set to an independent
 package check and verifies input uniqueness and canonical ancestry. It repeats disproved
 claims, evicts both winning and losing branches and reloads snapshots. It checks every
-retained decision and the removal count after each pressure step.
+retained report and compares each new decision with the independent package check after
+each pressure step. A second seeded test replaces the header suffix, changes reports and
+evicts records. It rebuilds a fresh wallet from the surviving reports after each fork and
+compares stored evidence, history and balances with the live and reloaded wallets.
 
 ### Pending in stage 2
 
@@ -234,7 +237,7 @@ session checks in I6 and convergence in I9.
   sums, foreign-parent inflation, and pre-floor reorged txs. Assert clean classification and reload.
 - **I8.** Feed `4 MiB` per sync of untrusted unconfirmed Electrum dust. Assert bounded eviction keeps
   sync alive and snapshots under `16 MiB`. Check the warning count and preserve labeled transactions,
-  wallet spends and broadcasts. Check `SnapshotFull` when confirmed history alone exceeds the cap.
+  spends funded entirely by trusted wallet outputs and broadcasts. Check `SnapshotFull` when confirmed history alone exceeds the cap.
 - **I9, E1, E2.** Run multi-pass forward headers, tiny-budget fork download, and `max_gap_rounds = 1`
   gap discovery, plus advancing Core `prune_height`. Assert bounded convergence on retry.
 - **C2.** Model asymmetric Core `TopUp` (`[0, 1000]` external, `[0, 1001]` internal) returning

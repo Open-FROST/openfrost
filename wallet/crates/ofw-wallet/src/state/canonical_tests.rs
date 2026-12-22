@@ -123,7 +123,7 @@ fn eviction_removes_an_entire_losing_branch() {
 }
 
 #[test]
-fn removal_of_a_strong_child_keeps_its_parent_ahead_of_the_rival() {
+fn removal_of_a_strong_child_restores_the_parents_own_rank() {
     let foreign = payment(&[prev(1)], 100, ScriptBuf::new(), 0);
     let rival = received(1);
     let child = (1..=100)
@@ -142,7 +142,8 @@ fn removal_of_a_strong_child_keeps_its_parent_ahead_of_the_rival() {
     assert_eq!(trim(&mut state, budget), 1);
     let loaded = roundtrip(&state);
     assert!(loaded.txs().contains_key(&foreign.txid()));
-    assert!(loaded.transactions()[&rival.txid()].conflicted);
+    assert_eq!(loaded.txs()[&rival.txid()], pending(rival.clone()));
+    assert!(!loaded.transactions()[&rival.txid()].conflicted);
 }
 
 #[test]
@@ -164,7 +165,8 @@ fn a_protected_losing_spend_keeps_its_funding_even_with_change() {
     let loaded = roundtrip(&state);
     assert!(loaded.txs().contains_key(&funding.txid()));
     assert_eq!(loaded.transactions()[&loser.txid()].spent_sats, 100);
-    assert!(loaded.transactions()[&loser.txid()].conflicted);
+    assert!(!loaded.transactions()[&loser.txid()].conflicted);
+    assert_eq!(loaded.balance().untrusted_pending_sats, 80);
 }
 
 #[test]
@@ -191,7 +193,7 @@ fn value_exclusions_are_recomputed_from_the_remaining_evidence() {
 }
 
 #[test]
-fn dropping_a_small_receipt_cannot_reactivate_a_protected_exclusion() {
+fn a_protected_receipt_is_reconsidered_after_its_support_is_evicted() {
     let large = payment(&[prev(1)], MAX_MONEY, own(), 0);
     let small = received(2);
     let mut state = wallet();
@@ -200,8 +202,8 @@ fn dropping_a_small_receipt_cannot_reactivate_a_protected_exclusion() {
     update.max_untrusted_bytes = 0;
     state.apply_sync_update(update).unwrap();
     let restored = roundtrip(&state);
-    assert!(restored.transactions()[&large.txid()].conflicted);
-    assert_eq!(restored.balance().untrusted_pending_sats, 100);
+    assert!(!restored.transactions()[&large.txid()].conflicted);
+    assert_eq!(restored.balance().untrusted_pending_sats, MAX_MONEY);
 }
 
 #[test]

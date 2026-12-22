@@ -11,8 +11,12 @@ mod history;
 mod index;
 mod positions;
 #[cfg(test)]
+mod pressure_tests;
+#[cfg(test)]
 mod property_tests;
 mod relations;
+#[cfg(test)]
+mod replay_tests;
 #[cfg(test)]
 mod reward_tests;
 mod snapshot;

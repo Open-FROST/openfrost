@@ -10,7 +10,7 @@ fn limited(entries: Vec<StoredTx>) -> SyncUpdate {
 }
 
 #[test]
-fn i8_removing_a_winner_does_not_reactivate_a_retained_spend() {
+fn i8_a_retained_spend_can_claim_its_inputs_after_removing_the_winner() {
     let funding = received(1);
     let winner = received(2);
     let loser = payment(&[prev(2), first(&funding)], 95, ScriptBuf::new(), 0);
@@ -24,9 +24,10 @@ fn i8_removing_a_winner_does_not_reactivate_a_retained_spend() {
     state.apply_sync_update(update).unwrap();
     let loaded = roundtrip(&state);
     assert!(!loaded.txs().contains_key(&winner.txid()));
-    assert!(loaded.transactions()[&loser.txid()].conflicted);
-    assert_eq!(loaded.balance().spendable_sats, 100);
-    assert!(loaded.utxos().contains_key(&first(&funding)));
+    assert!(!loaded.transactions()[&loser.txid()].conflicted);
+    assert!(!loaded.txs()[&loser.txid()].server_conflicted());
+    assert_eq!(loaded.balance().spendable_sats, 0);
+    assert!(!loaded.utxos().contains_key(&first(&funding)));
 }
 
 #[test]
@@ -205,5 +206,5 @@ fn i8_a_broadcast_loser_with_no_change_keeps_its_wallet_reference() {
     let loaded = roundtrip(&state);
     assert!(loaded.txs().contains_key(&parent.txid()));
     assert_eq!(loaded.transactions()[&loser.txid()].spent_sats, 100);
-    assert!(loaded.transactions()[&loser.txid()].conflicted);
+    assert!(!loaded.transactions()[&loser.txid()].conflicted);
 }

@@ -39,6 +39,15 @@ impl WalletState {
     }
 }
 
+impl StoredTx {
+    // The record count has fixed width and eviction never rewrites survivors.
+    pub(in crate::state) fn snapshot_len(&self) -> usize {
+        let mut size = Encoder::default();
+        size.record(self);
+        size.len
+    }
+}
+
 impl Encoder {
     fn put(&mut self, bytes: &[u8]) {
         self.len += bytes.len();
