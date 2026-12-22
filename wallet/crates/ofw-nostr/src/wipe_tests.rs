@@ -181,3 +181,16 @@ fn debug_hides_message_and_event_buffers() {
     assert_eq!(format!("{:?}", message.content().unwrap()), "Text(..)");
     assert_eq!(format!("{:?}", event().json()), "Text(..)");
 }
+
+#[test]
+fn publish_frame_wipes_without_an_intermediate_json_copy() {
+    let event = crate::relay_tests::signed(42, 5, "private chat");
+    let body = event.json();
+    let expected = format!(r#"["EVENT",{}]"#, body.as_str());
+    watch::take();
+    let frame = crate::relay::Client::Event(&event).encode().unwrap();
+    assert_eq!(frame.as_str(), expected);
+    assert!(!watch::take().iter().any(|r| r.before() == body.as_bytes()));
+    drop(frame);
+    assert_wiped(expected.as_bytes());
+}
