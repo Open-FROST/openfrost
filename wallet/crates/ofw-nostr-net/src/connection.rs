@@ -1,4 +1,4 @@
-use crate::transport::{remaining, Stop, Tcp, Wire};
+use crate::transport::{remaining, Stop, Tcp, Wire, WriteTimer};
 use crate::{Endpoint, Error};
 use ofw_nostr::{relay::MAX_FRAME, Text};
 use ofw_tls::TlsConfig;
@@ -12,36 +12,40 @@ const NORMAL_CLOSE: u16 = 1000;
 const UNSUPPORTED_DATA: u16 = 1003;
 
 /// One verified relay connection. Any failed operation ends the connection.
-pub struct Connection {
-    socket: Option<WebSocket<Wire>>,
+pub struct Connection(Socket<()>);
+
+pub(crate) struct Socket<W> {
+    socket: Option<WebSocket<Wire<W>>>,
 }
 
 /// Complete TCP, TLS and the WebSocket upgrade before the earlier of
 /// `deadline` and the history connection limit.
 pub fn connect(endpoint: &Endpoint, deadline: Instant) -> Result<Connection, Error> {
-    connect_until(endpoint, deadline, None)
+    connect_until(endpoint, deadline, None, ()).map(Connection)
 }
 
-pub(crate) fn connect_until(
+pub(crate) fn connect_until<W: WriteTimer>(
     endpoint: &Endpoint,
     deadline: Instant,
     stop: Option<Stop>,
-) -> Result<Connection, Error> {
-    connect_with_backend(endpoint, deadline, stop, cfg!(target_os = "macos"))
+    timer: W,
+) -> Result<Socket<W>, Error> {
+    connect_with_backend(endpoint, deadline, stop, timer, cfg!(target_os = "macos"))
 }
 
-fn connect_with_backend(
+fn connect_with_backend<W: WriteTimer>(
     endpoint: &Endpoint,
     deadline: Instant,
     stop: Option<Stop>,
+    timer: W,
     tls_available: bool,
-) -> Result<Connection, Error> {
+) -> Result<Socket<W>, Error> {
     // A TCP failure must not hide a permanent lack of TLS from the pool.
     if !tls_available {
         return Err(Error::Unsupported);
     }
     let end = deadline.min(Instant::now() + CONNECT_LIMIT);
-    let result = open(endpoint, end, stop);
+    let result = open(endpoint, end, stop, timer);
     if Instant::now() >= end || matches!(result, Err(Error::TimedOut)) {
         Err(Error::Unreachable)
     } else {
@@ -49,8 +53,13 @@ fn connect_with_backend(
     }
 }
 
-fn open(endpoint: &Endpoint, deadline: Instant, stop: Option<Stop>) -> Result<Connection, Error> {
-    let tcp = Tcp::open(endpoint.addr, deadline, stop)?;
+fn open<W: WriteTimer>(
+    endpoint: &Endpoint,
+    deadline: Instant,
+    stop: Option<Stop>,
+    timer: W,
+) -> Result<Socket<W>, Error> {
+    let tcp = Tcp::open(endpoint.addr, deadline, stop, timer)?;
     let url = &endpoint.url;
     let config = TlsConfig::new(url.server_name().clone(), endpoint.policy());
     let stream = ofw_tls::connect(tcp, config)?;
@@ -61,12 +70,31 @@ fn open(endpoint: &Endpoint, deadline: Instant, stop: Option<Stop>) -> Result<Co
         ..Limits::default()
     };
     let socket = ofw_ws::connect(Wire(stream), url.host(), url.path(), limits)?;
-    Ok(Connection {
+    Ok(Socket {
         socket: Some(socket),
     })
 }
 
 impl Connection {
+    /// Send a single text message. The caller supplies the absolute deadline.
+    pub fn send(&mut self, frame: &Text, deadline: Instant) -> Result<(), Error> {
+        self.0.send(frame, deadline)
+    }
+
+    /// Read one text message, including any intervening control frames.
+    pub fn read(&mut self, deadline: Instant) -> Result<Text, Error> {
+        let msg = self.0.perform(deadline, WebSocket::read)?;
+        self.0.text(msg, deadline)
+    }
+
+    /// Send a normal WebSocket close. The close and best-effort TLS alert
+    /// share at most 200 ms, ending no later than the supplied deadline.
+    pub fn close(self, deadline: Instant) -> Result<(), Error> {
+        self.0.close(deadline)
+    }
+}
+
+impl<W: WriteTimer> Socket<W> {
     pub(crate) fn poll(&mut self, deadline: Instant, idle: Instant) -> Result<Option<Text>, Error> {
         let mut socket = self.socket.take().ok_or(Error::Closed)?;
         socket.get_ref().until(deadline);
@@ -79,20 +107,13 @@ impl Connection {
         message.map(|msg| self.text(msg, deadline)).transpose()
     }
 
-    /// Send a single text message. The caller supplies the absolute deadline.
-    pub fn send(&mut self, frame: &Text, deadline: Instant) -> Result<(), Error> {
+    pub(crate) fn send(&mut self, frame: &Text, deadline: Instant) -> Result<(), Error> {
         self.perform(deadline, |socket| {
             if frame.len() > MAX_FRAME {
                 return Err(WsError::TooLarge);
             }
             socket.send_text(frame)
         })
-    }
-
-    /// Read one text message, including any intervening control frames.
-    pub fn read(&mut self, deadline: Instant) -> Result<Text, Error> {
-        let msg = self.perform(deadline, WebSocket::read)?;
-        self.text(msg, deadline)
     }
 
     fn text(&mut self, msg: Message, deadline: Instant) -> Result<Text, Error> {
@@ -110,9 +131,7 @@ impl Connection {
         }
     }
 
-    /// Send a normal WebSocket close. The close and best-effort TLS alert
-    /// share at most 200 ms, ending no later than the supplied deadline.
-    pub fn close(mut self, deadline: Instant) -> Result<(), Error> {
+    pub(crate) fn close(mut self, deadline: Instant) -> Result<(), Error> {
         let end = deadline.min(Instant::now() + CLOSE_LIMIT);
         self.perform(end, |socket| {
             socket.get_ref().closing();
@@ -123,7 +142,7 @@ impl Connection {
     fn perform<T>(
         &mut self,
         deadline: Instant,
-        op: impl FnOnce(&mut WebSocket<Wire>) -> Result<T, WsError>,
+        op: impl FnOnce(&mut WebSocket<Wire<W>>) -> Result<T, WsError>,
     ) -> Result<T, Error> {
         let mut socket = self.socket.take().ok_or(Error::Closed)?;
         socket.get_ref().until(deadline);

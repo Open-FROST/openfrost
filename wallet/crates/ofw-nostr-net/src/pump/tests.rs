@@ -43,52 +43,57 @@ fn clock_sampling_cost_comes_out_of_the_budget() {
 
 #[test]
 fn expired_subscriptions_share_one_close_budget() {
-    let mut session = Session::default();
-    let c = ChannelSecret::from_bytes(&[1; 16]).channel(Scope::Protocol);
-    let now = Duration::from_secs(1);
-    for id in ["first", "second"] {
-        session.send(Client::Req(id, Filter::new(&c)), now).unwrap();
-    }
-    let clock = || now;
-    let mut batch = expired(&mut session, &clock);
-    let (Timeout::Subscription(..), first) = batch.next().unwrap() else {
-        panic!("expected first subscription")
-    };
-    std::thread::sleep(Duration::from_millis(2));
-    let (Timeout::Subscription(..), second) = batch.next().unwrap() else {
-        panic!("expected second subscription")
-    };
-    assert_eq!(second, first);
-    assert!(batch.next().is_none());
+    check_close_updates(Duration::ZERO);
 }
 
 #[test]
 fn newly_due_work_joins_the_batch_without_shortening_its_write_budget() {
-    let mut session = Session::default();
+    check_close_updates(Duration::from_millis(1));
+}
+
+fn check_close_updates(delay: Duration) {
+    let mut worker = crate::Worker::spawn(move |control, _| {
+        check_close_budget(&control, delay);
+        Ok(())
+    })
+    .unwrap();
+    for _ in 0..2 {
+        assert!(matches!(
+            worker.recv_timeout(FRAME_LIMIT),
+            Ok(Some(Update::Expired(Timeout::Subscription(..))))
+        ));
+    }
+    assert!(matches!(worker.recv_timeout(FRAME_LIMIT),
+        Ok(Some(Update::Expired(Timeout::Count(id)))) if id == "third"));
+    assert_eq!(worker.recv_timeout(FRAME_LIMIT).err(), Some(Error::Closed));
+}
+
+fn check_close_budget(control: &Control, delay: Duration) {
     let c = ChannelSecret::from_bytes(&[1; 16]).channel(Scope::Protocol);
     let now = Duration::from_secs(1);
-    for id in ["first", "second"] {
-        session.send(Client::Req(id, Filter::new(&c)), now).unwrap();
-    }
-    let later = now + Duration::from_millis(1);
-    session
-        .send(Client::Count("third", Filter::new(&c)), later)
-        .unwrap();
     let time = std::cell::Cell::new(now);
     let clock = || time.get();
+    let timers = Timers::new(&clock, control);
+    let f = Filter::new(&c);
+    let mut session = timers.session.borrow_mut();
+    session.send(Client::Req("first", f), now).unwrap();
+    session.send(Client::Req("second", f), now + delay).unwrap();
+    session
+        .send(Client::Count("third", f), now + delay)
+        .unwrap();
+    drop(session);
     let start = Instant::now();
-    let mut batch = expired(&mut session, &clock);
-    let (Timeout::Subscription(..), end) = batch.next().unwrap() else {
-        panic!("first CLOSE")
-    };
-    assert!(end >= start + FRAME_LIMIT);
-    time.set(later);
-    let (Timeout::Subscription(..), second) = batch.next().unwrap() else {
-        panic!("second CLOSE")
-    };
-    assert_eq!(second, end);
-    assert!(matches!(batch.next(),Some((Timeout::Count(id),_)) if id=="third"));
-    assert!(batch.next().is_none());
+    let mut ends = Vec::new();
+    timers
+        .drain(|_, end| {
+            ends.push(end);
+            time.set(now + delay);
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(ends.len(), 2);
+    assert!(ends[0] >= start + FRAME_LIMIT);
+    assert_eq!(ends[0], ends[1]);
 }
 
 #[test]

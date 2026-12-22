@@ -67,7 +67,11 @@ expire due requests. Once a record or frame starts, its own deadline covers the 
 of the message and any pong replies.
 A write gets up to two seconds from dispatch, independent of the reply deadline.
 A request can expire while its frame is on the way to the relay.
-The worker checks for expired requests before and after writing.
+The worker checks for expired requests before and after writing and
+between TCP attempts. A timer can wake a blocked write. The worker
+reports the expiry and resumes the same write under its original deadline.
+It defers any subscription CLOSE until the current frame finishes.
+A failed write can still leave a publication unsettled.
 Automatic CLOSE messages share one two-second budget across an expiry pass.
 Requests that become due while the worker sends those messages join the same pass.
 The driver samples the transport clock first. A slow caller clock can only shorten the budget.

@@ -1,9 +1,9 @@
 //! Drive one connection. Check timers before accepting any reply, even
 //! when the last byte of the message arrived exactly at the deadline.
 use crate::{
-    connection::{connect_until, CLOSE_LIMIT},
+    connection::{connect_until, Socket, CLOSE_LIMIT},
     worker::{Command, Control},
-    Connection, Endpoint, Error, Link, Update, QUEUE_SIZE,
+    Endpoint, Error, Link, Update, QUEUE_SIZE,
 };
 use ofw_nostr::{
     session::{Session, Timeout},
@@ -59,25 +59,9 @@ fn dispatch(session: &mut Session, cmd: Command, now: Duration) -> Result<Dispat
         .map_err(Error::Protocol)
 }
 
-fn expired<'a>(
-    session: &'a mut Session,
-    clock: &'a dyn Fn() -> Duration,
-) -> impl Iterator<Item = (Timeout, Instant)> + 'a {
-    // The session only shrinks during this pass. Newly due work joins
-    // the tail, and all automatic CLOSEs share one fixed write budget.
-    let end = Instant::now() + FRAME_LIMIT;
-    let mut pending = std::collections::VecDeque::new();
-    std::iter::from_fn(move || {
-        pending.extend(session.tick(clock()));
-        pending.pop_front().map(|timeout| (timeout, end))
-    })
-}
-
 struct Pump<'a> {
-    connection: Connection,
-    session: Session,
-    clock: &'a dyn Fn() -> Duration,
-    control: &'a Control,
+    connection: Socket<&'a Timers<'a>>,
+    timers: &'a Timers<'a>,
     commands: Receiver<Command>,
 }
 
@@ -90,18 +74,20 @@ pub(crate) fn run(
     if control.stopped() {
         return Ok(());
     }
-    let result = connect_until(endpoint, deadline, Some(control.stop.clone()));
+    let timers = Timers::new(clock, control);
+    let result = connect_until(endpoint, deadline, Some(control.stop.clone()), &timers);
     if control.stopped() {
         return Ok(());
     }
-    drive(result?, clock, control)
+    let connection = result?;
+    drive(connection, &timers)
 }
 
-pub(crate) fn drive(
-    connection: Connection,
-    clock: &dyn Fn() -> Duration,
-    control: &Control,
+pub(crate) fn drive<'a>(
+    connection: Socket<&'a Timers<'a>>,
+    timers: &'a Timers<'a>,
 ) -> Result<(), Error> {
+    let control = timers.control;
     if control.stopped() {
         return Ok(());
     }
@@ -109,9 +95,7 @@ pub(crate) fn drive(
     control.emit(Update::Connected(Link(tx)))?;
     Pump {
         connection,
-        session: Session::default(),
-        clock,
-        control,
+        timers,
         commands,
     }
     .drive()
@@ -119,9 +103,9 @@ pub(crate) fn drive(
 
 impl Pump<'_> {
     fn drive(mut self) -> Result<(), Error> {
-        while !self.control.stopped() {
+        while !self.timers.control.stopped() {
             if let Err(error) = self.step() {
-                if self.control.stopped() {
+                if self.timers.control.stopped() {
                     break;
                 }
                 return Err(error);
@@ -145,17 +129,20 @@ impl Pump<'_> {
 
     fn outgoing(&mut self, cmd: Command) -> Result<(), Error> {
         let (now, end) = loop {
-            if self.control.stopped() || self.session.redundant_close(&cmd.request) {
+            if self.timers.control.stopped()
+                || self.timers.session.borrow().redundant_close(&cmd.request)
+            {
                 return Ok(());
             }
-            if let Some(window) = write_window(self.clock, &self.session) {
+            if let Some(window) = write_window(self.timers.clock, &self.timers.session.borrow()) {
                 break window;
             }
             self.expire()?;
         };
-        match dispatch(&mut self.session, cmd, now)? {
+        let action = dispatch(&mut self.timers.session.borrow_mut(), cmd, now)?;
+        match action {
             Dispatch::Write(frame) => self.connection.send(&frame, end)?,
-            Dispatch::Expired(timeout) => self.control.expired(timeout, false)?,
+            Dispatch::Expired(timeout) => self.timers.control.expired(timeout, false)?,
         }
         self.expire()
     }
@@ -163,7 +150,11 @@ impl Pump<'_> {
     fn incoming(&mut self, idle: Duration) -> Result<(), Error> {
         let start = Instant::now();
         let end = start + FRAME_LIMIT;
-        let wake = deadline(self.clock, self.session.next_deadline(), end);
+        let wake = deadline(
+            self.timers.clock,
+            self.timers.session.borrow().next_deadline(),
+            end,
+        );
         if wake <= Instant::now() {
             return self.expire();
         }
@@ -174,8 +165,10 @@ impl Pump<'_> {
         let Some(frame) = frame else {
             return Ok(());
         };
-        match self.session.receive(frame.as_bytes()) {
+        let result = self.timers.session.borrow_mut().receive(frame.as_bytes());
+        match result {
             Ok(reply) => self
+                .timers
                 .control
                 .deliver(Update::Reply(reply), || self.wait_for_space()),
             Err(WireError::Unexpected) => Ok(()),
@@ -186,7 +179,11 @@ impl Pump<'_> {
     fn wait_for_space(&mut self) -> Result<Duration, Error> {
         self.drain_due(true)?;
         let cap = Instant::now() + IDLE_POLL;
-        let wake = deadline(self.clock, self.session.next_deadline(), cap);
+        let wake = deadline(
+            self.timers.clock,
+            self.timers.session.borrow().next_deadline(),
+            cap,
+        );
         Ok(wake.saturating_duration_since(Instant::now()))
     }
 
@@ -195,18 +192,20 @@ impl Pump<'_> {
     }
 
     fn drain_due(&mut self, reply_waiting: bool) -> Result<(), Error> {
-        for (timeout, end) in expired(&mut self.session, self.clock) {
-            if self.control.stopped() {
-                break;
-            }
-            if let Timeout::Subscription(_, close) = &timeout {
-                self.connection.send(close, end)?;
-            }
-            self.control.expired(timeout, reply_waiting)?;
-        }
-        Ok(())
+        self.timers.reply_waiting.set(reply_waiting);
+        let result = self
+            .timers
+            .drain(|close, end| self.connection.send(close, end));
+        self.timers.reply_waiting.set(false);
+        result
     }
 }
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod writes;
+
+mod timers;
+pub(crate) use timers::Timers;

@@ -44,7 +44,12 @@ fn stopped_workers_do_not_start_tcp() {
     let addr = listener.local_addr().unwrap();
     listener.set_nonblocking(true).unwrap();
     let stopped = Arc::new(AtomicBool::new(true));
-    let result = Tcp::open(addr, Instant::now() + Duration::from_secs(1), Some(stopped));
+    let result = Tcp::open(
+        addr,
+        Instant::now() + Duration::from_secs(1),
+        Some(stopped),
+        (),
+    );
     assert_eq!(
         result.err().map(|e| e.kind()),
         Some(io::ErrorKind::ConnectionAborted)
@@ -59,7 +64,7 @@ fn stopped_workers_do_not_start_tcp() {
 fn immediate_polls_consume_ready_input_and_finish_partial_records() {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let end = Instant::now() + Duration::from_secs(2);
-    let mut tcp = Tcp::open(listener.local_addr().unwrap(), end, None).unwrap();
+    let mut tcp = Tcp::open(listener.local_addr().unwrap(), end, None, ()).unwrap();
     let (mut server, _) = listener.accept().unwrap();
     tcp.progress.idle.set(Some(Instant::now()));
     let mut header = [0; 1];

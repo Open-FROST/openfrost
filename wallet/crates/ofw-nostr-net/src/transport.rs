@@ -28,7 +28,8 @@ pub(crate) fn remaining(deadline: Instant) -> io::Result<Duration> {
 mod progress;
 use progress::ReadProgress;
 
-pub(crate) struct Tcp {
+pub(crate) struct Tcp<W> {
+    timer: W,
     socket: TcpStream,
     deadline: Cell<Instant>,
     progress: ReadProgress,
@@ -36,11 +37,12 @@ pub(crate) struct Tcp {
     closing: Cell<bool>,
 }
 
-impl Tcp {
+impl<W> Tcp<W> {
     pub(crate) fn open(
         addr: SocketAddr,
         deadline: Instant,
         stop: Option<Stop>,
+        timer: W,
     ) -> io::Result<Self> {
         if stop
             .as_ref()
@@ -51,6 +53,7 @@ impl Tcp {
         let socket = TcpStream::connect_timeout(&addr, remaining(deadline)?)?;
         socket.set_nodelay(true)?;
         Ok(Self {
+            timer,
             socket,
             deadline: Cell::new(deadline),
             progress: ReadProgress::default(),
@@ -68,73 +71,110 @@ impl Tcp {
         self.socket.set_nonblocking(false)?;
         result
     }
+}
 
-    // Slice worker waits so a stop can interrupt a stalled TLS record.
-    // Retry here, before a short wait can reach the framing layers.
-    fn attempt<T>(
-        &self,
-        idle: Option<Instant>,
-        mut op: impl FnMut(&TcpStream, Duration) -> io::Result<T>,
-    ) -> io::Result<T> {
-        let end = idle.unwrap_or(self.deadline.get());
-        loop {
-            let mut wait = remaining(end)?;
-            if let Some(stop) = &self.stop {
-                if idle.is_none() && !self.closing.get() && stop.load(Ordering::Acquire) {
-                    return Err(io::ErrorKind::ConnectionAborted.into());
-                }
-                wait = wait.min(STOP_POLL);
+pub(crate) trait WriteTimer {
+    fn wait(&self) -> io::Result<Duration>;
+}
+
+impl WriteTimer for () {
+    fn wait(&self) -> io::Result<Duration> {
+        Ok(Duration::MAX)
+    }
+}
+
+// Retry here, before a short wait can reach the framing layers.
+pub(crate) fn attempt<T>(
+    end: Instant,
+    stop: Option<&Stop>,
+    interrupt: bool,
+    timer: &impl WriteTimer,
+    mut op: impl FnMut(Duration) -> io::Result<T>,
+) -> io::Result<T> {
+    loop {
+        let slice = timer.wait()?;
+        let mut wait = remaining(end)?.min(slice);
+        if let Some(stop) = stop {
+            if interrupt && stop.load(Ordering::Acquire) {
+                return Err(io::ErrorKind::ConnectionAborted.into());
             }
-            match op(&self.socket, wait) {
-                Err(e)
-                    if matches!(
-                        e.kind(),
-                        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
-                    ) =>
-                {
-                    continue
-                }
-                result => return result,
+            wait = wait.min(STOP_POLL);
+        }
+        match op(wait) {
+            Err(e) if retryable(&e) => continue,
+            Err(error) => {
+                // A terminal failure may have consumed the last timer slice.
+                timer.wait()?;
+                return Err(error);
             }
+            Ok(value) => return Ok(value),
         }
     }
 }
 
-impl Read for Tcp {
+fn retryable(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
+    )
+}
+
+impl<W> Read for Tcp<W> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let idle = self.progress.idle_deadline();
         let n = if idle.is_some_and(|end| end <= Instant::now()) {
             self.try_read(buf)?
         } else {
-            self.attempt(idle, |mut socket, wait| {
-                socket.set_read_timeout(Some(wait))?;
-                socket.read(buf)
-            })?
+            attempt(
+                idle.unwrap_or(self.deadline.get()),
+                self.stop.as_ref(),
+                idle.is_none(),
+                &(),
+                |wait| {
+                    let mut socket = &self.socket;
+                    socket.set_read_timeout(Some(wait))?;
+                    socket.read(buf)
+                },
+            )?
         };
         self.progress.ciphertext(&buf[..n]);
         Ok(n)
     }
 }
 
-impl Write for Tcp {
+impl<W: WriteTimer> Write for Tcp<W> {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.attempt(None, |mut socket, wait| {
-            socket.set_write_timeout(Some(wait))?;
-            socket.write(&buf[..buf.len().min(WRITE_CHUNK)])
-        })
+        attempt(
+            self.deadline.get(),
+            self.stop.as_ref(),
+            !self.closing.get(),
+            &self.timer,
+            |wait| {
+                let mut socket = &self.socket;
+                socket.set_write_timeout(Some(wait))?;
+                socket.write(&buf[..buf.len().min(WRITE_CHUNK)])
+            },
+        )
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        self.attempt(None, |mut socket, wait| {
-            socket.set_write_timeout(Some(wait))?;
-            socket.flush()
-        })
+        attempt(
+            self.deadline.get(),
+            self.stop.as_ref(),
+            !self.closing.get(),
+            &self.timer,
+            |wait| {
+                let mut socket = &self.socket;
+                socket.set_write_timeout(Some(wait))?;
+                socket.flush()
+            },
+        )
     }
 }
 
-pub(crate) struct Wire(pub(crate) TlsStream<Tcp>);
+pub(crate) struct Wire<W>(pub(crate) TlsStream<Tcp<W>>);
 
-impl Wire {
+impl<W> Wire<W> {
     pub(crate) fn until(&self, deadline: Instant) {
         self.0.get_ref().deadline.set(deadline);
     }
@@ -152,7 +192,7 @@ impl Wire {
     }
 }
 
-impl Drop for Wire {
+impl<W> Drop for Wire<W> {
     fn drop(&mut self) {
         // TLS can write on drop. Only an explicit close grants a shutdown budget.
         // In particular, an expired queued send never enters Connection::send.
@@ -163,7 +203,7 @@ impl Drop for Wire {
     }
 }
 
-impl Read for Wire {
+impl<W: WriteTimer> Read for Wire<W> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         remaining(self.0.get_ref().deadline.get())?;
         let n = self.0.read(buf)?;
@@ -173,7 +213,7 @@ impl Read for Wire {
     }
 }
 
-impl Write for Wire {
+impl<W: WriteTimer> Write for Wire<W> {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         remaining(self.0.get_ref().deadline.get())?;
         self.0.write(buf)

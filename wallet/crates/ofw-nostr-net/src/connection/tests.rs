@@ -45,7 +45,7 @@ fn missing_backend_precedes_tcp_even_if_the_peer_is_listening() {
         .resolve(addr.ip())
         .unwrap();
     let end = Instant::now() + Duration::from_millis(100);
-    let result = connect_with_backend(&endpoint, end, None, false);
+    let result = connect_with_backend(&endpoint, end, None, (), false);
     assert!(
         matches!(result, Err(Error::Unsupported)),
         "{:?}",
@@ -56,7 +56,7 @@ fn missing_backend_precedes_tcp_even_if_the_peer_is_listening() {
         io::ErrorKind::WouldBlock
     );
     assert!(matches!(
-        connect_with_backend(&endpoint, Instant::now(), None, false),
+        connect_with_backend(&endpoint, Instant::now(), None, (), false),
         Err(Error::Unsupported)
     ));
 }

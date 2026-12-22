@@ -78,9 +78,10 @@ impl Retry {
         let deadline = self
             .mark_at
             .unwrap_or_else(|| Instant::now() + CONNECT_LIMIT);
-        let connection = connect_until(endpoint, deadline, Some(control.stop.clone()))?;
+        let timers = pump::Timers::new(clock, control);
+        let connection = connect_until(endpoint, deadline, Some(control.stop.clone()), &timers)?;
         let up = Instant::now();
-        let result = pump::drive(connection, clock, control);
+        let result = pump::drive(connection, &timers);
         // Short-lived connections must not defeat backoff.
         if up.elapsed() >= STABLE {
             self.backoff = Backoff::default();
