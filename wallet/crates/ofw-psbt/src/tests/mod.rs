@@ -3,7 +3,10 @@ mod change;
 mod export;
 mod finalize;
 mod import;
+mod metadata;
 mod mixed;
+mod outside;
+mod reservations;
 mod reuse;
 
 use bitcoin::absolute::LockTime;
@@ -129,5 +132,3 @@ impl Fixture {
         }
     }
 }
-mod metadata;
-mod reservations;

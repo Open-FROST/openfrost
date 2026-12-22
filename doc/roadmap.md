@@ -138,10 +138,10 @@ and the tree schema.
   operations in replacement fees. It checks package sizes and enforces the child
   version and size limits for version 3 parents. The demo uses `ofw-select` on
   fixture coins. [`ofw-psbt`](modules/ofw-psbt.md) builds and reviews version 0 PSBTs,
-  checks address reuse and reserved change, verifies wallet signatures and exports
-  files, base64 and animated QR codes. Finalized transactions with other inputs need
-  a mempool acceptance test before broadcast. The wallet engine still needs to
-  connect both crates to real payments.
+  checks address reuse, reserves fresh change on import and restores draft reservations.
+  It verifies wallet signatures and exports files, base64 and animated QR codes.
+  Finalized transactions with other inputs need a mempool acceptance test before
+  broadcast. The wallet engine still needs to connect both crates to real payments.
   The OpenFROST signing fields remain in draft.
 - **5, remote.** Phase 5 finishes the animated QR codes and wallet-side files for offline
   signers, if phase 3 leaves any of that work. Signatures use PSBTs, and setup and recovery use the

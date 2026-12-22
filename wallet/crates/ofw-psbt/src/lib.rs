@@ -2,8 +2,9 @@
 //!
 //! [`build`] preserves the selector's input and payment order. [`Export`]
 //! provides file bytes, clipboard text and an animated QR encoder.
-//! [`Import`] checks packets against the wallet's coins, address history and
-//! change reservation. Repeat [`Import::check_outputs`] with current records.
+//! [`Outside`] reserves fresh wallet outputs on first import from another app.
+//! [`Import`] checks an existing draft against the wallet's coins, address history
+//! and reservations. Repeat [`Import::check_outputs`] with current records.
 //! Show every [`Warning`] and payment in [`Review`] before requesting signatures.
 //!
 //! [`Reviewed::finalize`] verifies default-sighash wallet signatures and
@@ -44,6 +45,7 @@ mod extraction;
 mod finalize;
 mod import;
 mod keys;
+mod outside;
 mod review;
 mod wire;
 
@@ -52,6 +54,7 @@ pub use build::build;
 pub use error::Error;
 pub use export::Export;
 pub use extraction::{Extraction, Finalized, MempoolResult, NeedsMempoolTest};
+pub use outside::Outside;
 pub use review::{Change, Import, Payment, Review, Reviewed, Warning};
 pub use wire::{MAX_BASE64_BYTES, MAX_PSBT_BYTES};
 

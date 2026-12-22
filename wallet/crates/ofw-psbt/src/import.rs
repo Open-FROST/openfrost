@@ -11,7 +11,10 @@ use ofw_select::HIGH_FEE_PERCENT;
 impl Import<'_> {
     /// Read a binary PSBT with no trailing data and check it for review.
     pub fn parse(&self, bytes: &[u8]) -> Result<Reviewed> {
-        let psbt = wire::decode(bytes)?;
+        self.review(wire::decode(bytes)?)
+    }
+
+    pub(crate) fn review(&self, psbt: Psbt) -> Result<Reviewed> {
         let network = self.wallet.descriptor().network().to_network_kind();
         if psbt.xpub.keys().any(|xpub| xpub.network != network) {
             return Err(Error::Network);

@@ -7,7 +7,7 @@ use crate::{Error, Import, Result, Warning};
 
 /// Trusted issuance and payment records for one draft, independent of labels.
 /// Supply the complete sets for this draft, including spent and evicted payments.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct AddressHistory {
     /// Wallet addresses that have received a payment.
     pub retired: BTreeSet<ScriptBuf>,
@@ -182,13 +182,18 @@ impl AddressHistory {
         eligible && issued(wallet, kind, index)
     }
 
-    fn check(&self, script: &Script, vout: usize, warnings: &mut Vec<Warning>) -> Result<()> {
+    pub(crate) fn check_address(&self, script: &Script, vout: usize) -> Result<()> {
         if self.retired.contains(script) {
             return Err(Error::RetiredAddress(vout));
         }
         if self.open_requests.contains(script) {
             return Err(Error::OpenRequest(vout));
         }
+        Ok(())
+    }
+
+    fn check(&self, script: &Script, vout: usize, warnings: &mut Vec<Warning>) -> Result<()> {
+        self.check_address(script, vout)?;
         if self.paid_before.contains(script) {
             warnings.push(Warning::PaidBefore(vout));
         }
@@ -199,6 +204,6 @@ impl AddressHistory {
     }
 }
 
-fn issued(wallet: &DerivationState, kind: KeychainKind, index: u32) -> bool {
+pub(crate) fn issued(wallet: &DerivationState, kind: KeychainKind, index: u32) -> bool {
     wallet.highest_revealed(kind).max(wallet.highest_used(kind)) >= Some(index)
 }

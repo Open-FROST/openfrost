@@ -48,14 +48,17 @@ index zero only.
 
 ## Import and review
 
-Build an `Import` with a complete snapshot of unspent coins, including frozen
-ones. For a verified replacement, also include the original wallet inputs
+Use `Outside` for the first review of a new payment from another app.
+Use `Import` for local drafts, returned packets and replacements. Both
+take a complete snapshot of unspent wallet coins, including frozen ones.
+For a verified replacement, also include the original wallet inputs
 spent only by the conflicting payment. Verify those outpoints, amounts,
 descriptor locations and current freeze status independently. Include each
 coin once. Never populate the snapshot from the incoming packet.
 
-Supply the expected lock time, current `DerivationState`, an
-`AddressHistory` and this draft's change reservation, if any.
+Supply the expected lock time, current `DerivationState` and
+`AddressHistory`. For `Import` also supply the draft's change reservation,
+if any.
 Use `parse` for bytes from a file or decoded QR message. Use `parse_base64`
 for strict padded text without whitespace.
 The [`psbt_import` fuzz target](../../wallet-tools/fuzz/fuzz_targets/psbt_import.rs)
@@ -76,14 +79,15 @@ scripts, witness items and Taproot hash counts against their enclosing fields. I
 data, nonminimal CompactSize types and proprietary subtypes, [version 2 fields](https://bips.dev/370/)
 and incompatible network families in global extended keys. Each global
 extended key needs one path step per level of depth. The path to the key
-may include hardened steps. A PSBT has no
-general network tag. Scripts alone cannot identify a network. Only the caller
-can bind a packet to the correct wallet and chain.
+may include hardened steps. A PSBT has no general network tag. Scripts
+alone cannot identify a network. Only the caller can bind a packet to the
+correct wallet and chain.
 
-The unsigned transaction and the transaction with placeholders for the wallet's
-signatures and any final fields from other parties both go through `ofw_wallet::verify_raw_tx` before signing. Every input
-needs a witness UTXO or a previous transaction that passes the wallet checks
-and matches the outpoint. When both appear they must agree. The reader checks
+Before signing, the reader runs `ofw_wallet::verify_raw_tx` twice. It checks
+the unsigned transaction, then a copy with placeholders for wallet signatures
+and any final fields supplied by other parties. Each input needs a witness
+UTXO or a previous transaction that passes the wallet checks and matches
+the outpoint. When both appear they must agree. The reader checks
 the money supply bounds on both totals and rejects a negative fee.
 
 A known outpoint identifies a wallet input even if the sender removes its
@@ -98,6 +102,27 @@ The wallet signs only by key path and has no use for hashlock data.
 Only the default sighash is allowed. A wallet
 fingerprint on an unknown outpoint also fails. The reader treats a fingerprint
 as a claim that requires proof. Other inputs stay visible as foreign.
+
+### New payments from another app
+
+Give `Outside` mutable access to the wallet and this new draft's history.
+Start with empty reservation fields and no live versions. Use `parse` or
+`parse_base64` for PSBTs. Use `check_outputs` for a decoded raw transaction.
+The raw path checks transaction structure and address use. The caller
+remains responsible for verifying the inputs, fee, signatures and policy.
+
+Both paths accept up to one fresh internal output and any distinct fresh
+receive outputs in the wallet's gap. The app that built the transaction
+may have skipped indexes. Success advances each affected cursor through
+the last such index and records the reservations in `reserved_change`
+and `reserved_receives`. Skipped indexes stay unavailable. Failure leaves
+the wallet and reservations unchanged. If advancing the cursor reveals
+another wallet output beyond the original gap, review stops. Refresh the
+trusted issuance record and scan range before trying again.
+
+Persist these changes together with the draft before using it. Coordinate
+issuance through one issuing app. Use `ChangeReservation::restore` for
+the accepted change and `Import` for all subsequent checks.
 
 ### Addresses and change
 
@@ -116,13 +141,14 @@ omits or contradicts wallet metadata.
 | --- | --- |
 | `retired`, including spent, evicted and reorganized payments | Refuse with `RetiredAddress` |
 | `open_requests` | Refuse with `OpenRequest` |
-| `paid_before` | Warn with `PaidBefore` |
-| `other_drafts` | Warn with `OtherDraft` |
+| Outside address in `paid_before` | Warn with `PaidBefore` |
+| Outside address in `other_drafts` | Warn with `OtherDraft` |
 | Multiple outputs pay one outside address | Warn with `DuplicatePayment` on each |
-| Duplicate wallet address, previous wallet payee or another draft's wallet address | Refuse with `ReusedAddress` |
+| Duplicate or previously paid wallet address, or another draft’s wallet address | Refuse with `ReusedAddress` or `Change` |
 | Address of a wallet coin spent here | Refuse with `RetiredAddress` |
 
-Each result names the output position. Include all retired and open addresses
+Address warnings and errors name the output position. A change mismatch
+can apply to the whole transaction. Include all retired and open addresses
 on both chains. The caller keeps these records across restarts and supplies
 fresh records for each review.
 
@@ -132,13 +158,15 @@ For local self-payments, reveal and persist fresh receive indexes in
 A receive index at or below the last issued or used index is refused
 unless it belongs to this draft. Cancellation burns those indexes.
 
-A reservation requires exactly one output to its internal script. Without
-a reservation any recognized internal output fails. On both branches the reader derives the script and internal key. Output
+On recheck, `Import` requires exactly one output to the reserved change
+script. Without a reservation any recognized internal output fails.
+On both branches the reader derives the script and internal key. Output
 key metadata is optional. A supplied internal key or wallet origin must
 agree. Redeem scripts, witness scripts and script trees contradict these
-key-path outputs. Receive outputs remain visible as payments. An alternate Taproot tree changes the script
-even with the same internal key. The reader checks its commitment and
-wallet claims and keeps the payment visible.
+key-path outputs. Receive outputs remain visible as payments. An alternate
+Taproot tree changes the script even with the same internal key. When
+a tree payment claims a wallet key, the reader checks the commitment
+and wallet claims and keeps the payment visible.
 
 After a restart, restore both issuance cursors and the wallet's used indexes.
 Call `ChangeReservation::restore(&wallet, &history)` for a draft with an
@@ -249,8 +277,8 @@ each frame. The encoder uses `ur:psbt` and reports fragment and payload errors.
 The shared QR reader also accepts the older `ur:crypto-psbt` type.
 Export checks the unsigned transaction and rejects mixed network families
 in global extended keys. It has no wallet or expected network. Pass only
-packets from `build`, `Import` or the signing and finalization steps.
-Use `Import` for wallet and network checks on outside packets. A finalized
+packets from `build`, `Outside`, `Import` or the signing and finalization
+steps. Use `Outside` for wallet and network checks on new packets. A finalized
 wallet packet is for handoff and cannot reenter signing review.
 
 PSBTs expose spending history, key paths and possibly unknown extension data.
