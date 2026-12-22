@@ -54,7 +54,7 @@ fn assert_read_only(dir: &Path, expected: WalletProbe, error: StorageError) {
     let calls = plan::disarm();
     for op in &calls {
         assert!(
-            matches!(*op, "flock" | "read" | "readdir.states" | "lstat"),
+            matches!(*op, "flock" | "read" | "readdir.states" | "fstatat"),
             "{calls:?}"
         );
     }
@@ -138,4 +138,24 @@ fn invalid_credentials_leave_a_complete_wallet_and_temporary_keyring_alone() {
         "{calls:?}"
     );
     assert!(dir.join(KEYRING_TEMP_FILE).exists());
+}
+
+#[test]
+fn temp_probe_uses_the_locked_directory_and_does_not_follow_links() {
+    let tmp = TestDir::new("temp-link");
+    let dir = private_dir(&tmp.wallet());
+    let link = dir.join(KEYRING_TEMP_FILE);
+    std::os::unix::fs::symlink("missing", &link).unwrap();
+    let kc = MemoryKeychain::new();
+    plan::arm(None);
+    let probe = probe_wallet(&dir, &kc);
+    let calls = plan::disarm();
+    assert_eq!(probe, Ok(WalletProbe::NeedsRecovery));
+    assert_eq!(calls.last(), Some(&"fstatat"));
+    plan::arm(Some((calls.len() - 1, plan::Mode::FailOnce)));
+    let failed = probe_wallet(&dir, &kc);
+    plan::disarm();
+    let kind = std::io::Error::from_raw_os_error(libc::EIO).kind();
+    assert_eq!(failed, Err(StorageError::Io("stat_keyring_temp", kind)));
+    assert!(link.is_symlink());
 }

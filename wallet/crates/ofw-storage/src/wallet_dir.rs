@@ -148,12 +148,12 @@ fn read_for_open(root: &mut HardenedRoot) -> Result<Keyring, StorageError> {
     {
         return Err(StorageError::NeedsRecovery);
     }
-    let stat = |e: std::io::Error| StorageError::Io("stat_keyring_temp", e.kind());
-    crate::fault::point("lstat").map_err(stat)?;
-    match std::fs::symlink_metadata(root.path().join(crate::layout::KEYRING_TEMP_FILE)) {
-        Ok(_) => Err(StorageError::NeedsRecovery),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Err(StorageError::NotFound),
-        Err(e) => Err(stat(e)),
+    let temp = crate::fs_unix::entry_exists_at(&root.dir_fd(), crate::layout::KEYRING_TEMP_FILE)
+        .map_err(|e| StorageError::Io("stat_keyring_temp", e.kind()))?;
+    if temp {
+        Err(StorageError::NeedsRecovery)
+    } else {
+        Err(StorageError::NotFound)
     }
 }
 

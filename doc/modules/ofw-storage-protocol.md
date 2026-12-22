@@ -20,11 +20,10 @@ change, one keychain call, or one read that decides what undo or erase may delet
   directory before create writes its record, so the listing decides what a rollback may wipe.
 - A `readdir.states` call lists the state folders for `ofw-keyslot`'s cleanup. A
   `readdir.erase` call lists the state folders that erase's wipe removes. Both listings fail
-  with `InvalidData` above 4,096 entries, counting even names they skip. An `lstat` call checks
-  for `keyring.tmp` on a partial restore or reads a new directory's mode, device and inode
-  after `mkdir`. An `fstat` call reads the mode after create or repair. An `fstatat` call
-  reads an entry's type, links and mode
-  before a wipe or a removal.
+  with `InvalidData` above 4,096 entries, counting even names they skip. An `lstat` call reads
+  a new directory's mode, device and inode after `mkdir`. An `fstat` call reads the mode after
+  create or repair. An `fstatat` call checks for `keyring.tmp` under the locked directory on a
+  partial restore or reads an entry's type, links and mode before a wipe or a removal.
 - The keychain points are `kc.get`, `kc.has`, `kc.set`, `kc.delete` and `kc.list`. A `kc.has` call
   checks for an item without reading the item's value. The harness adds the item's kind to each
   name. It uses `floor`, `pwslot`, `staging` or `unlock` for a listing of the unlock service.
@@ -241,7 +240,7 @@ Open runs these steps in this order under the lock.
 | Step | Calls | Sync (or why none) | Durable after the step | Next call after a crash or power loss |
 | --- | --- | --- | --- | --- |
 | 1. Check folder mode and lock the directory | `flock` | Read only | Nothing new | Open runs again or the user confirms a repair. |
-| 2. Refuse a record and read the keyring | `read`, `read`, on absence `readdir.states` and possibly `lstat` | Read only | Nothing new | Probe distinguishes a pending erase, a partial restore, a locked wallet and an empty folder. |
+| 2. Refuse a record and read the keyring | `read`, `read`, on absence `readdir.states` and possibly `fstatat` | Read only | Nothing new | Probe distinguishes a pending erase, a partial restore, a locked wallet and an empty folder. |
 | 3. Open a slot with a live item or password | `kc.get` or password ordering via `kc.list`, `read`, `sync`, `sync`, `readdir.states`, floor reads and possible `kc.set` with read-back | Required `sync` on `keyring` and wallet dir after authentication (rules 2, 4 and 6). A deferred generation removal can add another root sync and listing. | Keyring under rules 2 and 4. Any raised floor under rule 8. | Open runs again. |
 | 4. Confirm the floor once more (`settle_floor`) | `kc.get`, optional `kc.get` + `kc.set` + `kc.get` | Keychain call (rule 8). | `floor.<store>` at or above keyring generation | Open runs again. |
 | 5. Adopt the active state (`adopt_state`) | `read`, `unlink` (`state.tmp`), `sync` | Required `sync` on active `state-<state_gen>` dir (rule 4). This makes any unsynced `state` rename from a poisoned live write or crash durable before handing out the wallet. | Active `state` entry and any `state.tmp` removal | Open runs again. |

@@ -123,6 +123,11 @@ pub(crate) fn open_file_write_at(dir_fd: &File, name: &str) -> io::Result<Option
     Ok(Some((wr, wmeta.len())))
 }
 
+/// A dangling link also counts as a surviving entry during restore.
+pub(crate) fn entry_exists_at(dir_fd: &File, name: &str) -> io::Result<bool> {
+    Ok(stat_at(dir_fd, &c_component(name)?)?.is_some())
+}
+
 /// Reads the status of `name` under `dir_fd` without following a symlink. Returns `None` when
 /// the entry is absent. The status decides how a wipe treats the entry, so the read is numbered.
 #[cfg(unix)]
