@@ -35,7 +35,8 @@ and the caller provides a child on the internal branch. Only change receives
 output key metadata. The builder never adds global extended keys.
 
 The wallet exposes its key origin and public derivation suffix in the canonical
-single-branch descriptor. The builder preserves hardened origin steps, appends
+single-branch descriptor. Build and import require an explicit account origin
+to match the depth of its extended key. The builder preserves hardened steps, appends
 the actual public suffix and child, and compares the resulting Taproot program
 with [`DerivationState::script_at`](ofw-wallet.md). The wallet's derivation cap
 applies. A master extended key can supply its own fingerprint. For other
@@ -72,7 +73,8 @@ The reader walks all maps before decoding. It checks transaction vectors,
 scripts, witness items and Taproot hash counts against their enclosing fields. It rejects truncated or trailing
 data, nonminimal CompactSize types and proprietary subtypes, [version 2 fields](https://bips.dev/370/)
 and incompatible network families in global extended keys. Each global
-extended key needs one path step per level of depth. A PSBT has no
+extended key needs one path step per level of depth. The path to the key
+may include hardened steps. A PSBT has no
 general network tag. Scripts alone cannot identify a network. Only the caller
 can bind a packet to the correct wallet and chain.
 

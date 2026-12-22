@@ -122,6 +122,12 @@ impl Branch {
             .ok_or(Error::Descriptor)?
             .parse()
             .map_err(|_| Error::Descriptor)?;
+        if source
+            .as_ref()
+            .is_some_and(|(_, path)| path.len() != usize::from(xpub.depth))
+        {
+            return Err(Error::Descriptor);
+        }
         let suffix = children(parts)?;
         let branch = xpub
             .derive_pub(secp, &suffix)

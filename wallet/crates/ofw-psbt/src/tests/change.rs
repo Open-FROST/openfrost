@@ -63,7 +63,7 @@ fn a_verified_receive_path_stays_visible_as_payment() {
 
 #[test]
 fn foreign_wallet_stays_reviewable_and_cannot_hide_outputs() {
-    let other = descriptor(&format!("tr([aabbccdd]{XPUB}/<1;2>/*)"));
+    let other = descriptor(&format!("tr([aabbccdd/86'/0'/0']{XPUB}/<1;2>/*)"));
     let p = crate::build(&other, &selection(), &coins(), &[payee()], Some(3), lock()).unwrap();
     let r = fixture(&wallet(), None)
         .reader(&[])
@@ -171,4 +171,16 @@ fn an_extra_unmarked_internal_payment_cannot_bypass_the_change_limit() {
     let state = ofw_wallet::DerivationState::new(wallet(), 20).unwrap();
     p.unsigned_tx.output[0].script_pubkey = state.script_at(KeychainKind::Internal, 15).unwrap();
     assert_eq!(parse(&p, Some(12)).err(), Some(Error::Change));
+}
+
+#[test]
+fn an_explicit_account_origin_must_reach_the_xpub_depth() {
+    for path in ["86'", "86'/0'/0'/3"] {
+        let d = descriptor(&format!("tr([73c5da0a/{path}]{XPUB}/9/<3;7>/*)"));
+        let built = crate::build(&d, &selection(), &coins(), &[payee()], Some(12), lock());
+        assert_eq!(built.err(), Some(Error::Descriptor));
+        let data = fixture(&d, Some(12));
+        let result = data.reader(&coins()).parse(&proposal().serialize());
+        assert_eq!(result.err(), Some(Error::Descriptor));
+    }
 }
