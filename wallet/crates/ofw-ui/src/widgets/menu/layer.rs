@@ -11,6 +11,8 @@ use crate::geometry::{non_neg, Point, Rect, Size};
 use crate::render::PaintCx;
 use crate::widget::{EventCx, LayoutCx, Widget};
 
+const MIN_DIALOG_MENU_HEIGHT: f32 = 240.0;
+
 /// `MenuLayer` hosts a modal popup [`Menu`] above `background`, restoring focus to the opening
 /// focus stop on dismissal and routing commands through [`App::deliver_to_opener`].
 pub struct MenuLayer {
@@ -203,16 +205,17 @@ impl Widget for MenuLayer {
         self.adopt_menu();
         let clamped = Size::new(non_neg(max.w), non_neg(max.h));
         let bg_sz = self.background.layout(cx, clamped);
-        let menu_max = if clamped.h >= 8_192.0 {
-            Size::new(clamped.w, non_neg(bg_sz.h).clamp(240.0, 480.0))
+        let menu_max = if cx.is_dialog_content() {
+            let h = non_neg(bg_sz.h).max(MIN_DIALOG_MENU_HEIGHT);
+            Size::new(clamped.w, h.min(clamped.h))
         } else {
             clamped
         };
         let menu_sz = self.menu.layout(cx, menu_max);
-        self.st.size = if clamped.h >= 8_192.0 {
+        self.st.size = if cx.is_dialog_content() {
             Size::new(
                 bg_sz.w.max(menu_sz.w).min(clamped.w),
-                bg_sz.h.max(menu_sz.h),
+                bg_sz.h.max(menu_sz.h).min(clamped.h),
             )
         } else {
             clamped

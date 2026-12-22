@@ -1,10 +1,13 @@
 //! This module implements [`Label`], a single-line static text widget.
 
-use ofw_font::{display_safe, ellipsize};
+mod page;
+use crate::access_escape::paint_label;
 use ofw_raster::Color;
+pub use page::LabelPage;
 
 use crate::access::{A11yAction, A11yBuilder, A11yNode, A11yResult, A11yValue, NodeId, Role};
 use crate::event::{Event, Handled};
+use crate::fonts::ellipsize;
 use crate::geometry::{non_neg, Point, Rect, Size};
 use crate::render::PaintCx;
 use crate::theme::TextStyle;
@@ -17,6 +20,7 @@ const MAX_A11Y_CHARS: usize = 65_536;
 enum LabelColor {
     Primary,
     Muted,
+    Error,
     Custom(Color),
 }
 
@@ -28,6 +32,9 @@ pub struct Label {
     style: TextStyle,
     color: LabelColor,
     decorative: bool,
+    whole: bool,
+    fits: bool,
+    budget: usize,
     size: Size,
 }
 
@@ -40,6 +47,9 @@ impl Label {
             style: TextStyle::Body,
             color: LabelColor::Primary,
             decorative: false,
+            whole: false,
+            fits: false,
+            budget: MAX_A11Y_CHARS,
             size: Size::ZERO,
         }
     }
@@ -68,6 +78,19 @@ impl Label {
         self
     }
 
+    /// Limit speech to the name budget for a preview with a full label inspector.
+    /// The caller must provide the inspector when using this shorter limit.
+    pub fn preview(mut self) -> Self {
+        self.budget = crate::access_escape::MAX_NAME_CHARS;
+        self
+    }
+
+    /// Paint a short amount only if the complete line fits and is visible.
+    pub fn whole(mut self) -> Self {
+        self.whole = true;
+        self
+    }
+
     /// `decorative` marks this label as paint-only when true, omitting its accessibility node.
     pub fn decorative(mut self, decorative: bool) -> Label {
         self.decorative = decorative;
@@ -84,11 +107,21 @@ impl Label {
         self.raw = text.into();
     }
 
+    /// Switch an inline field hint between muted and error colours.
+    pub fn set_hint_error(&mut self, error: bool) {
+        self.color = if error {
+            LabelColor::Error
+        } else {
+            LabelColor::Muted
+        };
+    }
+
     fn resolve_color(&self, cx: &PaintCx) -> Color {
         match self.color {
             LabelColor::Primary => cx.theme().ink,
             LabelColor::Muted => cx.theme().muted_text,
             LabelColor::Custom(color) => color,
+            LabelColor::Error => cx.theme().bad,
         }
     }
 }
@@ -99,19 +132,25 @@ impl Widget for Label {
     }
 
     fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
-        let safe = display_safe(&self.raw, MAX_PAINT_CHARS);
+        let safe = paint_label(&self.raw, MAX_PAINT_CHARS);
         let measured = cx.measure_line(&safe, self.style);
         let w = non_neg(measured.w).min(non_neg(max.w));
         let h = non_neg(measured.h).min(non_neg(max.h));
+        self.fits = w >= measured.w
+            && h >= measured.h
+            && (!self.whole || self.raw.chars().count() <= MAX_PAINT_CHARS);
         self.size = Size::new(w, h);
         self.size
     }
 
     fn paint(&self, cx: &mut PaintCx) {
-        if self.size.is_empty() {
+        if self.size.is_empty()
+            || (self.whole
+                && (!self.fits || !cx.shows_whole(Rect::from_origin_size(Point::ZERO, self.size))))
+        {
             return;
         }
-        let safe = display_safe(&self.raw, MAX_PAINT_CHARS);
+        let safe = paint_label(&self.raw, MAX_PAINT_CHARS);
         let pt = cx.theme().font_size(self.style);
         let font = cx.fonts().for_style(self.style);
         let shown = ellipsize(font, &safe, pt, self.size.w);
@@ -134,7 +173,11 @@ impl Widget for Label {
         }
         let bounds = builder.bounds(self.size);
         let mut node = A11yNode::new(self.id, Role::Text, String::new(), bounds);
-        node.value = Some(A11yValue::Text(display_safe(&self.raw, MAX_A11Y_CHARS)));
+        node.value = Some(A11yValue::Text(crate::access_escape::a11y_name(
+            "",
+            &self.raw,
+            self.budget,
+        )));
         Some(builder.add_leaf(node))
     }
 

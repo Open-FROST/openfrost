@@ -1,9 +1,7 @@
 //! This module builds the [`Table`] accessibility root node and column header row.
 
-use ofw_font::display_safe;
-
 use super::a11y_actions::A11yTarget;
-use super::{Table, MAX_A11Y_NAME_CHARS, SET_COLUMN_WIDTH_ACTION};
+use super::{Table, SET_COLUMN_WIDTH_ACTION};
 use crate::access::{
     A11yBuilder, A11yKey, A11yNode, A11yValue, CustomAction, NodeId, Role, SortDirection, States,
     TableInfo,
@@ -38,7 +36,7 @@ impl Table {
             node.states.insert(States::FOCUSABLE);
         }
         node.actions.scroll_to = self.rows_actionable();
-        node.description = self.active_status().map(str::to_string);
+        node.description = self.accessible_status().map(str::to_string);
         node.table_info = Some(make_table_info(
             self.model.rows(),
             self.columns.len(),
@@ -121,6 +119,13 @@ impl Table {
         A11yKey::model(kind, self.id.raw()).part(format!("col-{col}"))
     }
 
+    pub(super) fn accessible_status(&self) -> Option<&str> {
+        self.status
+            .as_ref()
+            .map(|(_, text)| text.as_str())
+            .or_else(|| self.active_status())
+    }
+
     pub(super) fn status_a11y_key(&self) -> A11yKey {
         A11yKey::model(format!("{TOOLKIT_KEY_PREFIX}table-status"), self.id.raw())
     }
@@ -150,7 +155,7 @@ pub(super) fn make_table_info(
 }
 
 fn header_label(raw: &str, col_idx: usize) -> String {
-    let safe = display_safe(raw, MAX_A11Y_NAME_CHARS);
+    let safe = crate::access_escape::a11y_label(raw, "");
     if safe.trim().is_empty() {
         format!("Column {}", col_idx + 1)
     } else {

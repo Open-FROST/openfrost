@@ -3,7 +3,11 @@
 mod impls;
 mod world;
 
+use hmac::{Hmac, Mac};
+use ofw_secret::Secret;
+use sha2::{digest::FixedOutputReset, Sha256};
 use std::collections::{BTreeMap, VecDeque};
+use std::rc::Rc;
 
 use crate::change::{NewFactor, NewSlot, Rekey};
 use crate::entropy::{Draw, Entropy, EntropyError};
@@ -14,6 +18,15 @@ use crate::store::Store;
 pub(crate) use impls::{FakeFloor, FakeKeystore, FakeRoot, FakeStates};
 #[allow(unused_imports)]
 pub(crate) use world::{FakeWorld, StateDirRecord, WorldSwap};
+
+pub(crate) fn hmac_answer(key: &[u8], message: &[u8]) -> Secret {
+    let mut state = crate::wipe::Wiped::new("test HMAC state");
+    let mac = state.put(<Hmac<Sha256> as Mac>::new_from_slice(key).expect("HMAC key"));
+    mac.update(message);
+    let mut answer = Secret::zeroed(crate::keys::KEY_LEN);
+    FixedOutputReset::finalize_into_reset(mac, answer.as_mut_bytes().into());
+    answer
+}
 
 /// Creates a phone store and re-keys it nine times so its live `state_gen` equals 10 (`0x0a`).
 pub(crate) fn phone_store_at_state_gen_ten() -> (FakeWorld, Store) {
@@ -37,9 +50,9 @@ pub(crate) fn phone_store_at_state_gen_ten() -> (FakeWorld, Store) {
 /// Deterministic test entropy source with per-draw queues and fault injection.
 #[derive(Clone, Default)]
 pub(crate) struct ScriptedEntropy {
-    queues: BTreeMap<&'static str, VecDeque<Vec<u8>>>,
+    queues: BTreeMap<&'static str, VecDeque<Rc<Secret>>>,
     log: Vec<(Draw, usize)>,
-    drawn: Vec<(Draw, Vec<u8>)>,
+    drawn: Vec<(Draw, Rc<Secret>)>,
     counter: u64,
     fail_next: bool,
     fail_at_call: Option<usize>,
@@ -50,11 +63,13 @@ impl ScriptedEntropy {
         Self::default()
     }
 
-    pub(crate) fn queue(&mut self, draw: Draw, bytes: Vec<u8>) {
+    pub(crate) fn queue(&mut self, draw: Draw, mut bytes: Vec<u8>) {
+        let value = Rc::new(Secret::from_bytes(&bytes));
+        ofw_secret::wipe(&mut bytes);
         self.queues
             .entry(draw.label())
             .or_default()
-            .push_back(bytes);
+            .push_back(value);
     }
 
     pub(crate) fn fail_next(&mut self) {
@@ -69,7 +84,7 @@ impl ScriptedEntropy {
         &self.log
     }
 
-    pub(crate) fn drawn(&self) -> &[(Draw, Vec<u8>)] {
+    pub(crate) fn drawn(&self) -> &[(Draw, Rc<Secret>)] {
         &self.drawn
     }
 
@@ -95,8 +110,8 @@ impl Entropy for ScriptedEntropy {
             .and_then(VecDeque::pop_front)
         {
             assert_eq!(bytes.len(), out.len(), "queued draw length mismatch");
-            out.copy_from_slice(&bytes);
-            self.drawn.push((draw, out.to_vec()));
+            out.copy_from_slice(bytes.as_bytes());
+            self.drawn.push((draw, bytes));
             return Ok(());
         }
         self.counter = self.counter.wrapping_add(1);
@@ -105,7 +120,7 @@ impl Entropy for ScriptedEntropy {
             let tag = draw.label().as_bytes()[i % draw.label().len()];
             *slot = seed[i % seed.len()] ^ tag ^ (i as u8).wrapping_add(1);
         }
-        self.drawn.push((draw, out.to_vec()));
+        self.drawn.push((draw, Rc::new(Secret::from_bytes(out))));
         Ok(())
     }
 }

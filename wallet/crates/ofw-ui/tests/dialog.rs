@@ -250,3 +250,51 @@ fn column_width_dialog_rejects_bad_input_and_accepts_valid_width() {
     let _ = app.perform_a11y(ok_id, A11yAction::Press, None);
     assert!(applied.get() == Some(240.0) && !has_state(&app, fid, States::INVALID));
 }
+
+fn cancel_position(kind: DialogKind, padding: f32, escape: bool) -> Point {
+    use ofw_ui::{MenuEntry, MenuSpec};
+    let mut ids = NodeIdMap::new();
+    let sheet = id(&mut ids, "cancel-position");
+    let mut dialog = Dialog::new(Button::new("Behind"), Button::new("Close"))
+        .kind(kind)
+        .sheet_id(sheet)
+        .on_cancel(|w, cx| {
+            let spec = MenuSpec {
+                items: vec![MenuEntry::Separator],
+            };
+            cx.show_menu(w, spec, Point::new(4.0, 6.0));
+        });
+    let _ = dialog.open_from(None);
+    let root = Column::new()
+        .padding(Padding::all(padding))
+        .push_flex(1.0, dialog);
+    let mut app = App::with_id_map(Box::new(root), Theme::light(), ids);
+    app.resize(Size::new(600.0, 400.0), 1.0);
+    let effects = if escape {
+        app.handle(key(Key::Escape, Mods::NONE))
+    } else {
+        app.perform_a11y(sheet, A11yAction::Cancel, None).1
+    };
+    menu_at(effects)
+}
+
+fn menu_at(effects: Vec<AppEffect>) -> Point {
+    effects
+        .into_iter()
+        .find_map(|effect| match effect {
+            AppEffect::ShowMenu { at, .. } => Some(at),
+            _ => None,
+        })
+        .expect("cancel opened a menu")
+}
+
+#[test]
+fn escape_uses_the_same_dialog_placement_as_accessible_cancel() {
+    for kind in [DialogKind::Standard, DialogKind::Alert] {
+        for inset in [0.0, 10.0] {
+            let cancel = cancel_position(kind, inset, false);
+            assert_eq!(cancel, Point::new(4.0 + inset, 6.0 + inset));
+            assert_eq!(cancel_position(kind, inset, true), cancel);
+        }
+    }
+}

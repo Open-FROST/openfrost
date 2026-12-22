@@ -47,7 +47,7 @@ pub fn sample_menu_spec() -> MenuSpec {
             radio_item(4, "Sort newest", true),
             MenuEntry::Submenu {
                 title: "Export".into(),
-                spec: sub,
+                spec: sub.with_submenu_id(1),
             },
         ],
     }

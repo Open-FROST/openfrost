@@ -4,6 +4,8 @@
 #![deny(clippy::undocumented_unsafe_blocks)]
 
 mod common;
+#[path = "common/stalled_peer_tests.rs"]
+mod stalled_peer_tests;
 
 #[forbid(unsafe_code)]
 mod suite {

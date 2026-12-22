@@ -34,6 +34,10 @@ pub trait Widget: std::any::Any {
     /// `event` handles one input event and reports whether routing should stop.
     fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled;
 
+    /// The root can remember the last live focus for landmark navigation.
+    /// Called after a change to the published focus. Keep the tree unchanged.
+    fn root_focus_changed(&mut self, _focused: Option<NodeId>) {}
+
     /// `focusable` reports whether Tab focus traversal can land on this widget.
     fn focusable(&self) -> bool {
         false
@@ -139,6 +143,7 @@ pub struct LayoutCx<'a> {
     theme: &'a Theme,
     fonts: &'a Fonts,
     scale: f32,
+    dialog_content: bool,
 }
 
 impl<'a> LayoutCx<'a> {
@@ -147,7 +152,21 @@ impl<'a> LayoutCx<'a> {
             theme,
             fonts,
             scale,
+            dialog_content: false,
         }
+    }
+
+    /// A sheet measures the natural height of its scrollable content. A separate context keeps
+    /// that request inside the sheet, even if a child unwinds.
+    pub(crate) fn for_dialog_content(&self) -> Self {
+        Self {
+            dialog_content: true,
+            ..*self
+        }
+    }
+
+    pub(crate) fn is_dialog_content(&self) -> bool {
+        self.dialog_content
     }
 
     /// `theme` returns the active [`Theme`].

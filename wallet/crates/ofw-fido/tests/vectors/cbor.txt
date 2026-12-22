@@ -1,0 +1,141 @@
+# CTAP 2.1 canonical CBOR, and the error each refused form gives.
+
+[cose-key-mixed-widths]
+cbor = a50102033818200121582001010101010101010101010101010101010101010101010101010101010101012258200202020202020202020202020202020202020202020202020202020202020202
+expect = ok
+
+[int-24-before-minus-1]
+cbor = a21818012002
+expect = ok
+
+[minus-1-before-24]
+cbor = a22002181801
+expect = KeyOrder
+
+[ints-before-text]
+cbor = a20a01616102
+expect = ok
+
+[text-before-ints]
+cbor = a26161020a01
+expect = KeyOrder
+
+[short-text-first]
+cbor = a362726bf4627570f569636c69656e7450696ef5
+expect = ok
+
+[long-text-first]
+cbor = a26175f5626161f4
+expect = ok
+
+[text-length-order]
+cbor = a2626161f46175f5
+expect = KeyOrder
+
+[duplicate-key]
+cbor = a201010102
+expect = KeyOrder
+
+[bool-key]
+cbor = a1f501
+expect = KeyType
+
+[bytes-key]
+cbor = a1410102
+expect = ok
+
+[bytes-before-text]
+cbor = a2410101616102
+expect = ok
+
+[text-before-bytes]
+cbor = a2616102410101
+expect = KeyOrder
+
+[uint8-not-shortest]
+cbor = 1817
+expect = NotShortest
+
+[uint16-not-shortest]
+cbor = 1900ff
+expect = NotShortest
+
+[uint32-not-shortest]
+cbor = 1a0000ffff
+expect = NotShortest
+
+[uint64-not-shortest]
+cbor = 1b00000000ffffffff
+expect = NotShortest
+
+[negative-not-shortest]
+cbor = 3817
+expect = NotShortest
+
+[bytes-length-not-shortest]
+cbor = 5801ff
+expect = NotShortest
+
+[map-length-not-shortest]
+cbor = b8010000
+expect = NotShortest
+
+[indefinite-bytes]
+cbor = 5f4100ff
+expect = Indefinite
+
+[indefinite-map]
+cbor = bf0100ff
+expect = Indefinite
+
+[lone-break]
+cbor = ff
+expect = Indefinite
+
+[tag]
+cbor = c240
+expect = Tag
+
+[half-float]
+cbor = f93c00
+expect = Unsupported
+
+[single-float]
+cbor = fa3f800000
+expect = Unsupported
+
+[double-float]
+cbor = fb3ff0000000000000
+expect = Unsupported
+
+[simple-value-32]
+cbor = f820
+expect = Unsupported
+
+[reserved-info]
+cbor = 1c
+expect = Reserved
+
+[depth-4]
+cbor = a101a101a101a10101
+expect = ok
+
+[depth-5]
+cbor = a101a101a101a101a10101
+expect = TooDeep
+
+[trailing-byte]
+cbor = a000
+expect = TrailingBytes
+
+[truncated-bytes]
+cbor = 582000000000000000000000000000000000000000000000000000000000000000
+expect = Truncated
+
+[huge-array]
+cbor = 9bffffffffffffffff
+expect = Truncated
+
+[bad-utf8]
+cbor = 62c328
+expect = Utf8

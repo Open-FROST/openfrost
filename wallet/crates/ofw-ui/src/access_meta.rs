@@ -172,5 +172,5 @@ impl Announcement {
 
 /// `sanitize_live_arg` renders an untrusted value safe and bounded for live speech templates.
 pub fn sanitize_live_arg(text: &str) -> String {
-    ofw_font::display_safe(text, MAX_LIVE_ARG_CHARS)
+    crate::access_escape::a11y_name("", text, MAX_LIVE_ARG_CHARS)
 }

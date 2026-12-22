@@ -96,8 +96,9 @@ test harnesses. The Frostsnap app from the pinned fork still serves the parked l
   `pkcs8` in the allowed set. Firmware upgrades stay in the Frostsnap app, so the wallet never
   ships Frostsnap's firmware files. The wallet tells the user when a device's firmware is too old
   for the pinned protocol.
-- **Air gap.** For signing, the wallet shows and scans animated UR `crypto-psbt` QR codes. For
-  pairing, keygen, backups, restore and nonce top-ups, it uses `ur:frost-envelope` QR codes.
+- **Air gap.** For signing, the wallet shows animated UR `psbt` QR codes and scans both `psbt` and
+  the deprecated `crypto-psbt`. For pairing, keygen, backups, restore and nonce top-ups, it uses
+  `ur:frost-envelope` QR codes.
   Signing takes one round trip with pre-committed nonces and the planned OpenFROST PSBT fields.
   [The signing exchange](phone-signer.md#signing-exchange) defines the validation requirements.
   File exchanges use `.psbt` for signing and `.frost` for envelopes.

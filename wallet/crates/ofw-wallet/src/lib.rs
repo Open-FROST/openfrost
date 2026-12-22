@@ -53,6 +53,7 @@ pub use header_chain::{
     PRIOR_TIMES_LEN,
 };
 pub use network::WalletNetwork;
+pub use screen::{refuse_secret as screen_plain_input, screen_input, INPUT_DECODERS};
 pub use tx_verify::{verify_raw_tx, VerifiedTx, MAX_RAW_TX_BYTES};
 pub use units::{
     format_btc, format_sats, parse_amount, parse_btc_to_sats, parse_sats, AmountUnit, FeeRate,

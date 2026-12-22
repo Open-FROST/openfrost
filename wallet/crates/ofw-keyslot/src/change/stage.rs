@@ -119,7 +119,7 @@ fn create_identity(
     platform: Platform,
 ) -> Result<(Header, SenderSk, MasterKey, StateKey), StageError> {
     let id = StoreId::new(draw_array(ctx.rng, Draw::StoreId).map_err(ChangeCause::Entropy)?);
-    check_create_floor(ctx.env, platform, id).map_err(StageError::Abort)?;
+    check_create_floor(ctx.env, platform, id).map_err(|err| StageError::Abort(err.into()))?;
     let (sender_sk, sender_pk) = derive_sender_keypair(ctx.rng).map_err(ChangeCause::Entropy)?;
     let (mk, bind, state_key) =
         prepare_rekey_keys(ctx.env, ctx.rng, platform, id, None, ctx.created)?;

@@ -156,7 +156,7 @@ fn replace_single_factor(kr: &Keyring, kind: FactorKind, params: FactorParams) -
     Keyring::parse(&bytes, Platform::Desktop).expect("parses")
 }
 
-fn unsupported_factor_cases(pk: [u8; 65]) -> [(FactorKind, FactorParams); 3] {
+fn unsupported_factor_cases(pk: [u8; 65]) -> [(FactorKind, FactorParams); 2] {
     let fido = SecurityKeyParams {
         uv: FidoUv::Off,
         transports: TRANSPORT_USB,
@@ -170,7 +170,6 @@ fn unsupported_factor_cases(pk: [u8; 65]) -> [(FactorKind, FactorParams); 3] {
             FactorKind::TouchId,
             FactorParams::TouchId { enclave_pk: pk },
         ),
-        (FactorKind::Keychain, FactorParams::None),
     ]
 }
 
@@ -295,3 +294,5 @@ fn open_drops_factor_outputs_after_seed_and_binding_before_slot_set() {
     let key_before_pk = pos("SlotSetKey") < pos("SlotSetRecipientPk");
     assert!(key_before_pk, "events: {kinds:?}");
 }
+
+mod keychain;

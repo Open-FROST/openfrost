@@ -1,7 +1,6 @@
 //! Trait implementations backed by [`WorldInner`].
 
-use hmac::{Hmac, Mac};
-use sha2::Sha256;
+use ofw_secret::Secret;
 use std::cell::RefCell;
 use std::io;
 use std::rc::Rc;
@@ -13,8 +12,6 @@ use crate::platform::{
     state_dir_name, FloorError, IoError, KeyError, KeyRole, Keystore, Root, StateError, States,
     VersionFloor,
 };
-
-type HmacSha256 = Hmac<Sha256>;
 
 pub(crate) struct FakeRoot(pub(super) Rc<RefCell<WorldInner>>);
 pub(crate) struct FakeKeystore(pub(super) Rc<RefCell<WorldInner>>);
@@ -51,6 +48,7 @@ impl Root for FakeRoot {
             .take()
             .ok_or_else(|| IoError::new("replace_keyring", io::ErrorKind::NotFound))?;
         w.volatile_keyring = Some(temp);
+        assert!(!w.panic_after_rename, "rename unwound");
         if w.fail_replace_after_rename {
             return Err(IoError::new("replace_keyring", io::ErrorKind::Other));
         }
@@ -61,6 +59,7 @@ impl Root for FakeRoot {
         let mut w = self.0.borrow_mut();
         w.next_call("root.sync_root")
             .map_err(|_| IoError::new("sync_root", io::ErrorKind::Other))?;
+        assert!(!w.panic_sync_root, "sync_root unwound");
         if w.fail_sync_root {
             return Err(IoError::new("sync_root", io::ErrorKind::Other));
         }
@@ -124,6 +123,26 @@ impl Root for FakeRoot {
     }
 }
 
+impl WorldInner {
+    fn answer_bytes(
+        &self,
+        alias: &str,
+        message: &[u8],
+        call_idx: usize,
+    ) -> Result<Secret, KeyError> {
+        let (key, _) = self.keystore.get(alias).ok_or(KeyError::NotFound)?;
+        let mut key = Secret::from_bytes(key);
+        if self.wrong_key.contains(alias) || self.flip_answer_at == Some(call_idx) {
+            key.as_mut_bytes()[0] ^= 0xff;
+        }
+        let mut bytes = super::hmac_answer(key.as_bytes(), message);
+        if self.blank_answers {
+            bytes.as_mut_bytes().fill(0);
+        }
+        Ok(bytes)
+    }
+}
+
 impl Keystore for FakeKeystore {
     fn create(&mut self, alias: &str, role: KeyRole) -> Result<(), KeyError> {
         let mut w = self.0.borrow_mut();
@@ -157,21 +176,12 @@ impl Keystore for FakeKeystore {
         if w.noop_binding_answer && alias.starts_with("openfrost.bind.") {
             return Ok(());
         }
-        let (mut key, _) = *w.keystore.get(alias).ok_or(KeyError::NotFound)?;
-        if w.wrong_key.contains(alias) || w.flip_answer_at == Some(call_idx) {
-            key[0] ^= 0xff;
-        }
-        let mut mac = <HmacSha256 as Mac>::new_from_slice(&key).expect("HMAC key");
-        mac.update(message);
-        let mut bytes = mac.finalize().into_bytes();
-        if w.blank_answers {
-            bytes.fill(0);
-        }
+        let bytes = w.answer_bytes(alias, message, call_idx)?;
         let len = match w.short_answer {
             Some((prefix, len)) if alias.starts_with(prefix) => len,
             _ => out.len(),
         };
-        out[..len].copy_from_slice(&bytes[..len]);
+        out[..len].copy_from_slice(&bytes.as_bytes()[..len]);
         Ok(())
     }
 
@@ -245,6 +255,7 @@ impl States for FakeStates {
     fn adopt(&mut self, state_gen: u64, key: &StateKey) -> Result<(), StateError> {
         let mut w = self.0.borrow_mut();
         w.next_call("states.adopt").map_err(|_| StateError::Io)?;
+        assert!(!w.panic_adopt, "adopt unwound");
         let name = state_dir_name(state_gen);
         let key_id = WorldInner::key_id(key);
         match w.states.get(&name) {
@@ -271,6 +282,7 @@ impl VersionFloor for FakeFloor {
     fn raise(&mut self, store: &StoreId, generation: u64) -> Result<(), FloorError> {
         let mut w = self.0.borrow_mut();
         w.next_call("floor.raise").map_err(|_| FloorError::Io)?;
+        assert!(!w.panic_raise, "raise unwound");
         w.record_outward(&[store.as_bytes(), &generation.to_le_bytes()]);
         if let Some(err) = w.fail_floor_raise {
             return Err(err);

@@ -1,6 +1,7 @@
 //! This module lays out, paints and builds accessibility nodes for [`super::sheet::DialogSheet`].
 
-use ofw_font::{display_safe, wrap};
+use crate::access_escape::paint_label;
+use ofw_font::wrap;
 use ofw_raster::Color;
 
 use super::scroll::paint_scrollbar;
@@ -51,7 +52,10 @@ impl DialogSheet {
         let inner_w = (card_w - pad * 2.0).max(0.0);
         self.geom.focus_gutter = gutter;
         let (title_h, desc_h) = self.layout_header_text(cx, inner_w);
-        self.geom.content_size = self.content.layout(cx, Size::new(inner_w, MAX_CONTENT_H));
+        self.geom.content_size = self.content.layout(
+            &mut cx.for_dialog_content(),
+            Size::new(inner_w, MAX_CONTENT_H),
+        );
         let max_card_h = (self.geom.size.h - CARD_MARGIN * 2.0).max(self.geom.size.h.min(120.0));
         self.place_card(title_h, desc_h, card_w, max_card_h, pad);
         self.geom.size
@@ -79,7 +83,7 @@ impl DialogSheet {
     }
 
     fn layout_desc_text(&mut self, cx: &LayoutCx, inner_w: f32) -> f32 {
-        let d_safe = display_safe(&self.description, MAX_DESC_CHARS);
+        let d_safe = paint_label(&self.description, MAX_DESC_CHARS);
         if d_safe.trim().is_empty() {
             self.desc_lines.clear();
             return 0.0;
@@ -183,7 +187,7 @@ impl DialogSheet {
             DialogKind::Standard => Role::Dialog,
             DialogKind::Alert => Role::AlertDialog,
         };
-        let title = sanitized_title(&self.title);
+        let title = crate::access_escape::a11y_label(&self.title, DEFAULT_TITLE);
         let bounds = self.geom.card_rect.translate(builder.origin());
         let mut modal = A11yNode::new(self.id, role, &title, bounds);
         modal.states.insert(States::MODAL);
@@ -236,7 +240,7 @@ impl DialogSheet {
     }
 
     fn emit_desc_leaf(&self, b: &mut A11yBuilder, origin: Point) -> Option<NodeId> {
-        let desc = display_safe(&self.description, MAX_DESC_CHARS);
+        let desc = crate::access_escape::a11y_name("", &self.description, MAX_DESC_CHARS);
         if desc.trim().is_empty() {
             return None;
         }
@@ -254,7 +258,7 @@ fn line_h(cx: &PaintCx, style: TextStyle) -> f32 {
 }
 
 fn sanitized_title(raw: &str) -> String {
-    let safe = display_safe(raw, MAX_TITLE_CHARS);
+    let safe = paint_label(raw, MAX_TITLE_CHARS);
     if safe.trim().is_empty() {
         DEFAULT_TITLE.to_string()
     } else {
