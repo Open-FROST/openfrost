@@ -7,6 +7,8 @@ use std::fs::File;
 use std::io::{self, ErrorKind, Read, Write};
 use std::path::Path;
 
+use ofw_keyslot::KEYRING_MAGIC;
+
 use crate::fault;
 use crate::fs_open::{
     check_regular_single_link, create_file_0600_new, is_umask_error, open_file_read_hardened,
@@ -110,18 +112,52 @@ pub(crate) fn rename(from: &Path, to: &Path) -> io::Result<()> {
     std::fs::rename(from, to)
 }
 
-/// Overwrites an open file descriptor with up to `MAX_WIPE_BYTES` zero bytes and calls `sync_all`.
-/// Each chunk write is one numbered call.
-fn zero_wipe_fd(mut file: File, len: u64) -> io::Result<()> {
+/// Writes `remaining` zero bytes to `file` in `WIPE_CHUNK_LEN` chunks and calls `sync_all`. Each
+/// chunk write is one numbered call.
+fn write_zero_chunks_and_sync(file: &mut File, mut remaining: u64) -> io::Result<()> {
     let zeros = [0u8; WIPE_CHUNK_LEN];
-    let mut remaining = len.min(MAX_WIPE_BYTES);
     while remaining > 0 {
         let chunk = usize::try_from(remaining.min(WIPE_CHUNK_LEN as u64)).unwrap_or(WIPE_CHUNK_LEN);
         fault::point("wipe")?;
         file.write_all(&zeros[..chunk])?;
         remaining -= chunk as u64;
     }
-    sync(&file)
+    sync(file)
+}
+
+/// Overwrites an open file descriptor with up to `MAX_WIPE_BYTES` zero bytes and calls `sync_all`.
+fn zero_wipe_fd(mut file: File, len: u64) -> io::Result<()> {
+    write_zero_chunks_and_sync(&mut file, len.min(MAX_WIPE_BYTES))
+}
+
+/// Overwrites a keyring descriptor by zeroing and syncing the magic before wiping the remaining
+/// bytes. Because writes before `fsync` may persist in any order down to one sector, syncing the
+/// magic first ensures later sectors never persist zeroed while `OFKR` stays intact.
+fn zero_wipe_keyring_fd(mut file: File, len: u64) -> io::Result<()> {
+    let total = len.min(MAX_WIPE_BYTES);
+    let head = total.min(KEYRING_MAGIC.len() as u64);
+    if head == 0 {
+        return sync(&file);
+    }
+    let zeros = [0u8; KEYRING_MAGIC.len()];
+    let head_len = usize::try_from(head).unwrap_or(KEYRING_MAGIC.len());
+    fault::point("wipe")?;
+    file.write_all(&zeros[..head_len])?;
+    sync(&file)?;
+    let rest = total - head;
+    if rest > 0 {
+        write_zero_chunks_and_sync(&mut file, rest)?;
+    }
+    Ok(())
+}
+
+/// Zero-wipes a keyring file magic-first, syncing the magic before wiping the remaining bytes,
+/// then unlinks the file without following a symlink.
+fn wipe_keyring_and_unlink_at(dir_fd: &File, name: &str) -> io::Result<()> {
+    if let Some((file, len)) = open_file_write_at(dir_fd, name)? {
+        zero_wipe_keyring_fd(file, len)?;
+    }
+    unlink_at(dir_fd, name, false)
 }
 
 /// Zero-wipes a single-link owned regular child under `dir_fd` (propagating errors), then unlinks
@@ -174,7 +210,7 @@ pub(crate) fn erase_wallet_dir_entries(root_path: &Path, root_fd: &File) -> io::
         erase_state_dir_at(root_fd, name)?;
     }
     wipe_and_unlink_at(root_fd, KEYRING_TEMP_FILE)?;
-    wipe_and_unlink_at(root_fd, KEYRING_FILE)?;
+    wipe_keyring_and_unlink_at(root_fd, KEYRING_FILE)?;
     wipe_and_unlink_at(root_fd, ERASE_TEMP_FILE)?;
     sync(root_fd)
 }

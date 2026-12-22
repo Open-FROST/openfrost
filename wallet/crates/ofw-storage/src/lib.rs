@@ -63,6 +63,8 @@ mod tests_crash_scenario;
 #[cfg(all(test, unix))]
 mod tests_crash_support;
 #[cfg(all(test, unix))]
+mod tests_crash_syncs;
+#[cfg(all(test, unix))]
 mod tests_create;
 #[cfg(all(test, unix))]
 mod tests_create_fallback;
@@ -80,6 +82,8 @@ mod tests_erase;
 mod tests_erase_copies;
 #[cfg(all(test, unix))]
 mod tests_erase_recovery;
+#[cfg(all(test, unix))]
+mod tests_erase_wipe;
 #[cfg(all(test, unix))]
 mod tests_faulty_keychain;
 #[cfg(all(test, unix))]

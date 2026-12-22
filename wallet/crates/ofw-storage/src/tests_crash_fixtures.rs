@@ -5,6 +5,9 @@
 use ofw_keyslot::StoreId;
 
 use crate::keychain::{floor_account, pwslot_account, KeychainBackend, KeychainDomain};
+use crate::layout::{
+    ERASE_FILE, ERASE_RECORD, ERASE_TEMP_FILE, KEYRING_TEMP_FILE, STATE_TEMP_FILE,
+};
 use crate::tests_crash_support::{orphan_of, Case};
 use crate::tests_create::{private_dir, private_file};
 use crate::tests_lifecycle::T0;
@@ -16,6 +19,8 @@ const LARGE_SNAPSHOT: usize = 20 * 1024;
 
 const UNLOCK: KeychainDomain = KeychainDomain::UnlockSecret;
 
+/// Names the first state folder of a new wallet.
+const ACTIVE_STATE: &str = "state-0000000000000001";
 /// Names a state folder that no generation of the fixture's store uses.
 const OBSOLETE_STATE: &str = "state-00000000000000ab";
 
@@ -48,6 +53,10 @@ pub(crate) enum Erase {
     BelowFloor,
     /// The run resumes an erase that crashed at the numbered call.
     ResumedAt(usize),
+    /// A create crashed before `keyring`'s rename, leaving populated temp files under the record.
+    InterruptedCreateTemps,
+    /// A resumed erase finds populated `state.tmp`, `keyring.tmp` and `erase.tmp` next to `keyring`.
+    ResumedWithTemps,
 }
 
 /// Makes a keychain wallet with a large state and an orphaned item. Returns the store and the
@@ -80,9 +89,15 @@ fn wallet_case() -> (Case, StoreId, String) {
 
 /// Makes the wallet's state for `start`.
 pub(crate) fn start_wallet(start: Erase) -> Case {
+    if matches!(start, Erase::InterruptedCreateTemps) {
+        return interrupted_create_temps();
+    }
     let (mut case, store, live) = wallet_case();
     let (floor, orphan) = (floor_account(store), orphan_of(&live));
-    case.opens_with_keychain = matches!(start, Erase::Fresh | Erase::NoFloor | Erase::ResumedAt(_));
+    case.opens_with_keychain = matches!(
+        start,
+        Erase::Fresh | Erase::NoFloor | Erase::ResumedAt(_) | Erase::ResumedWithTemps
+    );
     match start {
         Erase::NoFloor => no_floor(&mut case, &floor),
         Erase::NotOwned => {
@@ -91,7 +106,8 @@ pub(crate) fn start_wallet(start: Erase) -> Case {
         }
         Erase::Moved => move_unpromoted(&mut case, &live, &orphan),
         Erase::BelowFloor => raise_floor_past(&mut case, &floor, [&live, &orphan]),
-        Erase::Fresh | Erase::ResumedAt(_) => {}
+        Erase::ResumedWithTemps => plant_record_and_temps(&case),
+        Erase::Fresh | Erase::ResumedAt(_) | Erase::InterruptedCreateTemps => {}
     }
     case
 }
@@ -139,4 +155,29 @@ fn raise_floor_past(case: &mut Case, floor: &str, items: [&str; 2]) {
 fn plant_obsolete_state(case: &Case) {
     let obsolete = private_dir(&case.dir.join(OBSOLETE_STATE));
     private_file(&obsolete.join("state"), &[0x5b; 3 * 1024]);
+}
+
+/// Plants the erase record and populated `state.tmp`, `keyring.tmp` and `erase.tmp` files.
+fn plant_record_and_temps(case: &Case) {
+    private_file(&case.dir.join(ERASE_FILE), ERASE_RECORD);
+    private_file(
+        &case.dir.join(ACTIVE_STATE).join(STATE_TEMP_FILE),
+        &[0x5c; 3 * 1024],
+    );
+    private_file(&case.dir.join(KEYRING_TEMP_FILE), &[0x5d; 2 * 1024]);
+    private_file(&case.dir.join(ERASE_TEMP_FILE), b"OFER");
+}
+
+/// Models an interrupted create before `keyring`'s rename: record, staging secret, state file and
+/// all three populated temporary files exist, with no `keyring` yet.
+fn interrupted_create_temps() -> Case {
+    let mut case = Case::new("crash-erase-temps", false);
+    private_dir(&case.dir);
+    case.mark_found();
+    let state_dir = private_dir(&case.dir.join(ACTIVE_STATE));
+    private_file(&state_dir.join("state"), &[0x5a; 3 * 1024]);
+    plant_record_and_temps(&case);
+    let staging = case.staging();
+    case.kc.inner.set(UNLOCK, &staging, &[0x71; 32]).unwrap();
+    case
 }

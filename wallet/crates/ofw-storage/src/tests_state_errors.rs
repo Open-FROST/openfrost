@@ -7,6 +7,7 @@ use std::io::ErrorKind;
 
 use ofw_keyslot::MissingFloor;
 
+use crate::fault::plan::{self, Mode};
 use crate::keychain::MemoryKeychain;
 use crate::tests_lifecycle::{TestDir, T0};
 use crate::unlock::CreateAuth;
@@ -36,4 +37,33 @@ fn open_reports_why_the_state_did_not_load() {
         open(),
         Some(StorageError::Io("read_state", ErrorKind::NotFound))
     );
+}
+
+/// Reopening after a poisoned live write must sync the active state folder before handing out the
+/// wallet, so the renamed state entry survives a power loss.
+#[test]
+fn reopening_after_a_poisoned_write_syncs_the_active_state_folder() {
+    let dir = TestDir::new("state-adopt-sync");
+    let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
+    let mut w = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap();
+    w.states.set_fail_next_post_sync(true);
+    assert_eq!(
+        w.save_snapshot(b"after", T0 + 1),
+        Err(StorageError::Poisoned)
+    );
+    drop(w);
+
+    plan::arm(None);
+    let reopened = open_with_keychain(&wdir, &mut kc, MissingFloor::Refuse).unwrap();
+    let calls = plan::disarm();
+    assert_eq!(reopened.snapshot(), Some(&b"after"[..]));
+    drop(reopened);
+
+    let state_read = calls.iter().rposition(|op| *op == "read").unwrap();
+    assert_eq!(calls.get(state_read + 1), Some(&"sync"), "{calls:?}");
+
+    plan::arm(Some((state_read + 1, Mode::FailOnce)));
+    let err = open_with_keychain(&wdir, &mut kc, MissingFloor::Refuse).unwrap_err();
+    plan::disarm();
+    assert!(matches!(err, StorageError::Io("adopt_state", _)), "{err:?}");
 }
