@@ -86,6 +86,7 @@ fn desktop_hardware_bytes_and_outputs() {
     let (mut dev, world, c) = (Devices::default(), FakeWorld::new(), desktop());
     let store = enroll(&c, Platform::Desktop, &mut dev, &world);
     verify_outputs(&c, &store, &mut dev, &world);
+    assert!(dev.chip.keys.keys().eq([c.raw("touch_tag")]));
 }
 
 fn rejects(raw: &[u8], err: FormatError) {

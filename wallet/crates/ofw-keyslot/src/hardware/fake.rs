@@ -92,14 +92,38 @@ const PLATFORMS: &[Platform] = &[
     Platform::MacSigner,
 ];
 
+/// `<prefix><store32>.<slot32>.<salt16>`, all lowercase hex.
+fn is_touch_id_tag(tag: &str) -> bool {
+    let prefixes = [
+        "org.openfrost.wallet.ks.",
+        #[cfg(feature = "mac-signer")]
+        "org.openfrost.signer.ks.",
+    ];
+    let ids = prefixes.iter().find_map(|prefix| tag.strip_prefix(prefix));
+    let lens = ids.map(|ids| ids.split('.').map(hex_len).collect::<Vec<_>>());
+    lens == Some(vec![Some(32), Some(32), Some(16)])
+}
+
+/// `org.openfrost.signer.bind.<binding32>`, all lowercase hex.
+#[cfg(feature = "mac-signer")]
+fn is_full_binding_tag(tag: &str) -> bool {
+    let id = tag.strip_prefix("org.openfrost.signer.bind.");
+    id.and_then(hex_len) == Some(32)
+}
+
+fn hex_len(text: &str) -> Option<usize> {
+    let hex = |b: u8| matches!(b, b'0'..=b'9' | b'a'..=b'f');
+    text.bytes().all(hex).then_some(text.len())
+}
+
 impl SecureEnclave for Chip {
     fn create(&mut self, tag: &str, role: EnclaveRole) -> Result<Point, KeyError> {
         self.create_calls += 1;
         self.next_call("enclave.create")?;
         match role {
-            EnclaveRole::TouchId => assert!(tag.contains(".ks.")),
+            EnclaveRole::TouchId => assert!(is_touch_id_tag(tag), "{tag}"),
             #[cfg(feature = "mac-signer")]
-            EnclaveRole::Binding => assert!(tag.starts_with("org.openfrost.signer.bind.")),
+            EnclaveRole::Binding => assert!(is_full_binding_tag(tag), "{tag}"),
         }
         if self.keys.contains_key(tag) {
             return Err(KeyError::Unavailable);
@@ -134,7 +158,7 @@ impl SecureEnclave for Chip {
         let peer = PublicKey::from_sec1_bytes(peer).unwrap();
         let z = diffie_hellman(&*scalar, peer.as_affine());
         out.copy_from_slice(z.raw_secret_bytes());
-        if tag.contains(".ks.") {
+        if is_touch_id_tag(tag) {
             self.keys.extend(self.swap_during_prompt.take());
         }
         Ok(out.len() - usize::from(self.short))

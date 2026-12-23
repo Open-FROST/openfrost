@@ -73,6 +73,11 @@ fn mac_signer_keyring_and_binding() {
     );
     assert!(open_with_outputs(kr, slot.id, &outputs, None).is_err());
     verify_outputs(&c, &store, &mut dev, &world);
+    assert!(dev
+        .chip
+        .keys
+        .keys()
+        .eq([c.raw("bind_tag"), c.raw("touch_tag")]));
 }
 
 #[test]

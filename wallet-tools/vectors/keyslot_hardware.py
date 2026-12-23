@@ -89,7 +89,7 @@ def store_fields(store, peer):
         ("ikm_e", slot["ikm_e"]), ("sender", b"\x66" * 32), ("master", store["master_key"]),
         ("r", store["r"]), ("salt1", salt1()), ("security", security), ("peer", peer),
         ("touch", touch), ("transcript", t_i), ("seed", slot_seed(t_i, [security, touch])),
-        ("keyring", keyring),
+        ("keyring", keyring), ("touch_tag", touch_tag(store["platform"])),
     ]
 
 
@@ -100,6 +100,7 @@ def hardware_cases():
     binding = [
         ("binding_id", BINDING), ("bind_peer", bind_peer()),
         ("binding", mac["slots"][0]["binding"]), ("psk_id", psk_id(BINDING, SLOT)),
+        ("bind_tag", bind_tag()),
     ]
     return [
         ("desktop", store_fields(desktop, peer)),
