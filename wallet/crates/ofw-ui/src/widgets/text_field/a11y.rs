@@ -17,6 +17,17 @@ const HALF: f32 = 0.5;
 static A11Y_FONTS: OnceLock<Fonts> = OnceLock::new();
 
 impl TextField {
+    pub(crate) fn ime_info(&self, display: &TextInfo) -> TextInfo {
+        TextInfo {
+            selection: self.buf.active_selection(),
+            caret: self.buf.active_caret(),
+            marked_range: self.buf.marked_range(),
+            attributes: Vec::new(),
+            char_bounds: display.char_bounds.clone(),
+            value: self.buf.composed_raw().to_owned(),
+        }
+    }
+
     pub(super) fn build_a11y_node(&self, builder: &mut A11yBuilder) -> NodeId {
         let bounds = builder.bounds(self.size);
         let safe = self.buf.safe_display();
@@ -153,9 +164,8 @@ impl TextField {
         if !self.accept_range(range, text) {
             return A11yResult::Rejected;
         }
-        let materialized = self.buf.materialize_preedit();
-        let replaced = self.buf.replace_range(range, text);
-        if materialized || replaced {
+        let changed = self.buf.replace_range(range, text);
+        if changed {
             self.notify_change();
         }
         self.sync_scroll_a11y();

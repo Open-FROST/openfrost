@@ -179,8 +179,19 @@ pub enum Event {
         /// This field holds the caret offset in Unicode scalar values inside `text`.
         caret: usize,
     },
+    /// A provisional edit with a replacement range or a selection inside the mark.
+    ImePreeditRange {
+        /// Scalar offsets in the composed document. None updates the current mark or selection.
+        range: Option<(usize, usize)>,
+        /// The provisional replacement.
+        text: String,
+        /// The selected scalar range relative to the start of the new mark.
+        selection: (usize, usize),
+    },
     /// An input method committed its finished text.
     ImeCommit(String),
+    /// Accept the published provisional document and keep its selection.
+    ImeUnmark,
     /// An input method replaced a character range in the focused text field.
     ImeReplace {
         /// This pair gives the replaced Unicode scalar `(start, end)` range in the field's text.

@@ -1,4 +1,4 @@
-//! This module queries [`A11ySnapshot`] text metadata for `NSTextInputClient` callbacks.
+//! Convert the current input document to UTF-16 for `NSTextInputClient` callbacks.
 
 use ofw_ui::{A11yNode, A11ySnapshot, Point, Rect, States, TextInfo};
 
@@ -6,9 +6,6 @@ use crate::text_input::{
     scalar_offset_to_utf16, scalar_range_to_utf16, ImeState, Utf16Range, NS_NOT_FOUND,
 };
 use crate::text_input_utf16::{utf16_byte_span, utf16_len, utf16_range_to_scalars};
-use crate::text_input_widths::{
-    scalar_range_to_utf16_widths, utf16_range_to_scalars_widths, PlainUtf16Widths,
-};
 
 const FALLBACK_CARET_HEIGHT: f32 = 20.0;
 
@@ -30,22 +27,74 @@ pub(crate) fn cannot_edit(node: &A11yNode) -> bool {
         || node.states.contains(States::DISABLED)
 }
 
-pub(crate) fn clamp_replacement_range_with_widths(
-    snapshot: &A11ySnapshot,
-    plain_widths: &PlainUtf16Widths,
-    marked: Option<&str>,
+/// Input methods borrow raw text from an ordinary field. Custom widgets
+/// can supply a document directly in their published text metadata.
+pub trait ImeSource {
+    /// A single-line field displays line breaks as visible cells.
+    fn single_line(&self) -> bool {
+        false
+    }
+
+    /// Return the current document in scalar coordinates.
+    fn text(&self) -> Option<&TextInfo>;
+    /// Limit point queries to the visible part of the document.
+    fn visible_bounds(&self) -> Option<Rect> {
+        self.bounds()
+    }
+    /// Return the focused widget bounds when available.
+    fn bounds(&self) -> Option<Rect>;
+}
+
+impl ImeSource for ofw_ui::ImeText {
+    fn single_line(&self) -> bool {
+        true
+    }
+
+    fn text(&self) -> Option<&TextInfo> {
+        Some(self.info())
+    }
+
+    fn visible_bounds(&self) -> Option<Rect> {
+        Some(self.visible_bounds())
+    }
+
+    fn bounds(&self) -> Option<Rect> {
+        Some(self.bounds())
+    }
+}
+
+impl ImeSource for A11ySnapshot {
+    fn text(&self) -> Option<&TextInfo> {
+        if self.is_secure_focus() {
+            return None;
+        }
+        focused_node(self)?.text.as_ref()
+    }
+
+    fn visible_bounds(&self) -> Option<Rect> {
+        let node = focused_node(self)?;
+        let clip = node.clip.unwrap_or(node.bounds);
+        Some(node.bounds.intersect(clip).unwrap_or(Rect::ZERO))
+    }
+
+    fn bounds(&self) -> Option<Rect> {
+        Some(focused_node(self)?.bounds)
+    }
+}
+
+pub(crate) fn replacement_range(
+    source: &dyn ImeSource,
     replacement: Utf16Range,
 ) -> Option<(usize, usize)> {
     if replacement.location == NS_NOT_FOUND {
         return None;
     }
-    let widths = plain_widths.widths_for(snapshot, marked)?;
-    Some(utf16_range_to_scalars_widths(&widths, replacement))
+    Some(utf16_range_to_scalars(&source.text()?.value, replacement))
 }
 
 /// `selected_range_from_snapshot` reads the focused field caret or selection in document offsets.
-pub fn selected_range_from_snapshot(snapshot: &A11ySnapshot) -> Utf16Range {
-    let Some(info) = focused_node(snapshot).and_then(|n| n.text.as_ref()) else {
+pub fn selected_range_from_snapshot(snapshot: &dyn ImeSource) -> Utf16Range {
+    let Some(info) = snapshot.text() else {
         return Utf16Range::NOT_FOUND;
     };
     let span = if info.selection.0 < info.selection.1 {
@@ -56,64 +105,40 @@ pub fn selected_range_from_snapshot(snapshot: &A11ySnapshot) -> Utf16Range {
     scalar_range_to_utf16(&info.value, span)
 }
 
-#[cfg(target_os = "macos")]
-pub(crate) fn selected_range_with_ime(snapshot: &A11ySnapshot, ime: &ImeState) -> Utf16Range {
-    let Some(info) = focused_node(snapshot).and_then(|n| n.text.as_ref()) else {
-        return Utf16Range::NOT_FOUND;
-    };
-    let span = if info.selection.0 < info.selection.1 {
-        info.selection
-    } else {
-        (info.caret, info.caret)
-    };
-    match ime.plain_widths.widths_for(snapshot, ime.marked_text()) {
-        Some(widths) => scalar_range_to_utf16_widths(&widths, span),
-        None => scalar_range_to_utf16(&info.value, span),
-    }
-}
-
 /// `marked_range_from_snapshot` reads the active marked range in UTF-16 document offsets.
-pub fn marked_range_from_snapshot(snapshot: &A11ySnapshot, ime: &ImeState) -> Utf16Range {
+pub fn marked_range_from_snapshot(snapshot: &dyn ImeSource, ime: &ImeState) -> Utf16Range {
     let Some(marked) = ime.marked_text() else {
         return Utf16Range::NOT_FOUND;
     };
     let len = utf16_len(marked);
-    let Some(info) = focused_node(snapshot).and_then(|n| n.text.as_ref()) else {
+    let Some(info) = snapshot.text() else {
         return Utf16Range::new(0, len);
     };
-    let widths = ime.plain_widths.widths_for(snapshot, Some(marked));
     if let Some(range) = info.marked_range {
-        let utf16 = match &widths {
-            Some(w) => scalar_range_to_utf16_widths(w, range),
-            None => scalar_range_to_utf16(&info.value, range),
-        };
+        let utf16 = scalar_range_to_utf16(&info.value, range);
         if utf16.length > 0 {
             return utf16;
         }
     }
-    let caret_scalar = info.caret.min(info.scalar_len());
-    let caret = match &widths {
-        Some(w) => scalar_range_to_utf16_widths(w, (caret_scalar, caret_scalar)).location,
-        None => scalar_offset_to_utf16(&info.value, caret_scalar),
-    };
+    let caret = scalar_offset_to_utf16(&info.value, info.caret);
     Utf16Range::new(caret, len)
 }
 
 /// `with_substring` lends `f` the focused field's text in `proposed` and the actual range. It
 /// borrows the text from `snapshot`, so no copy exists to wipe.
 pub fn with_substring<R>(
-    snapshot: &A11ySnapshot,
+    snapshot: &dyn ImeSource,
     proposed: Utf16Range,
     f: impl FnOnce(&str, Utf16Range) -> R,
 ) -> Option<R> {
-    let info = focused_node(snapshot)?.text.as_ref()?;
+    let info = snapshot.text()?;
     let (bytes, got) = utf16_byte_span(&info.value, proposed)?;
     Some(f(&info.value[bytes], got))
 }
 
 /// `substring_from_snapshot` returns the focused plain text field substring for `proposed`.
 pub fn substring_from_snapshot(
-    snapshot: &A11ySnapshot,
+    snapshot: &dyn ImeSource,
     proposed: Utf16Range,
 ) -> Option<(String, Utf16Range)> {
     with_substring(snapshot, proposed, |text, got| (text.to_owned(), got))
@@ -121,28 +146,25 @@ pub fn substring_from_snapshot(
 
 /// `first_rect_from_snapshot` returns the first line's logical bounds and actual UTF-16 range.
 pub fn first_rect_from_snapshot(
-    snapshot: &A11ySnapshot,
+    snapshot: &dyn ImeSource,
     proposed: Utf16Range,
 ) -> (Rect, Utf16Range) {
     let fallback = Rect::new(0.0, 0.0, 1.0, FALLBACK_CARET_HEIGHT);
-    let Some(node) = focused_node(snapshot) else {
-        return (fallback, Utf16Range::NOT_FOUND);
-    };
-    let fallback_node = if !node.bounds.is_empty() && is_valid_ime_rect(node.bounds) {
-        node.bounds
-    } else {
-        fallback
-    };
-    let Some(info) = &node.text else {
+    let fallback_node = snapshot
+        .bounds()
+        .filter(|r| !r.is_empty() && is_valid_ime_rect(*r))
+        .unwrap_or(fallback);
+    let Some(info) = snapshot.text() else {
         return (fallback_node, Utf16Range::NOT_FOUND);
     };
-    resolve_text_first_rect(info, proposed, fallback_node)
+    resolve_text_first_rect(info, proposed, fallback_node, snapshot.single_line())
 }
 
 fn resolve_text_first_rect(
     info: &TextInfo,
     proposed: Utf16Range,
     fallback: Rect,
+    single_line: bool,
 ) -> (Rect, Utf16Range) {
     let len = info.scalar_len();
     let (start, end) = clamp_query_span(info, proposed, len);
@@ -157,7 +179,11 @@ fn resolve_text_first_rect(
             .unwrap_or(fallback);
         return (rect, actual);
     }
-    let line_end = first_line_end(info, start, end);
+    let line_end = if single_line {
+        end
+    } else {
+        first_line_end(info, start, end)
+    };
     let actual = scalar_range_to_utf16(&info.value, (start, line_end));
     let rect = union_line_bounds(&info.char_bounds[start..line_end]).unwrap_or(fallback);
     (rect, actual)
@@ -209,10 +235,16 @@ fn union_line_bounds(cells: &[Rect]) -> Option<Rect> {
 }
 
 /// `character_index_from_snapshot` returns the UTF-16 offset of the character holding `point`.
-pub fn character_index_from_snapshot(snapshot: &A11ySnapshot, point: Point) -> usize {
-    let Some(info) = focused_node(snapshot).and_then(|n| n.text.as_ref()) else {
+pub fn character_index_from_snapshot(snapshot: &dyn ImeSource, point: Point) -> usize {
+    let Some(info) = snapshot.text() else {
         return NS_NOT_FOUND;
     };
+    if snapshot
+        .visible_bounds()
+        .is_some_and(|b| !b.contains(point))
+    {
+        return NS_NOT_FOUND;
+    }
     let Some(scalar_idx) = info.char_bounds.iter().position(|r| r.contains(point)) else {
         return NS_NOT_FOUND;
     };

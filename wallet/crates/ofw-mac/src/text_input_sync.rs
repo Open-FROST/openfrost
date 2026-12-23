@@ -5,9 +5,9 @@ use ofw_ui::{wipe_string, A11ySnapshot, Event, NodeId};
 use crate::effects::is_secure_focus;
 use crate::events::clean_typed_text;
 use crate::text_input::{
-    utf16_offset_to_scalar, DiscardedComposition, ImeState, Utf16Range, NS_NOT_FOUND,
+    utf16_range_to_scalars, DiscardedComposition, ImeState, Utf16Range, NS_NOT_FOUND,
 };
-use crate::text_input_query::{cannot_edit, clamp_replacement_range_with_widths, rejects_preedit};
+use crate::text_input_query::{cannot_edit, rejects_preedit};
 use crate::wipe::wipe_opt_string;
 
 impl ImeState {
@@ -47,7 +47,6 @@ impl ImeState {
     /// the previous composition owner so recovery can cancel any widget preedit.
     pub fn clear_after_panic(&mut self) -> Option<NodeId> {
         self.advance_epoch();
-        self.plain_widths.clear();
         let committing = self.committing_owner.take();
         let owner = self.take_composition().and_then(|d| d.owner).or(committing);
         if self.in_key_down {
@@ -160,11 +159,13 @@ impl ImeState {
     }
 
     pub(crate) fn blocks_callback(&mut self, snapshot: &A11ySnapshot) -> bool {
-        let discarded = self.sync_snapshot(snapshot).is_some();
+        // A low-level callback can return events only for the current focus.
+        // Keep the old owner until the host can deliver a targeted cancellation.
+        self.pending_cancel = self.sync_snapshot(snapshot);
         let secure = is_secure_focus(snapshot);
         let aborted =
             self.in_key_down && (self.key_down_aborted || snapshot.focus != self.key_down_origin);
-        if discarded || secure || aborted {
+        if self.pending_cancel.is_some() || secure || aborted {
             self.abort_key_down();
             self.handled_by_ime = true;
             return true;
@@ -179,20 +180,36 @@ impl ImeState {
     pub(crate) fn store_marked(
         &mut self,
         text: &str,
-        sel_loc: usize,
+        selected: Utf16Range,
         focus: Option<NodeId>,
-    ) -> usize {
+    ) -> (usize, usize) {
         self.advance_epoch();
         wipe_opt_string(&mut self.marked);
         self.saw_published_marked = false;
         if text.is_empty() {
             self.committing_owner = self.composing_node.take();
-            0
+            (0, 0)
         } else {
             self.committing_owner = None;
             self.marked = Some(text.to_string());
             self.composing_node = focus;
-            utf16_offset_to_scalar(text, sel_loc)
+            utf16_range_to_scalars(text, selected)
+        }
+    }
+
+    pub(crate) fn accept_mark(&mut self, out: &mut Vec<Event>) {
+        let Some(mut marked) = self.marked.take() else {
+            return;
+        };
+        self.advance_epoch();
+        self.committing_owner = self.composing_node.take();
+        self.handled_by_ime = true;
+        if std::mem::take(&mut self.saw_published_marked) {
+            wipe_string(&mut marked);
+            out.push(Event::ImeUnmark);
+        } else {
+            // Editors without a published mark still need the text itself.
+            out.push(Event::ImeCommit(marked));
         }
     }
 
@@ -209,18 +226,11 @@ impl ImeState {
 
     pub(crate) fn insert_replacement(
         &mut self,
-        snapshot: &A11ySnapshot,
         mut text: String,
-        replacement: Utf16Range,
+        rep: Option<(usize, usize)>,
     ) -> Vec<Event> {
         let mut out = Vec::new();
         self.flush_pending_insert(&mut out);
-        let rep = clamp_replacement_range_with_widths(
-            snapshot,
-            &self.plain_widths,
-            self.marked.as_deref(),
-            replacement,
-        );
         self.advance_epoch();
         wipe_opt_string(&mut self.marked);
         let prev_owner = self.composing_node.take();
@@ -228,29 +238,12 @@ impl ImeState {
         self.handled_by_ime = true;
         if let Some(range) = rep {
             self.committing_owner = prev_owner;
-            self.plain_widths
-                .record_insert(snapshot, Some(range), &text);
             out.push(Event::ImeReplace { range, text });
         } else {
             self.committing_owner = None;
             wipe_string(&mut text);
         }
         out
-    }
-
-    pub(crate) fn buffer_pending_insert(&mut self, mut text: String) {
-        match &mut self.pending_insert {
-            Some(existing) => {
-                // A new buffer holds both parts, so growing never frees the old text unwiped.
-                let mut joined = String::with_capacity(existing.len() + text.len());
-                joined.push_str(existing);
-                joined.push_str(&text);
-                wipe_string(existing);
-                wipe_string(&mut text);
-                *existing = joined;
-            }
-            None => self.pending_insert = Some(text),
-        }
     }
 
     pub(crate) fn flush_pending_insert(&mut self, out: &mut Vec<Event>) {
@@ -267,14 +260,15 @@ impl ImeState {
     }
 }
 
+pub(crate) fn is_shortcut(key: Option<&Event>) -> bool {
+    matches!(key, Some(Event::Key { mods, .. }) if mods.cmd || mods.ctrl)
+}
+
 pub(crate) fn plain_key_events(
     key_event: Option<Event>,
     mut inserted: Option<String>,
 ) -> Vec<Event> {
-    let shortcut = matches!(
-        key_event,
-        Some(Event::Key { mods, .. }) if mods.cmd || mods.ctrl
-    );
+    let shortcut = is_shortcut(key_event.as_ref());
     let mut events = Vec::new();
     if let Some(ev) = key_event {
         events.push(ev);
