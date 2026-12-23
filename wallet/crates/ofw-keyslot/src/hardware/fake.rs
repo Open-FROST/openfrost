@@ -38,6 +38,10 @@ impl Devices {
 
 fn public(sk: &SecretKey) -> Point {
     let mut guard = Wiped::new("test scalar");
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the copy goes straight into a Wiped guard"
+    )]
     let pk = PublicKey::from_secret_scalar(guard.put(sk.to_nonzero_scalar()));
     pk.to_encoded_point(false).as_bytes().try_into().unwrap()
 }
@@ -154,6 +158,10 @@ impl SecureEnclave for Chip {
         assert_eq!(public(&self.keys[tag]), *pk);
         self.peers.push(*peer);
         let mut guard = Wiped::new("test scalar");
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the copy goes straight into a Wiped guard"
+        )]
         let scalar = guard.put(self.keys[tag].to_nonzero_scalar());
         let peer = PublicKey::from_sec1_bytes(peer).unwrap();
         let z = diffie_hellman(&*scalar, peer.as_affine());
