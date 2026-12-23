@@ -40,111 +40,64 @@ impl Flow {
             .required(required)
     }
 
-    pub(super) fn read(&mut self, view: &mut dyn Widget) -> Result<BTreeSet<Field>, Field> {
-        let mut blocked = BTreeSet::new();
-        let mut missing = Vec::new();
-        for (&key, &id) in &self.fields {
-            let Some(field) = crate::receive::find::<TextField>(view, id) else {
-                missing.push(key);
-                continue;
-            };
-            if field.has_preedit() {
-                blocked.insert(key);
+    pub(super) fn read(&mut self, view: &mut dyn Widget) -> Result<(bool, Option<Field>), Field> {
+        let mut changed = false;
+        let mut marked = None;
+        let mut missing = None;
+        self.fields.retain(|&key, &mut id| {
+            let field = crate::receive::find::<TextField>(view, id);
+            let result = field.and_then(|field| {
+                if field.has_preedit() {
+                    marked.get_or_insert(key);
+                }
+                Self::store_field(&mut self.draft, self.plan.as_ref(), key, field.value())
+            });
+            if let Some(edit) = result {
+                changed |= edit;
+                true
+            } else {
+                missing.get_or_insert(key);
+                false
             }
-            if Self::store_field(&mut self.draft, self.plan.as_ref(), key, field.value()).is_err() {
-                missing.push(key);
-            }
-        }
-        if let Some(&key) = missing.first() {
-            for absent in missing {
-                self.fields.remove(&absent);
-            }
-            return Err(key);
-        }
-        Ok(blocked)
+        });
+        missing.map_or(Ok((changed, marked)), Err)
     }
 
-    fn store_field(
-        draft: &mut Draft,
-        plan: Option<&Plan>,
-        key: Field,
-        text: &str,
-    ) -> Result<(), Field> {
+    fn store_field(draft: &mut Draft, plan: Option<&Plan>, key: Field, text: &str) -> Option<bool> {
         let current = match key {
-            Field::Address(i) => &mut draft.payees.get_mut(i).ok_or(key)?.address,
-            Field::Amount(i) => &mut draft.payees.get_mut(i).ok_or(key)?.amount,
+            Field::Address(i) => &mut draft.payees.get_mut(i)?.address,
+            Field::Amount(i) => &mut draft.payees.get_mut(i)?.amount,
             Field::Rate => &mut draft.rate,
             Field::Label => &mut draft.label,
             Field::Note(i) => {
-                let Some(input) = plan.and_then(|p| p.diagram().inputs.get(i)) else {
-                    return Ok(());
-                };
+                let input = plan?.diagram().inputs.get(i)?;
                 if draft.notes.get(&input.outpoint).map(String::as_str) == Some(text) {
-                    return Ok(());
+                    return Some(false);
                 }
                 draft.notes.entry(input.outpoint.clone()).or_default()
             }
         };
-        if current != text {
-            ofw_ui::wipe_string(current);
-            *current = text.to_owned();
+        if current == text {
+            return Some(false);
         }
-        Ok(())
+        ofw_ui::wipe_string(current);
+        *current = text.to_owned();
+        Some(true)
     }
 
-    fn invalid_note(&self) -> Option<Field> {
+    pub(super) fn invalid_note(&self) -> Option<Field> {
         let inputs = &self.plan.as_ref()?.diagram().inputs;
-        self.fields.keys().copied().find(|key| {
-            let Field::Note(i) = key else {
-                return false;
-            };
-            inputs
-                .get(*i)
-                .and_then(|input| self.draft.notes.get(&input.outpoint))
-                .is_some_and(|value| !value.is_empty() && !crate::issuance::valid_label(value))
-        })
-    }
-    pub(super) fn submission(&mut self, root: &mut dyn Widget) -> Option<Act> {
-        let pending = self.pending.take();
-        let action = pending.or_else(|| self.waiting.as_ref().map(|w| w.1))?;
-        if matches!(action, Act::Cancel) {
-            return Some(action);
-        }
-        let Ok(blocked) = self.read(root) else {
-            return self.cancel_action();
-        };
-        if pending.is_none() && self.cancelled(root, &blocked) {
-            return self.cancel_action();
-        }
-        if let Some(&key) = blocked.first() {
-            self.queue_action(key, blocked, action);
-            return None;
-        }
-        self.waiting = None;
-        self.previous_error = None;
-        if let Some(key) = self
-            .invalid_note()
-            .filter(|_| matches!(action, Act::Choose | Act::Save))
-        {
-            const NOTE: &str = "Use 1 to 80 characters or leave blank.";
-            self.error = Some(Warning::hint(Some(key), NOTE));
-            self.dirty = true;
-            return None;
-        }
-        Some(action)
-    }
-
-    fn queue_action(&mut self, key: Field, blocked: BTreeSet<Field>, action: Act) {
-        let previous = self.waiting.replace((blocked, action));
-        if let Some((fields, _)) = previous {
-            if fields.first() == Some(&key) {
-                return;
+        inputs.iter().enumerate().find_map(|(i, input)| {
+            if input
+                .label
+                .as_deref()
+                .is_some_and(crate::issuance::has_label)
+            {
+                return None;
             }
-        } else {
-            self.previous_error = self.error.take();
-        }
-        self.error = Some(Warning::hint(Some(key), "Finish editing the field first."));
-        self.dirty = true;
+            let value = self.draft.notes.get(&input.outpoint)?;
+            (!value.is_empty() && !crate::issuance::valid_label(value)).then_some(Field::Note(i))
+        })
     }
 
     pub(super) fn input<'a>(
@@ -154,29 +107,61 @@ impl Flow {
     ) -> Option<&'a mut TextField> {
         crate::receive::find(root, *self.fields.get(&key)?)
     }
+}
 
-    fn cancelled(&mut self, root: &mut dyn Widget, blocked: &BTreeSet<Field>) -> bool {
-        let Some((before, _)) = &self.waiting else {
-            return false;
-        };
-        for &key in before.difference(blocked) {
-            let Some(field) = self.input(root, key) else {
-                return true;
-            };
-            if !field.committed_preedit() {
-                self.refused = field.validation_error().is_some();
-                return true;
-            }
-        }
-        false
+// Handled keystrokes stop at the focus owner. Forward them to the field so
+// its committed edits can request layout even when the field was valid.
+struct Editor {
+    id: NodeId,
+    field: TextField,
+    size: Size,
+    changed: Rc<Cell<bool>>,
+}
+
+pub(super) fn editor(field: TextField) -> impl Widget {
+    let changed = Rc::new(Cell::new(false));
+    let signal = changed.clone();
+    Editor {
+        id: NodeId::next(),
+        field: field.on_change(move |_| signal.set(true)),
+        size: Size::ZERO,
+        changed,
     }
+}
 
-    fn cancel_action(&mut self) -> Option<Act> {
-        // Native cancellation can arrive after focus has moved to another field.
-        self.preserve_focus = self.waiting.is_some();
-        self.waiting = None;
-        self.error = self.previous_error.take();
-        self.dirty = true;
-        None
+impl Widget for Editor {
+    fn id(&self) -> NodeId {
+        self.id
+    }
+    fn focus_stops(&self) -> Vec<NodeId> {
+        self.field.focus_stops()
+    }
+    fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
+        self.size = self.field.layout(cx, max);
+        self.size
+    }
+    fn paint(&self, cx: &mut PaintCx) {
+        cx.paint_child(Rect::from_origin_size(Point::ZERO, self.size), &self.field);
+    }
+    fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
+        self.changed.set(false);
+        let rect = Rect::from_origin_size(Point::ZERO, self.size);
+        let handled = cx.dispatch_child(rect, &mut self.field, ev);
+        if self.changed.get() {
+            cx.request_layout(self);
+        }
+        handled
+    }
+    fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
+        b.build_child(&self.field)
+    }
+    fn perform_a11y(&mut self, _: NodeId, _: A11yAction, _: Option<A11yValue>) -> A11yResult {
+        A11yResult::Unsupported
+    }
+    fn children(&self) -> Vec<&dyn Widget> {
+        vec![&self.field]
+    }
+    fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
+        vec![&mut self.field]
     }
 }

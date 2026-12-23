@@ -2,43 +2,44 @@ use super::*;
 
 impl Workspace {
     pub(in crate::workspace) fn send_command(&mut self) {
-        self.clear_obsolete_warning(false);
-        let Some(action) = self.flow.submission(self.layer.background_mut()) else {
-            self.announce_send_error();
+        let Some(action) = self.flow.pending.take() else {
             return;
         };
-        self.flow.error = None;
-        let own = self.flow.own.take();
-        self.flow.dirty = true;
-        self.flow.next.set(None);
+        let f = &mut self.flow;
+        f.answer = None;
+        f.dirty = true;
+        f.preserve_focus = false;
+        f.next.set(None);
+        let mut marked = None;
+        if matches!(action, Act::Cancel) {
+            f.reset();
+        } else {
+            let Ok((_, first)) = f.read(self.layer.background_mut()) else {
+                return;
+            };
+            marked = first;
+            if first.is_some() {
+                f.answer = Some(Answer::Finish);
+            } else {
+                self.run_send(action);
+            }
+        }
+        self.receive.announcement = self
+            .send_warning(marked)
+            .map(|w| Announcement::assertive(w.message))
+            .or_else(|| self.flow.speech(action));
+    }
+
+    fn run_send(&mut self, action: Act) {
         match action {
-            Act::Review => self.fund(),
+            Act::Review | Act::Fresh(_) => self.fund(action),
             Act::Pick(index) => self.pick(index),
             Act::Unfreeze(index) => self.unfreeze(index),
-            Act::Fresh(i) => {
-                if !own.is_some_and(|(index, old)| {
-                    index == i && self.flow.draft.still_refused(i, &old.0, &self.receive.book)
-                }) {
-                    return;
-                }
-                let coins = self.current_coins();
-                if let Err(problem) = self.flow.draft.fresh(i, &mut self.receive.book, &coins) {
-                    self.flow.refuse(problem);
-                }
-            }
             Act::Broadcast => self.post(),
             other => self.flow.apply(other, self.signers.participants()),
         }
-        self.receive.announcement = self.flow.speech(action);
     }
 
-    fn announce_send_error(&mut self) {
-        if self.flow.dirty && !self.flow.refused {
-            if let Some(warning) = &self.flow.error {
-                self.receive.announcement = Some(Announcement::assertive(warning.message));
-            }
-        }
-    }
     fn unfreeze(&mut self, i: usize) {
         if let Some(row) = self
             .coins
@@ -64,25 +65,36 @@ impl Workspace {
         self.flow.picked = Some(i);
     }
 
-    fn fund(&mut self) {
+    fn fund(&mut self, action: Act) {
         let coins = self.current_coins();
         let f = &mut self.flow;
-        match f.draft.review(&mut self.receive.book, &coins, &f.saved) {
-            Ok(plan) => {
+        let book = &mut self.receive.book;
+        let result = if let Act::Fresh(i) = action {
+            if f.draft.problem(book, &coins) != Some(Problem::Own(i)) {
+                return;
+            }
+            f.draft.fresh(i, book, &coins)
+        } else {
+            f.draft.review(book, &coins, &f.saved).map(|plan| {
                 f.stage = if plan.reuse() {
                     Stage::Warning
                 } else {
                     Stage::Review
                 };
                 f.plan = Some(plan);
+            })
+        };
+        f.asked = result.is_err();
+        if let Err(problem) = result {
+            if f.derived(book, &coins, self.signers.participants())
+                .is_none()
+            {
+                f.answer = Some(Answer::Refused(Warning::problem(&problem).message));
             }
-            Err(problem) => f.refuse(problem),
         }
     }
 
     pub(in crate::workspace) fn current_coins(&self) -> Vec<Coin> {
-        #[cfg(test)]
-        warning::CHECKS.set(warning::CHECKS.get() + 1);
         self.coins
             .rows
             .iter()
@@ -107,11 +119,11 @@ impl Flow {
                 self.edit();
             }
             Act::Edit => self.edit(),
-            Act::Cancel => self.reset(),
             Act::Continue => self.stage = Stage::Review,
+            Act::Save if self.invalid_note().is_some() => self.asked = true,
             Act::Save => self.save(),
             Act::Resume(i) => self.resume(i),
-            Act::Choose => self.validate(signers),
+            Act::Choose => self.asked = !self.validate(signers),
             Act::Toggle(slot) => self.toggle(slot),
             Act::Start => self.start(),
             Act::Details => self.detail = !self.detail,
@@ -145,9 +157,6 @@ impl Flow {
         self.draft = draft;
     }
     fn speech(&self, action: Act) -> Option<Announcement> {
-        if let Some(warning) = &self.error {
-            return Some(Announcement::assertive(warning.message));
-        }
         let text = match action {
             Act::Sign(slot) if self.stage == Stage::Ready => {
                 format!("Signer {slot} signed in the demo. Ready to broadcast.")
@@ -158,28 +167,13 @@ impl Flow {
             Act::Review if self.stage == Stage::Warning => {
                 return Some(Announcement::assertive("Recipient address reused."))
             }
-            Act::Fresh(_) => "New address reserved.".into(),
+            Act::Fresh(_) if !self.asked => "New address reserved.".into(),
             _ => return None,
         };
         Some(Announcement::polite(text))
     }
 
-    pub(super) fn refuse(&mut self, p: Problem) {
-        if let Problem::Own(i) = p {
-            self.own = self
-                .draft
-                .payees
-                .get(i)
-                .map(|p| (i, crate::send::PaymentText(p.address.clone())));
-        }
-        let (key, message) = Self::describe_problem(&p);
-        self.error = Some(Warning {
-            key,
-            message,
-            cause: Cause::Payment(p),
-        });
-    }
-    fn describe_problem(p: &Problem) -> (Option<Field>, &'static str) {
+    pub(super) fn describe_problem(p: &Problem) -> (Option<Field>, &'static str) {
         use ofw_select::Error;
         match *p {
             Problem::Own(i) => (

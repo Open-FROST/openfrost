@@ -21,7 +21,6 @@ fn warned(app: &App, field: &str, message: &str) {
 }
 
 #[test]
-#[ignore = "Pending Send validation"]
 fn typing_keeps_the_address_warning_until_the_next_problem() {
     let mut app = start(1.);
     fill(&mut app, ADDRESS, "bad");
@@ -42,7 +41,6 @@ fn typing_keeps_the_address_warning_until_the_next_problem() {
 }
 
 #[test]
-#[ignore = "Pending Send validation"]
 fn typing_in_a_valid_field_brings_back_the_warning_without_a_press() {
     let mut app = start(1.);
     open(&mut app, "Review");
@@ -95,7 +93,6 @@ fn check_answer(app: &mut App, w: WalletSnapshot, message: &str, edit: bool) {
 }
 
 #[test]
-#[ignore = "Pending Send validation"]
 fn changed_payment_lasts_until_a_press_or_committed_edit() {
     for edit in [true, false] {
         let mut app = example();
@@ -133,7 +130,6 @@ fn exhausted_change_lasts_until_a_press_or_committed_edit() {
 }
 
 #[test]
-#[ignore = "Pending Send validation"]
 fn a_new_address_uses_the_present_wallet_link() {
     let mut app = start(1.);
     let w = fixtures::normal();
@@ -177,7 +173,6 @@ fn cancelling_a_draft_with_a_mark_resets_both_warnings() {
 }
 
 #[test]
-#[ignore = "Pending Send validation"]
 fn a_temporary_mark_does_not_dismiss_a_changed_payment() {
     let mut app = example();
     let mut w = fixtures::normal();

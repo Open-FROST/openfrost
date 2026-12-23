@@ -142,10 +142,11 @@ impl Default for Draft {
 }
 
 impl Draft {
-    pub(crate) fn still_refused(&self, i: usize, old: &str, book: &Issuance) -> bool {
-        self.payees
-            .get(i)
-            .is_some_and(|p| p.address == old && matches!(p.target(i, book), Err(Problem::Own(_))))
+    /// Check the destinations and funding without reserving change.
+    pub(crate) fn problem(&self, book: &Issuance, coins: &[Coin]) -> Option<Problem> {
+        self.targets(book, None)
+            .and_then(|targets| fund::select(self, coins, &targets))
+            .err()
     }
     /// Validate every output and reserve change only after successful selection.
     /// Supply the other open drafts in this window for the payee reuse warning.

@@ -35,7 +35,7 @@ impl Flow {
         let label = self.field(Field::Label, "Transaction label", |d| &d.label);
         page = page
             .push(Label::new("Transaction label · Required").style(TextStyle::Strong))
-            .push(label.placeholder("Private to this wallet"));
+            .push(editor(label.placeholder("Private to this wallet")));
         page = self.hint(page, Some(Field::Label), theme);
         page = self.notes(page, theme);
         self.review_controls(page)
@@ -74,7 +74,7 @@ impl Flow {
             });
             page = page
                 .push(Label::new(format!("{title} · Optional")))
-                .push(field);
+                .push(editor(field));
             page = self.hint(page, Some(Field::Note(i)), theme);
         }
         page
@@ -95,23 +95,13 @@ impl Flow {
         need > 0 && need <= total && usize::from(total) == signers.len()
     }
 
-    pub(super) fn validate(&mut self, signers: &[crate::Signer]) {
-        let Some(plan) = &self.plan else {
-            return;
-        };
-        if let Err(problem) = plan.labelled(&self.draft.label) {
-            return self.refuse(problem);
-        }
-        if !self.valid_threshold(signers) {
-            self.error = Some(Warning {
-                key: None,
-                message: "Check the wallet signer threshold.",
-                cause: Cause::Threshold,
-            });
-            return;
+    pub(super) fn validate(&mut self, signers: &[crate::Signer]) -> bool {
+        if self.plan.is_none() || self.review_problem(signers).is_some() {
+            return false;
         }
         self.stage = Stage::Pick;
         self.checks = signers.iter().map(|s| (s.slot, Slot::new())).collect();
+        true
     }
 
     pub(super) fn labelled(&self) -> Option<ofw_ui::TxModel> {

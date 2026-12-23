@@ -149,7 +149,6 @@ fn keep_committed_edits_after_composition_on_leave_and_invalidation() {
     assert!(text(&app, "Lunch") && text(&app, "Old"));
 }
 #[test]
-#[ignore = "Pending Send validation"]
 fn review_links_the_composition_error_and_needs_a_new_press() {
     let mut app = start(2.);
     fill(&mut app, "Address 1", DEST);
@@ -249,7 +248,6 @@ fn cancellation_restores_the_existing_refusal_and_its_action() {
     assert!(!present(&app, "Use a new address"));
 }
 #[test]
-#[ignore = "Pending Send validation"]
 fn committing_identical_text_needs_a_new_review_press() {
     let mut app = start(2.);
     fill(&mut app, "Address 1", DEST);
@@ -281,7 +279,6 @@ fn validator_cancellation_restores_warning_and_recovery() {
 }
 
 #[test]
-#[ignore = "Pending Send validation"]
 fn identical_replacement_needs_a_new_review_press() {
     let mut app = start(2.);
     open(&mut app, "Fill example");

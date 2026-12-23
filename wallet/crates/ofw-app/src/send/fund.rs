@@ -76,20 +76,6 @@ fn send_max(uri: &Bip21Uri, amount: &str) -> bool {
     amount.eq_ignore_ascii_case(MAX) && uri.amount_sats().is_none()
 }
 
-impl Draft {
-    pub(crate) fn amount_problem(
-        &self,
-        index: usize,
-        uri: &Bip21Uri,
-        amount: &str,
-    ) -> Option<Problem> {
-        if self.payees.len() == 1 && send_max(uri, amount) {
-            return None;
-        }
-        recipient(index, uri, amount).err()
-    }
-}
-
 fn recipient(i: usize, uri: &Bip21Uri, text: &str) -> Result<Recipient, Problem> {
     let value = if text.is_empty() {
         uri.amount_sats().ok_or(Problem::Amount(i))?

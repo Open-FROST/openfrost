@@ -11,11 +11,15 @@ use marker::Marker;
 mod refresh;
 mod review;
 mod signing;
+mod warning;
 use super::*;
 use crate::send::{Draft, Payee, Plan, Problem};
+use input::editor;
 use ofw_ui::widgets::dialog::ScrollPane;
 use ofw_ui::{Announcement, Button, TextField, Theme, TxDiagram};
 use std::collections::{BTreeMap, BTreeSet};
+pub(super) use warning::Check;
+use warning::{Answer, Warning};
 
 pub(super) const NOTICE: &str = "Demo: no signer was asked";
 const EXAMPLE: &str = "tb1pqqqqp399et2xygdj5xreqhjjvcmzhxw4aywxecjdzew6hylgvsesf3hn0c";
@@ -101,18 +105,15 @@ pub(super) struct Flow {
     signed: BTreeSet<u16>,
     checks: BTreeMap<u16, Slot>,
     pending: Rc<Cell<Option<Act>>>,
-    waiting: Option<(BTreeSet<Field>, Act)>,
+    asked: bool,
+    answer: Option<Answer>,
     retained: BTreeMap<NodeId, TextField>,
-    refused: bool,
     fields: BTreeMap<Field, NodeId>,
     stage: Stage,
     error: Option<Warning>,
-    own: Option<(usize, crate::send::PaymentText)>,
-    previous_error: Option<Warning>,
     dirty: bool,
     next: Cell<Option<NodeId>>,
     hint: Option<NodeId>,
-    fresh_button: Option<NodeId>,
     pub(super) threshold: (u16, u16),
     pub(super) balance: Option<u64>,
     pub(super) posted: bool,
@@ -135,15 +136,13 @@ impl Flow {
     }
 
     fn reset(&mut self) {
+        self.asked = false;
+        self.answer = None;
         self.draft = Draft::default();
         self.edit();
     }
     fn edit(&mut self) {
-        self.waiting = None;
-        self.own = None;
-        self.previous_error = None;
         self.retained.clear();
-        self.refused = false;
         self.detail = false;
         self.fields.clear();
         self.plan = None;
@@ -176,10 +175,25 @@ impl Workspace {
     }
 
     fn render_send(&mut self, theme: &Theme, focus: bool) {
+        let marked = self.flow.first_mark(self.layer.background_mut());
+        self.flow.error = self.send_warning(marked);
         let f = &mut self.flow;
+        f.retain_fields(self.layer.background_mut());
         f.hint = None;
-        f.fresh_button = None;
-        let page = match f.stage {
+        let page = self.send_page(theme);
+        let pane = ScrollPane::intrinsic(page)
+            .reveal_groups()
+            .overlapping_pages();
+        self.layer = MenuLayer::new(pane);
+        self.flow.retained.clear();
+        self.flow.picked = None;
+        self.flow.dirty = false;
+        self.link_send_warning(focus);
+    }
+
+    fn send_page(&mut self, theme: &Theme) -> Column {
+        let f = &mut self.flow;
+        match f.stage {
             _ if f.detail => f.details(),
             Stage::Compose => f.compose(theme),
             Stage::Coins => f.coins(&self.coins, theme),
@@ -191,43 +205,24 @@ impl Workspace {
                 .push(Label::new("Demo only. Nothing was broadcast.").style(TextStyle::Strong))
                 .push(Label::new("See the waiting payment in Transactions."))
                 .push(f.button("New payment", Act::Cancel).primary()),
-        };
-        let pane = ScrollPane::intrinsic(page)
-            .reveal_groups()
-            .overlapping_pages();
-        self.layer = MenuLayer::new(pane);
-        f.retained.clear();
-        f.refused = false;
-        f.picked = None;
-        f.dirty = false;
-        self.link_send_warning(focus);
+        }
     }
 
     fn link_send_warning(&mut self, focus: bool) {
         let f = &self.flow;
         let root = self.layer.background_mut();
-        let error = f
-            .error
-            .as_ref()
-            .and_then(|warning| f.fields.get(&warning.key?))
-            .copied();
-        if let Some(id) = error {
-            if let Some(field) = crate::receive::find::<TextField>(root, id) {
-                field.set_invalid(true);
-                field.set_described_by(f.hint);
-            }
-        }
+        let error = f.link(root, f.error.as_ref());
         if focus {
+            let stops = stops(root);
             self.receive.focus = error
-                .or_else(|| f.next.take())
-                .or_else(|| stops(root).first().copied());
+                .or(f.next.take())
+                .or_else(|| self.receive.focused.filter(|id| stops.contains(id)))
+                .or_else(|| stops.first().copied());
         }
     }
 
     pub(super) fn sync_send(&mut self, theme: &Theme) {
-        if self.flow.dirty {
-            // Wait until each field has delivered its pending announcement.
-            self.flow.retain_fields(self.layer.background_mut());
+        if self.settle_send(Check::Layout) {
             let focus = !std::mem::take(&mut self.flow.preserve_focus);
             self.render_send(theme, focus);
         }
@@ -235,9 +230,7 @@ impl Workspace {
 
     pub(super) fn leave_send(&mut self) {
         let _ = self.flow.read(self.layer.background_mut());
-        self.flow.fields.clear();
-        self.flow.error = None;
-        self.flow.own = None;
+        self.flow.answer = None;
         if self.flow.signed.is_empty() {
             self.flow.edit();
         } else {
@@ -264,28 +257,3 @@ impl Workspace {
 
 #[cfg(test)]
 mod stale;
-
-enum Cause {
-    Hint,
-    Threshold,
-    Payment(Problem),
-}
-
-struct Warning {
-    key: Option<Field>,
-    message: &'static str,
-    cause: Cause,
-}
-
-impl Warning {
-    fn hint(key: Option<Field>, message: &'static str) -> Self {
-        Self {
-            key,
-            message,
-            cause: Cause::Hint,
-        }
-    }
-}
-
-#[cfg(test)]
-mod warning;

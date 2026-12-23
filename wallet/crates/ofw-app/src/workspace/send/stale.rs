@@ -41,28 +41,32 @@ fn broadcast_refuses_changed_funding_and_announces_the_reason() {
 
 #[test]
 fn missing_widget_does_not_block_future_commands() {
-    let mut flow = Flow::default();
-    let mut root = flow.field(Field::Rate, "Rate", |d| &d.rate);
-    flow.fields.insert(Field::Address(0), NodeId::next());
-    flow.fields.insert(Field::Amount(0), NodeId::next());
-    flow.pending.set(Some(Act::Review));
-    assert!(flow.submission(&mut root).is_none());
-    flow.pending.set(Some(Act::Add));
-    assert!(matches!(flow.submission(&mut root), Some(Act::Add)));
+    let mut app = crate::wallet(crate::fixtures::normal());
+    let _ = app.update_root(|root, _| {
+        let w = child::<Workspace>(root).unwrap();
+        w.flow.fields.insert(Field::Address(0), NodeId::next());
+        w.flow.fields.insert(Field::Amount(0), NodeId::next());
+        w.flow.pending.set(Some(Act::Review));
+        w.send_command();
+        assert!(w.flow.fields.is_empty());
+        assert!(!w.flow.asked);
+        w.flow.pending.set(Some(Act::Add));
+        w.send_command();
+        assert_eq!(w.flow.draft.payees.len(), 2);
+    });
 }
 
 #[test]
-fn a_missing_composition_owner_retires_its_queued_command() {
-    let mut flow = Flow::default();
-    let mut root = flow.field(Field::Rate, "Rate", |d| &d.rate);
-    flow.fields.insert(Field::Address(0), NodeId::next());
-    flow.fields.insert(Field::Amount(0), NodeId::next());
-    flow.waiting = Some((BTreeSet::from([Field::Address(0)]), Act::Review));
-    assert!(flow.submission(&mut root).is_none());
-    assert!(flow.waiting.is_none());
-    assert!(!flow.fields.contains_key(&Field::Address(0)));
-    flow.pending.set(Some(Act::Add));
-    assert!(matches!(flow.submission(&mut root), Some(Act::Add)));
+fn draining_a_second_time_cannot_repeat_a_press() {
+    let mut app = crate::wallet(crate::fixtures::normal());
+    let _ = app.update_root(|root, _| {
+        let w = child::<Workspace>(root).unwrap();
+        w.flow.pending.set(Some(Act::Add));
+        w.send_command();
+        w.send_command();
+        assert!(w.flow.pending.get().is_none());
+        assert_eq!(w.flow.draft.payees.len(), 2);
+    });
 }
 
 #[test]

@@ -11,12 +11,7 @@ impl Workspace {
         std::mem::swap(&mut self.flow, &mut old.flow);
         self.flow.threshold = threshold;
         self.flow.balance = balance;
-        if matches!(self.flow.stage, Stage::Compose | Stage::Review) {
-            let changed = self.flow.stage == Stage::Compose
-                && self.flow.payment_warning().is_some()
-                && self.funding_inputs() != old.funding_inputs();
-            self.clear_obsolete_warning(changed);
-        }
+        self.settle_send(Check::Refresh);
         if self.flow.stage == Stage::Coins && self.current_coins() != old.current_coins() {
             self.flow.dirty = true;
             self.keep_focus_outside();
@@ -29,26 +24,6 @@ impl Workspace {
             self.check_send();
         }
         !self.flow.dirty
-    }
-
-    fn funding_inputs(&self) -> Vec<(&str, u64, bool, bool)> {
-        // Valid outpoints are normalized on adoption. Sorting retains duplicate rows.
-        let mut inputs: Vec<_> = self
-            .coins
-            .rows
-            .iter()
-            .map(|row| {
-                let coin = &row.coin;
-                (
-                    coin.outpoint.as_str(),
-                    coin.amount,
-                    row.frozen.get(),
-                    coin.confirmations > 0,
-                )
-            })
-            .collect();
-        inputs.sort_unstable();
-        inputs
     }
 
     fn same_signers(&self, old: &Self) -> bool {
@@ -83,114 +58,11 @@ impl Workspace {
             self.flow.reset();
         }
         self.flow.dirty = true;
-        let reason = "Payment changed. Review it again.";
-        self.flow.error = Some(Warning::hint(None, reason));
-        self.receive.announcement = Some(Announcement::assertive(reason));
-    }
-}
-
-impl Workspace {
-    pub(super) fn clear_obsolete_warning(&mut self, coins_changed: bool) {
-        let f = &mut self.flow;
-        let Some(warning) = f.payment_warning() else {
-            return;
-        };
-        let root = self.layer.background_mut();
-        if let Some(key) = warning.key {
-            let Some(field) = f.corrected(key, &warning.cause, root) else {
-                return;
-            };
-            if f.waiting.is_none() {
-                field.set_invalid(false);
-                field.set_described_by(None);
-            }
-        } else {
-            match warning.cause {
-                Cause::Threshold if f.valid_threshold(self.signers.participants()) => {}
-                Cause::Payment(_) if coins_changed || f.funding_changed(root) => {}
-                _ => return,
-            }
-        }
-        if f.waiting.is_some() {
-            // The command's hint is still visible. Retire only the warning it hid.
-            f.previous_error = None;
-            f.own = None;
-        } else {
-            clear_hint(f, root);
-        }
-    }
-}
-
-impl Flow {
-    fn payment_warning(&self) -> Option<&Warning> {
-        if self.waiting.is_some() {
-            self.previous_error.as_ref()
-        } else {
-            self.error.as_ref()
-        }
+        self.flow.answer = Some(Answer::Changed);
+        let warning = Answer::Changed.warning(None);
+        self.receive.announcement = Some(Announcement::assertive(warning.message));
     }
 
-    fn funding_changed(&self, root: &mut dyn Widget) -> bool {
-        self.fields.keys().copied().any(|key| {
-            let original = match key {
-                Field::Address(i) => self.draft.payees.get(i).map(|p| &p.address),
-                Field::Amount(i) => self.draft.payees.get(i).map(|p| &p.amount),
-                Field::Rate => Some(&self.draft.rate),
-                _ => return false,
-            };
-            self.input(root, key).map(|f| f.value()) != original.map(String::as_str)
-        })
-    }
-
-    fn corrected<'a>(
-        &self,
-        key: Field,
-        cause: &Cause,
-        root: &'a mut dyn Widget,
-    ) -> Option<&'a mut TextField> {
-        // A change to the payment link alone can resolve an amount conflict.
-        let link = if let Field::Amount(i) = key {
-            let address = self.input(root, Field::Address(i))?;
-            crate::send::parse(address.value(), i).ok()
-        } else {
-            None
-        };
-        let field = self.input(root, key)?;
-        let value = field.value();
-        let corrected = match key {
-            Field::Label => crate::issuance::valid_label(value),
-            Field::Address(i) => self.draft.payees.get(i).is_none_or(|p| value != p.address),
-            Field::Amount(i) => {
-                let current = link
-                    .as_ref()
-                    .and_then(|uri| self.draft.amount_problem(i, uri, value));
-                !matches!(cause, Cause::Payment(p) if current.as_ref() == Some(p))
-            }
-            Field::Rate => value != self.draft.rate,
-            Field::Note(_) => value.is_empty() || crate::issuance::valid_label(value),
-        };
-        corrected.then_some(field)
-    }
-}
-
-fn clear_hint(f: &mut Flow, root: &mut dyn Widget) {
-    f.error = None;
-    f.own = None;
-    if let Some(hint) = f
-        .hint
-        .and_then(|id| crate::receive::find::<Label>(root, id))
-    {
-        hint.set_text("");
-    }
-    if let Some(button) = f
-        .fresh_button
-        .and_then(|id| crate::receive::find::<Button>(root, id))
-    {
-        button.set_disabled(true);
-    }
-}
-
-impl Workspace {
     pub fn carry_drafts(&mut self, old: &mut Self) {
         self.signers.inherit(&old.signers);
         if self.receive.signet && old.receive.signet {

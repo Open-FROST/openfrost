@@ -39,7 +39,6 @@ fn refusal_keeps_another_fields_edit_and_selection() {
 
 #[cfg(target_os = "macos")]
 #[test]
-#[ignore = "Pending Send validation"]
 fn explicit_mark_update_and_commit_need_a_new_press() {
     use ofw_mac::text_input::{drive_insert_text, drive_set_marked_text, ImeState, Utf16Range};
     let mut app = start(1.);
@@ -134,7 +133,6 @@ pub(super) fn cancel(app: &mut App) {
 }
 
 #[test]
-#[ignore = "Pending Send validation"]
 fn ending_one_mark_moves_the_hint_without_moving_focus() {
     let mut app = start(1.);
     let w = fixtures::normal();
@@ -158,7 +156,6 @@ fn ending_one_mark_moves_the_hint_without_moving_focus() {
 }
 
 #[test]
-#[ignore = "Pending Send validation"]
 fn cancelling_one_mark_keeps_the_hint_until_the_other_ends() {
     let mut app = start(1.);
     open(&mut app, "Fill example");
@@ -178,7 +175,6 @@ fn cancelling_one_mark_keeps_the_hint_until_the_other_ends() {
 }
 
 #[test]
-#[ignore = "Pending Send validation"]
 fn committing_every_mark_in_either_order_needs_a_new_press() {
     for order in [[AMOUNT, "Address 1"], ["Address 1", AMOUNT]] {
         let mut app = start(1.);
@@ -238,7 +234,6 @@ fn review_shown_amount(app: &mut App) {
 }
 
 #[test]
-#[ignore = "Pending Send validation"]
 fn unmark_then_paste_needs_a_new_review_press() {
     let mut app = marked_amount();
     app.handle(Event::ImeUnmark);
@@ -249,7 +244,6 @@ fn unmark_then_paste_needs_a_new_review_press() {
 }
 
 #[test]
-#[ignore = "Pending Send validation"]
 fn a_commit_needs_a_new_review_press() {
     let mut app = marked_amount();
     app.handle(Event::ImeCommit("5000".into()));
@@ -266,7 +260,6 @@ fn cancelling_the_mark_needs_a_new_review_press() {
 }
 
 #[test]
-#[ignore = "Pending Send validation"]
 fn two_marks_keep_the_committed_amount_across_layout() {
     let mut app = start(1.);
     open(&mut app, "Fill example");

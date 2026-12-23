@@ -124,7 +124,6 @@ fn shortfall(manual: bool) -> App {
 }
 
 #[test]
-#[ignore = "Pending Send validation"]
 fn an_unpicked_amount_change_keeps_the_shortfall() {
     let mut app = shortfall(true);
     let mut w = fixtures::normal();
@@ -145,7 +144,6 @@ fn an_unpicked_label_and_a_reorder_keep_the_shortfall() {
 }
 
 #[test]
-#[ignore = "Pending Send validation"]
 fn freezing_a_coin_keeps_the_automatic_shortfall() {
     let mut app = shortfall(false);
     let mut w = fixtures::normal();
@@ -155,7 +153,6 @@ fn freezing_a_coin_keeps_the_automatic_shortfall() {
 }
 
 #[test]
-#[ignore = "Pending Send validation"]
 fn only_confirmed_funds_cover_an_automatic_shortfall() {
     let mut app = shortfall(false);
     let mut w = fixtures::normal();
@@ -174,7 +171,6 @@ fn only_confirmed_funds_cover_an_automatic_shortfall() {
 }
 
 #[test]
-#[ignore = "Pending Send validation"]
 fn a_higher_rate_keeps_the_shortfall() {
     let mut app = shortfall(true);
     super::composition::set_field(&mut app, "Fee rate", "5");
@@ -182,7 +178,6 @@ fn a_higher_rate_keeps_the_shortfall() {
 }
 
 #[test]
-#[ignore = "Pending Send validation"]
 fn a_larger_amount_keeps_the_shortfall() {
     let mut app = shortfall(true);
     super::composition::set_field(&mut app, AMOUNT, "6000000");
@@ -190,7 +185,6 @@ fn a_larger_amount_keeps_the_shortfall() {
 }
 
 #[test]
-#[ignore = "Pending Send validation"]
 fn picking_enough_funds_clears_the_coin_control_warning() {
     let mut app = shortfall(true);
     open(&mut app, "Coin control");
@@ -203,23 +197,19 @@ fn picking_enough_funds_clears_the_coin_control_warning() {
 
 fn announced(effects: &[ofw_ui::AppEffect], message: &str, count: usize) {
     use ofw_ui::{Announcement, AppEffect};
-    let mut spoken = effects.iter().filter_map(|e| match e {
-        AppEffect::Announce(a) => Some(a),
-        _ => None,
-    });
+    let spoken: Vec<_> = effects
+        .iter()
+        .filter_map(|e| match e {
+            AppEffect::Announce(a) => Some(a),
+            _ => None,
+        })
+        .collect();
     let expected = Announcement::polite(message);
-    assert!(spoken.by_ref().all(|a| *a == expected));
-    assert_eq!(
-        effects
-            .iter()
-            .filter(|e| matches!(e, AppEffect::Announce(_)))
-            .count(),
-        count
-    );
+    assert_eq!(spoken.len(), count);
+    assert!(spoken.into_iter().all(|a| *a == expected));
 }
 
 #[test]
-#[ignore = "Pending Send validation"]
 fn only_a_new_or_changed_refresh_warning_is_spoken_once_politely() {
     let mut app = shortfall(true);
     let mut w = fixtures::normal();

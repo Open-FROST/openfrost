@@ -62,7 +62,6 @@ fn cancellation_does_not_revive_a_shortfall_after_an_edit() {
 }
 
 #[test]
-#[ignore = "Pending Send validation"]
 fn an_invalid_amount_replaces_the_dust_warning() {
     for amount in ["abc", ""] {
         let mut app = start(1.);
@@ -153,23 +152,10 @@ fn cancel_after_link_edit(link: &str) -> App {
     open(&mut app, "Review");
     let warning = "Check the amount and payment link.";
     assert!(text(&app, warning));
-    fill(&mut app, "Fee rate", "");
-    app.handle(Event::ImePreedit {
-        text: "0".into(),
-        caret: 1,
-    });
+    mark(&mut app, "Fee rate");
     open(&mut app, "Review");
-    let id = node(&app, Role::TextField, "Address 1").id;
-    let value = Some(A11yValue::Text(link.into()));
-    assert_eq!(
-        app.perform_a11y(id, A11yAction::SetText, value).0,
-        A11yResult::Handled
-    );
-    app.handle(Event::ImePreedit {
-        text: String::new(),
-        caret: 0,
-    });
-    check(&app);
+    set_field(&mut app, ADDRESS, link);
+    cancel(&mut app);
     app
 }
 

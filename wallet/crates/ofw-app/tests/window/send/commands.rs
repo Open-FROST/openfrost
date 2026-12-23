@@ -27,7 +27,7 @@ fn signing_and_broadcast_each_need_a_new_press() {
 }
 
 #[test]
-fn fresh_refuses_a_conflict_and_focuses_the_amount() {
+fn fresh_refuses_a_conflict_and_keeps_the_wallet_address_warning() {
     let mut app = start(2.);
     let old = fixtures::normal()
         .issuance
@@ -40,11 +40,12 @@ fn fresh_refuses_a_conflict_and_focuses_the_amount() {
     fill(&mut app, "Amount 1 in sats", "max");
     open(&mut app, "Review");
     open(&mut app, "Use a new address");
-    assert!(text(&app, "Check the amount and payment link."));
+    assert!(text(&app, "This wallet address is unavailable."));
+    assert!(present(&app, "Use a new address"));
     assert!(text(&app, &uri));
     assert_eq!(
         app.focus(),
-        Some(node(&app, Role::TextField, "Amount 1 in sats").id)
+        Some(node(&app, Role::TextField, "Address 1").id)
     );
 }
 

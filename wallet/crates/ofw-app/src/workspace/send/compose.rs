@@ -2,10 +2,15 @@ use super::*;
 
 impl Flow {
     pub(super) fn compose(&mut self, theme: &Theme) -> Column {
+        let example = self.button("Fill example", Act::Example);
+        // A page warning can scroll out of view when a later recipient has focus.
+        if self.error.as_ref().is_some_and(|w| w.key.is_none()) && self.next.get().is_none() {
+            self.next.set(Some(example.id()));
+        }
         let top = Row::new()
             .align(CrossAlign::Center)
             .push_flex(1., heading("Send"))
-            .push(self.button("Fill example", Act::Example));
+            .push(example);
         let mut page = Column::new()
             .gap(GAP)
             .padding(Padding::xy(MARGIN, GAP))
@@ -20,7 +25,7 @@ impl Flow {
                 .gap(GAP)
                 .align(CrossAlign::Center)
                 .push(Label::new("Fee rate (sat/vB)"))
-                .push_flex(1., rate),
+                .push_flex(1., editor(rate)),
         );
         page = self.hint(page, Some(Field::Rate), theme);
         self.controls(page)
@@ -63,12 +68,10 @@ impl Flow {
         let page = Column::new()
             .gap(GAP)
             .push(Label::new(title).style(TextStyle::Strong))
-            .push(address);
+            .push(editor(address));
         let mut page = self.hint(page, Some(Field::Address(i)), theme);
-        if self.own.as_ref().is_some_and(|(index, _)| *index == i) && self.waiting.is_none() {
-            let button = self.button("Use a new address", Act::Fresh(i));
-            self.fresh_button = Some(button.id());
-            page = page.push(button);
+        if self.error == Some(Warning::problem(&Problem::Own(i))) {
+            page = page.push(self.button("Use a new address", Act::Fresh(i)));
         }
         self.amount(page, i, theme)
     }
@@ -88,7 +91,7 @@ impl Flow {
             .gap(GAP)
             .align(CrossAlign::Center)
             .push(Label::new("Sats"))
-            .push_flex(1., amount)
+            .push_flex(1., editor(amount))
             .push(action);
         self.hint(page.push(row), Some(Field::Amount(i)), theme)
     }
@@ -112,8 +115,9 @@ impl Flow {
             .controls
             .take()
             .unwrap_or_else(|| coin_controls::Controls::new(coins));
+        let title = self.page("Coin control");
         let mut page = self
-            .page("Coin control")
+            .hint(title, None, theme)
             .push(Label::new("Pick inputs or return to automatic selection.").muted())
             .push(
                 Row::new()
