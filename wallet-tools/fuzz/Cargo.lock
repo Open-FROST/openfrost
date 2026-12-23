@@ -515,6 +515,7 @@ dependencies = [
  "ofw-nostr",
  "ofw-psbt",
  "ofw-qr",
+ "ofw-script-policy",
  "ofw-secret",
  "ofw-serial",
  "ofw-storage",
