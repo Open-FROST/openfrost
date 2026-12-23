@@ -108,10 +108,8 @@ impl Pump<'_> {
     fn drive(mut self) -> Result<(), Error> {
         while !self.timers.control.stopped() {
             let result = self.step();
-            self.timers.control.deliver(result, || {
-                self.timers
-                    .wait_for_space(|close, end| self.connection.send(close, end))
-            })?;
+            self.timers
+                .finish_step(result, |close, end| self.connection.send(close, end))?;
         }
         // The session is being discarded. Its timers cannot prevent a
         // normal WebSocket close and the TLS alert on a usable socket.
@@ -200,6 +198,25 @@ impl Pump<'_> {
 }
 
 impl Timers<'_> {
+    pub(crate) fn finish_step(
+        &self,
+        result: Result<(), Error>,
+        mut send: impl FnMut(&ofw_nostr::Text, Instant) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        self.control.deliver(self.check_failure(result), || {
+            self.check_failure(self.wait_for_space(&mut send))
+        })
+    }
+
+    fn check_failure<T>(&self, result: Result<T, Error>) -> Result<T, Error> {
+        if result.is_err() && !self.control.stopped() {
+            // TLS or framing can end a poll without another socket callback.
+            // Keep the original failure even if the receiver has gone away.
+            let _ = self.retire((self.clock)());
+        }
+        result
+    }
+
     fn complete(
         &self,
         frame: Option<ofw_nostr::Text>,
@@ -246,3 +263,6 @@ pub(crate) use timers::Timers;
 
 #[cfg(test)]
 mod budgets;
+
+#[cfg(test)]
+mod failures;

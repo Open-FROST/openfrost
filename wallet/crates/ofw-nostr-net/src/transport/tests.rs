@@ -177,7 +177,7 @@ fn eof_during_a_partial_read_reports_the_earlier_count_expiry() {
             Ok(0)
         })?;
         assert_eq!(n, 0);
-        Err(Error::Closed)
+        timers.finish_step(Err(Error::Closed), |_, _| panic!("failed socket"))
     })
     .unwrap();
     assert!(matches!(worker.recv_timeout(WAIT),

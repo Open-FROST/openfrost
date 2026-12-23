@@ -117,15 +117,6 @@ pub(crate) fn attempt<T>(
     }
 }
 
-// EOF terminates the TLS read without another attempt. Service the
-// timer slice that the final read may have consumed.
-fn checked_read(n: usize, timer: &impl IoTimer) -> io::Result<usize> {
-    if n == 0 {
-        timer.wait()?;
-    }
-    Ok(n)
-}
-
 fn retryable(error: &io::Error) -> bool {
     matches!(
         error.kind(),
@@ -137,7 +128,7 @@ impl<W: IoTimer> Read for Tcp<W> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let idle = self.progress.idle_deadline();
         let n = if idle.is_some_and(|end| end <= Instant::now()) {
-            checked_read(self.try_read(buf)?, &self.timer)?
+            self.try_read(buf)?
         } else {
             self.progress.read_until(
                 self.deadline.get(),

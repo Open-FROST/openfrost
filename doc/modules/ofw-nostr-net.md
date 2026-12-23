@@ -63,6 +63,8 @@ delivery. A failed mask draw still returns `Error::Entropy` from `stop`.
 The session holds at most 64 open subscriptions, count requests and publications in total.
 A malformed reply, conflicting request, transport timeout or session overflow ends the connection.
 Binary data gives `Error::Binary`. Oversized frames and messages give `Error::TooLarge`.
+When an operation fails, the worker reports requests due on the caller clock before
+the connection error. It skips this timer pass during shutdown.
 Treat outstanding work as unsettled on disconnect.
 
 Between commands the worker checks for ready input without waiting.

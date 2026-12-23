@@ -216,4 +216,5 @@ fn a_stalled_frame_fails_only_at_its_own_deadline() {
     task.join().unwrap();
 }
 
+mod closing;
 mod deadlines;
