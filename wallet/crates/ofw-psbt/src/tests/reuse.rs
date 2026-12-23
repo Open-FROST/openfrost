@@ -162,8 +162,13 @@ fn duplicate_payments_to_a_fresh_wallet_address_are_refused() {
 fn spending_a_coin_retires_its_address_even_when_history_lags() {
     let mut data = fixture(&wallet(), Some(12));
     let mut p = proposal();
-    data.wallet = ofw_wallet::DerivationState::new(wallet(), 20).unwrap();
-    p.unsigned_tx.output[0].script_pubkey = data.wallet.script_at(External, 4).unwrap();
+    data.wallet =
+        ofw_wallet::DerivationState::new(wallet(), ofw_wallet::DEFAULT_GAP_LIMIT).unwrap();
+    let index = coins()[0].index;
+    for _ in 0..=index {
+        data.wallet.reveal_next(External).unwrap();
+    }
+    p.unsigned_tx.output[0].script_pubkey = data.wallet.script_at(External, index).unwrap();
     data.wallet.mark_used(Internal, 11).unwrap();
     data.wallet.reveal_next(Internal).unwrap();
     refuse_both(&data, &p, Error::RetiredAddress(0));

@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use bitcoin::{Address, Script, ScriptBuf, Transaction};
 use ofw_wallet::{DerivationState, KeychainKind};
 
-use crate::{Error, Import, Result, Warning};
+use crate::{Error, Import, Result, WalletCoin, Warning};
 
 /// Trusted issuance and payment records for one draft, independent of labels.
 /// Supply the complete sets for this draft, including spent and evicted payments.
@@ -76,6 +76,7 @@ impl Import<'_> {
     /// replacement conflicts and address reuse. This does not verify spends.
     pub fn check_outputs(&self, tx: &Transaction) -> Result<Vec<Warning>> {
         self.check_binding(tx)?;
+        check_lookahead(self.wallet, self.coins)?;
         let mut counts = BTreeMap::new();
         for out in &tx.output {
             *counts.entry(&out.script_pubkey).or_insert(0usize) += 1;
@@ -206,4 +207,33 @@ impl AddressHistory {
 
 pub(crate) fn issued(wallet: &DerivationState, kind: KeychainKind, index: u32) -> bool {
     wallet.highest_revealed(kind).max(wallet.highest_used(kind)) >= Some(index)
+}
+
+// A coin can arrive before sync advances the used cursor on its branch.
+pub(crate) fn check_lookahead(wallet: &DerivationState, coins: &[WalletCoin]) -> Result<()> {
+    for keychain in [KeychainKind::External, KeychainKind::Internal] {
+        let highest = coins
+            .iter()
+            .filter(|coin| coin.keychain == keychain)
+            .map(|coin| coin.index)
+            .max()
+            .max(wallet.highest_revealed(keychain))
+            .max(wallet.highest_used(keychain));
+        let Some(index) = highest else { continue };
+        let count = wallet.derived_count(keychain);
+        if count == 0 || index >= ofw_wallet::MAX_DERIVED_PER_KEYCHAIN {
+            return Err(Error::Descriptor);
+        }
+        if !wallet.descriptor().is_ranged() {
+            if index != 0 {
+                return Err(Error::Descriptor);
+            }
+            continue;
+        }
+        let through = index + wallet.gap_limit();
+        if count <= through {
+            return Err(Error::DeriveFurther { keychain, through });
+        }
+    }
+    Ok(())
 }

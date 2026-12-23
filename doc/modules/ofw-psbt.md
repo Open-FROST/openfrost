@@ -126,10 +126,19 @@ the accepted change and `Import` for all subsequent checks.
 
 ### Addresses and change
 
-The caller maintains both branches of `DerivationState` through the highest
-issued or used child plus the configured gap. For every output the reader
-looks up the exact script in this descriptor cache. The match appears in
-`Payment::wallet_location`. PSBT key origins cannot create or erase a match.
+On each ranged branch, keep `DerivationState` current through the highest
+issued, used or snapshot coin index plus the configured gap. A coin at
+index 4 with a gap of 20 requires scripts through index 24, inclusive.
+Fixed keys have only index zero.
+
+Both readers check this range before classifying PSBT or raw outputs.
+If the cache falls short, review returns `DeriveFurther { keychain, through }`
+before reserving any addresses. Update used indexes from trusted records
+with `mark_used`, restore issuance and retry once the cache covers `through`.
+Stop if the derivation cap prevents full coverage.
+
+The reader looks up each output's exact script in the cache and records the
+match in `Payment::wallet_location`. PSBT key origins cannot create or erase it.
 Scripts beyond the cache can go unrecognized, so keep the issuance record
 current. A claimed change path outside the cache fails.
 

@@ -8,6 +8,7 @@ mod mixed;
 mod outside;
 mod reservations;
 mod reuse;
+mod snapshot;
 
 use bitcoin::absolute::LockTime;
 use bitcoin::{Script, ScriptBuf};

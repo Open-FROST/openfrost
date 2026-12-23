@@ -173,7 +173,10 @@ fn single_input(wallet: &WalletDescriptor) -> crate::Reviewed {
     let rate = FeeRate::from_sat_per_kvb(1000).unwrap();
     let s = manual(&[picked.coin], &[recipient], rate).unwrap();
     let packet = crate::build(wallet, &s, &[picked], &[payee()], None, lock()).unwrap();
-    let data = fixture(wallet, None);
+    let mut data = fixture(wallet, None);
+    data.wallet
+        .mark_used(picked.keychain, picked.index)
+        .unwrap();
     let snapshot = [picked];
     let reader = data.reader(&snapshot);
     reader.parse(Export::new(&packet).unwrap().bytes()).unwrap()

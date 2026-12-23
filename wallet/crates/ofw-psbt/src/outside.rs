@@ -5,8 +5,8 @@ use ofw_wallet::{
 };
 
 use crate::{
-    addresses::issued, wire, AddressHistory, ChangeReservation, Error, Import, Result, Reviewed,
-    WalletCoin, Warning,
+    addresses::{check_lookahead, issued},
+    wire, AddressHistory, ChangeReservation, Error, Import, Result, Reviewed, WalletCoin, Warning,
 };
 
 /// First review of a new payment from another app. Persist the updated
@@ -50,6 +50,7 @@ impl Outside<'_> {
         {
             return Err(Error::Change);
         }
+        check_lookahead(self.wallet, self.coins)?;
         let mut history = self.history.clone();
         for (vout, out) in tx.output.iter().enumerate() {
             let Some((kind, index)) = self.wallet.locate_script(&out.script_pubkey) else {
