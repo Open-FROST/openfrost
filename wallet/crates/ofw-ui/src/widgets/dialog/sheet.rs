@@ -176,6 +176,8 @@ impl Widget for DialogSheet {
             | Event::Paste(_)
             | Event::ImePreedit { .. }
             | Event::ImeCommit(_)
+            | Event::ImeUnmark
+            | Event::ImePreeditRange { .. }
             | Event::ImeReplace { .. } => Handled::No,
             Event::Scroll { dy, at, .. } => self.handle_scroll(cx, ev, dy, at),
             _ => self.handle_pointer(cx, ev),

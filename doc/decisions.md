@@ -773,6 +773,25 @@ committed wallet. The [sync protocol](modules/ofw-wallet-sync-protocol.md) speci
 records survive eviction. The [roadmap](roadmap.md) tracks separate storage for raw transactions
 so larger wallets can keep their history.
 
+## 54. Input methods read the field's real text
+
+An ordinary field can display a hidden character as a lozenge. Both occupy
+one scalar position, but the original character can take two UTF-16 units.
+A separate record of those widths can go stale when a field accepts only
+part of a keystroke, materializes a mark or replaces text of the same length.
+A later replacement can then change the wrong character.
+
+The input method reads the ordinary field's actual text, including any
+provisional mark. Substrings, selection, hit testing and replacements use
+UTF-16 offsets in that document. Painting and accessibility keep their safe
+display text. This means the input method can read hidden characters in an
+ordinary field. Secure fields stay outside this channel.
+
+A marked replacement is one provisional edit. The field keeps its committed
+text and selection until the edit succeeds. Refusal ends composition and
+wipes the provisional text. A form waiting for a commit cannot act on a
+temporary deletion.
+
 ## 55. Wallet conflicts use a greedy canonical order
 
 A child can outrank a transaction competing with its parent. Sorting by both parent order and

@@ -110,8 +110,9 @@ impl<'a> EventCx<'a> {
     }
 
     /// `is_focused` reports whether `id` holds keyboard focus for `caller`. Any id of the focused
-    /// node's key counts, because it resolves to the node's live id. The focused node's keys must
-    /// go to `caller`, or to a widget below `caller`, and `caller` must be the widget entered now.
+    /// node's key counts, because it resolves to the node's live id. The focus target must
+    /// be `caller` or a widget below it. A field that receives forwarded edits counts as
+    /// the target even when its wrapper declares the stop. The caller must be running now.
     pub fn is_focused(&self, caller: &dyn Widget, id: NodeId) -> bool {
         if !self.runs_for(caller) {
             return false;
@@ -119,7 +120,7 @@ impl<'a> EventCx<'a> {
         let Some(focused) = self.focused.filter(|&f| f == self.id_map.resolve_live(id)) else {
             return false;
         };
-        let owner = self.records().owner(focused);
+        let owner = self.records().focus_target(focused);
         let current = self.entered.last().map(|now| now.record);
         current
             .zip(owner)

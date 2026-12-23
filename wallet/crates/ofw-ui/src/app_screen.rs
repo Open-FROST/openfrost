@@ -16,7 +16,7 @@ impl App {
             return None;
         }
         let records = &self.build.records;
-        let path = records.path(records.owner(self.focus()?)?);
+        let path = records.path(records.publisher(self.focus()?)?);
         let mut widget = self.root.as_mut();
         for pair in path.windows(2) {
             widget = child_of(widget, records, pair[0], pair[1])?;
@@ -78,4 +78,66 @@ pub(super) fn pending_refusal(widget: &dyn Widget) -> bool {
         return field.refusal_pending();
     }
     widget.children().into_iter().any(pending_refusal)
+}
+
+/// A short-lived view of an ordinary field for the input method. Its raw text
+/// includes the current mark and is wiped when the view is dropped.
+pub struct ImeText {
+    info: crate::TextInfo,
+    bounds: crate::Rect,
+    visible: crate::Rect,
+}
+
+impl ImeText {
+    /// Read the composed document and its scalar positions.
+    pub fn info(&self) -> &crate::TextInfo {
+        &self.info
+    }
+
+    /// The visible text area after field and ancestor clipping.
+    pub fn visible_bounds(&self) -> crate::Rect {
+        self.visible
+    }
+
+    /// The field rectangle in logical window coordinates.
+    pub fn bounds(&self) -> crate::Rect {
+        self.bounds
+    }
+}
+
+impl Drop for ImeText {
+    fn drop(&mut self) {
+        crate::wipe_string(&mut self.info.value);
+    }
+}
+
+impl App {
+    /// Read the focused ordinary field through the same path used for edit
+    /// previews. Secure fields and locked windows never provide a document.
+    pub fn ime_text(&self) -> Option<ImeText> {
+        if self.snapshot.is_secure_focus() {
+            return None;
+        }
+        let id = self.focus()?;
+        let node = self.snapshot.node(id)?;
+        let records = &self.build.records;
+        let path = records.path(records.publisher(id)?);
+        let mut widget = self.root.as_ref();
+        for pair in path.windows(2) {
+            let slot = records.slot(pair[0], pair[1])?;
+            widget = widget.children().into_iter().nth(slot)?;
+            if records.raw(pair[1]) != Some(widget.id()) {
+                return None;
+            }
+        }
+        let field = (widget as &dyn std::any::Any).downcast_ref::<TextField>()?;
+        let clip = field.text_clip(node.bounds);
+        Some(ImeText {
+            visible: clip
+                .intersect(node.clip.unwrap_or(node.bounds))
+                .unwrap_or(crate::Rect::ZERO),
+            info: field.ime_info(node.text.as_ref()?),
+            bounds: node.bounds,
+        })
+    }
 }

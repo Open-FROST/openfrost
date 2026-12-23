@@ -22,6 +22,25 @@ use crate::text_input_ns::{is_key_down_event, key_press, KeyPress};
 /// never reads Carbon. It returns the plan to run, or `None` when the press drops, which wipes
 /// its batch.
 pub(crate) fn admit_key_down(press: KeyPress, plan: KeyDownPlan) -> Option<KeyDownPlan> {
+    let plan = tracked_key_down(press, plan)?;
+    let Some(key) = activation(press) else {
+        return Some(plan);
+    };
+    with_state_mut(|s| s.app.allow_key_down(key, press.is_repeat))
+        .unwrap_or(false)
+        .then_some(plan)
+}
+
+fn activation(press: KeyPress) -> Option<ofw_ui::Key> {
+    use crate::keycodes::{VK_KEYPAD_ENTER, VK_RETURN, VK_SPACE};
+    Some(match press.code {
+        VK_SPACE => ofw_ui::Key::Space,
+        VK_RETURN | VK_KEYPAD_ENTER => ofw_ui::Key::Enter,
+        _ => return None,
+    })
+}
+
+fn tracked_key_down(press: KeyPress, plan: KeyDownPlan) -> Option<KeyDownPlan> {
     reconcile_secure_input();
     if press.is_repeat {
         let follows = follow_key(press, KeyFollow::Repeat).unwrap_or(true);
@@ -59,10 +78,15 @@ fn allows_press(press: KeyPress) -> bool {
 /// types nothing, so a fresh press is judged by its key code and modifiers alone.
 fn admit_key_equivalent(press: KeyPress) -> bool {
     reconcile_secure_input();
-    if press.is_repeat {
-        return follow_key(press, KeyFollow::Repeat).unwrap_or(true);
-    }
-    record_press(press, allows_press(press))
+    let admitted = if press.is_repeat {
+        follow_key(press, KeyFollow::Repeat).unwrap_or(true)
+    } else {
+        record_press(press, allows_press(press))
+    };
+    admitted
+        && activation(press).is_none_or(|key| {
+            with_state_mut(|s| s.app.allow_key_equivalent(key, press.is_repeat)).unwrap_or(true)
+        })
 }
 
 /// `with_tracker` lends `f` the tracker, the focus snapshot and the focus change count while the
