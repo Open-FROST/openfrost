@@ -271,3 +271,7 @@ mod pending;
 
 #[path = "send/warnings.rs"]
 mod warnings;
+
+#[cfg(target_os = "macos")]
+#[path = "send/pointer.rs"]
+mod pointer;

@@ -151,7 +151,7 @@ impl Flow {
             if self.next.get().is_none() {
                 self.next.set(Some(action));
             }
-            SignerTile::overview(slot, name, lines, button)
+            SignerTile::card(slot, name, lines, button)
         };
         tile.with_id(group)
     }

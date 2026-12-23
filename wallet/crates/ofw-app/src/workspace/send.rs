@@ -8,6 +8,8 @@ mod details;
 mod input;
 mod marker;
 use marker::Marker;
+mod pointer;
+use pointer::{Pointer, SendButton};
 mod refresh;
 mod review;
 mod signing;
@@ -18,7 +20,7 @@ use input::editor;
 use ofw_ui::widgets::dialog::ScrollPane;
 use ofw_ui::{Announcement, Button, TextField, Theme, TxDiagram};
 use std::collections::{BTreeMap, BTreeSet};
-pub(super) use warning::Check;
+use warning::Check;
 use warning::{Answer, Warning};
 
 pub(super) const NOTICE: &str = "Demo: no signer was asked";
@@ -104,6 +106,7 @@ pub(super) struct Flow {
     choices: BTreeSet<u16>,
     signed: BTreeSet<u16>,
     checks: BTreeMap<u16, Slot>,
+    pointer: Rc<Cell<Pointer>>,
     pending: Rc<Cell<Option<Act>>>,
     asked: bool,
     answer: Option<Answer>,
@@ -128,13 +131,15 @@ impl Flow {
             ..Self::default()
         }
     }
-    fn button(&mut self, name: impl Into<String>, act: Act) -> Button {
+    fn button(&mut self, name: impl Into<String>, act: Act) -> SendButton {
         let pending = self.pending.clone();
         let id = *self.buttons.entry(act).or_insert_with(NodeId::next);
-        Button::new(name).with_id(id).on_press(move |button, cx| {
+        let button = Button::new(name).with_id(id).on_press(move |button, cx| {
             pending.set(Some(act));
             cx.request_layout(button);
-        })
+        });
+        let guard = (act != Act::Cancel).then(|| self.pointer.clone());
+        SendButton::new(button, guard)
     }
 
     fn reset(&mut self) {

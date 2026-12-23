@@ -250,11 +250,10 @@ impl Widget for Workspace {
         if self.move_picker(cx, ev) {
             return Handled::Yes;
         }
-        let handled = cx.dispatch_child(self.bounds(), &mut self.layer, ev);
-        if self.current == Some(Page::Send) && self.settle_send(send::Check::Event) {
-            cx.request_layout(self);
+        if self.current == Some(Page::Send) {
+            return self.send_event(cx, ev);
         }
-        handled
+        cx.dispatch_child(self.bounds(), &mut self.layer, ev)
     }
 
     fn focusable(&self) -> bool {

@@ -5,7 +5,7 @@ impl Flow {
         let example = self.button("Fill example", Act::Example);
         // A page warning can scroll out of view when a later recipient has focus.
         if self.error.as_ref().is_some_and(|w| w.key.is_none()) && self.next.get().is_none() {
-            self.next.set(Some(example.id()));
+            self.next.set(self.buttons.get(&Act::Example).copied());
         }
         let top = Row::new()
             .align(CrossAlign::Center)
@@ -137,7 +137,7 @@ impl Flow {
             .as_ref()
             .is_some_and(|p| p.contains(&coin.outpoint))
     }
-    fn pick_button(&mut self, i: usize, output: &Output, id: NodeId) -> Button {
+    fn pick_button(&mut self, i: usize, output: &Output, id: NodeId) -> SendButton {
         let n = i + 1;
         let verb = if self.selected(&output.coin) {
             "Remove"
@@ -146,11 +146,11 @@ impl Flow {
         } else {
             "Pick"
         };
-        let button = self.button(format!("{verb} {n}"), Act::Pick(i)).with_id(id);
+        let button = self.button(format!("{verb} {n}"), Act::Pick(i));
         if self.picked == Some(i) {
-            self.next.set(Some(button.id()));
+            self.next.set(Some(id));
         }
-        button
+        button.with_id(id)
     }
     fn coin_details(&self, n: usize, coin: &Coin, ids: &coin_controls::RowIds) -> Row {
         let label = coin.label.as_deref().unwrap_or("No label");
