@@ -15,6 +15,8 @@ mod tests_never_delete;
 mod tests_rollback;
 #[cfg(test)]
 mod tests_settle;
+#[cfg(test)]
+mod tests_sweep;
 mod types;
 
 pub use erase::erase_enclave_keys;
