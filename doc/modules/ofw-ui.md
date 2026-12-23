@@ -211,6 +211,11 @@ metrics and WCAG 2.2 contrast helpers (`relative_luminance` and `contrast_ratio`
   `#2F6B4F` (`6.29:1` on white) and amber at `#8A5200` (`6.39:1` on white).
 - `Theme::text_scale` scales every logical font size cleanly so text reflows instead of blurring a
   magnified buffer, and `Theme::reduced_motion` records the motion preference.
+- `Theme::with_text_size_action` applies `Bigger`, `Smaller` or `ActualSize` to the wallet reading
+  size. It clamps to 100% through 200% before moving to the next ten percentage point step in
+  the requested direction. `Restore(factor)` rounds the saved scale to the nearest step in that
+  range. Both app construction and `App::set_theme` replace a non-finite scale with 100% before
+  laying out widgets.
 
 ## Accessibility
 
@@ -235,6 +240,22 @@ and cuts only between whole tokens, ending a cut label with the token
 the cap, also when the prefix leaves no room for the notice: the prefix is cut too, and a cap
 shorter than the notice cuts without one. The trusted prefix holds no `[`, which a debug assertion
 checks, because the label could close it into a token the name never held.
+
+`A11yText` in `access_escape/text.rs` carries the text and the byte ranges of its substitutions
+together. Names, descriptions, custom actions, textual values and announcements use this type.
+Use `.into()` for plain strings and `A11yText::join` to compose sanitized parts. Converting back
+to a string drops the substitutions. The serialized snapshot keeps its original spelling.
+An incoming `SetText` value can hold a rejected edit. The last owner of the shared
+text buffer wipes it on drop. The display filter checks the input without copying it.
+
+The table in `access_escape/speech.rs` gives fixed speech to controls, bidirectional formatting,
+invisible marks and the opening bracket. `spoken_text` reads a generated `[U+202E RLO]` as
+“right-to-left override”. The same brackets typed as plain text stay literal. Other escaped code
+points use one hexadecimal digit at a time, with Alpha through Foxtrot for A through F.
+`presentation_label` prepares both the visible and accessible forms for native controls.
+A custom widget's `TextInfo` reaches the snapshot as the widget supplies it. The macOS bridge
+filters hidden scalars from the strings it hands to accessibility clients, separately from the
+text that input methods read.
 
 Paint and speech keep a combining accent with its base at each label cap.
 Painted labels, accessible names, table cells and identifier parts keep a whole run of
@@ -761,7 +782,8 @@ chrome widgets.
 - **SideRail.** `widgets/side_rail.rs` implements a navy (`#102F3B`) `Role::Navigation` landmark
   with `RailItem` buttons and `active_descendant`. `SideRail::set_badge` updates or
   removes an entry's alert and spoken reason. `Tab` crosses the rail in one stop, and arrow
-  keys move across enabled items and scroll the active item into view. `Enter`, `Space` or clicks
+  keys move across enabled items and scroll the active item into view. The open destination keeps
+  `CURRENT | SELECTED` as the keyboard highlight moves. `Enter`, `Space` or clicks
   invoke `on_select(&SideRail, usize, &mut EventCx)` for enabled items only. Disabled items never
   become current. Accessibility actions use the publisher's placement origin.
   A popup panel's inset does not shift its callbacks. In a dialog the 480-point limit
@@ -773,6 +795,8 @@ chrome widgets.
   Paint leaves space between a shortened label and its badge. `SideRail::max_width`
   caps the scaled width for narrow windows.
   The rail keeps `FocusRingStyle::OnRail` rings inside its navy bounds.
+  A fixed rail in a row with a flexible page can take at most half the remaining width.
+  This keeps the page visible when larger labels widen the rail.
 - **Whole amounts.** `widgets/whole.rs` holds the rule that the chrome draws an amount whole or
   not at all, because a split or cut amount reads as another value. `amount_lines` wraps amount
   text only at spaces. When one word is wider than a line, the note `Widen to show amount`
@@ -983,6 +1007,8 @@ chrome widgets.
 
 ## Tests
 
+- `tests/spoken.rs` checks speech substitutions, literal brackets and truncation.
+  `tests/text_size.rs` checks reading steps, invalid scales and theme changes before layout.
 - `access_id_menu_tests.rs` checks key sizes for long submenu titles and many commands.
   `tests/menu_identity.rs` reorders identical command trees and activates a saved opener.
   `tests/menu_reserved_keys.rs` checks both forms of Space with and without modifiers.
@@ -1057,7 +1083,8 @@ chrome widgets.
 - `tests/access_contract.rs` holds the bridge contract. Every pending event names a live node,
   except `Destroyed`, and every published tree validates, through aliasing, nested modals, table
   growth, clips and widget-claimed events. `tests/access_actions.rs` and `tests/access_secure.rs`
-  cover rejected actions and secure fields.
+  cover rejected actions and secure fields. `tests/access_secure/relations.rs` checks sealing
+  children and owned nodes of secure fields.
 - `tests/menu_openers.rs` checks that a context menu command reaches the widget that opened the
   menu, also when its id differs from its node's id, and never a widget that publishes a node
   under the opener's id. A menu a widget queues names that widget, whatever opener it supplied. A
@@ -1190,7 +1217,8 @@ chrome widgets.
   limits. It compares painted frames with the same labels written with literal lozenges.
   `tests/signer_tile_names.rs` checks that a tile rebuilt on the same ids with a nickname that
   spells a token or the truncation notice announces its new group name. The selection control
-  keeps its slot name. `tests/chrome_callbacks.rs`,
+  keeps its slot name. A nickname beginning with spacing marks also keeps the full slot number.
+  `tests/chrome_callbacks.rs`,
   `tests/dialog_regressions.rs`, `tests/dialog_focus_regressions.rs`,
   `tests/column_width_regressions.rs`, `tests/menu_regressions.rs`, `tests/menu_submenu_hit.rs`,
   `tests/menu_layer_regressions.rs`, `tests/menu_command_paths.rs`, `tests/menu_reserved_keys.rs`,

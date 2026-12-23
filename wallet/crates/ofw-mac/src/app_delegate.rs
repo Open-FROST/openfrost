@@ -51,8 +51,12 @@ fn register_delegate_methods(cls: Class) {
     }
 }
 
-fn delegate_notif_methods() -> [(&'static std::ffi::CStr, *const c_void); 5] {
+fn delegate_notif_methods() -> [(&'static std::ffi::CStr, *const c_void); 7] {
+    let changed = crate::workspace::on_change as *const c_void;
+    let refresh = crate::workspace::on_refresh as *const c_void;
     [
+        (c"ofwDisplayOptionsChanged:", changed),
+        (c"ofwRefreshMotion:", refresh),
         (
             c"applicationDidFinishLaunching:",
             on_did_finish_launching as *const c_void,

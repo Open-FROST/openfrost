@@ -132,7 +132,7 @@ fn slot_nodes(app: &App, slot: u16) -> Vec<(NodeId, String)> {
     let prefix = format!("Signer {slot}, ");
     let snap = app.a11y_snapshot();
     let nodes = snap.nodes.iter().filter(|n| n.name.starts_with(&prefix));
-    nodes.map(|n| (n.id, n.name.clone())).collect()
+    nodes.map(|n| (n.id, n.name.to_string())).collect()
 }
 
 #[test]

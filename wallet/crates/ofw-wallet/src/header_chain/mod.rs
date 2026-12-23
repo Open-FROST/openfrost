@@ -1,8 +1,7 @@
 //! This module verifies a Proof-of-Work block header chain anchored at a checkpoint.
 //!
 //! The chain checks parent links, Median-Time-Past, future timestamps, difficulty, Proof of Work,
-//! and fork work. Checkpoint compaction, SPV inclusion proofs, and snapshot persistence belong to
-//! the wallet state and sync layers, which build on this module.
+//! and fork work. Wallet commits can compact the verified chain at a difficulty boundary.
 
 mod pow;
 mod types;
@@ -187,4 +186,55 @@ fn genesis_raw_if_matching(checkpoint: Checkpoint) -> Option<[u8; 80]> {
     (genesis.block_hash() == checkpoint.hash())
         .then(|| serialize(&genesis).try_into().ok())
         .flatten()
+}
+
+impl HeaderChain {
+    /// Both chains must count work from the same checkpoint, even after compaction.
+    pub(crate) fn fork_from(&self, active: &Self) -> Result<Option<u64>, WalletError> {
+        if self.checkpoint != active.checkpoint {
+            return Err(WalletError::InvalidCheckpoint);
+        }
+        if self.hash_at(active.tip_height) == Some(active.tip().1) {
+            return Ok(None);
+        }
+        if self.headers[&self.tip_height].total_work
+            <= active.headers[&active.tip_height].total_work
+        {
+            return Err(WalletError::InsufficientChainWork);
+        }
+        let fork = active
+            .first_divergence(&self.headers)
+            .ok_or(WalletError::BrokenHeaderChain)?;
+        Ok(Some(fork - 1))
+    }
+
+    /// Drops full difficulty periods only after the wallet has checked the complete history.
+    pub(crate) fn compact(&mut self, max_reorg_depth: u64) -> Result<(), WalletError> {
+        let retain = max_reorg_depth.max(DIFFICULTY_INTERVAL);
+        let periods = self.tip_height.saturating_sub(retain) / DIFFICULTY_INTERVAL;
+        let height = periods * DIFFICULTY_INTERVAL;
+        if height <= self.checkpoint.height() {
+            return Ok(());
+        }
+        let first = height - PRIOR_TIMES_LEN as u64;
+        let prior = std::array::from_fn(|i| self.headers[&(first + i as u64)].time);
+        let block = &self.headers[&height];
+        self.checkpoint = Checkpoint::new(
+            self.checkpoint.network(),
+            height,
+            block.hash,
+            block.bits,
+            block.time,
+            prior,
+        )?;
+        let base = block.total_work;
+        self.headers = self.headers.split_off(&height);
+        for (&h, entry) in &mut self.headers {
+            entry.total_work = entry.total_work - base;
+            if h == height {
+                entry.raw = None;
+            }
+        }
+        Ok(())
+    }
 }

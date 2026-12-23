@@ -163,13 +163,13 @@ impl Role {
 #[derive(Clone, PartialEq)]
 pub enum A11yValue {
     /// This variant carries a plain textual value.
-    Text(String),
+    Text(crate::A11yText),
     /// This variant carries an exact integer paired with formatted spoken text.
     Int {
         /// This optional integer holds exact units such as satoshis, or `None` when unknown.
         value: Option<i64>,
         /// This text gives the exact human-readable form.
-        text: String,
+        text: crate::A11yText,
     },
     /// This variant carries a boolean control value.
     Bool(bool),
@@ -184,13 +184,13 @@ pub enum A11yValue {
         /// This is the step increment for adjustments.
         step: f64,
         /// This text gives the human-readable equivalent.
-        text: String,
+        text: crate::A11yText,
     },
 }
 
 impl A11yValue {
     /// `int` constructs a known exact integer value with its readable text.
-    pub fn int(value: i64, text: impl Into<String>) -> A11yValue {
+    pub fn int(value: i64, text: impl Into<crate::A11yText>) -> A11yValue {
         A11yValue::Int {
             value: Some(value),
             text: text.into(),
@@ -201,7 +201,7 @@ impl A11yValue {
     pub fn unknown_int() -> A11yValue {
         A11yValue::Int {
             value: None,
-            text: "Unknown".to_string(),
+            text: "Unknown".into(),
         }
     }
 }

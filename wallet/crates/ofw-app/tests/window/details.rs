@@ -6,7 +6,7 @@ fn page(app: &App, name: &str) -> String {
         panic!("missing page")
     };
     assert!(value.chars().count() <= 1000);
-    value
+    value.into_string()
 }
 
 #[test]

@@ -203,7 +203,8 @@ license in `OFL.txt`. `ofw_font::REGULAR` and `ofw_font::SEMIBOLD` hold the two 
   own strings must use neither character.
 - `display_safe` cuts text longer than `max_chars` characters to `max_chars` characters, and makes
   the last character "…". It reads at most `max_chars + 1` characters, so a huge label costs no
-  more than a short label.
+  more than a short label. `display_safe_chars` applies the same replacements one
+  character at a time without truncating or copying the text.
 
 ## Secret text (`secret.rs`)
 

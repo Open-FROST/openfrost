@@ -70,8 +70,8 @@ pub fn assert_header_sort_states(
             })
         );
         let expected_value = match col_sort {
-            Some(SortDirection::Ascending) => Some(A11yValue::Text("sort_ascending".to_string())),
-            Some(SortDirection::Descending) => Some(A11yValue::Text("sort_descending".to_string())),
+            Some(SortDirection::Ascending) => Some(A11yValue::Text("sort_ascending".into())),
+            Some(SortDirection::Descending) => Some(A11yValue::Text("sort_descending".into())),
             None => None,
         };
         assert_eq!(hdr.value, expected_value);

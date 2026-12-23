@@ -1,10 +1,10 @@
 //! Full label inspection keeps the display filter and accessible escapes in sync.
-use crate::access_escape::{continues_label, push_piece};
+use crate::access_escape::{continues_label, A11yText, LabelPiece};
 use crate::{
     A11yAction, A11yBuilder, A11yNode, A11yResult, A11yValue, Event, EventCx, Handled, LayoutCx,
     NodeId, PaintCx, Point, Role, Size, TextStyle, Widget,
 };
-use ofw_font::display_safe;
+use ofw_font::display_safe_chars;
 
 const PAGE: usize = 1000;
 // A non-ASCII mark occupies at least two bytes and its token at most ten.
@@ -15,7 +15,8 @@ const STYLE: TextStyle = TextStyle::Mono;
 pub struct LabelPage {
     id: NodeId,
     title: &'static str,
-    pieces: Vec<String>,
+    pieces: Vec<LabelPiece>,
+    value: A11yText,
     lines: Vec<String>,
     size: Size,
     step: f32,
@@ -35,6 +36,7 @@ impl LabelPage {
             id: NodeId::next(),
             title,
             pieces: vec![],
+            value: A11yText::default(),
             lines: vec![],
             size: Size::ZERO,
             step: 0.0,
@@ -45,51 +47,45 @@ impl LabelPage {
     }
 
     fn fill(&mut self, raw: &str, points: bool, index: usize) {
-        let safe = display_safe(raw, raw.chars().count());
-        let mut source = raw.chars().zip(safe.chars()).peekable();
-        let mut piece = String::new();
+        let mut source = raw.chars().zip(display_safe_chars(raw)).peekable();
+        let mut piece = LabelPiece::default();
         let mut count = 0;
         while let Some((c, shown)) = source.next() {
             if points {
-                piece = format!("U+{:04X}", u32::from(c));
+                piece.text = format!("U+{:04X}", u32::from(c));
             } else {
-                push_piece(&mut piece, c, shown);
+                piece.push(c, shown);
                 if source
                     .peek()
                     .is_some_and(|&(_, next)| continues_label(next))
-                    && piece.len() < MAX_GROUP_BYTES
+                    && piece.text.len() < MAX_GROUP_BYTES
                 {
                     continue;
                 }
             }
-            count = self.append(&piece, index, count, points);
+            count = self.append(&mut piece, index, count, points);
             piece.clear();
         }
     }
 
-    fn append(&mut self, piece: &str, index: usize, mut count: usize, points: bool) -> usize {
-        // Reserve room for each mark to be escaped on a narrower reflow.
-        let length = piece
-            .chars()
-            .map(|c| {
-                if continues_label(c) {
-                    escape(c).len()
-                } else {
-                    1
-                }
-            })
-            .sum::<usize>();
+    fn append(
+        &mut self,
+        piece: &mut LabelPiece,
+        index: usize,
+        mut count: usize,
+        points: bool,
+    ) -> usize {
+        let length = piece.text.chars().map(reserved_chars).sum::<usize>();
         if count + length + usize::from(points && count != 0) > PAGE {
             self.pages += 1;
             count = 0;
         }
         let gap = points && count != 0;
         if self.pages - 1 == index {
-            self.pieces.push(if gap {
-                format!(" {piece}")
-            } else {
-                piece.to_owned()
-            });
+            if gap {
+                piece.text.insert(0, ' ');
+            }
+            self.pieces.push(piece.clone());
         }
         count + length + usize::from(gap)
     }
@@ -111,6 +107,7 @@ impl Widget for LabelPage {
         let mut width = 0.0;
         let pieces = fit(&self.pieces, cx, max.w);
         for piece in &pieces {
+            let piece = &piece.text;
             let w = cx.measure_line(piece, STYLE).w;
             if width + w > max.w && !line.is_empty() {
                 self.lines.push(std::mem::take(&mut line));
@@ -120,6 +117,7 @@ impl Widget for LabelPage {
             width += w;
         }
         self.lines.push(line);
+        self.value = LabelPiece::page(&pieces);
         self.size = Size::new(max.w, (self.lines.len() as f32 * self.step).min(max.h));
         self.size
     }
@@ -135,7 +133,7 @@ impl Widget for LabelPage {
     }
     fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
         let mut node = A11yNode::new(self.id, Role::Text, self.title, b.bounds(self.size));
-        node.value = Some(A11yValue::Text(self.lines.concat()));
+        node.value = Some(A11yValue::Text(self.value.clone()));
         Some(b.add_leaf(node))
     }
     fn event(&mut self, _: &mut EventCx, _: &Event) -> Handled {
@@ -152,26 +150,33 @@ impl Widget for LabelPage {
     }
 }
 
-fn escape(c: char) -> String {
-    format!("[U+{:04X}]", u32::from(c))
+// Reserve room for each mark to be escaped on a narrower reflow.
+fn reserved_chars(c: char) -> usize {
+    if continues_label(c) {
+        LabelPiece::escaped_mark(c).text.len()
+    } else {
+        1
+    }
 }
 
 // Keep the original base or escaped token together. A long continuation
 // can span many lines, so spell out its scalars instead of clipping it.
-fn fit(pieces: &[String], cx: &LayoutCx, width: f32) -> Vec<String> {
+fn fit(pieces: &[LabelPiece], cx: &LayoutCx, width: f32) -> Vec<LabelPiece> {
     let mut shown = Vec::new();
     for piece in pieces {
-        let Some(start) = piece.find(continues_label) else {
+        let Some(start) = piece.text.find(continues_label) else {
             shown.push(piece.clone());
             continue;
         };
-        if start != 0 && cx.measure_line(piece, STYLE).w <= width {
+        if start != 0 && cx.measure_line(&piece.text, STYLE).w <= width {
             shown.push(piece.clone());
         } else {
             if start != 0 {
-                shown.push(piece[..start].to_owned());
+                let mut base = piece.clone();
+                base.text.truncate(start);
+                shown.push(base);
             }
-            shown.extend(piece[start..].chars().map(escape));
+            shown.extend(piece.text[start..].chars().map(LabelPiece::escaped_mark));
         }
     }
     shown

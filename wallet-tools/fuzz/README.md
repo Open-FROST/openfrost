@@ -39,6 +39,7 @@ cargo +nightly fuzz run --fuzz-dir . qr_scan -- -max_total_time=60
 cargo +nightly fuzz run --fuzz-dir . keyring_parse -- -max_total_time=60
 cargo +nightly fuzz run --fuzz-dir . fido_responses -- -max_total_time=60
 cargo +nightly fuzz run --fuzz-dir . descriptor_parse -- -max_total_time=60
+cargo +nightly fuzz run --fuzz-dir . psbt_import -- -max_total_time=60
 cargo +nightly fuzz run --fuzz-dir . raw_tx_verify -- -max_total_time=60
 cargo +nightly fuzz run --fuzz-dir . header_chain_parse -- -max_total_time=60
 cargo +nightly fuzz run --fuzz-dir . address_check -- -max_total_time=60
@@ -116,6 +117,7 @@ cargo +nightly fuzz check --fuzz-dir .
 | [`fido_responses`](fuzz_targets/fido_responses.rs) | `ofw-fido` | The first byte selects a reply for `getInfo`, PIN retries, key agreement, a token, an assertion or credential creation. Fixed earlier replies let the target exercise CBOR, COSE keys and authenticator data. |
 | [`keyring_parse`](fuzz_targets/keyring_parse.rs) | `ofw-keyslot` | The target feeds arbitrary bytes to `Keyring::parse` for the phone and the desktop. It checks that parsing never panics, that an accepted keyring fits the size cap, and that it serializes back to the same bytes and parses again to the same keyring. |
 | [`descriptor_parse`](fuzz_targets/descriptor_parse.rs) | `ofw-wallet` | The target feeds arbitrary UTF-8 to `WalletDescriptor::parse` across networks. It checks that parsing never panics, that every accepted descriptor round-trips canonically, and that `Debug` stays redacted. |
+| [`psbt_import`](fuzz_targets/psbt_import.rs) | `ofw-psbt` | Feeds arbitrary binary and UTF-8 clipboard data to a BIP-86 wallet. Checks size limits and round trips of accepted packets through both transports. |
 | [`raw_tx_verify`](fuzz_targets/raw_tx_verify.rs) | `ofw-wallet` | The target feeds arbitrary bytes to `verify_raw_tx`. It checks that decoding never panics and that accepted transactions obey CVE-2017-12842, base-size, weight and txid bounds. It also checks that each accepted transaction re-encodes to its exact input bytes. |
 | [`header_chain_parse`](fuzz_targets/header_chain_parse.rs) | `ofw-wallet` | The target feeds batches of up to 64 arbitrary 80-byte headers to `HeaderChain::apply_headers_at_time` across all five networks. A batch starts at genesis or at a 2016-height checkpoint with ten fuzzed prior timestamps. It checks that PoW, MTP and difficulty checks never panic and keep the tip consistent. A checkpoint takes its hash from the parent field of the first header, so every batch links to the checkpoint and reaches the Median-Time-Past check. A batch starts at a difficulty boundary, so it never reaches a retarget header. |
 | [`address_check`](fuzz_targets/address_check.rs) | `ofw-wallet` | The target feeds arbitrary UTF-8 to `DerivationState::check_address` for a fixed BIP-86 wallet with a fuzzed extra lookahead. It checks that the check never panics and that an owned answer names an index with the same script. It also checks that the derived address at a fuzzed index checks as owned at that index. |

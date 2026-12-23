@@ -78,7 +78,7 @@ fn warning_values(app: &App) -> Vec<(NodeId, String)> {
         .iter()
         .filter(|n| n.name == "Transaction warning")
         .filter_map(|n| match &n.value {
-            Some(A11yValue::Text(s)) => Some((n.id, s.clone())),
+            Some(A11yValue::Text(s)) => Some((n.id, s.to_string())),
             _ => None,
         })
         .collect()

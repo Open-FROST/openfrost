@@ -83,16 +83,17 @@ fn wide_mark_sequences_escape_without_clipping_or_losing_scalars() {
         app.set_theme(ofw_ui::Theme::light().with_text_scale(scale));
         app.resize(ofw_app::MIN_SIZE, 1.);
         open(&mut app, "Name");
-        let value = node(&app, Role::Text, "Sanitized text").value;
-        assert_eq!(
-            value,
-            Some(A11yValue::Text(format!("A{}", "[U+093E]".repeat(80))))
-        );
+        let Some(A11yValue::Text(value)) = node(&app, Role::Text, "Sanitized text").value else {
+            panic!("missing sanitized text")
+        };
+        assert_eq!(value, format!("A{}", "[U+093E]".repeat(80)));
         open(&mut app, "Code points");
         let value = node(&app, Role::Text, "Code points").value;
         assert_eq!(
             value,
-            Some(A11yValue::Text(format!("U+0041{}", " U+093E".repeat(80))))
+            Some(A11yValue::Text(
+                format!("U+0041{}", " U+093E".repeat(80)).into()
+            ))
         );
     }
 }

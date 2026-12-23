@@ -26,8 +26,8 @@ pub(super) type PressHandler = Box<dyn FnMut(&Button, &mut EventCx)>;
 pub struct Button {
     pub(super) id: NodeId,
     pub(super) label: String,
-    name: String,
-    description: Option<String>,
+    name: crate::A11yText,
+    description: Option<crate::A11yText>,
     pub(super) primary: bool,
     pub(super) disabled: bool,
     pub(super) pressed: bool,

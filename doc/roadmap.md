@@ -99,7 +99,8 @@ earlier implementation.
 OpenFROST Wallet is the reference desktop wallet app, and
 [design/wallet.md](design/wallet.md#phases) describes its phases.
 [design/wallet-accessibility.md](design/wallet-accessibility.md) sets out the accessibility design
-and the tree schema.
+and the tree schema. [design/focus.md](design/focus.md) sets out the ordered focus rules for
+`ofw-ui` ([decision 50](decisions.md#50-focus-moves-by-one-ordered-rule-set)).
 
 - **0, the foundation.** The wallet's design and its locked workspace in `wallet/`, with
   `wallet/allowed-crates.txt` and `ofw-lockcheck`, merged in
@@ -112,8 +113,10 @@ and the tree schema.
 - **1, the toolkit.** The rasterizer merged in
   [#25](https://github.com/Open-FROST/openfrost/pull/25), and the fonts in
   [#27](https://github.com/Open-FROST/openfrost/pull/27). The toolkit includes the accessibility
-  tree, the macOS bridge and paired PNG and accessibility snapshots. [`ofw-app`](modules/ofw-app.md) runs the
-  side-rail demo on fake data. It shows Transactions, Coins with local freeze controls,
+  tree, the macOS bridge and paired PNG and accessibility snapshots. The bridge follows
+  Reduce Motion and offers text size controls in the View menu.
+  [`ofw-app`](modules/ofw-app.md) runs the side-rail demo on fake data.
+  It shows Transactions, Coins with local freeze controls,
   Receive with one address per request, and Addresses with read-only inspection and a
   warning before copying a used address. The demo retains disputed indexes across refreshes.
   The Signers page shows each device, its next step, manufacturer check and backup status.
@@ -126,8 +129,17 @@ and the tree schema.
   A later phone-signer setting will let a widget withhold its nodes. Phone-signer design 21,
   "Accessible secret screens", describes it. The toolkit now places every widget's nodes itself,
   so the idea needs only a small addition.
+  A follow-up `ofw-ui` hardening build implements [design/focus.md](design/focus.md) with ordered
+  overlay focus rules and popup transition settlement.
 - **2, watch-only.** Phase 2 shows real signet data from Bitcoin Core or Electrum, with the
-  wallet's storage key in the keychain.
+  wallet's storage key in the keychain. The [sync protocol](modules/ofw-wallet-sync-protocol.md)
+  starts with one 16 MiB snapshot. Later work will move raw transaction bytes out of the snapshot
+  so confirmed history can grow past that limit.
+  The sync engine merged with known gaps, and app code must not call it until a follow-up
+  fixes them. Some marks become permanent from evidence that can change: a conflicted parent,
+  temporary coinbase immaturity, and an evicted fallback spender. Coinbases with no anchor skip
+  the position checks. Eviction of untrusted records is not one bounded pass, so hostile server
+  data can fill the snapshot and slow the wallet.
 - **3, signers.** Phase 3 connects Frostsnap devices over USB and phone signers by QR, with
   keygen, live signer checks and a restore from devices. [`ofw-serial`](modules/ofw-serial.md)
   finds USB serial ports, filters candidates by Frostsnap's USB ids and carries bytes on macOS
@@ -140,7 +152,12 @@ and the tree schema.
   selection, send max and change for Taproot key-path spends. It accounts for signature
   operations in replacement fees. It checks package sizes and enforces the child
   version and size limits for version 3 parents. The demo uses `ofw-select` on
-  fixture coins. The wallet engine still needs to connect it to real payments.
+  fixture coins. [`ofw-psbt`](modules/ofw-psbt.md) builds and reviews version 0 PSBTs,
+  checks address reuse, reserves fresh change on import and restores draft reservations.
+  It verifies wallet signatures and exports files, base64 and animated QR codes.
+  Finalized transactions with other inputs need a mempool acceptance test before
+  broadcast. The wallet engine still needs to connect both crates to real payments.
+  The OpenFROST signing fields remain in draft.
 - **5, remote.** Phase 5 finishes the animated QR codes and wallet-side files for offline
   signers, if phase 3 leaves any of that work. Signatures use PSBTs, and setup and recovery use the
   offline envelope. [`ofw-nostr`](modules/ofw-nostr.md) implements the Draft 0.1 wire format for

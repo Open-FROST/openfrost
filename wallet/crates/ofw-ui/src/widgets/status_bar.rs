@@ -190,7 +190,7 @@ impl StatusBar {
                 signer_a11y_name(dot),
                 rect.translate(b.origin()),
             );
-            snode.value = Some(A11yValue::Text(dot.presence.word().to_string()));
+            snode.value = Some(A11yValue::Text(dot.presence.word().into()));
             b.add_leaf(snode);
         }
         self.emit_nostr_a11y(b);
@@ -210,7 +210,7 @@ impl StatusBar {
         let text = self.nostr_text();
         nnode.value = Some(match i64::try_from(self.nostr_waiting) {
             Ok(count) => A11yValue::int(count, text),
-            Err(_) => A11yValue::Text(text),
+            Err(_) => A11yValue::Text(text.into()),
         });
         b.add_leaf(nnode);
     }

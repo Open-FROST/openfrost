@@ -3,8 +3,9 @@
 
 use ofw_raster::Color;
 
-use super::{sanitize_text, SideRail, FALLBACK_ITEM_LABEL, ITEM_GAP, RAIL_PAD_X, RAIL_PAD_Y};
+use super::{SideRail, FALLBACK_ITEM_LABEL, ITEM_GAP, RAIL_PAD_X, RAIL_PAD_Y};
 use crate::access::{A11yBuilder, A11yNode, NodeId, Role, SetInfo, States};
+use crate::access_escape::paint_label;
 use crate::fonts::ellipsize;
 use crate::geometry::{Point, Rect};
 use crate::render::PaintCx;
@@ -12,6 +13,7 @@ use crate::theme::{
     FocusRingStyle, TextStyle, CORNER_RADIUS, FOCUS_RING_WIDTH, FOCUS_SEPARATION_WIDTH,
 };
 
+const MAX_LABEL_CHARS: usize = 160;
 const ITEM_TEXT_PAD_X: f32 = 12.0;
 const CURRENT_INSET: f32 = 2.0;
 const DASH_LEN: f32 = 4.0;
@@ -61,7 +63,7 @@ impl SideRail {
         active_live
     }
 
-    fn item_name(&self, idx: usize, item: &super::RailItem) -> String {
+    fn item_name(&self, idx: usize, item: &super::RailItem) -> crate::A11yText {
         let Some(reason) = self.badges.get(&idx) else {
             return crate::access_escape::a11y_label(&item.label, FALLBACK_ITEM_LABEL);
         };
@@ -73,11 +75,11 @@ impl SideRail {
             crate::access_escape::a11y_name("", &item.label, budget)
         };
         let label = if name.trim().is_empty() {
-            FALLBACK_ITEM_LABEL
+            FALLBACK_ITEM_LABEL.into()
         } else {
-            &name
+            name
         };
-        format!("{label}{}{reason}", super::SEPARATOR)
+        crate::A11yText::join([label, reason.clone()], super::SEPARATOR)
     }
 
     fn emit_item_a11y(&self, b: &mut A11yBuilder, idx: usize, item: &super::RailItem) -> NodeId {
@@ -158,6 +160,15 @@ impl SideRail {
             .intersect(safe)
             .unwrap_or_else(|| edge_focus_rect(rect, safe));
         cx.record_focus_rect(focus_rect, FocusRingStyle::OnRail);
+    }
+}
+
+fn sanitize_text(raw: &str, fallback: &str) -> String {
+    let safe = paint_label(raw, MAX_LABEL_CHARS);
+    if safe.trim().is_empty() {
+        fallback.to_string()
+    } else {
+        safe
     }
 }
 

@@ -85,7 +85,7 @@ fn snapshot_validation_rejects_bad_actions_and_hidden_focus() {
     let mut unnamed = base.clone();
     unnamed.nodes[1].actions.custom.push(CustomAction {
         id: "show_qr".into(),
-        name: String::new(),
+        name: Default::default(),
     });
     assert!(unnamed.validate().is_err());
 

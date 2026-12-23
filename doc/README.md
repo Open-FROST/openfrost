@@ -71,6 +71,8 @@ These notes record the design work beyond Signer Protocol v1.
 - [design/wallet-accessibility.md](design/wallet-accessibility.md) is the wallet's accessibility
   design, with requirements, the accessibility tree API, the macOS and Linux bridges, signer
   prompts and tests.
+- [design/focus.md](design/focus.md) is the `ofw-ui` focus design, with the ordered overlay focus
+  rules, publish order, popup settlement, modal isolation, tests and build plan.
 
 ## Contributors
 
@@ -122,6 +124,8 @@ These docs are for developers who work on this repository's code.
 - [modules/ofw-nostr.md](modules/ofw-nostr.md) covers coordination links, encrypted events,
   message encoding and the checks a wallet must make during replay.
 - [modules/ofw-nostr-net.md](modules/ofw-nostr-net.md) describes verified relay connections and their deadlines.
+- [modules/ofw-psbt.md](modules/ofw-psbt.md) covers Taproot PSBT building, wallet review,
+  signature verification, finalization and export.
 - [modules/ofw-qr.md](modules/ofw-qr.md) describes the shared UR codec, QR encoder and camera-frame
   QR reader with their limits and fuzz targets.
 - [modules/ofw-secret.md](modules/ofw-secret.md) describes the wallet's buffer for secrets and its
@@ -141,7 +145,9 @@ These docs are for developers who work on this repository's code.
 - [modules/ofw-mac.md](modules/ofw-mac.md) describes the macOS AppKit window layer, input
   translation, text input, menu bar and clipboard.
 - [modules/ofw-wallet.md](modules/ofw-wallet.md) describes the watch-only wallet engine's
-  descriptors, address derivation, and transaction and header verification.
+  descriptors, address derivation, transaction and header verification, history and snapshots.
+- [modules/ofw-wallet-sync-protocol.md](modules/ofw-wallet-sync-protocol.md) defines how
+  sync verifies updates, resolves conflicts, limits storage and recovers from failures.
 
 ## Repository
 

@@ -205,7 +205,7 @@ fn validation_rejects_unnamed_controls_conflicting_states_and_non_focusable_focu
 
     let mut empty_text = base.clone();
     empty_text.nodes[3].role = Role::Text;
-    empty_text.nodes[3].name.clear();
+    empty_text.nodes[3].name = Default::default();
     empty_text
         .validate()
         .expect("Role::Text may have empty name");

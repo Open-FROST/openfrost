@@ -43,7 +43,7 @@ fn read(app: &App) -> String {
     let Some(A11yValue::Text(value)) = n.value else {
         panic!("no text")
     };
-    value
+    value.into_string()
 }
 
 #[test]

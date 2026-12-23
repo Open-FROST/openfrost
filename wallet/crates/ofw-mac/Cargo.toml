@@ -59,3 +59,7 @@ harness = false
 [[test]]
 name = "step_wipe"
 harness = false
+
+[[test]]
+name = "a11y_preferences"
+harness = false

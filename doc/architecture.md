@@ -88,6 +88,7 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 | [`ofw-fido`](modules/ofw-fido.md) | It builds and checks CTAP 2.1 messages for security key enrollment and unlock. |
 | `ofw-storage` | It seals the desktop wallet's state under a keyring and unlocks it through the macOS Keychain or a password. |
 | [`ofw-select`](modules/ofw-select.md) | It selects Taproot inputs, calculates fees and change, and reports payment warnings. |
+| [`ofw-psbt`](modules/ofw-psbt.md) | It builds and reviews version 0 PSBTs, verifies wallet signatures and extracts transactions. |
 | `ofw-wallet` | It parses watch-only descriptors, derives addresses and verifies raw transactions and Proof-of-Work header chains. It also reads and writes BIP-21 URIs, BIP-329 labels and public wallet cards. |
 
 - **Codec.** The base64 decoder refuses whitespace, wrong padding and spare bits that aren't zero,
@@ -161,6 +162,9 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
   It checks frozen coins, dust limits and transaction weight. Automatic selection tries
   branch-and-bound before choosing the largest coins first. Send max compares net payments
   at each input count that fits the weight limit.
+- **PSBTs.** `ofw-psbt` builds key-path Taproot spends from selected coins. It checks imported
+  packets against the wallet snapshot and shows payments, change, fees and warnings. It verifies
+  wallet signatures, finalizes inputs and exports files, base64 and animated QR codes.
 - **Wallet engine.** `ofw-wallet` parses watch-only Taproot and P2WPKH descriptors and derives
   bounded BIP-32 addresses. It verifies raw transactions against CVE-2017-12842 and validates
   Proof-of-Work header chains. It reads and writes BIP-21 URIs, BIP-329 labels and public wallet
@@ -182,6 +186,7 @@ describe the QR and UR crate, the secret buffer and the keyslot crate.
 [modules/ofw-camera.md](modules/ofw-camera.md) describes the camera and scanner.
 [modules/ofw-nostr.md](modules/ofw-nostr.md) describes the Nostr coordination wire format.
 [modules/ofw-wallet.md](modules/ofw-wallet.md) describes the watch-only wallet engine.
+[modules/ofw-psbt.md](modules/ofw-psbt.md) describes PSBT review, signing and export.
 [modules/ofw-mac.md](modules/ofw-mac.md) describes the macOS platform layer, and
 [modules/ofw-storage.md](modules/ofw-storage.md) describes the storage crate.
 

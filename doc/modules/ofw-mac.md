@@ -21,8 +21,8 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   `objc_allocateClassPair`, `class_addMethod`, `objc_getProtocol`, `class_addProtocol`,
   `objc_registerClassPair`, `objc_autoreleasePoolPush` and `objc_autoreleasePoolPop`.
 - `objc_msg.rs` holds shared non-variadic `objc_msgSend` and `objc_msgSendSuper` wrappers, while
-  `objc.rs`, `menu_mac.rs`, `menu_target.rs` and `clipboard.rs` cast `objc_msgSend` for local
-  selectors.
+  `objc.rs`, `workspace.rs`, `menu_mac.rs`, `menu_target.rs` and `clipboard.rs` cast `objc_msgSend`
+  for local selectors.
 - On `aarch64`, `objc_msgSend` returns `NSRect` in floating-point registers `d0` through `d3`,
   while `x86_64` calls `objc_msgSend_stret`.
 - `objc_str.rs` holds `ns_string` and `from_ns_string`. `from_ns_string` copies UTF-8 bytes through
@@ -69,6 +69,31 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
 - `mark_window_closed` marks the window closed, advances the lifecycle generation, clears IME, menu
   and secure-key state, tears down accessibility elements and gates closed-window callbacks. It
   runs on `windowWillClose:` and `applicationWillTerminate:`.
+
+## Motion and text size
+
+`workspace.rs` reads [Reduce Motion](https://developer.apple.com/documentation/appkit/nsworkspace/accessibilitydisplayshouldreducemotion?language=objc)
+before showing the window. It registers the delegate on the shared workspace's notification center
+and reads the preference again on each
+[display change](https://developer.apple.com/documentation/appkit/nsworkspace/accessibilitydisplayoptionsdidchangenotification).
+The delegate sends updates to the main thread. Closing the window removes the observer.
+If the first refresh unwinds, the installation guard removes it before dropping the host.
+
+Apple's [Text Size slider](https://support.apple.com/en-lk/guide/mac-help/mchld786f2cd/mac)
+targets the desktop, sidebars and listed apps. AppKit has no documented reading scale for this
+custom canvas. View offers Bigger (⌘+ or ⌘=), Smaller (⌘−) and Actual Size (⌘0). A hidden
+equivalent lets the unshifted key invoke the same Bigger command. The host rounds the initial
+size to a ten percentage point step between 100% and 200%. Actual Size returns to 100%.
+`preferences.rs` applies both preferences through `App::set_theme`, preserving focus, selection
+and the window's backing scale. It requests a new frame, and the bridge synchronizes accessibility and posts the resulting
+changes right away, without waiting for that frame. A locked window still clears access
+immediately.
+
+`run` keeps changes for the session. For persistence, load the saved factor into the initial theme
+with `Theme::with_text_size_action(TextSizeAction::Restore(factor))`. Call
+`run_with_text_scale(app, title, min_size, save)`. The host calls `save(factor)` on the main thread
+after a View command changes the size. The caller owns storage. A command at a limit and a change
+to Reduce Motion leave the saved factor alone.
 
 ## Drawing
 
@@ -329,10 +354,13 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
 
 - `menu_bar.rs` builds the default macOS menu bar with App, File, Edit, View, Window and Help
   menus.
+- `native_title.rs` gives windows, menus and menu items a bounded visible title and a separate
+  spoken label and title. Both come from `ofw_ui::presentation_label`.
 - Only the built-in menu bar carries `MenuAction::Standard` and `MenuAction::MenuBar` actions.
 - Every item targets `OFWMenuTarget` in `menu_target.rs`. A standard item keeps its AppKit
   selector, which the target answers and forwards to `NSApp` or the responder chain after key
   admission, while `MenuBar` items invoke `menuBarItemChosen:`.
+- The host handles the three View text size commands directly after key admission.
 - Cut, Copy, Select All and Settings send `⌘X`, `⌘C`, `⌘A` and `⌘,` as `Event::Key`, while Edit
   Paste sends `Event::Paste` when the pasteboard holds text. An eligible paste whose pasteboard
   lists no string type reads as empty text, so it still commits marked text. A pasteboard string
@@ -414,7 +442,11 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   on drop.
 - `a11y/allowed.rs` uses an explicit selector allowlist that denies unrecognized inherited text and
   action selectors, modal-ancestor mutations and unsupported `AXColumns` aliases. Rows, list
-  items, cells, row headers, menu items and radio buttons answer `isAccessibilitySelected`.
+  items, cells, row headers, menu items, radio buttons and direct buttons of a navigation group
+  answer `isAccessibilitySelected`. The selector gate, selected children and queued notifications
+  use the same parent in `EffectiveTree`. The rail's selected child is the open destination.
+  Arrows move the highlight independently. A change of destination posts one
+  `AXSelectedChildrenChanged` on the group.
 - `a11y/custom_action.rs` registers `OFWCustomAction` to dispatch custom actions by stable token
   and `item.id` instead of localized name, and adds a toggle-selection action on press-and-toggle
   rows. Nodes that offer `scroll_to` also get **Scroll to visible**. It dispatches
@@ -429,6 +461,14 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
   plain `TextInfo` values, bounded `setAccessibilityValue:`, normalized radio selection and
   `accessibilitySelectedChildren`. A radio's explicit Boolean value decides its selection, as it
   decides its value.
+- `ofw_ui::spoken_text` expands substitutions in names, custom actions, titles, descriptions,
+  text values, value descriptions and announcements. An escaped line feed becomes “line feed”.
+  A label's escaped opening bracket becomes “left square bracket”. Typed `[LF]` stays literal.
+  Editable values and values shared with `TextInfo` use one visible character per scalar.
+  Hidden formatting becomes `◊`. UTF-16 ranges refer to that filtered string. A separate
+  summary, such as a long warning's short value, gets speech expansion.
+- `a11y/exposed.rs` supplies the values for both native getters and notification comparisons.
+  The bridge compares spoken descriptions and values as well as the filtered range text.
 - `Role::SecureTextField` reports `AXSecureTextField` and `isAccessibilityProtectedContent` as
   `YES`, returns `nil` for value and text getters and blocks every text selector and selection or
   value notification. This is a deliberate choice: a caret offset or selection range in a password
@@ -479,6 +519,12 @@ terminate the process, and Objective-C exceptions inside AppKit stay outside `ca
 
 ## Tests
 
+- `tests/a11y_preferences.rs` runs the offscreen tests in `tests/a11y_preferences/`.
+  `mod.rs` checks the workspace observer, rail selection and speech. `unwind.rs` checks cleanup
+  after a failed first refresh. `reading.rs` checks focus and size limits.
+  `titles.rs` checks AppKit titles and both Bigger shortcuts. `speech.rs` checks custom actions,
+  literal brackets, text ranges and spoken value changes. `tests/text_size.rs` checks menu entries.
+  `a11y/rail_tests.rs` covers ownership and nesting in the effective tree.
 - `tests/translate.rs` and `tests/hygiene.rs` verify key codes, modifiers, coordinates, `f32`
   finiteness and overflow checks across window sizes, backing scales, IME bounds and menu points,
   mouse drag button filtering, cursors and `MenuSpec` translation.

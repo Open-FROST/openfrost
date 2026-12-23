@@ -48,7 +48,7 @@ impl Widget for ValidatingField {
         if self.invalid {
             node.states.insert(States::INVALID);
         }
-        node.value = Some(A11yValue::Text(self.value.clone()));
+        node.value = Some(A11yValue::Text(self.value.clone().into()));
         node.actions.set_text = true;
         Some(b.add_leaf(node))
     }
@@ -59,7 +59,7 @@ impl Widget for ValidatingField {
         }
         match v {
             Some(A11yValue::Text(text)) if !text.contains(' ') => {
-                self.value = text;
+                self.value = text.into_string();
                 self.invalid = false;
                 A11yResult::Handled
             }

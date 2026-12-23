@@ -40,7 +40,7 @@ pub struct MenuCommandOut {
 /// separators and nested submenus.
 pub struct Menu {
     id: NodeId,
-    name: String,
+    name: crate::A11yText,
     spec: MenuSpec,
     active_path: Vec<usize>,
     opener: Option<NodeId>,
