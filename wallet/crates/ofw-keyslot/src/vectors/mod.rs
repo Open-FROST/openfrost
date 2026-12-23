@@ -4,6 +4,7 @@ mod hardware;
 mod keychain;
 mod keyrings;
 mod negative;
+mod pending;
 mod primitives;
 mod protocols;
 

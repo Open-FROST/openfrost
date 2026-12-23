@@ -21,6 +21,7 @@ mod keys;
 mod keystore_calls;
 mod open;
 mod password;
+mod pending;
 mod platform;
 mod rekey_timer;
 mod slot_set;
@@ -60,6 +61,11 @@ pub use open::{Inputs, MissingFloor, OpenError};
 pub use password::{
     Password, PasswordError, MAX_PASSWORD_BYTE, MAX_PASSWORD_LEN, MIN_PASSWORD_BYTE,
     MIN_PASSWORD_LEN,
+};
+pub use pending::{
+    PendingEntry, PendingError, PendingKind, PendingOrigin, PendingRecord, MAX_PENDING_ENTRIES,
+    MAX_PENDING_LEN, MAX_TAG_LEN, MIN_PENDING_ENTRIES, MIN_TAG_LEN, PENDING_DIGEST_LEN,
+    PENDING_ENTRY_FIXED_LEN, PENDING_HEADER_LEN, PENDING_MAGIC,
 };
 pub use platform::{
     binding_alias, factor_alias, state_dir_name, Env, FloorError, IoError, KeyError, KeyRole,
