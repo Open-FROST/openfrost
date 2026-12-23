@@ -17,7 +17,6 @@ use crate::store::Store;
 
 #[allow(unused_imports)]
 pub(crate) use impls::{FakeFloor, FakeKeystore, FakeStates};
-#[allow(unused_imports)]
 pub(crate) use root::FakeRoot;
 #[allow(unused_imports)]
 pub(crate) use world::{FakeWorld, StateDirRecord, WorldSwap};
