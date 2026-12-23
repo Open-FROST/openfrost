@@ -57,16 +57,17 @@ fn a_full_expiry_burst_preserves_the_connection_and_sends_all_closes() {
 }
 
 fn check_burst(worker: &mut Worker) {
-    let mut received = 0;
+    let mut received = Vec::new();
     loop {
         match next(worker) {
-            Update::Expired(Timeout::Subscription(..)) => received += 1,
+            Update::Expired(Timeout::Subscription(id, _)) => received.push(id),
             Update::Reply(Relay::Notice(_)) => break,
             _ => panic!("unexpected update"),
         }
     }
-    assert!((QUEUE_SIZE..MAX_PENDING).contains(&received));
-    assert_eq!(received + worker.dropped_expiries(), MAX_PENDING);
+    let mut expected: Vec<_> = (1..=MAX_PENDING).map(|i| i.to_string()).collect();
+    expected.sort();
+    assert_eq!(received, expected);
 }
 
 #[test]
@@ -85,6 +86,7 @@ fn a_reply_waiting_for_space_still_allows_expiry_and_stop() {
         tls.write_all(notice).unwrap();
         sent.send(()).unwrap();
         assert_eq!(request(tls, 1), br#"["CLOSE","page"]"#);
+        sent.send(()).unwrap();
         assert_eq!(request(tls, 8), 1000u16.to_be_bytes());
     });
     let clock = move || WAIT * u32::from(mark.load(Ordering::Acquire));
@@ -94,15 +96,7 @@ fn a_reply_waiting_for_space_still_allows_expiry_and_stop() {
     tx.send(Client::Req("page", Filter::new(&c)), WAIT).unwrap();
     start.recv_timeout(WAIT).unwrap();
     due.store(true, Ordering::Release);
-    await_drop(&worker);
+    start.recv_timeout(WAIT).unwrap();
     worker.stop().unwrap();
     task.join().unwrap();
-}
-
-fn await_drop(worker: &Worker) {
-    let end = Instant::now() + WAIT;
-    while worker.dropped_expiries() == 0 && Instant::now() < end {
-        std::thread::sleep(Duration::from_millis(5));
-    }
-    assert_eq!(worker.dropped_expiries(), 1);
 }

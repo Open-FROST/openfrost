@@ -184,8 +184,8 @@ fn waiting_to_deliver_a_reply_does_not_extend_connection_uptime() {
         for _ in 0..QUEUE_SIZE {
             control.emit(Update::Unreachable)?;
         }
-        let reply = Update::Reply(Relay::Notice("received".into()));
-        let result = control.deliver(reply, || {
+        control.queue(Update::Reply(Relay::Notice("received".into())))?;
+        let result = control.deliver(Ok(()), || {
             failed.send(()).unwrap();
             Err(Error::TimedOut)
         });

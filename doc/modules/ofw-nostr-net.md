@@ -48,17 +48,18 @@ Read `Reply` and `Expired` updates in order. The worker sends CLOSE for expired 
 It checks timeouts before accepting a reply and skips late or unrelated replies.
 The worker discards a queued CLOSE if the subscription already ended. A CLOSE for an active COUNT remains an error.
 
-Each queue holds 16 items. A full command queue rejects the new request.
-When the update queue fills, the worker can still read input and dispatch
-commands. It pauses both when a reply or connection update cannot fit.
-It holds that one update until the caller drains a slot. It still checks
-for stop and expires pending requests, sending any required CLOSE messages.
-If a CLOSE fails while a reply waits, the worker delivers the reply before
-reporting the failure or reconnecting. Shutdown can interrupt this wait.
-An expiry notice that cannot fit or would overtake a waiting reply increments
-`Worker::dropped_expiries()`. This counter saturates at `usize::MAX` and spans reconnects.
-If it rises, check outstanding requests against their deadlines. Drain updates promptly.
-Any terminal error follows the buffered updates.
+Each channel holds 16 items. A full command channel rejects the new request.
+If an update cannot fit, the worker finishes the current operation and pauses
+new commands and reads. It still checks timers and sends required CLOSE messages.
+An ordered queue holds up to 65 extra updates. It has room for every pending
+request to expire and one reply or expired unsent command. The worker drains
+these updates before taking more work. Read each expiry by its request ID.
+A deadline alone cannot tell you whether an OK is waiting for delivery.
+
+The worker matches a complete frame after retiring due requests and before sending
+deferred CLOSE messages. If a CLOSE fails, the worker delivers queued replies
+and expiries before reporting the failure or reconnecting. Shutdown can cancel
+delivery. A failed mask draw still returns `Error::Entropy` from `stop`.
 The session holds at most 64 open subscriptions, count requests and publications in total.
 A malformed reply, conflicting request, transport timeout or session overflow ends the connection.
 Binary data gives `Error::Binary`. Oversized frames and messages give `Error::TooLarge`.

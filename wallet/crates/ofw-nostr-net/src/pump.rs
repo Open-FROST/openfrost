@@ -104,12 +104,11 @@ pub(crate) fn drive<'a>(
 impl Pump<'_> {
     fn drive(mut self) -> Result<(), Error> {
         while !self.timers.control.stopped() {
-            if let Err(error) = self.step() {
-                if self.timers.control.stopped() && error != Error::Entropy {
-                    break;
-                }
-                return Err(error);
-            }
+            let result = self.step();
+            self.timers.control.deliver(result, || {
+                self.timers
+                    .wait_for_space(|close, end| self.connection.send(close, end))
+            })?;
         }
         // The session is being discarded. Its timers cannot prevent a
         // normal WebSocket close and the TLS alert on a usable socket.
@@ -121,11 +120,17 @@ impl Pump<'_> {
 
     fn step(&mut self) -> Result<(), Error> {
         self.expire()?;
+        if self.timers.control.holding() {
+            return Ok(());
+        }
         // Give both directions a turn even under continuous traffic.
         let Ok(cmd) = self.commands.try_recv() else {
             return self.incoming(IDLE_POLL);
         };
         self.outgoing(cmd)?;
+        if self.timers.control.holding() {
+            return Ok(());
+        }
         self.incoming(Duration::ZERO)
     }
 
@@ -144,7 +149,7 @@ impl Pump<'_> {
         let action = dispatch(&mut self.timers.session.borrow_mut(), cmd, now)?;
         match action {
             Dispatch::Write(frame) => self.connection.send(&frame, end)?,
-            Dispatch::Expired(timeout) => self.timers.control.expired(timeout, false)?,
+            Dispatch::Expired(timeout) => self.timers.control.queue(Update::Expired(timeout))?,
         }
         self.expire()
     }
@@ -171,16 +176,14 @@ impl Timers<'_> {
     fn complete(
         &self,
         frame: Option<ofw_nostr::Text>,
-        mut send: impl FnMut(&ofw_nostr::Text, Instant) -> Result<(), Error>,
+        send: impl FnMut(&ofw_nostr::Text, Instant) -> Result<(), Error>,
     ) -> Result<(), Error> {
         if let Some(frame) = frame {
             // Match the completed message before any deferred CLOSE can fail.
             self.retire((self.clock)())?;
             let result = self.session.borrow_mut().receive(frame.as_bytes());
             match result {
-                Ok(reply) => self
-                    .control
-                    .deliver(Update::Reply(reply), || self.wait_for_space(&mut send))?,
+                Ok(reply) => self.control.queue(Update::Reply(reply))?,
                 Err(WireError::Unexpected) => (),
                 Err(e) => return Err(Error::Protocol(e)),
             }
@@ -192,10 +195,7 @@ impl Timers<'_> {
         &self,
         send: impl FnMut(&ofw_nostr::Text, Instant) -> Result<(), Error>,
     ) -> Result<Duration, Error> {
-        self.reply_waiting.set(true);
-        let result = self.drain(send);
-        self.reply_waiting.set(false);
-        result?;
+        self.drain(send)?;
         let cap = Instant::now() + IDLE_POLL;
         let wake = deadline(self.clock, self.session.borrow().next_deadline(), cap);
         Ok(wake.saturating_duration_since(Instant::now()))

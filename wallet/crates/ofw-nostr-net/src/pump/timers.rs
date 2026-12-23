@@ -21,7 +21,6 @@ pub(crate) struct Timers<'a> {
     pub(super) session: RefCell<Session>,
     pub(super) clock: &'a dyn Fn() -> Duration,
     pub(super) control: &'a Control,
-    pub(super) reply_waiting: Cell<bool>,
     closes: RefCell<VecDeque<Text>>,
     budget: Cell<Option<Budget>>,
 }
@@ -32,7 +31,6 @@ impl<'a> Timers<'a> {
             session: RefCell::default(),
             clock,
             control,
-            reply_waiting: Cell::new(false),
             closes: RefCell::default(),
             budget: Cell::new(None),
         }
@@ -125,7 +123,7 @@ impl<'a> Timers<'a> {
                 // deferred CLOSE replaces one of the bounded session entries.
                 self.closes.borrow_mut().push_back(close.as_str().into());
             }
-            self.control.expired(timeout, self.reply_waiting.get())?;
+            self.control.queue(crate::Update::Expired(timeout))?;
         }
         Ok(())
     }

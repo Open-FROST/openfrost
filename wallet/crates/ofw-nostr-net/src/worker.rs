@@ -6,9 +6,10 @@ use ofw_nostr::{
     session::{Prepared, Timeout},
 };
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
+    collections::VecDeque,
     sync::{
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        atomic::{AtomicBool, Ordering},
         mpsc::{self, Receiver, SyncSender, TrySendError},
         Arc,
     },
@@ -16,8 +17,11 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// Each direction can hold this many messages per relay.
+/// Capacity of each relay channel. The worker also reserves space for expiries.
 pub const QUEUE_SIZE: usize = 16;
+// A step can retire the entire session plus one unsent request or reply.
+// The pump drains the overflow before dispatching more work.
+const MAX_HELD: usize = pump::MAX_PENDING + 1;
 const QUEUE_POLL: Duration = Duration::from_millis(25);
 
 pub(crate) struct Command {
@@ -52,7 +56,6 @@ pub enum Update {
     /// The session accepted a reply, notice or challenge.
     Reply(Relay),
     /// The worker sends any necessary subscription CLOSE itself.
-    /// Check [`Worker::dropped_expiries`] for missed notices.
     Expired(Timeout),
     /// A pool attempt ended. Retire any outstanding work on the previous link.
     Retry {
@@ -70,7 +73,7 @@ pub(crate) struct Control {
     pub(crate) stop: Arc<AtomicBool>,
     tx: SyncSender<Update>,
     disconnected: Cell<Option<Instant>>,
-    dropped: Arc<AtomicUsize>,
+    held: RefCell<VecDeque<Update>>,
 }
 
 impl Control {
@@ -84,25 +87,54 @@ impl Control {
     }
 
     pub(crate) fn emit(&self, event: Update) -> Result<(), Error> {
-        self.deliver(event, || Ok(QUEUE_POLL))
+        self.queue(event)?;
+        self.deliver(Ok(()), || Ok(QUEUE_POLL))
     }
 
-    // Keep one reliable update in hand until the caller drains a slot.
-    // A dequeue or stop wakes this thread. The timeout also lets the
-    // pump service timers when the caller has paused. After a failed
-    // CLOSE, keep the reply but stop using the socket.
+    pub(crate) fn holding(&self) -> bool {
+        !self.held.borrow().is_empty()
+    }
+
+    // Socket callbacks can retire requests mid-frame. Keep their identities
+    // behind any earlier update, even if a slot has just opened.
+    pub(crate) fn queue(&self, event: Update) -> Result<(), Error> {
+        if self.held.borrow().len() == MAX_HELD {
+            self.deliver(Ok(()), || Ok(QUEUE_POLL))?;
+        }
+        if self.stopped() {
+            return Ok(());
+        }
+        self.held.borrow_mut().push_back(event);
+        self.forward()?;
+        Ok(())
+    }
+
+    fn forward(&self) -> Result<bool, Error> {
+        let mut held = self.held.borrow_mut();
+        while let Some(event) = held.pop_front() {
+            match self.tx.try_send(event) {
+                Ok(()) => (),
+                Err(TrySendError::Full(event)) => {
+                    held.push_front(event);
+                    return Ok(false);
+                }
+                Err(TrySendError::Disconnected(_)) => return Err(Error::Closed),
+            }
+        }
+        Ok(true)
+    }
+
+    // Finish the current operation before waiting for space. Continue to
+    // service timers until the socket fails. Then only delivery can proceed.
     pub(crate) fn deliver(
         &self,
-        mut event: Update,
+        mut outcome: Result<(), Error>,
         mut waiting: impl FnMut() -> Result<Duration, Error>,
     ) -> Result<(), Error> {
-        let mut outcome = Ok(());
-        while !self.stopped() {
-            event = match self.tx.try_send(event) {
-                Ok(()) => return outcome,
-                Err(TrySendError::Full(event)) => event,
-                Err(TrySendError::Disconnected(_)) => return Err(Error::Closed),
-            };
+        if outcome.is_err() {
+            self.disconnected.set(Some(Instant::now()));
+        }
+        while !self.stopped() && !self.forward()? {
             let wait = if outcome.is_err() {
                 QUEUE_POLL
             } else {
@@ -117,24 +149,9 @@ impl Control {
             }
         }
         match outcome {
-            Err(Error::Entropy) => Err(Error::Entropy),
-            _ => Ok(()),
+            Err(error) if self.stopped() && error != Error::Entropy => Ok(()),
+            other => other,
         }
-    }
-
-    pub(crate) fn expired(&self, timeout: Timeout, reply_waiting: bool) -> Result<(), Error> {
-        // A later expiry must not overtake the reply waiting for space.
-        if !reply_waiting {
-            match enqueue(&self.tx, Update::Expired(timeout)) {
-                Err(Error::Full) => (),
-                other => return other,
-            }
-        }
-        // The worker thread is the only writer.
-        let count = self.dropped.load(Ordering::Relaxed);
-        self.dropped
-            .store(count.saturating_add(1), Ordering::Release);
-        Ok(())
     }
 }
 
@@ -142,7 +159,6 @@ impl Control {
 /// Dropping the worker signals shutdown and joins the thread.
 pub struct Worker {
     updates: Receiver<Update>,
-    dropped: Arc<AtomicUsize>,
     stop: Arc<AtomicBool>,
     task: Option<JoinHandle<Result<(), Error>>>,
 }
@@ -166,18 +182,16 @@ impl Worker {
     ) -> Result<Self, Error> {
         let (tx, updates) = mpsc::sync_channel(QUEUE_SIZE);
         let stop = Arc::new(AtomicBool::new(false));
-        let dropped = Arc::new(AtomicUsize::new(0));
         let control = Control {
             tx,
             disconnected: Cell::new(None),
-            dropped: dropped.clone(),
+            held: RefCell::default(),
             stop: stop.clone(),
         };
         let start = connection_task(move |deadline| run(control, deadline));
         let task = thread::Builder::new().spawn(start)?;
         Ok(Self {
             updates,
-            dropped,
             stop,
             task: Some(task),
         })
@@ -197,12 +211,6 @@ impl Worker {
                 Err(Error::Closed)
             }
         }
-    }
-
-    /// Total missed expiry notices across this worker's connections, saturating
-    /// at usize::MAX. If it rises, reconcile pending requests by their deadlines.
-    pub fn dropped_expiries(&self) -> usize {
-        self.dropped.load(Ordering::Acquire)
     }
 
     /// Ask the worker to stop without waiting for its thread.
