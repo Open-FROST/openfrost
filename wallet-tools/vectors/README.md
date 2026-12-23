@@ -16,11 +16,14 @@ later, for P-256, HMAC, ChaCha20-Poly1305 and Argon2id. Design 24 isn't in this 
 | `hpke_rfc9180.py` | HKDF, HPKE (RFC 9180) written out from its spec, and Argon2id |
 | `keyslot_format.py` | Design 24's labels, messages, keyring format and derivations |
 | `keyslot_stores.py` | The fixed stores, slots and factor outputs the vectors use |
+| `hash_to_curve.py` | The hash to P-256 of RFC 9380 (`P256_XMD:SHA-256_SSWU_RO_`), written out from the RFC in plain Python for vectors only |
+| `keyslot_hardware.py` | The stores with a security key and a Touch ID key, a store whose writer chose the Touch ID peer point, and the pending Enclave key records |
 | `keyslot_negative.py` | Design 24's negative cases, keyrings the crate must refuse, each with its error |
 | `keyslot.py` | The vector files, and the checks that run before the script writes any file |
 
-Before it writes any file, `keyslot.py` checks its HPKE against the HPKE test-vector set and its
-Argon2id against RFC 9106's vector.
+Before it writes any file, `keyslot.py` checks its HPKE against the HPKE test-vector set, its
+Argon2id against RFC 9106's vector and its hash to P-256 against every vector of RFC 9380
+appendix J.1.1.
 
 Run the script from the repository root.
 

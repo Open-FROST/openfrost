@@ -11,6 +11,8 @@ mod tests;
 mod tests_adapters;
 #[cfg(test)]
 mod tests_order;
+#[cfg(test)]
+mod tests_peer;
 #[cfg(all(test, feature = "mac-signer"))]
 mod tests_pin;
 

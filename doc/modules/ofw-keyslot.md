@@ -927,9 +927,12 @@ Later phases extend this foundation without changing format 1.
   that no error or secret leaks canary bytes. `src/change/tests_unreadable.rs` fails the keyring
   read at a change's entry and at the rollback guard of an `add`, a re-key and a `create`.
 - `hardware.txt` pins the combined security key and Touch ID keyring, peer point,
-  both outputs, transcript and seed. The peer comes from vendored RustCrypto. The
-  Python reference uses that point for ECDH and independently computes the CTAP
-  output and the rest of the keyring. Tests mutate lengths, points and platform
+  both outputs, transcript and seed. The Python
+  reference hashes to the curve on its own and computes every value apart from the Rust code. In its
+  `chosen-peer` case, a writer who knows the Touch ID public key sealed the slot for a peer of its
+  choice. The writer's answers open that keyring, and the real devices never do.
+  `hash_to_curve.txt` holds the RFC 9380 appendix J.1.1 vectors, which also run through the
+  production peer function. Tests mutate lengths, points and platform
   and exercise enrollment, removal, rollback and an uncertain rename. The Mac case also checks
   the binding peer, PSK id, AuthPSK wrap and binding rotation. Both cases use the fake
   CTAP key's PIN credential (64-byte id from 0 through 63, AAGUID of repeated `ee`,
