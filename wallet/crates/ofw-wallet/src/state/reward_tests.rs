@@ -68,3 +68,31 @@ fn restore_checks_implied_reward_slots_before_building_balances() {
         WalletError::InvalidTransaction
     );
 }
+
+// The implied reward matures one full interval after its earliest free block. With
+// genesis taken, its spend has to share the proved block with the last child.
+fn forced_reward_spend(tx_index: u64) -> SyncUpdate {
+    let height = COINBASE_MATURITY + 1;
+    let headers = chain(height, 1);
+    let anchored = payment(&[OutPoint::null()], 1, own(), 0);
+    let implied = payment(&[OutPoint::null()], 100, own(), 0);
+    let middle = payment(&[first(&implied)], 90, own(), 0);
+    let child = payment(&[first(&middle)], 80, own(), 0);
+    let mut genesis = proved(anchored, &headers, 0);
+    genesis.anchor.as_mut().unwrap().provenance = AnchorProvenance::SpvVerified { tx_index: 0 };
+    let mut end = proved(child, &headers, height);
+    end.anchor.as_mut().unwrap().provenance = AnchorProvenance::SpvVerified { tx_index };
+    let batch = vec![genesis, pending(implied), pending(middle), end];
+    SyncUpdate::headers(headers, height, batch)
+}
+
+#[test]
+fn a_reward_spend_waits_for_a_block_without_an_anchored_reward() {
+    let mut state = wallet();
+    assert_eq!(
+        state.apply_sync_update(forced_reward_spend(1)),
+        Err(WalletError::InvalidTransaction)
+    );
+    state.apply_sync_update(forced_reward_spend(2)).unwrap();
+    assert_eq!(roundtrip(&state).balance().confirmed_sats, 81);
+}
