@@ -87,6 +87,9 @@ impl Resolution {
 
     // Bound the last pass even if every current winner changes. Reserve only
     // positive gains, without relying on a pending debit surviving selection.
+    // Charge every rival of one input although only one can win: the winners are
+    // among the charged gains, so their sum cannot pass the limit. The cost is a
+    // payment left out of the balance when losing rivals used the room.
     fn reserve_gains(&mut self, mut remaining: i128) {
         let gains = self.gains(|tx| {
             matches!(

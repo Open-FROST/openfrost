@@ -143,7 +143,7 @@ impl Selection {
             } else {
                 continue;
             };
-            // A direct reason takes precedence over rejection through an ancestor.
+            // The first match above wins, also over an Ancestor mark from a visited parent.
             if self.reasons.insert(id, Some(reason)).is_none() {
                 for &child in edges.children.get(&id).into_iter().flatten() {
                     self.reject(edges, child, NonCanonicalReason::Ancestor);
