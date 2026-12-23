@@ -39,6 +39,8 @@ struct Rig {
     rng: ScriptedEntropy,
     platform: Platform,
     store: Option<Store>,
+    /// Keys that an erase without a keyring must leave in the Enclave.
+    abandoned: BTreeSet<String>,
 }
 
 impl Rig {
@@ -49,6 +51,7 @@ impl Rig {
             rng: ScriptedEntropy::new(),
             platform,
             store: None,
+            abandoned: BTreeSet::new(),
         }
     }
 
@@ -98,6 +101,8 @@ impl Rig {
 
     fn erase(&mut self) -> Result<(), CleanupError> {
         let platform = self.platform;
+        assert_eq!(self.world.0.borrow().volatile_keyring, None);
+        self.abandoned.extend(self.dev.chip.keys.keys().cloned());
         self.dev
             .run(&self.world, |e| erase_enclave_keys(e, platform))
     }
@@ -149,7 +154,8 @@ fn keyring_tags(bytes: Option<&Vec<u8>>, platform: Platform) -> BTreeSet<String>
     })
 }
 
-/// Every key that exists is named by the keyring or listed in the record, on disk and in cache.
+/// Every key that exists is named by the keyring, listed in the record or left by an erase, on disk
+/// and in cache.
 fn assert_no_orphan(rig: &Rig, context: &str) {
     let w = rig.world.0.borrow();
     for (keyring, record) in [
@@ -161,6 +167,7 @@ fn assert_no_orphan(rig: &Rig, context: &str) {
             let record = PendingRecord::parse(bytes).unwrap();
             known.extend(record.entries().iter().map(|e| e.tag().to_string()));
         }
+        known.extend(rig.abandoned.iter().cloned());
         for tag in rig.dev.chip.keys.keys() {
             assert!(known.contains(tag), "{context}: {tag} has no record");
         }
@@ -188,8 +195,9 @@ fn recover(rig: &mut Rig, context: &str) {
 fn assert_converged(rig: &Rig, context: &str) {
     let w = rig.world.0.borrow();
     let held: BTreeSet<String> = rig.dev.chip.keys.keys().cloned().collect();
-    let named = keyring_tags(w.durable_keyring.as_ref(), rig.platform);
-    assert_eq!(held, named, "{context}: keys");
+    let mut expected = keyring_tags(w.durable_keyring.as_ref(), rig.platform);
+    expected.extend(rig.abandoned.iter().cloned());
+    assert_eq!(held, expected, "{context}: keys");
     assert_eq!(w.durable_pending, None, "{context}: record");
     let deleted = &rig.dev.chip.live_deletes;
     assert!(deleted.is_empty(), "{context}: deleted live {deleted:?}");

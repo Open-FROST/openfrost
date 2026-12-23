@@ -19,8 +19,8 @@ pub(crate) enum Proof<'a> {
     Keyring(&'a Keyring),
     /// This process drew the store id in a create that never reached the rename.
     NeverCommitted(Platform, StoreId),
-    /// The caller erases the store. The id comes from the keyring, when one can be read.
-    Erase(Platform, Option<StoreId>),
+    /// The caller erases the store that the readable keyring on disk names.
+    Erase(Platform, StoreId),
 }
 
 impl Proof<'_> {
@@ -31,7 +31,7 @@ impl Proof<'_> {
             Self::NeverCommitted(p, id) => {
                 p == platform && id == store && record.origin() == PendingOrigin::Create
             }
-            Self::Erase(p, id) => p == platform && id.is_none_or(|id| id == store),
+            Self::Erase(p, id) => p == platform && id == store,
         }
     }
 

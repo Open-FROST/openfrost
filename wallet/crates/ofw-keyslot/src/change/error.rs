@@ -96,6 +96,8 @@ pub enum ChangeError {
     /// created artifacts.
     NotCommitted(ChangeCause),
     /// An existing `enclave-pending` record in an empty root prevented [`crate::Store::create`].
+    /// Without a keyring, [`crate::erase_enclave_keys`] removes only the record. The keys it names
+    /// can then stay in the Enclave without use, and the app must tell the user so.
     PendingRecord(PendingRecordIssue),
     /// Nothing committed. Guarded rollback could not verify Enclave key deletion.
     /// Every unverified Enclave key remains recorded in `enclave-pending`.

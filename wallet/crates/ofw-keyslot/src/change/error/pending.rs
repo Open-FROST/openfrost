@@ -8,10 +8,11 @@ use core::fmt;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PendingRecordIssue {
     /// An earlier create wrote the record (origin `0x01`). Its keyring may have committed and gone
-    /// missing since, so no key counts as retired. Restore the keyring or run erase.
+    /// missing since, so no key counts as retired. Restore the keyring, or run erase, which removes
+    /// the record and leaves its keys in the Enclave.
     FromCreate,
-    /// A change on an existing store wrote the record (origin `0x02`). Restore the keyring or run
-    /// erase.
+    /// A change on an existing store wrote the record (origin `0x02`). Restore the keyring, or run
+    /// erase, which removes the record and leaves its keys in the Enclave.
     FromChange,
     /// The record is malformed, corrupt or belongs to another platform.
     Invalid,

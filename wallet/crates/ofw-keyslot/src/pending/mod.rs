@@ -8,6 +8,8 @@ pub(crate) mod tags;
 #[cfg(test)]
 mod tests_erase;
 #[cfg(test)]
+mod tests_erase_proof;
+#[cfg(test)]
 mod tests_format;
 #[cfg(test)]
 mod tests_never_delete;

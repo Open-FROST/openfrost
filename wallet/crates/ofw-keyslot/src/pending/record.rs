@@ -152,7 +152,7 @@ fn is_mac_signer(platform: Platform) -> bool {
 /// Refuses [`Store::create`] in a root that holds a record but no keyring, and deletes nothing.
 ///
 /// Neither origin proves the recorded keys unused: the keyring that names them can be missing for
-/// a while. Only the caller's erase may delete them.
+/// a while. Even the caller's erase then deletes only the record.
 pub(crate) fn refuse_recorded_root(
     env: &mut Env<'_>,
     platform: Platform,

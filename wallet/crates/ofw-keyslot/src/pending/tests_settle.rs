@@ -206,9 +206,10 @@ fn create_refuses_a_record_from_an_earlier_create_until_the_erase() {
 
     dev.run(&world, |e| erase_enclave_keys(e, Platform::Desktop))
         .unwrap();
-    assert!(dev.chip.keys.is_empty());
+    assert!(dev.chip.keys.contains_key(&old_tag) && dev.chip.delete_calls.is_empty());
     create(&mut dev, &world).unwrap();
-    assert!(dev.chip.keys.len() == 1 && world.0.borrow().durable_pending.is_none());
+    assert!(dev.chip.keys.contains_key(&old_tag) && dev.chip.keys.len() == 2);
+    assert!(world.0.borrow().durable_pending.is_none());
 }
 
 #[test]

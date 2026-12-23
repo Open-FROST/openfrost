@@ -232,9 +232,12 @@ A re-key records the keys it will retire before it stages anything. `EnclaveKey:
 new tag before it calls the Enclave. If the write fails, the change stops and makes no key. So at
 every instant, each key that exists is named by the keyring or by the record. A change that would
 pass 64 entries returns `ChangeCause::PendingBacklog` before it creates anything. An invalid record
-stops the change with `ChangeCause::PendingRecord`. After an unlock with fresh factors,
-`Store::forget_pending_record` deletes an invalid record and refuses a valid one. The app must warn
-that older keys may remain.
+stops only a change that writes the record, with `ChangeCause::PendingRecord` and before the commit.
+On the desktop, a change that neither creates nor retires a Touch ID key writes no record. A monthly
+re-key and a password-only add are examples. Such a change commits first. Step 7 then reports
+`ChangeError::Cleanup(CleanupIssue::PendingRecord)` and the session is locked, but the new keyring
+opens as usual. After an unlock with fresh factors, `Store::forget_pending_record` deletes an
+invalid record and refuses a valid one. The app must warn that older keys may remain.
 
 ### The settle rule
 
@@ -266,16 +269,30 @@ can restore a deleted Enclave key. So `start` deletes no Enclave key. It returns
 refuses such a root with `ChangeError::PendingRecord` for both origins and for an invalid record.
 A record from an interrupted `create` can still name live keys, because the rename may have
 succeeded before the record was settled. If the user has no keyring to restore, the app asks for
-confirmation and runs its erase before it creates a store.
+confirmation and runs its erase before it creates a store. That erase deletes the record but no
+Enclave key, as the next section explains.
 
 ### Erase
 
-`erase_enclave_keys(env, platform)` deletes and verifies every Enclave key that `keyring` and a
-valid record name, and then deletes the record. It never acts on the entries of an invalid record
-or of another store's record. The caller runs it under its own durable erase record, before it
-removes `keyring`, and repeats it after an error. On the desktop the caller must first hold the
-ownership proof that design 24 demands for `pwslot` items, because copies of a wallet share these
-keys. `pending_enclave_tags` lists the recorded tags for the app.
+`erase_enclave_keys(env, platform)` deletes an Enclave key only when a readable keyring of this
+platform proves which store the caller erases.
+
+- **With a readable keyring**, it deletes and verifies every Enclave key that the keyring names, then
+  every key in a valid record with the same platform and store id, and then the record. It acts on
+  no entry of any other record and only deletes that file.
+- **Without one**, when `keyring` is absent or doesn't parse, it deletes no Enclave key. The record
+  isn't authenticated and can come from a copy or from another store, whose keyring may still need
+  its keys. It deletes only `enclave-pending` and its temp file, so that `Store::create` can follow.
+  It needs no Enclave adapter for that.
+- **When reading `keyring` fails**, it returns the error and changes nothing.
+
+Without a readable keyring, the keys of an interrupted `create` or of the lost store can therefore
+stay in the Enclave without use, and nothing names them any more. The app must tell the user so
+before it erases. `pending_enclave_tags` lists the recorded tags until then.
+
+The caller runs the erase under its own durable erase record, before it removes `keyring`, and
+repeats it after an error. On the desktop the caller must first hold the ownership proof that
+design 24 demands for `pwslot` items, because copies of a wallet share these keys.
 
 ### Security limits
 
@@ -287,7 +304,8 @@ keys. `pending_enclave_tags` lists the recorded tags for the app.
 - A folder copied during a change carries the entry for that change's new key. If the original
   commits and the copy is opened before the original raises the version floor, the copy deletes the
   new key. The floor closes the other copy cases.
-- The crate can't find an orphan from an older build that kept no record.
+- The crate can't find an orphan from an older build that kept no record, or one that an erase
+  without a readable keyring left behind.
 
 ### What `ofw-storage` needs before it offers Touch ID
 
@@ -295,7 +313,7 @@ Its `HardenedRoot` uses the default `Root` methods, which hold no record and ref
 Its wallets therefore can't create an Enclave key. Before it offers Touch ID, it must implement
 `read_pending`, `write_pending` and `delete_pending`, accept `enclave-pending` and
 `enclave-pending.tmp` in its entry checks, and call `erase_enclave_keys` in its erase and in the
-rollback of a wallet creation.
+rollback of a wallet creation, each time before it removes `keyring`.
 
 ## Desktop keychain (`keychain/`)
 
@@ -914,7 +932,10 @@ Later phases extend this foundation without changing format 1.
   erase followed by a create at each numbered call, with a crash, a power loss and a single fault.
   The fake Enclave and the record calls are numbered too. After each stop, every existing key must
   be named by the keyring or by the record. After recovery the Enclave holds only the keys that the
-  live keyring names. No deletion ever hits a key that a keyring on disk names, except in the erase.
+  live keyring names, and those that an erase without a keyring left behind on purpose. No deletion
+  ever hits a key that a keyring on disk names.
+- `src/pending/tests_erase_proof.rs` checks that `erase_enclave_keys` deletes no key without a
+  readable keyring and none of a foreign record, and that `create` can follow.
 - Crash sweeps in `src/cleanup/tests_crash.rs`, `src/cleanup/tests_desktop_crash.rs` and
   `src/cleanup/tests_open_crash.rs` crash `create`, `add`, `remove`, `replace`, `rekey` and
   `Store::open`'s built-in cleanup at each numbered platform call on phone stores and desktop

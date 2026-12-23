@@ -79,8 +79,10 @@ impl Store {
     /// Callers must pass this build's own [`Platform`] in `platform`. A root that holds an
     /// `enclave-pending` record but no keyring is refused with [`ChangeError::PendingRecord`], and
     /// nothing is deleted. The record can name the keys of a keyring that is only missing for a
-    /// while. The app offers to restore the keyring, or to erase the store with
-    /// [`crate::erase_enclave_keys`] once the user confirms, and then calls `create` again.
+    /// while. The app offers to restore the keyring. Otherwise, once the user confirms, it removes
+    /// the record with [`crate::erase_enclave_keys`] and calls `create` again. Without a keyring
+    /// that erase deletes no Enclave key, so the app must tell the user that the recorded keys can
+    /// stay in the Enclave without use.
     ///
     /// After the commit succeeds, this method records a new session number with
     /// [`crate::Root::set_session`], making the returned handle the only live session on
