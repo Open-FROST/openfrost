@@ -1,6 +1,7 @@
 //! Shared test fakes for entropy, keystore, durable root, states and desktop floor.
 
 mod impls;
+mod root;
 mod world;
 
 use hmac::{Hmac, Mac};
@@ -15,7 +16,9 @@ use crate::format::Platform;
 use crate::store::Store;
 
 #[allow(unused_imports)]
-pub(crate) use impls::{FakeFloor, FakeKeystore, FakeRoot, FakeStates};
+pub(crate) use impls::{FakeFloor, FakeKeystore, FakeStates};
+#[allow(unused_imports)]
+pub(crate) use root::FakeRoot;
 #[allow(unused_imports)]
 pub(crate) use world::{FakeWorld, StateDirRecord, WorldSwap};
 
