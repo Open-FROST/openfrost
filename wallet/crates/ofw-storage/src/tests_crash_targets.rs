@@ -61,11 +61,7 @@ pub(crate) fn check_create(calls: &[Call], kind: Create, trace: &str) {
 /// A resumed fixture can already have lost its obsolete state, live credential or keyring.
 /// Inspect the fixture before the first numbered call, independent of the erase trace.
 pub(crate) fn erase_targets(case: &Case) -> Vec<&'static str> {
-    let mut targets = if case.has_record() {
-        vec![crate::layout::ERASE_FILE, WALLET]
-    } else {
-        RECORD.to_vec()
-    };
+    let mut targets = erase_prefix(case);
     let items = case.own_accounts(KeychainDomain::UnlockSecret);
     let proof = case.opens_with_keychain && items.iter().any(|a| a.starts_with("pwslot."));
     let old = case.dir.join(OLD).exists();
@@ -86,6 +82,17 @@ pub(crate) fn erase_targets(case: &Case) -> Vec<&'static str> {
         targets.extend([OLD_STATE, OLD]);
     }
     append_root_wipes(&mut targets, case);
+    targets
+}
+
+fn erase_prefix(case: &Case) -> Vec<&'static str> {
+    if !case.has_record() {
+        return [KEYRING_FILE, ERASE_TEMP_FILE, WALLET, WALLET].into();
+    }
+    let mut targets = vec![crate::layout::ERASE_FILE, WALLET];
+    if case.has_parseable_keyring() {
+        targets.push(KEYRING_FILE);
+    }
     targets
 }
 

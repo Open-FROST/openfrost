@@ -98,7 +98,9 @@ Each desktop wallet lives inside one dedicated `0700` directory owned by the cur
   process never inherits a wallet descriptor.
 - **Resumable erase (`wallet_erase.rs`, `erase_record.rs`).** `erase_wallet` follows design 24's
   record rule. A fresh erase requires a parseable format 1 desktop `keyring`, so a non-wallet
-  directory fails closed. The steps run in this order.
+  directory fails closed. After parsing `keyring`, erase syncs the descriptor that supplied the
+  bytes before writing the record on a fresh erase or proceeding on a resumed one. The steps run
+  in this order.
   1. Write and sync the record `erase` (exactly `OFERASE1`) through `erase.tmp` and a rename.
   2. Prove ownership (`erase_owner.rs`). A live `pwslot` item must open this keyring at or above
      the floor, and a missing floor counts as confirmed. The keyring header isn't authenticated,
@@ -123,7 +125,8 @@ Each desktop wallet lives inside one dedicated `0700` directory owned by the cur
   create refuses with `StorageError::ErasePending`. A failure before the record's `rename` leaves
   the whole wallet. After rename, power loss can still leave a locked wallet without a record
   until the directory sync. On resume, erase syncs the validated record and then its
-  folder before any deletion. Either failure stops erase.
+  folder, and syncs a parsed `keyring` before any proof, deletion or wipe. Any failure stops
+  erase with nothing changed.
   Resume skips ownership proof for a missing keyring or a four-byte magic with one or
   more bytes of `OFKR` replaced by zero. Other parse failures keep the record.
   After unlink, a failed sync can let a power loss restore the record alone. Unrelated

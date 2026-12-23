@@ -229,19 +229,13 @@ fn declare_create_rollback_syncs(
 }
 
 /// Declares and asserts every required sync of a fresh or resumed erase per protocol step.
-pub(crate) fn declare_erase_syncs(calls: &[Call], trace: &str) -> BTreeSet<usize> {
+pub(crate) fn declare_erase_syncs(
+    calls: &[Call],
+    parseable_keyring: bool,
+    trace: &str,
+) -> BTreeSet<usize> {
     let mut required = BTreeSet::new();
-    if calls[0].recorded {
-        assert_eq!(calls[0].op, "flock", "{trace}: resumed step 1 flock");
-        assert_eq!(calls[1].op, "read", "{trace}: resumed step 1 record read");
-        require_sync(calls, 2, &mut required, "resumed record file", trace);
-        require_sync(calls, 3, &mut required, "resumed record dir", trace);
-    } else {
-        let rec_rename = (0..calls.len() - 1)
-            .find(|&i| calls[i].op == "rename" && !calls[i].recorded && calls[i + 1].recorded)
-            .unwrap_or_else(|| panic!("{trace}: missing erase record rename"));
-        declare_atomic_rename(calls, rec_rename, &mut required, "step 3 record", trace);
-    }
+    declare_erase_entry_syncs(calls, parseable_keyring, &mut required, trace);
     let cleanup = declare_open_syncs_in_erase(calls, &mut required, trace);
     let wipe_start = calls
         .iter()
@@ -254,6 +248,32 @@ pub(crate) fn declare_erase_syncs(calls: &[Call], trace: &str) -> BTreeSet<usize
     allowed.insert(rec_unlink + 1);
     assert_all_syncs_accounted(calls, &required, &allowed, trace);
     required
+}
+
+/// Declares step 1-3 syncs for fresh and resumed erase, including step 2's parsed-keyring sync.
+fn declare_erase_entry_syncs(
+    calls: &[Call],
+    parseable_keyring: bool,
+    required: &mut BTreeSet<usize>,
+    trace: &str,
+) {
+    assert_eq!(calls[0].op, "flock", "{trace}: step 1 flock");
+    assert_eq!(calls[1].op, "read", "{trace}: step 1 record read");
+    if calls[0].recorded {
+        require_sync(calls, 2, required, "resumed record file", trace);
+        require_sync(calls, 3, required, "resumed record dir", trace);
+        assert_eq!(calls[4].op, "read", "{trace}: step 2 keyring read");
+        if parseable_keyring {
+            require_sync(calls, 5, required, "resumed step 2 keyring", trace);
+        }
+        return;
+    }
+    assert_eq!(calls[2].op, "read", "{trace}: step 2 keyring read");
+    require_sync(calls, 3, required, "fresh step 2 keyring", trace);
+    let rec_rename = (0..calls.len() - 1)
+        .find(|&i| calls[i].op == "rename" && !calls[i].recorded && calls[i + 1].recorded)
+        .unwrap_or_else(|| panic!("{trace}: missing erase record rename"));
+    declare_atomic_rename(calls, rec_rename, required, "step 3 record", trace);
 }
 
 /// Declares `Store::open`'s two required pre-cleanup syncs (`sync_keyring`, `sync_root`) when step

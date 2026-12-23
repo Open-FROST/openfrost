@@ -5,10 +5,11 @@
 use std::fmt;
 use std::path::Path;
 
-use ofw_keyslot::{Keyring, Platform, Root, StartError};
+use ofw_keyslot::{Keyring, Platform, StartError};
 
 use crate::erase_owner::{prove_ownership, OwnedItems};
 use crate::erase_record::{remove_erase_record, sync_found_record, write_erase_record};
+use crate::fs_atomic::sync;
 use crate::keychain::{
     delete_unlock_verified, pwslot_account, pwslot_prefix, KeychainBackend, KeychainDomain,
 };
@@ -18,10 +19,12 @@ use crate::StorageError;
 
 /// Erases the desktop wallet at `dir`, or finishes an erase that an earlier call began.
 ///
-/// A fresh erase needs a parseable format 1 desktop `keyring`. It first writes and syncs the
-/// erase-pending record, so that after any later failure the wallet refuses everything but erase.
-/// A resumed erase first syncs the validated record and then its directory. A copied record
-/// may exist only in cache. Either failure stops erase.
+/// A fresh erase needs a parseable format 1 desktop `keyring`. It syncs the descriptor that
+/// supplied the parsed bytes, then writes and syncs the erase-pending record, so that after any
+/// later failure the wallet refuses everything but erase. A resumed erase first syncs the
+/// validated record and then its directory, and syncs a parsed `keyring` before proving
+/// ownership, deleting unlock items or wiping files. A copied record or keyring may exist only
+/// in cache. Any failed sync stops erase with nothing changed.
 /// When a live `pwslot` item opens the keyring, erase deletes every `pwslot` item of the store.
 /// Other copies of the store then lose their keychain unlock, so the app shows
 /// [`WalletProbe::erase_warning`] first. Erase then deletes the folder's own staging item, wipes
@@ -31,7 +34,7 @@ pub fn erase_wallet(dir: &Path, keychain: &mut dyn KeychainBackend) -> Result<()
     let mut root = HardenedRoot::open_existing(dir.to_path_buf())?;
     let staging = staging_account_for_dir(root.path())?;
     let resuming = sync_found_record(&root)?;
-    let keyring = read_keyring_for_erase(&mut root, resuming)?;
+    let keyring = read_keyring_for_erase(&root, resuming)?;
     if !resuming {
         write_erase_record(&root)?;
     }
@@ -88,15 +91,16 @@ pub(crate) fn erase_entries(
     remove_erase_record(root)
 }
 
-/// Reads the keyring, which a fresh erase requires and a resumed erase may find wiped or gone.
-/// Any other read or parse failure stops a resumed erase too, because the keyring may still open
-/// with a live item that erase must delete.
+/// Reads and parses `keyring`, syncing the descriptor that supplied the bytes before erase relies
+/// on it. A fresh erase requires a parseable keyring and a resumed erase may find it wiped or
+/// gone. Any other read or parse failure stops a resumed erase too, because the keyring may still
+/// open with a live item that erase must delete.
 fn read_keyring_for_erase(
-    root: &mut HardenedRoot,
+    root: &HardenedRoot,
     resuming: bool,
 ) -> Result<Option<Keyring>, StorageError> {
-    let read = root.read_keyring();
-    let Some(bytes) = read.map_err(|e| StorageError::Io(e.op(), e.kind()))? else {
+    let read = root.read_keyring_with_file();
+    let Some((file, bytes)) = read.map_err(|e| StorageError::Io(e.op(), e.kind()))? else {
         return if resuming {
             Ok(None)
         } else {
@@ -104,7 +108,10 @@ fn read_keyring_for_erase(
         };
     };
     match Keyring::parse(&bytes, Platform::Desktop) {
-        Ok(keyring) => Ok(Some(keyring)),
+        Ok(keyring) => {
+            sync(&file).map_err(|e| StorageError::Io("sync_keyring", e.kind()))?;
+            Ok(Some(keyring))
+        }
         Err(_) if resuming && wipe_began(&bytes) => Ok(None),
         Err(err) => Err(StorageError::KeyslotStart(StartError::Format(err))),
     }

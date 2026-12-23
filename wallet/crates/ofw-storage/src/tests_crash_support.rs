@@ -142,6 +142,13 @@ impl Case {
         fs::symlink_metadata(self.dir.join(KEYRING_FILE)).is_ok()
     }
 
+    /// Reports whether `keyring` currently parses as a format 1 desktop keyring.
+    pub(crate) fn has_parseable_keyring(&self) -> bool {
+        fs::read(self.dir.join(KEYRING_FILE)).ok().is_some_and(|b| {
+            ofw_keyslot::Keyring::parse(&b, ofw_keyslot::Platform::Desktop).is_ok()
+        })
+    }
+
     pub(crate) fn exists(&self) -> bool {
         fs::symlink_metadata(&self.dir).is_ok()
     }

@@ -40,7 +40,7 @@ pub(crate) fn read_capped(path: &Path, cap: usize) -> Result<Option<Vec<u8>>, Er
     read_capped_with_file(path, cap).map(|read| read.map(|(_, bytes)| bytes))
 }
 
-/// Keep the descriptor so a recorded erase can sync the exact bytes it validated.
+/// Keep the descriptor so callers can sync the exact bytes they validated.
 pub(crate) fn read_capped_with_file(
     path: &Path,
     cap: usize,

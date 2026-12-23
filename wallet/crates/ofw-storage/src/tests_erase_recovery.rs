@@ -243,3 +243,43 @@ fn recorded_erase_refuses_magic_that_a_zero_wipe_cannot_make() {
         assert_eq!(probe_wallet(&wdir, &kc), Ok(WalletProbe::ErasePending));
     }
 }
+
+/// Fails `sync` at `at` and checks that erase stops at `keyring` with nothing changed.
+fn assert_keyring_sync_blocks_erase(dir: &Path, kc: &mut MemoryKeychain, at: usize) {
+    let before = files(dir);
+    let accounts = unlock_items(kc);
+    plan::arm_watching(Some((at, Mode::FailOnce)), Some(dir.to_path_buf()));
+    let result = erase_wallet(dir, kc);
+    let calls = plan::disarm_calls();
+    assert!(
+        matches!(result, Err(crate::StorageError::Io("sync_keyring", _))),
+        "{result:?}"
+    );
+    assert_eq!(calls.len(), at + 1);
+    assert_eq!(calls[at].op, "sync");
+    assert_eq!(
+        calls[at].synced.as_deref(),
+        Some(Path::new(crate::layout::KEYRING_FILE))
+    );
+    assert_eq!(files(dir), before);
+    assert_eq!(unlock_items(kc), accounts);
+}
+
+/// A copied folder's keyring may exist only in cache, so both fresh and resumed erase must sync
+/// its descriptor after parsing before writing a record, checking ownership, or wiping.
+#[test]
+fn copied_keyring_requires_barrier_before_any_erase_work() {
+    use crate::layout::{ERASE_FILE, ERASE_RECORD};
+    use crate::tests_create::private_file;
+
+    let tmp = TestDir::new("copied-keyring");
+    let (dir, mut kc) = (tmp.wallet(), MemoryKeychain::new());
+    keychain_wallet(&dir, &mut kc);
+    assert_keyring_sync_blocks_erase(&dir, &mut kc, 3);
+    private_file(&dir.join(ERASE_FILE), ERASE_RECORD);
+    assert_keyring_sync_blocks_erase(&dir, &mut kc, 5);
+    let mut empty_kc = MemoryKeychain::new();
+    assert_keyring_sync_blocks_erase(&dir, &mut empty_kc, 5);
+    erase_wallet(&dir, &mut kc).unwrap();
+    assert_erased(&dir);
+}
