@@ -34,10 +34,24 @@ impl TextField {
                 down: true,
             } => self.on_key_down(cx, *key, *mods),
             Event::Text(text) | Event::Paste(text) => self.on_text_input(cx, text),
-            Event::ImePreedit { text, caret } => self.on_ime_preedit(cx, text, *caret),
-            Event::ImeCommit(text) => self.on_ime_commit(cx, text),
-            Event::ImeReplace { range, text } => self.on_ime_replace(cx, *range, text),
             Event::FocusWindow(false) => self.on_window_blur(cx),
+            _ => self.dispatch_ime(cx, ev),
+        }
+    }
+
+    fn dispatch_ime(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
+        match ev {
+            Event::ImePreedit { text, caret } => {
+                self.on_ime_preedit(cx, None, text, (*caret, *caret))
+            }
+            Event::ImePreeditRange {
+                range,
+                text,
+                selection,
+            } => self.on_ime_preedit(cx, *range, text, *selection),
+            Event::ImeUnmark => self.on_unmark(cx),
+            Event::ImeCommit(text) => self.on_ime_replace(cx, self.buf.composition_range(), text),
+            Event::ImeReplace { range, text } => self.on_ime_replace(cx, *range, text),
             _ => Handled::No,
         }
     }
@@ -57,12 +71,12 @@ impl TextField {
             Key::Home => self.move_to(cx, 0, mods.shift),
             Key::End => self.move_to(cx, self.buf.scalar_len(), mods.shift),
             Key::Backspace | Key::Delete => self.on_delete(cx, key),
-            Key::Tab if !mods.cmd && !mods.ctrl && !mods.alt => self.cancel_preedit_for_tab(cx),
+            Key::Tab if !mods.cmd && !mods.ctrl && !mods.alt => self.cancel_preedit(cx),
             _ => Handled::No,
         }
     }
 
-    fn cancel_preedit_for_tab(&mut self, cx: &mut EventCx) -> Handled {
+    fn cancel_preedit(&mut self, cx: &mut EventCx) -> Handled {
         if self.buf.preedit.take().is_some() {
             if self.bump_edit() {
                 cx.request_layout(self);
@@ -188,27 +202,30 @@ impl TextField {
         self.replace_committed(cx, self.buf.committed_selection(), text)
     }
 
-    fn on_ime_preedit(&mut self, cx: &mut EventCx, text: &str, caret: usize) -> Handled {
+    fn on_ime_preedit(
+        &mut self,
+        cx: &mut EventCx,
+        range: Option<(usize, usize)>,
+        text: &str,
+        selection: (usize, usize),
+    ) -> Handled {
         // An empty preedit cancels active composition even when disabled or read-only.
         if text.is_empty() {
-            if self.buf.preedit.take().is_some() {
-                if self.bump_edit() {
-                    cx.request_layout(self);
-                }
-                self.refresh_scroll(cx);
-                cx.request_redraw(self);
-                return Handled::Yes;
+            if !self.has_preedit() {
+                return Handled::No;
             }
-            return Handled::No;
+            self.cancel_preedit(cx);
+            return Handled::Yes;
         }
         if self.disabled || self.read_only || !cx.is_focused(self, self.id) {
             return Handled::No;
         }
-        if !self.accept_event(cx, self.buf.composition_range(), text, false) {
+        let range = range.unwrap_or_else(|| self.buf.composition_range());
+        if !self.accept_event(cx, range, text, true) {
             return Handled::Yes;
         }
         self.committed_preedit = false;
-        self.buf.update_preedit(text, caret);
+        self.buf.update_preedit(range, text, selection);
         self.refresh_scroll(cx);
         cx.request_redraw(self);
         Handled::Yes
@@ -219,15 +236,18 @@ impl TextField {
         self.committed_preedit
     }
 
-    fn on_ime_commit(&mut self, cx: &mut EventCx, text: &str) -> Handled {
-        if self.disabled || self.read_only || !cx.is_focused(self, self.id) {
+    fn on_unmark(&mut self, cx: &mut EventCx) -> Handled {
+        if !self.has_preedit() || self.disabled || self.read_only || !cx.is_focused(self, self.id) {
             return Handled::No;
         }
-        self.committed_preedit = self.has_preedit();
-        if self.committed_preedit {
+        // An empty splice checks the entire composed document without moving its selection.
+        if self.accept_event(cx, (0, 0), "", true) {
+            self.committed_preedit = true;
             cx.request_layout(self);
+            let changed = self.buf.materialize_preedit();
+            self.finish_edit(cx, changed);
         }
-        self.replace_committed(cx, self.buf.composition_range(), text)
+        Handled::Yes
     }
 
     fn on_ime_replace(&mut self, cx: &mut EventCx, range: (usize, usize), text: &str) -> Handled {
@@ -241,9 +261,8 @@ impl TextField {
         if self.committed_preedit {
             cx.request_layout(self);
         }
-        let materialized = self.buf.materialize_preedit();
-        let replaced = self.buf.replace_range(range, text);
-        self.finish_edit(cx, materialized || replaced);
+        let changed = self.buf.replace_range(range, text);
+        self.finish_edit(cx, changed);
         Handled::Yes
     }
 }

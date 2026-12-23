@@ -137,24 +137,34 @@ to Reduce Motion leave the saved factor alone.
   buffering an insertion. The native host and the paired `App` host ask the focused
   field to check the proposed value. Plain insertions include pending text from the
   same press after function-key filtering. A replacement uses the field's composed
-  text and the converted scalar range. For a mark with an explicit range, the field
-  checks both the deletion and the complete replacement before either event runs.
+  text and the converted scalar range. An explicit mark replaces its range in
+  one provisional edit. No intermediate deletion reaches the form.
 
   A refusal ends the composition and aborts the press. The driver wipes marked
   and pending input and discards the native input context. A later `unmarkText`
   has nothing to commit. The native host clears its copies before announcing the
   error because AppKit can call back during delivery.
-  The driver tracks UTF-16 widths for committed text separately while a mark
-  overlays the selection. Cancellation restores those widths, including any
-  preceding explicit deletion. Display placeholders can be narrower than the
-  scalars they replace, so the displayed string cannot recover those offsets.
-  `text_input_key_down.rs`, `text_input_query.rs`, `text_input_widths.rs` and `text_input_utf16.rs`
-  hold the `keyDown:` bracket, UTF-16 offset tracking and snapshot queries.
+
+- `App::ime_text` reads the focused ordinary field's real text with its current
+  mark in place. The input method can read characters that appear as lozenges
+  on screen and in the accessibility tree. Secure fields and locked windows
+  provide no input document.
+  Hosts that wrap an `App` should forward `TextInputHost::ime_text` to it.
+  Use `drive_insert_text` and `drive_set_marked_text` for ordinary fields.
+  The lower-level `ImeState` methods take a snapshot and expect custom
+  widgets to publish unfiltered text in `TextInfo`. A low-level callback can
+  detect that focus moved. Call `sync_snapshot` after the callback and cancel
+  the returned owner's preedit before sending more input. The drivers do this
+  for their hosts. `sync_focus` can collect a pending cancellation when the
+  caller already knows the owner. If a field materializes its mark during a
+  press, a command for that field can still run after cancellation while
+  the press and focus remain unchanged.
+  `text_input_key_down.rs` brackets each key press. `text_input_query.rs` and
+  `text_input_utf16.rs` convert ranges against the current document.
 - `text_input_mac.rs`, `text_input_mac_query.rs` and `text_input_ns.rs` attach the
   `NSTextInputClient` protocol to `OFWView` and gate callbacks on the live open view.
 - `extract_text_arg` preserves failed UTF-8 conversion as `None` so invalid text never becomes a
-  destructive empty edit. `PlainUtf16Widths` keeps plain UTF-16 replacement offsets aligned across
-  display sanitization.
+  destructive empty edit.
 - A commit keeps the owner of its composition until the driver has dispatched the commit's
   events, and then forgets it. A panic in the widget's commit handler therefore still cancels that
   owner's preedit, while a later panic cancels nothing. An Edit command goes out in one batch with
@@ -200,8 +210,8 @@ to Reduce Motion leave the saved factor alone.
   within one dispatch therefore still ends the batch. IME batches and secure direct batches follow
   the same rule.
 - The `ImeState` epoch advances each time `ImeState` commits, replaces, overwrites or clears marked
-  text. A batch reads the epoch after its own `ImeState` step, so only a nested change stops it. A
-  nested commit during an `ImeReplace` therefore drops the stale `ImePreedit` that followed.
+  text. A batch reads the epoch after its own `ImeState` step, so only a nested change stops it.
+  A nested commit during a marked replacement leaves no pending preedit.
 - Before `begin_key_down` records the origin, `drive_ime_begin_key_down` syncs `ImeState` with the
   published snapshot. A composition that focus left behind ends first, and its owner gets an empty
   `Event::ImePreedit`. When the synced focus rests on a `SecureTextField`, the press it pins ends
@@ -214,38 +224,56 @@ to Reduce Motion leave the saved factor alone.
   the host composition already cleared. The cancel reaches the owner even behind a modal or while
   the window is locked.
   `TextInputHost::cancel_composition` carries it, and the AppKit host applies its effects.
-- Active preedit updates emit `Event::ImePreedit` and suppress raw `Event::Key` events.
-  `unmarkText` accepts the marked text as `Event::ImeCommit`.
+- Active preedit updates emit `Event::ImePreedit` or `Event::ImePreeditRange`
+  and suppress raw `Event::Key` events.
+  `unmarkText` sends `Event::ImeUnmark` to an editor that published a mark.
+  The editor accepts the document with its current selection so Edit commands
+  use that selection. Editors without a published mark receive the text in
+  `Event::ImeCommit`.
 - Callback order stays intact when one `keyDown:` starts and commits a composition, delivering
   `Event::ImePreedit` before `Event::ImeCommit`.
-- When a callback flushes buffered plain text before a replacement or commit, `text_input_drive.rs`
-  delivers that flushed `Event::Text` first and reads the fresh snapshot before converting the next
-  UTF-16 range.
+- One press can buffer up to 64 plain insertion callbacks and 256 KiB of
+  UTF-8 input in total. Empty and filtered input counts toward these limits.
+  Exceeding either one wipes the buffer and aborts the press. Function-key
+  scalars never enter the pending text.
+- Before a document query or explicit edit, the driver checks buffered plain text
+  again at the current insertion point. An accessibility action may have moved
+  the caret since the first check. A refusal ends the press. Otherwise the
+  driver delivers the text once and reads the updated document before converting
+  the UTF-16 range. A query leaves shortcuts and control keys for key dispatch.
 - Typed and marked text leaves its `WipeString` only inside `ImeDriverHost::with_ime`, and the
-  events a step returns enter their `EventBatch` or `WipeEvents` inside that same closure, so a host
+  events a step returns enter a wiping guard inside that same closure, so a host
   that unwinds before or after it runs the closure still wipes the text. `clean_typed_text` and
   the buffer of pending key text size their copies up front, so no growing buffer frees part of
   the text unwiped.
-- Replacement ranges clamp to the focused field's published text and emit `Event::ImeReplace`, and
-  `setMarkedText:` with a range sends an empty `ImeReplace` before `ImePreedit`.
+- Replacement ranges clamp to the focused document. `insertText:` with a range
+  commits an `Event::ImeReplace`. A range on `setMarkedText:` stays provisional.
 - `utf16_range_to_scalars` converts ranges for replacements, `firstRectForCharacterRange:` and
   `attributedSubstringForProposedRange:`, expanding nonempty ranges outward to scalar boundaries
   while keeping empty ranges empty.
 - Fields without published text receive no `ImeReplace` and report `{NSNotFound, 0}` from
   `selectedRange`. `markedRange` always agrees with `hasMarkedText`, falling back to the caret or
   `0` with the composition's UTF-16 length when the snapshot lacks a nonempty `marked_range`.
-- With published text, `selectedRange` and `markedRange` return UTF-16 document offsets, and
-  `attributedSubstringForProposedRange:actualRange:` slices UTF-16 character boundaries. It takes
-  the snapshot out of `STATE` and builds the `NSString` from a slice borrowed from that snapshot
-  through `with_substring`, so `ofw-mac` makes no copy of the text. `App::a11y_snapshot` still
-  returns a full clone of the snapshot, and that clone, which holds the field's published text and
-  any composition it shows, drops unwiped after every query, as after every other snapshot read.
-  Only `ofw-ui` can remove that copy, with a borrowed snapshot accessor.
+- `selectedRange` and `markedRange` return UTF-16 document offsets.
+  A selection inside a mark keeps both endpoints. They are relative to
+  the new mark in `setMarkedText:` and to the document in `selectedRange`.
+  `attributedSubstringForProposedRange:actualRange:` borrows a slice through
+  `with_substring`. The native host releases its state borrow before building
+  the `NSString` so AppKit can call back. The ordinary field's temporary
+  document wipes its text when the query ends.
 - `firstRectForCharacterRange:actualRange:` accepts a zero-width caret, writes the clamped
   `actualRange`, returns the first line's rectangle for multi-line ranges, and falls back when a
-  cell or union rectangle overflows finite `f32` bounds.
+  cell or union rectangle overflows finite `f32` bounds. In a single-line
+  field a hidden carriage return or newline occupies a cell on that line.
 - `characterIndexForPoint:` converts screen coordinates to the view and returns the UTF-16 offset
-  of the hit character rectangle, or `NSNotFound`.
+  of the hit character rectangle, or `NSNotFound`. A point outside the visible
+  text area cannot hit a character that scrolled out of view.
+- For Enter and Space, the driver passes AppKit's repeat flag to
+  `App::allow_key_down` after key admission. This blocks a held key from
+  activating another control in single-press mode, including the navigation
+  rail, status bar, table body and column headers. A repeated Enter cannot
+  submit a newly opened width editor. Menu key equivalents use the same rule
+  even while a text field has focus.
 - Function-key scalars in `U+F700` through `U+F8FF` never produce `Event::Text`.
 - `doCommandBySelector:` keeps key-based command routing, so custom macOS key bindings have no
   effect.
@@ -548,6 +576,10 @@ to Reduce Motion leave the saved factor alone.
   suppression of trailing `Text`. `tests/event_batch.rs` also checks that a replacement that moves
   focus ends the composition it left behind, so the next field gets its first character.
   `tests/common` holds the shared `Probe` widget and `ProbeHost`.
+- `tests/ime_document.rs` checks real text, selection, geometry and replacement
+  after a materialized mark, a capped insertion on either flush path and an
+  equal-length edit with identical display text. It also checks rollback after
+  overlapping marked replacements.
 - `tests/ime_cancel_blocked.rs` verifies that a composition discarded behind a modal or by a lock
   still cancels its owner.
 - `tests/ime.rs`, `tests/ime_client.rs`, `tests/ime_ownership.rs` and `tests/ime_ranges.rs` verify
@@ -667,8 +699,8 @@ to Reduce Motion leave the saved factor alone.
   paste reaches a field inside the modal or owned by it, and no other field, and that a modal
   owning its own ancestor does not widen the scope. `tests/mac_hardening_ime.rs` and
   `tests/mac_hardening_lock.rs` verify IME re-entrancy, blur abort, `max_chars` reconciliation,
-  UTF-16 display mapping, transient locks and scroll direction. A widget that panics on the commit
-  the driver sends still gets its preedit cancelled by the recovery.
+  UTF-16 replacement after refusal, transient locks and scroll direction.
+  Recovery still cancels preedit if a widget panics during a commit.
   `tests/mac_hardening_ime_edits.rs` drives a host that syncs after every event and checks that
   marked text with no focused owner, in a full field or in a field that turns read-only or not
   editable ends, that a replacement of the marked range commits in a field without `TextInfo`

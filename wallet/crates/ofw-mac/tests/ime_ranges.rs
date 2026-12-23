@@ -1,6 +1,8 @@
 //! These tests verify fresh-snapshot range conversion after buffered text and outward UTF-16
 //! scalar boundary expansion.
 
+#[path = "../examples/window/mark.rs"]
+mod mark;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -10,11 +12,12 @@ use ofw_mac::text_input::{
 };
 use ofw_ui::{
     A11yAction, A11yBuilder, A11yNode, A11yResult, A11yValue, App, Column, Event, EventCx, Handled,
-    Key, LayoutCx, Mods, NodeId, PaintCx, Rect, Role, Size, States, TextInfo, Theme, Widget,
+    Key, LayoutCx, Mods, NodeId, PaintCx, Rect, Role, Size, States, Theme, Widget,
 };
 
 struct DocBox {
     id: NodeId,
+    mark: mark::Mark,
     text: Rc<RefCell<String>>,
     preedit: Rc<RefCell<String>>,
     bounds: Vec<Rect>,
@@ -29,6 +32,7 @@ impl DocBox {
         let text = Rc::new(RefCell::new(initial.into()));
         let preedit = Rc::new(RefCell::new(String::new()));
         let widget = DocBox {
+            mark: mark::Mark::default(),
             id,
             text: text.clone(),
             preedit: preedit.clone(),
@@ -48,17 +52,14 @@ impl Widget for DocBox {
     fn paint(&self, _cx: &mut PaintCx) {}
     fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
         match ev {
-            Event::Text(s) | Event::ImeCommit(s) => {
-                self.preedit.borrow_mut().clear();
-                self.text.borrow_mut().push_str(s);
-            }
-            Event::ImePreedit { text, .. } => *self.preedit.borrow_mut() = text.clone(),
-            Event::ImeReplace { range, text } => {
-                let cur = self.text.borrow().clone();
-                let pre: String = cur.chars().take(range.0).collect();
-                let suf: String = cur.chars().skip(range.1).collect();
-                self.preedit.borrow_mut().clear();
-                *self.text.borrow_mut() = format!("{pre}{text}{suf}");
+            Event::Text(s) => self.text.borrow_mut().push_str(s),
+            _ if self.mark.edit(&mut self.text.borrow_mut(), ev) => {
+                *self.preedit.borrow_mut() = match ev {
+                    Event::ImePreeditRange { text, .. } | Event::ImePreedit { text, .. } => {
+                        text.clone()
+                    }
+                    _ => String::new(),
+                };
             }
             _ => return Handled::No,
         }
@@ -76,21 +77,11 @@ impl Widget for DocBox {
             b.bounds(Size::new(200.0, 36.0)),
         );
         node.states = States::FOCUSABLE | States::EDITABLE;
-        let value = format!("{}{}", self.text.borrow(), self.preedit.borrow());
-        let len = value.chars().count();
-        let char_bounds = if self.bounds.len() == len {
-            self.bounds.clone()
-        } else {
-            Vec::new()
-        };
-        node.text = Some(TextInfo {
-            value,
-            selection: (len, len),
-            caret: len,
-            marked_range: None,
-            attributes: Vec::new(),
-            char_bounds,
-        });
+        let mut doc = self.mark.document(&self.text.borrow());
+        if self.bounds.len() == doc.value.chars().count() {
+            doc.char_bounds.clone_from(&self.bounds);
+        }
+        node.text = Some(doc);
         Some(b.add_leaf(node))
     }
     fn perform_a11y(&mut self, _id: NodeId, _a: A11yAction, _v: Option<A11yValue>) -> A11yResult {
@@ -139,8 +130,10 @@ fn buffered_insert_flushes_before_set_marked_text_replacement_range() {
         Utf16Range::new(1, 0),
         Utf16Range::new(0, 1),
     );
-    assert_eq!(*text.borrow(), "");
+    assert_eq!(*text.borrow(), "e");
     assert_eq!(*preedit.borrow(), "é");
+    ofw_mac::text_input::drive_unmark_text(&mut app, &mut ime);
+    assert_eq!(*text.borrow(), "é");
 }
 
 #[test]

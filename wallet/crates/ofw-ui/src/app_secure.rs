@@ -45,7 +45,9 @@ pub(crate) fn stops_at_secure_field(ev: &Event) -> bool {
         Event::Text(_)
         | Event::Paste(_)
         | Event::ImeCommit(_)
+        | Event::ImeUnmark
         | Event::ImePreedit { .. }
+        | Event::ImePreeditRange { .. }
         | Event::ImeReplace { .. } => true,
         _ => false,
     }

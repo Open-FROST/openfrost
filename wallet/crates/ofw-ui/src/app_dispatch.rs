@@ -54,6 +54,8 @@ fn is_focus_routed(ev: &Event) -> bool {
             | Event::MenuCommand(_)
             | Event::ImePreedit { .. }
             | Event::ImeCommit(_)
+            | Event::ImeUnmark
+            | Event::ImePreeditRange { .. }
             | Event::ImeReplace { .. }
             | Event::FocusWindow(_)
     )

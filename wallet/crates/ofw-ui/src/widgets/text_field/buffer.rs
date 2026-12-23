@@ -9,17 +9,12 @@ const DEFAULT_MAX_CHARS: usize = 4_096;
 /// Hard ceiling for explicit `TextField::max_chars` limits.
 pub(super) const HARD_MAX_CHARS: usize = 65_536;
 
-/// `Preedit` holds active provisional IME text replacing a scalar range in committed text.
+/// The entire provisional document stays separate from the committed text.
+/// Each native range can cover any part of the preceding document.
 pub(super) struct Preedit {
-    pub(super) replace: (usize, usize),
-    pub(super) text: String,
-    pub(super) caret: usize,
-}
-
-impl Drop for Preedit {
-    fn drop(&mut self) {
-        crate::wipe_string(&mut self.text);
-    }
+    marked: (usize, usize),
+    document: Input,
+    selection: (usize, usize),
 }
 
 /// `TextBuffer` stores raw UTF-8 text and selection offsets in Unicode scalar values.
@@ -53,15 +48,7 @@ impl TextBuffer {
     }
 
     pub(super) fn composed_scalar_len(&self) -> usize {
-        match &self.preedit {
-            Some(p) => {
-                let removed = p.replace.1.saturating_sub(p.replace.0);
-                self.scalar_len()
-                    .saturating_sub(removed)
-                    .saturating_add(p.text.chars().count())
-            }
-            None => self.scalar_len(),
-        }
+        self.composed_raw().chars().count()
     }
 
     pub(super) fn committed_selection(&self) -> (usize, usize) {
@@ -91,17 +78,22 @@ impl TextBuffer {
     }
 
     pub(super) fn replace_range(&mut self, range: (usize, usize), insert: &str) -> bool {
-        let len = self.scalar_len();
+        let raw = self.composed_raw();
+        let len = raw.chars().count();
         let start = range.0.min(len);
-        let end = range.1.min(len).max(start);
-        let base_len = len - (end - start);
-        let piece = take_chars(insert, self.max_chars.saturating_sub(base_len));
-        let start_b = scalar_to_byte(&self.committed, start);
-        let end_b = scalar_to_byte(&self.committed, end);
-        let piece_chars = piece.chars().count();
-        let changed = self.committed[start_b..end_b] != piece;
-        self.committed.replace_range(start_b..end_b, &piece);
-        self.anchor = start + piece_chars;
+        let end = range.1.clamp(start, len);
+        let room = self.max_chars.saturating_sub(len - (end - start));
+        let piece = &insert[..scalar_to_byte(insert, room)];
+        let left = &raw[..scalar_to_byte(raw, start)];
+        let right = &raw[scalar_to_byte(raw, end)..];
+        // Build the final value once. Growing either old buffer in place could
+        // release its contents before we have a chance to wipe them.
+        let next = [left, piece, right].concat();
+        let changed = self.committed != next;
+        self.preedit = None;
+        crate::wipe_string(&mut self.committed);
+        self.committed = next;
+        self.anchor = start + piece.chars().count();
         self.caret = self.anchor;
         changed
     }
@@ -109,7 +101,7 @@ impl TextBuffer {
     pub(super) fn composition_range(&self) -> (usize, usize) {
         self.preedit
             .as_ref()
-            .map_or_else(|| self.committed_selection(), |p| p.replace)
+            .map_or_else(|| self.committed_selection(), |p| p.marked)
     }
 
     pub(super) fn selected_raw(&self) -> &str {
@@ -135,81 +127,68 @@ impl TextBuffer {
         self.caret = end.min(len);
     }
 
-    pub(super) fn update_preedit(&mut self, text: &str, caret: usize) {
-        if text.is_empty() {
-            self.preedit = None;
-            return;
-        }
-        let replace = self.composition_range();
-        let len = self.scalar_len();
-        let replace = (
-            replace.0.min(len),
-            replace.1.min(len).max(replace.0.min(len)),
-        );
-        let base_len = len - (replace.1 - replace.0);
-        let piece = take_chars(text, self.max_chars.saturating_sub(base_len));
+    pub(super) fn update_preedit(
+        &mut self,
+        range: (usize, usize),
+        text: &str,
+        selection: (usize, usize),
+    ) {
+        let raw = self.composed_raw();
+        let len = self.composed_scalar_len();
+        let start = range.0.min(len);
+        let end = range.1.clamp(start, len);
+        let room = self.max_chars.saturating_sub(len - (end - start));
+        let piece = &text[..scalar_to_byte(text, room)];
         if piece.is_empty() {
             self.preedit = None;
             return;
         }
-        let clamped_caret = caret.min(piece.chars().count());
+        let count = piece.chars().count();
+        let left = &raw[..scalar_to_byte(raw, start)];
+        let right = &raw[scalar_to_byte(raw, end)..];
         self.preedit = Some(Preedit {
-            replace,
-            text: piece,
-            caret: clamped_caret,
+            marked: (start, start + count),
+            document: Input([left, piece, right].concat()),
+            selection: (
+                start + selection.0.min(count),
+                start + selection.1.clamp(selection.0.min(count), count),
+            ),
         });
     }
 
     pub(super) fn materialize_preedit(&mut self) -> bool {
-        let Some(p) = self.preedit.take() else {
+        let Some(mut p) = self.preedit.take() else {
             return false;
         };
-        let changed = self.replace_range(p.replace, &p.text);
-        let caret = (p.replace.0 + p.caret).min(self.scalar_len());
-        self.anchor = caret;
-        self.caret = caret;
+        let changed = self.committed != p.document.0;
+        std::mem::swap(&mut self.committed, &mut p.document.0);
+        (self.anchor, self.caret) = p.selection;
         changed
     }
 
-    pub(super) fn composed_raw(&self) -> Input {
-        let Some(p) = &self.preedit else {
-            return Input(self.committed.clone());
-        };
-        let start_b = scalar_to_byte(&self.committed, p.replace.0);
-        let end_b = scalar_to_byte(&self.committed, p.replace.1);
-        let mut out = String::with_capacity(self.committed.len() + p.text.len());
-        out.push_str(&self.committed[..start_b]);
-        out.push_str(&p.text);
-        out.push_str(&self.committed[end_b..]);
-        Input(out)
+    pub(super) fn composed_raw(&self) -> &str {
+        self.preedit
+            .as_ref()
+            .map_or(&self.committed, |p| &p.document.0)
     }
 
     pub(super) fn safe_display(&self) -> String {
-        // display_safe with usize::MAX maps every scalar 1:1 so offsets remain exact.
-        display_safe(&self.composed_raw().0, usize::MAX)
+        // Every scalar keeps one cell in the published geometry.
+        display_safe(self.composed_raw(), usize::MAX)
     }
 
     pub(super) fn marked_range(&self) -> Option<(usize, usize)> {
-        let p = self.preedit.as_ref()?;
-        let len = p.text.chars().count();
-        (len > 0).then_some((p.replace.0, p.replace.0 + len))
+        self.preedit.as_ref().map(|p| p.marked)
     }
 
     pub(super) fn active_caret(&self) -> usize {
-        match &self.preedit {
-            Some(p) => p.replace.0 + p.caret,
-            None => self.caret,
-        }
+        self.preedit.as_ref().map_or(self.caret, |p| p.selection.1)
     }
 
     pub(super) fn active_selection(&self) -> (usize, usize) {
-        match &self.preedit {
-            Some(p) => {
-                let c = p.replace.0 + p.caret;
-                (c, c)
-            }
-            None => self.committed_selection(),
-        }
+        self.preedit
+            .as_ref()
+            .map_or_else(|| self.committed_selection(), |p| p.selection)
     }
 
     pub(super) fn prev_word(&self) -> usize {
