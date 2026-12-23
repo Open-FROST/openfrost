@@ -130,6 +130,7 @@ impl WalletState {
 
     // A kept non-canonical transaction that loses an ancestor to eviction stays
     // non-canonical across rebuild and reload until a new report replaces it.
+    // Selection fails if a confirmed record is not canonical, so no anchor is lost here.
     fn preserve_lost_conflicts(
         &mut self,
         removed: Vec<Txid>,
@@ -150,6 +151,7 @@ impl WalletState {
                 if views.summaries[&id].conflicted && !tx.server_conflicted && !tx.disproved {
                     let old_len = tx.snapshot_len();
                     tx.disconnect();
+                    // A bare conflict is the shortest status, so the record cannot grow.
                     budget.encoded -= old_len - tx.snapshot_len();
                 }
             }
