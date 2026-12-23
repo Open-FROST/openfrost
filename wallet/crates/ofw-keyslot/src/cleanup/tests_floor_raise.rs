@@ -33,6 +33,7 @@ fn step_seven_erase_index(world: &FakeWorld, store: &Store, rng: &ScriptedEntrop
             mk.bytes_mut().copy_from_slice(store.master_key().bytes());
             mk
         },
+        store.binding_key(),
     );
     probe_store.set_session(store.session_id());
     probe.clear_calls();

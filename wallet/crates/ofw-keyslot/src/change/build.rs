@@ -7,6 +7,7 @@ use crate::commit::{verify_owner, Created};
 use crate::derive::{derive_state_key, TRANSCRIPT_LEN};
 use crate::entropy::{draw_array, draw_secret, Draw, Entropy, SECRET_DRAW_LEN};
 use crate::format::{FactorEntry, Header, Keyring, Platform, SlotRecord};
+use crate::hardware::binding::BindingKey;
 use crate::keys::{
     BindingAnswer, BindingId, MasterKey, RecipientPk, SenderSk, SlotId, StateKey, StoreId,
 };
@@ -50,12 +51,12 @@ pub(super) fn prepare_rekey_keys(
     current_binding: Option<BindingId>,
     origin: PendingOrigin,
     created: &mut Created,
-) -> Result<(MasterKey, BindingId, StateKey), ChangeCause> {
+) -> Result<(MasterKey, BindingKey, StateKey), ChangeCause> {
     let mk_secret =
         draw_secret(rng, Draw::MasterKey, SECRET_DRAW_LEN).map_err(ChangeCause::Entropy)?;
     let new_mk = MasterKey::from_secret(mk_secret);
     let state_key = derive_state_key(store_id, &new_mk);
-    let binding_id = make_binding_key(
+    let binding = make_binding_key(
         env,
         rng,
         platform,
@@ -64,7 +65,7 @@ pub(super) fn prepare_rekey_keys(
         origin,
         created,
     )?;
-    Ok((new_mk, binding_id, state_key))
+    Ok((new_mk, binding, state_key))
 }
 
 /// Checks disk and floor, erases any leftover `state-<next_gen>` and writes the sealed state.
@@ -94,10 +95,10 @@ fn make_binding_key(
     current_binding: Option<BindingId>,
     origin: PendingOrigin,
     created: &mut Created,
-) -> Result<BindingId, ChangeCause> {
+) -> Result<BindingKey, ChangeCause> {
     let _ = (store_id, origin);
     if !platform.is_signer() {
-        return Ok(BindingId::ZERO);
+        return Ok(BindingKey::unpinned(BindingId::ZERO));
     }
     let id = BindingId::new(draw_array(rng, Draw::BindingId).map_err(ChangeCause::Entropy)?);
     if current_binding == Some(id) {
@@ -112,7 +113,7 @@ fn make_binding_key(
     env.keystore
         .create(&alias, KeyRole::Binding)
         .map_err(ChangeCause::Keystore)?;
-    Ok(id)
+    Ok(BindingKey::unpinned(id))
 }
 
 /// Collects existing slots from `store` (skipping `exclude`) and fetches their binding answers.
@@ -120,26 +121,20 @@ pub(super) fn existing_slot_materials(
     store: &Store,
     env: &mut Env<'_>,
     exclude: Option<SlotId>,
-    binding_id: BindingId,
+    binding: BindingKey,
 ) -> Result<Vec<SlotMaterial>, ChangeCause> {
     let mut out = Vec::new();
     for (record, entry) in store.keyring().slots().iter().zip(&store.slot_set().slots) {
         if exclude == Some(record.id) {
             continue;
         }
-        let binding = fetch_binding(
-            env,
-            store.platform(),
-            store.store_id(),
-            binding_id,
-            record.id,
-        )?;
+        let answer = fetch_binding(env, store.keyring().header(), binding, record.id)?;
         out.push(SlotMaterial {
             id: record.id,
             entries: record.entries.clone(),
             transcript: entry.transcript,
             recipient_pk: copy_recipient_pk(&entry.recipient_pk),
-            binding,
+            binding: answer,
         });
     }
     Ok(out)
@@ -240,24 +235,23 @@ fn build_sealed_pair(
 /// Queries the chip binding key twice for `slot_id` and verifies both answers match.
 pub(super) fn fetch_binding(
     env: &mut Env<'_>,
-    platform: Platform,
-    store_id: StoreId,
-    binding_id: BindingId,
+    header: &Header,
+    mut binding: BindingKey,
     slot_id: SlotId,
 ) -> Result<Option<BindingAnswer>, ChangeCause> {
-    if !platform.is_signer() {
+    if !header.platform.is_signer() {
         return Ok(None);
     }
     let mut query = |fill| {
-        crate::hardware::binding::answer(
-            env.keystore,
-            platform,
-            store_id,
-            binding_id,
-            slot_id,
-            fill,
-        )
-        .map_err(ChangeCause::Keystore)
+        binding
+            .answer(
+                env.keystore,
+                header.platform,
+                header.store_id,
+                slot_id,
+                fill,
+            )
+            .map_err(ChangeCause::Keystore)
     };
     let first = query(FILL_LOW)?;
     let second = query(FILL_HIGH)?;
@@ -278,6 +272,7 @@ fn map_wrap_err(err: WrapSealError) -> ChangeCause {
 pub(super) fn validate_staged(
     env: &mut Env<'_>,
     bytes: &[u8],
+    binding: BindingKey,
     platform: Platform,
     target_mk: &MasterKey,
     state_check: Option<(u64, &StateKey)>,
@@ -290,7 +285,9 @@ pub(super) fn validate_staged(
             .map_err(ChangeCause::State)?;
     }
     let slot_set = match enroll {
-        Some((slot_id, retyped)) => verify_enrollment(env, &parsed, slot_id, retyped, target_mk)?,
+        Some((slot_id, retyped)) => {
+            verify_enrollment(env, &parsed, slot_id, retyped, target_mk, binding)?
+        }
         None => {
             open_slot_set(&parsed, target_mk, None).map_err(|_| ChangeCause::ValidationFailed)?
         }

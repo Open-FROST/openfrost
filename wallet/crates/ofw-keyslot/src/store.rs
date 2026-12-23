@@ -8,6 +8,7 @@ pub use crate::start::{start, PendingRecordState, Start, StartError};
 use crate::cleanup::CleanupError;
 use crate::derive::derive_state_key;
 use crate::format::{Keyring, Platform};
+use crate::hardware::binding::BindingKey;
 use crate::keys::{BindingId, MasterKey, SlotId, StateKey, StoreId};
 use crate::platform::{Env, FloorError, IoError};
 use crate::slot_set::OpenedSlotSet;
@@ -64,6 +65,7 @@ struct StoreSecrets {
 /// This handle holds an unlocked store's verified keyring, slot set and master key.
 pub struct Store {
     keyring: Keyring,
+    binding: BindingKey,
     secrets: Option<StoreSecrets>,
     cleanup_issue: Option<CleanupError>,
     session: u64,
@@ -80,9 +82,11 @@ impl Store {
         keyring: Keyring,
         slot_set: OpenedSlotSet,
         master_key: MasterKey,
+        binding: BindingKey,
     ) -> Self {
         Self {
             keyring,
+            binding,
             secrets: Some(StoreSecrets {
                 slot_set,
                 master_key,
@@ -184,6 +188,11 @@ impl Store {
         self.keyring.header().binding_id
     }
 
+    /// The binding key that made or opened this keyring.
+    pub(crate) fn binding_key(&self) -> BindingKey {
+        self.binding
+    }
+
     /// Returns the slot identifiers in canonical keyring order.
     pub fn slot_ids(&self) -> Vec<SlotId> {
         self.keyring.slots().iter().map(|slot| slot.id).collect()
@@ -232,13 +241,17 @@ impl Store {
         &mut self,
         keyring: Keyring,
         slot_set: OpenedSlotSet,
-        master_key: Option<MasterKey>,
+        rekeyed: Option<(MasterKey, BindingKey)>,
     ) {
         self.keyring = keyring;
-        let prev_mk = self.secrets.take().expect("unlocked store").master_key;
+        let mut master_key = self.secrets.take().expect("unlocked store").master_key;
+        if let Some((new_key, binding)) = rekeyed {
+            master_key = new_key;
+            self.binding = binding;
+        }
         self.secrets = Some(StoreSecrets {
             slot_set,
-            master_key: master_key.unwrap_or(prev_mk),
+            master_key,
         });
         #[cfg(test)]
         crate::change::tests_post_commit::observe(self);

@@ -29,9 +29,10 @@ pub(crate) use tests_helpers::{take_open_drop_hooks, take_reauth_drop_hooks};
 use crate::cleanup::CleanupError;
 use crate::derive::{derive_slot_keypair, slot_seed, slot_transcript, SlotKeyPair, TRANSCRIPT_LEN};
 use crate::format::{Keyring, Platform, SlotRecord};
-use crate::keys::{BindingAnswer, SlotId};
+use crate::hardware::binding::BindingKey;
+use crate::keys::{BindingAnswer, MasterKey, SlotId};
 use crate::platform::Env;
-use crate::slot_set::open_slot_set;
+use crate::slot_set::{open_slot_set, OpenedSlotSet};
 use crate::store::{FloorCheckError, Fresh, Store};
 use crate::wrap::{open_wrap, WrapMode};
 
@@ -39,17 +40,18 @@ impl Store {
     /// Opens `slot` in `keyring` using `env` and `inputs`, following design 24's unlock order.
     ///
     /// On the desktop with a floor backend, and always on the Mac signer, this method reads the
-    /// floor before any factor. [`MissingFloor::Accept`] requires user confirmation. Before prompting any factor or
-    /// querying the phone binding key, it validates the slot's inputs and compares `<root>/keyring`
-    /// byte for byte against `keyring`, refusing with [`OpenError::KeyringChanged`] on mismatch
-    /// and [`OpenError::Io`] on a read error. Right after the slot opens and before post-unlock
-    /// cleanup, this method records a new session number with [`crate::Root::set_session`], making
-    /// the returned handle the only live session on `env.root`. Cleanup then syncs `keyring` and
-    /// root, removes obsolete state directories and keys, and raises the desktop floor. Safety
-    /// failures (`Locked`, `KeyringChanged`, `BelowFloor`, `Sync`, `Floor` or a keyring read
-    /// error) drop the store and return an error, while housekeeping failures in listing or
-    /// deletion still raise the floor and return the store with [`Store::cleanup_issue`] populated. The new
-    /// session stays recorded after a cleanup failure, so every older handle stays superseded.
+    /// floor before any factor. [`MissingFloor::Accept`] requires user confirmation. Before
+    /// prompting any factor or querying the phone binding key, it validates the slot's inputs and
+    /// compares `<root>/keyring` byte for byte against `keyring`, refusing with
+    /// [`OpenError::KeyringChanged`] on mismatch and [`OpenError::Io`] on a read error. Right after
+    /// the slot opens and before post-unlock cleanup, this method records a new session number with
+    /// [`crate::Root::set_session`], making the returned handle the only live session on
+    /// `env.root`. Cleanup then syncs `keyring` and root, removes obsolete state directories and
+    /// keys, and raises the desktop floor. Safety failures (`Locked`, `KeyringChanged`,
+    /// `BelowFloor`, `Sync`, `Floor` or a keyring read error) drop the store and return an error,
+    /// while housekeeping failures in listing or deletion still raise the floor and return the
+    /// store with [`Store::cleanup_issue`] populated. The new session stays recorded after a
+    /// cleanup failure, so every older handle stays superseded.
     pub fn open(
         env: &mut Env<'_>,
         keyring: &Keyring,
@@ -61,7 +63,8 @@ impl Store {
         let record = find_slot(keyring, slot)?;
         check_slot_factors(env, keyring.header().platform, record, inputs)?;
         check_disk_keyring(env, keyring)?;
-        let (mut store, fresh) = Self::open_checked_slot(env, keyring, record, inputs)?;
+        let unpinned = BindingKey::unpinned(keyring.header().binding_id);
+        let (mut store, fresh) = Self::open_checked_slot(env, keyring, record, inputs, unpinned)?;
         store.set_session(Store::begin_session(env));
         #[cfg(test)]
         record_open_drops(&mut store);
@@ -97,7 +100,8 @@ impl Store {
         }
         self.require_floor_and_disk_for_reauth(env)?;
         #[cfg_attr(not(test), allow(unused_mut))]
-        let (mut opened, fresh) = Self::open_without_floor(env, self.keyring(), slot, inputs)?;
+        let (mut opened, fresh) =
+            Self::open_without_floor(env, self.keyring(), slot, inputs, self.binding_key())?;
         #[cfg(test)]
         record_reauth_drops(&mut opened);
         let matches = bool::from(opened.master_key().ct_eq(self.master_key()));
@@ -133,15 +137,17 @@ impl Store {
         }
     }
 
+    /// Opens `slot` with the binding key `binding`, checking only its factors and adapters.
     pub(crate) fn open_without_floor(
         env: &mut Env<'_>,
         keyring: &Keyring,
         slot: SlotId,
         inputs: &Inputs<'_>,
+        binding: BindingKey,
     ) -> Result<(Store, Fresh), OpenError> {
         let record = find_slot(keyring, slot)?;
         check_slot_factors(env, keyring.header().platform, record, inputs)?;
-        Self::open_checked_slot(env, keyring, record, inputs)
+        Self::open_checked_slot(env, keyring, record, inputs, binding)
     }
 
     fn open_checked_slot(
@@ -149,6 +155,7 @@ impl Store {
         keyring: &Keyring,
         record: &SlotRecord,
         inputs: &Inputs<'_>,
+        mut binding: BindingKey,
     ) -> Result<(Store, Fresh), OpenError> {
         let header = keyring.header();
         let transcript = slot_transcript(&header.static_bytes(), &record.description());
@@ -157,8 +164,10 @@ impl Store {
         drop(outputs);
         let keypair = derive_slot_keypair(&seed);
         drop(seed);
-        let binding = collect_binding(env, keyring, record.id)?;
-        open_with_keypair(keyring, record, &transcript, keypair, binding)
+        let answer = collect_binding(env, keyring, record.id, &mut binding)?;
+        let (mk, slot_set) = open_with_keypair(keyring, record, &transcript, keypair, answer)?;
+        let store = Store::from_opened(keyring.clone(), slot_set, mk, binding);
+        Ok((store, Fresh::new(header.store_id, header.generation)))
     }
 }
 
@@ -226,7 +235,10 @@ pub(crate) fn open_with_outputs(
         copy.as_mut_bytes().copy_from_slice(src.bytes());
         copy
     });
-    open_with_keypair(keyring, record, &transcript, keypair, binding_copy)
+    let (mk, slot_set) = open_with_keypair(keyring, record, &transcript, keypair, binding_copy)?;
+    let unpinned = BindingKey::unpinned(header.binding_id);
+    let store = Store::from_opened(keyring.clone(), slot_set, mk, unpinned);
+    Ok((store, Fresh::new(header.store_id, header.generation)))
 }
 
 #[inline(always)]
@@ -236,14 +248,13 @@ fn open_with_keypair(
     transcript: &[u8; TRANSCRIPT_LEN],
     keypair: SlotKeyPair,
     binding: Option<BindingAnswer>,
-) -> Result<(Store, Fresh), OpenError> {
+) -> Result<(MasterKey, OpenedSlotSet), OpenError> {
     let SlotKeyPair { sk, pk } = keypair;
     let header = keyring.header();
     let mk = open_wrap_dropping_secrets(header, record, transcript, sk, binding)?;
     let slot_set =
         open_slot_set(keyring, &mk, Some((record.id, &pk))).map_err(OpenError::SlotSet)?;
-    let fresh = Fresh::new(header.store_id, header.generation);
-    Ok((Store::from_opened(keyring.clone(), slot_set, mk), fresh))
+    Ok((mk, slot_set))
 }
 
 #[inline(always)]
@@ -253,7 +264,7 @@ fn open_wrap_dropping_secrets(
     transcript: &[u8; TRANSCRIPT_LEN],
     sk: crate::derive::KemPrivateKey,
     binding: Option<BindingAnswer>,
-) -> Result<crate::keys::MasterKey, OpenError> {
+) -> Result<MasterKey, OpenError> {
     let mode = wrap_mode_for_open(header, record.id, binding.as_ref())?;
     let header_bytes = header.bytes();
     let mk = open_wrap(

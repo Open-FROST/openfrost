@@ -9,7 +9,7 @@ use crate::format::{
     FactorEntry, FactorKind, FactorParams, Header, Keyring, PasswordParams, Platform, SlotRecord,
     MAX_SECURITY_KEYS_PER_SLOT, MIN_FACTORS, WRAP_CT_LEN,
 };
-use crate::hardware::{require_binding_adapter, require_factor_adapters};
+use crate::hardware::{binding::BindingKey, require_binding_adapter, require_factor_adapters};
 use crate::keychain::keychain_names;
 use crate::keys::{FactorOutput, MasterKey, RecipientPk, Salt, SlotId, StoreId, POINT_LEN};
 use crate::keystore_calls::FILL_LOW;
@@ -201,10 +201,11 @@ pub(super) fn verify_enrollment(
     slot_id: SlotId,
     retyped: Option<&Password>,
     target_mk: &MasterKey,
+    binding: BindingKey,
 ) -> Result<OpenedSlotSet, ChangeCause> {
     let inputs = Inputs { password: retyped };
     let (opened, _) =
-        Store::open_without_floor(env, parsed, slot_id, &inputs).map_err(map_open_err)?;
+        Store::open_without_floor(env, parsed, slot_id, &inputs, binding).map_err(map_open_err)?;
     if !bool::from(opened.master_key().ct_eq(target_mk)) {
         return Err(ChangeCause::EnrollmentFailed);
     }

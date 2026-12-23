@@ -16,7 +16,7 @@ use p256::{
 };
 use sha2::Sha256;
 
-type Point = [u8; POINT_LEN];
+pub(super) type Point = [u8; POINT_LEN];
 
 /// Access control for a new, non-exportable, device-only Secure Enclave key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -71,10 +71,6 @@ impl FactorId {
         pk: Point,
         fill: u8,
     ) -> Result<FactorOutput, KeyError> {
-        let key = EnclaveKey {
-            tag: self.touch_id_tag(),
-            pk,
-        };
         let peer = peer(
             &[
                 self.store.as_bytes(),
@@ -84,9 +80,32 @@ impl FactorId {
             L_PEER,
         )?;
         let mut out = FactorOutput::zeroed();
-        key.agree(keys, &peer, out.as_mut_bytes(), fill)?;
+        let tag = self.touch_id_tag();
+        agree(keys, &tag, Some(pk), &peer, out.as_mut_bytes(), fill)?;
         Ok(out)
     }
+}
+
+/// Agrees with the key under `tag` and returns its public key, which must be `pinned` when given.
+pub(super) fn agree(
+    keys: &mut dyn Keystore,
+    tag: &str,
+    pinned: Option<Point>,
+    peer: &Point,
+    out: &mut [u8],
+    fill: u8,
+) -> Result<Point, KeyError> {
+    let adapter = keys.enclave().ok_or(KeyError::Unavailable)?;
+    let pk = adapter.public_key(tag)?;
+    if pinned.is_some_and(|pinned| pinned != pk) || PublicKey::from_sec1_bytes(&pk).is_err() {
+        return Err(KeyError::Voided);
+    }
+    out.fill(fill);
+    if adapter.agree(tag, &pk, peer, out)? != out.len() {
+        return Err(KeyError::InvalidSecretLength);
+    }
+    check_answer(out)?;
+    Ok(pk)
 }
 
 pub(crate) struct EnclaveKey {
@@ -123,24 +142,6 @@ impl EnclaveKey {
         created.enclave.push(Self { tag, pk });
         PublicKey::from_sec1_bytes(&pk).map_err(|_| ChangeCause::Keystore(KeyError::Voided))?;
         Ok(pk)
-    }
-
-    pub(super) fn agree(
-        &self,
-        keys: &mut dyn Keystore,
-        peer: &Point,
-        out: &mut [u8],
-        fill: u8,
-    ) -> Result<(), KeyError> {
-        let adapter = keys.enclave().ok_or(KeyError::Unavailable)?;
-        if adapter.public_key(&self.tag)? != self.pk {
-            return Err(KeyError::Voided);
-        }
-        out.fill(fill);
-        if adapter.agree(&self.tag, &self.pk, peer, out)? != out.len() {
-            return Err(KeyError::InvalidSecretLength);
-        }
-        check_answer(out)
     }
 
     pub(crate) fn delete_verified(&self, keys: &mut dyn Keystore) -> Result<(), CleanupError> {

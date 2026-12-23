@@ -4,6 +4,7 @@ mod build;
 mod enroll;
 mod error;
 mod guards;
+mod header;
 mod stage;
 #[cfg(test)]
 mod tests;
@@ -97,22 +98,23 @@ impl Store {
         check_new_slot(env, platform, first)?;
         require_empty_root(env)?;
         refuse_recorded_root(env, platform)?;
-        let (_, parsed, slot_set, mk, state_key) = Created::run(env, None, |env, _, created| {
-            let staged = stage_create(env, rng, platform, first, created);
-            let candidate = fail_rolling_back(env, None, created, staged)?;
-            if let Err(err) = check_create_floor(env, platform, candidate.1.header().store_id) {
-                created.rollback(env, None, Some(err.creation_cause()))?;
-                return Err(err.into());
-            }
-            commit_bytes(env, &candidate.0, None, created)?;
-            Ok(candidate)
-        })?;
+        let (_, parsed, slot_set, mk, binding, state_key) =
+            Created::run(env, None, |env, _, created| {
+                let staged = stage_create(env, rng, platform, first, created);
+                let candidate = fail_rolling_back(env, None, created, staged)?;
+                if let Err(err) = check_create_floor(env, platform, candidate.1.header().store_id) {
+                    created.rollback(env, None, Some(err.creation_cause()))?;
+                    return Err(err.into());
+                }
+                commit_bytes(env, &candidate.0, None, created)?;
+                Ok(candidate)
+            })?;
         let session = Store::begin_session(env);
         env.states
             .adopt(INITIAL_GENERATION, &state_key)
             .map_err(ChangeError::Damaged)?;
         drop(state_key);
-        let mut store = Store::from_opened(parsed, slot_set, mk);
+        let mut store = Store::from_opened(parsed, slot_set, mk, binding);
         store.set_session(session);
         finish_create_or_add_step_seven(&store, env)?;
         Ok(store)
@@ -250,9 +252,9 @@ impl Store {
         enroll_new: Option<&NewSlot<'_>>,
     ) -> Result<Option<SlotId>, ChangeError> {
         self.require_on_disk(env)?;
-        let mut retired = crate::hardware::Retired::collect(self.keyring(), env.keystore, exclude)?;
+        let mut retired = crate::hardware::Retired::collect(self, env.keystore, exclude)?;
         let wrote = prepare_rekey_pending(self, env.root, &retired, enroll_new)?;
-        let (_, parsed, slot_set, new_mk, state_key, new_id) = self.stage_and_commit(
+        let (_, parsed, slot_set, new_keys, state_key, new_id) = self.stage_and_commit(
             env,
             wrote,
             |s, e, c| stage_rekey(s, e, rng, next_gen, exclude, enroll_new, c),
@@ -263,7 +265,7 @@ impl Store {
                 .adopt(next_gen, &state_key)
                 .map_err(|err| ChangeError::Damaged(err).with_pending_item(retired.item))?;
             drop(state_key);
-            store.replace_state(parsed, slot_set, Some(new_mk));
+            store.replace_state(parsed, slot_set, Some(new_keys));
             finish_rekey_step_seven(store, env, &mut retired)
                 .map_err(|err| err.with_pending_item(retired.item))?;
             store.set_cleanup_issue(None);

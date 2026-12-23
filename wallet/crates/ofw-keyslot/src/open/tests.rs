@@ -6,6 +6,7 @@ use crate::format::{
     FactorEntry, FactorKind, FactorParams, FidoUv, FormatError, Keyring, PasswordParams, Platform,
     SecurityKeyParams, TRANSPORT_USB,
 };
+use crate::hardware::binding::BindingKey;
 use crate::keys::{FactorOutput, Salt};
 use crate::password::{derive_password_output, Password};
 use crate::platform::{factor_alias, state_dir_name, KeyError, KeyRole};
@@ -271,8 +272,7 @@ fn missing_password_refuses_before_any_keystore_prompt() {
 
 #[test]
 fn open_drops_factor_outputs_after_seed_and_binding_before_slot_set() {
-    let world = FakeWorld::new();
-    let mut rng = ScriptedEntropy::new();
+    let (world, mut rng) = (FakeWorld::new(), ScriptedEntropy::new());
     let pwd = Password::from_bytes(b"drop-order-pw-1").unwrap();
     let (kr, slot_id, _) = build_phone_keyring(&world, &mut rng, &pwd);
     crate::wipe::test_hooks::clear();
@@ -281,7 +281,8 @@ fn open_drops_factor_outputs_after_seed_and_binding_before_slot_set() {
     };
     world
         .with_env(false, |e| {
-            Store::open_without_floor(e, &kr, slot_id, &inputs)
+            let unpinned = BindingKey::unpinned(kr.header().binding_id);
+            Store::open_without_floor(e, &kr, slot_id, &inputs, unpinned)
         })
         .expect("phone open");
     let kinds: Vec<&str> = crate::wipe::test_hooks::take()

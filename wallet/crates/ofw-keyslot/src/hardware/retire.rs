@@ -3,6 +3,7 @@
 use super::{EnclaveKey, FactorId};
 use crate::{
     ChangeCause, ChangeError, CleanupError, FactorParams, KeyError, Keyring, Keystore, SlotId,
+    Store,
 };
 
 #[derive(Default)]
@@ -13,15 +14,16 @@ pub(crate) struct Retired {
 
 impl Retired {
     pub(crate) fn collect(
-        kr: &Keyring,
+        store: &Store,
         keys: &mut dyn Keystore,
         exclude: Option<SlotId>,
     ) -> Result<Self, ChangeError> {
-        let mut retired = Self::default();
+        let (kr, mut retired) = (store.keyring(), Self::default());
         #[cfg(feature = "mac-signer")]
-        if kr.header().platform == crate::Platform::MacSigner {
-            let key = super::binding::mac_key(keys, kr.header().binding_id)
-                .map_err(|e| ChangeError::NotCommitted(ChangeCause::Keystore(e)))?;
+        if store.platform() == crate::Platform::MacSigner {
+            // The pinned identity still retires a key that the adapter no longer finds.
+            let key = store.binding_key().enclave_key();
+            let key = key.map_err(|e| ChangeError::NotCommitted(ChangeCause::Keystore(e)))?;
             retired.enclave.push(key);
         }
         if let Some(id) = exclude {

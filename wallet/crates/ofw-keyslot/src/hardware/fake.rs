@@ -53,6 +53,8 @@ pub(crate) struct Chip {
     pub(crate) mismatch: bool,
     pub(crate) sticky: bool,
     pub(crate) short: bool,
+    /// Puts another key under this tag while the next Touch ID prompt is on the screen.
+    pub(crate) swap_during_prompt: Option<(String, SecretKey)>,
     /// Deletions of a key that a keyring on disk named at that moment.
     pub(crate) live_deletes: Vec<String>,
     /// Numbers every call together with the root's calls, for the crash and fault sweeps.
@@ -132,6 +134,9 @@ impl SecureEnclave for Chip {
         let peer = PublicKey::from_sec1_bytes(peer).unwrap();
         let z = diffie_hellman(&*scalar, peer.as_affine());
         out.copy_from_slice(z.raw_secret_bytes());
+        if tag.contains(".ks.") {
+            self.keys.extend(self.swap_during_prompt.take());
+        }
         Ok(out.len() - usize::from(self.short))
     }
 

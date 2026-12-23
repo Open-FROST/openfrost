@@ -11,6 +11,8 @@ mod tests;
 mod tests_adapters;
 #[cfg(test)]
 mod tests_order;
+#[cfg(all(test, feature = "mac-signer"))]
+mod tests_pin;
 
 pub(crate) use enclave::EnclaveKey;
 pub use enclave::{EnclaveRole, SecureEnclave};

@@ -182,6 +182,11 @@ and the binding role for the Enclave adapter. Without it the parser returns
   `FloorError::Unavailable` and change nothing. The signer uses `RekeyClock` for monthly re-keys.
   Re-keying uses the stored recipient keys. It needs no new Touch ID or CTAP assertion for unchanged
   slots.
+- The store pins the public key of its binding key when it creates or opens the keyring, and a
+  re-key replaces the pin. Every later binding answer reads the public key once and refuses another
+  one with `KeyError::Voided`, so a key swapped during a change commits nothing. An open has no pin
+  yet. It takes the public key under the tag, and only the right key gives the PSK that opens the
+  wrap. A re-key retires the pinned identity, so it works even when the old key is already gone.
 - Step 7 deletes the previous binding key by tag and public key and checks absence. An uncertain
   rename preserves both keys, and the [pending record](#pending-enclave-keys-pending) lists them
   until an unlock proves which one is retired. Verified deletion protects file-only copies. Anyone

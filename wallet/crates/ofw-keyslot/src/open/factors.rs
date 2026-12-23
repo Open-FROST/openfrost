@@ -2,7 +2,7 @@
 
 use super::types::{Inputs, MissingFloor, OpenError};
 use crate::format::{FactorEntry, FactorKind, FactorParams, Header, Keyring, Platform, SlotRecord};
-use crate::hardware::{require_binding_adapter, require_factor_adapters};
+use crate::hardware::{binding::BindingKey, require_binding_adapter, require_factor_adapters};
 use crate::keys::{BindingAnswer, FactorOutput, SlotId, StoreId};
 use crate::keystore_calls::FILL_HIGH;
 use crate::password::derive_password_output;
@@ -138,19 +138,20 @@ pub(super) fn collect_binding(
     env: &mut Env<'_>,
     keyring: &Keyring,
     slot: SlotId,
+    binding: &mut BindingKey,
 ) -> Result<Option<BindingAnswer>, OpenError> {
     let header = keyring.header();
     if !header.platform.is_signer() {
         return Ok(None);
     }
-    let answer = crate::hardware::binding::answer(
-        env.keystore,
-        header.platform,
-        header.store_id,
-        header.binding_id,
-        slot,
-        FILL_HIGH,
-    )
-    .map_err(OpenError::BindingKey)?;
-    Ok(Some(answer))
+    binding
+        .answer(
+            env.keystore,
+            header.platform,
+            header.store_id,
+            slot,
+            FILL_HIGH,
+        )
+        .map(Some)
+        .map_err(OpenError::BindingKey)
 }
