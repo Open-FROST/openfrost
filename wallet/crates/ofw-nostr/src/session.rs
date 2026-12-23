@@ -7,6 +7,35 @@ use crate::{
 };
 use std::{collections::BTreeMap, time::Duration};
 
+/// A request for a bounded worker queue. The frame owns its bytes.
+/// No borrowed filter, signing key or channel crosses the queue.
+pub struct Prepared {
+    frame: Text,
+    operation: Operation,
+}
+crate::redact!(Prepared);
+
+enum Operation {
+    Publish(Id),
+    Subscribe(String),
+    Count(String),
+    Close(String),
+}
+
+impl Prepared {
+    /// Encode and validate before copying the bounded correlation key.
+    pub fn new(message: Client<'_>) -> Result<Self> {
+        let frame = message.encode()?;
+        let operation = match message {
+            Client::Event(e) => Operation::Publish(e.id()),
+            Client::Req(id, _) => Operation::Subscribe(id.into()),
+            Client::Count(id, _) => Operation::Count(id.into()),
+            Client::Close(id) => Operation::Close(id.into()),
+        };
+        Ok(Self { frame, operation })
+    }
+}
+
 enum Query {
     Stored(Duration),
     Live,
@@ -35,23 +64,76 @@ impl Session {
     /// Encode and record a request. The absolute deadline covers EOSE, COUNT
     /// or OK. A new REQ with the same id replaces the old subscription.
     pub fn send(&mut self, message: Client<'_>, deadline: Duration) -> Result<Text> {
-        let frame = message.encode()?;
-        match message {
-            Client::Event(e) if !self.pending(&e.id()) => {
-                self.waiting.insert(e.id(), deadline);
-            }
-            Client::Req(id, _) if !matches!(self.queries.get(id), Some(Query::Count(_))) => {
-                self.queries.insert(id.into(), Query::Stored(deadline));
-            }
-            Client::Count(id, _) if !self.queries.contains_key(id) => {
-                self.queries.insert(id.into(), Query::Count(deadline));
-            }
-            Client::Close(id) if self.eose(id).is_some() => {
-                self.queries.remove(id);
-            }
-            _ => return Err(Error::Unexpected),
+        self.send_prepared(Prepared::new(message)?, deadline, usize::MAX)
+    }
+
+    /// A queued CLOSE can race a timeout, a relay CLOSED or an earlier CLOSE.
+    /// An active COUNT with the same id is still a conflict.
+    pub fn redundant_close(&self, request: &Prepared) -> bool {
+        matches!(&request.operation, Operation::Close(id) if !self.queries.contains_key(id))
+    }
+
+    /// Report an expired queued request without registering or sending it.
+    /// Discard the included CLOSE for an unsent REQ. A previous subscription
+    /// with the same id stays open. A queued CLOSE has no reply timer.
+    pub fn unsent_timeout(&self, request: &Prepared) -> Result<Option<Timeout>> {
+        if self.conflicts(&request.operation) {
+            return Err(Error::Unexpected);
         }
-        Ok(frame)
+        Ok(match &request.operation {
+            Operation::Publish(id) => Some(Timeout::Publish(*id)),
+            Operation::Count(id) => Some(Timeout::Count(id.clone())),
+            Operation::Subscribe(id) => Some(Timeout::Subscription(id.clone(), close_frame(id))),
+            Operation::Close(_) => None,
+        })
+    }
+
+    fn conflicts(&self, operation: &Operation) -> bool {
+        match operation {
+            Operation::Publish(id) => self.pending(id),
+            Operation::Subscribe(id) => matches!(self.queries.get(id), Some(Query::Count(_))),
+            Operation::Count(id) => self.queries.contains_key(id),
+            Operation::Close(id) => self.eose(id).is_none(),
+        }
+    }
+
+    /// Register a queued frame. At capacity only replacements and closes can succeed.
+    pub fn send_prepared(
+        &mut self,
+        request: Prepared,
+        deadline: Duration,
+        limit: usize,
+    ) -> Result<Text> {
+        use Operation::*;
+        if self.conflicts(&request.operation) {
+            return Err(Error::Unexpected);
+        }
+        let room = self.queries.len() + self.waiting.len() < limit;
+        match request.operation {
+            Publish(id) if room => {
+                self.waiting.insert(id, deadline);
+            }
+            Subscribe(id) if room || self.queries.contains_key(&id) => {
+                self.queries.insert(id, Query::Stored(deadline));
+            }
+            Count(id) if room => {
+                self.queries.insert(id, Query::Count(deadline));
+            }
+            Close(id) => {
+                self.queries.remove(&id);
+            }
+            _ => return Err(Error::Limit),
+        }
+        Ok(request.frame)
+    }
+
+    /// Bound the next blocking operation by the earliest pending timeout.
+    pub fn next_deadline(&self) -> Option<Duration> {
+        let queries = self.queries.values().filter_map(|query| match query {
+            Query::Count(due) | Query::Stored(due) => Some(*due),
+            Query::Live => None,
+        });
+        queries.chain(self.waiting.values().copied()).min()
     }
 
     /// Whether this subscription has seen EOSE. None for missing ids and counts.
