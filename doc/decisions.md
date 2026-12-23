@@ -791,4 +791,11 @@ the CTAP RP id. Both signers use `openfrost:signer`. The wallet keeps
 `openfrost:wallet`. The Mac signer uses the version floor and the monthly
 re-key schedule. Verified retirement of the old binding key cuts off file-only
 copies. A captured binding answer can still open its old wrap with the factors.
+
+Pending Enclave keys live in a small record in the store root, on the Mac signer and on the
+desktop. The crate never lists Enclave tags. Copies of a wallet share a tag prefix, and a Mac
+signer can start from a wrong or empty root, so a sweep by prefix could delete a live key. The
+record names each key before the crate creates or retires it. Only an authenticated keyring, a
+create that never committed or the caller's erase permits a deletion. A missing keyring doesn't.
+
 See [the keyslot profile](modules/ofw-keyslot.md#mac-signer-platform-3).
