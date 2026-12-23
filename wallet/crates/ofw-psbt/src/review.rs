@@ -5,13 +5,16 @@ use ofw_wallet::{DerivationState, KeychainKind};
 
 /// Trusted wallet state and expectations for a single review.
 pub struct Import<'a> {
-    /// Current descriptor cache covering both issued ranges and their gaps.
+    /// Cache covering the gap past every issued, used or snapshot index.
     pub wallet: &'a DerivationState,
     /// Retired addresses, open requests and payee history for this draft.
     pub history: &'a AddressHistory,
-    /// All unspent wallet coins, including frozen coins. For a verified
-    /// replacement also include the original wallet inputs spent only by the
-    /// conflicting payment. Use their independently verified values and policy.
+    /// All unspent wallet coins, including frozen coins and this transaction's
+    /// own outputs. Verify each coin and its policy independently. For a verified
+    /// replacement, include the original wallet inputs spent only by the
+    /// conflicting payment and omit outputs of the versions being replaced.
+    /// Only a recheck matching [`AddressHistory::common_inputs`] can exempt
+    /// this transaction's own outputs from snapshot retirement.
     pub coins: &'a [WalletCoin],
     /// Warn on any other lock time.
     pub lock_time: LockTime,

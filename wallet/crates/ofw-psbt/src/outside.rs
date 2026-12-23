@@ -5,7 +5,7 @@ use ofw_wallet::{
 };
 
 use crate::{
-    addresses::{check_lookahead, issued},
+    addresses::{issued, snapshot_scripts},
     wire, AddressHistory, ChangeReservation, Error, Import, Result, Reviewed, WalletCoin, Warning,
 };
 
@@ -50,13 +50,13 @@ impl Outside<'_> {
         {
             return Err(Error::Change);
         }
-        check_lookahead(self.wallet, self.coins)?;
+        let retired = snapshot_scripts(self.wallet, self.coins, None)?;
         let mut history = self.history.clone();
         for (vout, out) in tx.output.iter().enumerate() {
             let Some((kind, index)) = self.wallet.locate_script(&out.script_pubkey) else {
                 continue;
             };
-            history.check_address(&out.script_pubkey, vout)?;
+            history.check_address(&out.script_pubkey, vout, &retired)?;
             if issued(self.wallet, kind, index) {
                 return Err(Error::ReusedAddress(vout));
             }

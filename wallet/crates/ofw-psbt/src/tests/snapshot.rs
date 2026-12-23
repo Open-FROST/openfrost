@@ -70,3 +70,113 @@ fn staging_cannot_fill_a_missing_change_gap() {
     refuse_all(&mut data, &snapshot, &proposal(), error);
     assert_eq!(data.wallet.highest_revealed(Internal), None);
 }
+
+const RECEIVE: u32 = 5;
+const CHANGE: u32 = 12;
+const SIGNER: u8 = 1;
+
+fn deposit(index: u32) -> WalletCoin {
+    let mut coin = coins()[0];
+    coin.coin.outpoint.vout += 1;
+    coin.coin.frozen = true;
+    coin.index = index;
+    coin
+}
+
+fn refuse_recheck(data: &Fixture, snapshot: &[WalletCoin], p: &Psbt, error: Error) {
+    let reader = data.reader(snapshot);
+    let psbt = reader.parse(&p.serialize()).err();
+    let raw = reader.check_outputs(&p.unsigned_tx).err();
+    assert_eq!([psbt, raw], [Some(error); 2]);
+}
+
+#[test]
+fn snapshot_coin_of_another_transaction_retires_its_address() {
+    let mut data = fixture(&wallet(), None);
+    let p = payment(data.reserve_receive());
+    let mut snapshot = coins().to_vec();
+    snapshot.push(deposit(RECEIVE));
+    refuse_recheck(&data, &snapshot, &p, Error::RetiredAddress(0));
+}
+
+#[test]
+fn first_import_reports_retirement_before_reuse_of_an_issued_index() {
+    let mut data = fixture(&wallet(), None);
+    let (index, _, script) = data.wallet.reveal_next(External).unwrap();
+    let p = payment(script);
+    let mut snapshot = coins().to_vec();
+    snapshot.push(deposit(index));
+    refuse_all(&mut data, &snapshot, &p, Error::RetiredAddress(0));
+    assert_eq!(data.wallet.highest_revealed(External), Some(index));
+}
+
+fn observed() -> (Fixture, crate::Reviewed, Vec<WalletCoin>) {
+    use bitcoin::hashes::Hash;
+    let mut data = fixture(&finalize::signing_wallet(SIGNER), Some(CHANGE));
+    let mut p = finalize::packet(SIGNER);
+    p.unsigned_tx.output[0].script_pubkey = data.reserve_receive();
+    assert!(data.history.reserved_receives.contains(&RECEIVE));
+    let mut snapshot = coins().to_vec();
+    let reviewed = data.reader(&snapshot).parse(&p.serialize()).unwrap();
+    let tx = &p.unsigned_tx;
+    let txid = tx.compute_txid().to_byte_array();
+    data.history.common_inputs = Some([tx.input[0].previous_output].into());
+    for (vout, keychain, index) in [(0, External, RECEIVE), (1, Internal, CHANGE)] {
+        data.wallet.mark_used(keychain, index).unwrap();
+        snapshot.push(WalletCoin {
+            coin: Coin {
+                outpoint: OutPoint { txid, vout },
+                value: tx.output[vout as usize].value.to_sat(),
+                confirmed: false,
+                frozen: false,
+            },
+            keychain,
+            index,
+        });
+    }
+    (data, reviewed, snapshot)
+}
+
+#[test]
+fn recheck_of_the_same_transaction_keeps_its_own_reserved_outputs() {
+    let (data, reviewed, snapshot) = observed();
+    let signatures = [0, 1].map(|vin| finalize::sign(&reviewed, SIGNER, vin, true));
+    let done = ready(reviewed.finalize(&signatures).unwrap());
+    let reader = data.reader(&snapshot);
+    let raw = reader.check_outputs(done.transaction().transaction()).err();
+    let psbt = reader.parse(&reviewed.psbt().serialize()).err();
+    assert_eq!([raw, psbt], [None, None]);
+}
+
+#[test]
+fn own_output_exemption_needs_the_active_reservation() {
+    let (mut data, reviewed, snapshot) = observed();
+    data.history.reserved_receives.clear();
+    refuse_recheck(&data, &snapshot, reviewed.psbt(), Error::ReusedAddress(0));
+}
+
+#[test]
+fn own_output_exemption_needs_a_verified_common_input() {
+    let (mut data, reviewed, snapshot) = observed();
+    data.history.common_inputs = Some([bitcoin::OutPoint::null()].into());
+    refuse_recheck(&data, &snapshot, reviewed.psbt(), Error::Change);
+    data.wallet.mark_used(External, RECEIVE + 1).unwrap();
+    data.wallet.mark_used(Internal, CHANGE + 1).unwrap();
+    data.history.common_inputs = None;
+    refuse_recheck(&data, &snapshot, reviewed.psbt(), Error::RetiredAddress(0));
+}
+
+#[test]
+fn own_output_exemption_does_not_cover_a_second_transaction_to_that_address() {
+    let (data, reviewed, snapshot) = observed();
+    let mut second = reviewed.psbt().clone();
+    second.unsigned_tx.lock_time = LockTime::ZERO;
+    refuse_recheck(&data, &snapshot, &second, Error::RetiredAddress(0));
+}
+
+#[test]
+fn another_coin_at_the_same_address_still_retires_it_on_recheck() {
+    let (data, reviewed, mut snapshot) = observed();
+    snapshot.push(deposit(RECEIVE));
+    refuse_recheck(&data, &snapshot, reviewed.psbt(), Error::RetiredAddress(0));
+}

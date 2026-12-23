@@ -51,10 +51,12 @@ index zero only.
 Use `Outside` for the first review of a new payment from another app.
 Use `Import` for local drafts, returned packets and replacements. Both
 take a complete snapshot of unspent wallet coins, including frozen ones.
-For a verified replacement, also include the original wallet inputs
-spent only by the conflicting payment. Verify those outpoints, amounts,
-descriptor locations and current freeze status independently. Include each
-coin once. Never populate the snapshot from the incoming packet.
+Keep the reviewed transaction's own outputs in the snapshot after sync.
+For a verified replacement, include the original wallet inputs spent only
+by the conflicting payment. Leave out outputs of the versions being
+replaced. They cannot survive the replacement. Verify each coin's outpoint,
+amount, descriptor location and current freeze status independently.
+Include each coin once. Never populate the snapshot from the incoming packet.
 
 Supply the expected lock time, current `DerivationState` and
 `AddressHistory`. For `Import` also supply the draft's change reservation,
@@ -148,6 +150,7 @@ omits or contradicts wallet metadata.
 
 | Set or condition | Review result |
 | --- | --- |
+| Address of a snapshot coin, except the transaction's own outputs after a common input matches | Refuse with `RetiredAddress` |
 | `retired`, including spent, evicted and reorganized payments | Refuse with `RetiredAddress` |
 | `open_requests` | Refuse with `OpenRequest` |
 | Outside address in `paid_before` | Warn with `PaidBefore` |
@@ -155,7 +158,12 @@ omits or contradicts wallet metadata.
 | Multiple outputs pay one outside address | Warn with `DuplicatePayment` on each |
 | Receive index without an active reservation for this draft | Refuse with `ReusedAddress` |
 | Duplicate or previously paid wallet address, or another draft’s wallet address | Refuse with `ReusedAddress` or `Change` |
-| Address of a wallet coin spent here | Refuse with `RetiredAddress` |
+
+A snapshot coin proves prior use even when the transaction leaves it
+unspent and the wallet has yet to update `retired`. On first import,
+`Outside` checks retirement before issuance. An issued index with a
+snapshot coin returns `RetiredAddress`. If the index is neither retired
+nor reserved by an open request, issuance alone returns `ReusedAddress`.
 
 Address warnings and errors name the output position. A change mismatch
 can apply to the whole transaction. Include all retired and open addresses
@@ -198,6 +206,15 @@ of those outpoints. An empty intersection or no match requires a new
 draft with fresh addresses. Exclude only this same conflicting payment
 from history for the check, including its own change. Keep the full
 retirement record in storage.
+
+On recheck, `Import` computes the txid from the unsigned PSBT transaction
+or the decoded raw transaction. If an input matches `common_inputs`,
+the transaction's own coins do not retire its addresses. The reader
+identifies these coins by matching the txid in each trusted outpoint.
+They still count toward the required gap. A receive output without its
+reservation returns `ReusedAddress`. Unreserved change returns `Change`.
+A coin from any other transaction at the same address still retires it,
+even if both transactions share an input.
 
 Repeat `Import::check_outputs` with current records on the reviewed
 transaction before signing and on the extracted transaction before
