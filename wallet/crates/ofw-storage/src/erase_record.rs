@@ -17,10 +17,11 @@ const OP: &str = "erase_record";
 
 /// Reports whether `root` holds an erase-pending record.
 pub(crate) fn erase_pending(root: &HardenedRoot) -> Result<bool, StorageError> {
-    Ok(checked_record(root)?.is_some())
+    Ok(find_erase_record(root)?.is_some())
 }
 
-fn checked_record(root: &HardenedRoot) -> Result<Option<File>, StorageError> {
+/// Validates any erase record in `root` and keeps its descriptor for [`sync_found_record`].
+pub(crate) fn find_erase_record(root: &HardenedRoot) -> Result<Option<File>, StorageError> {
     root.verify_root_identity(OP)
         .map_err(|e| StorageError::Io(OP, e.kind()))?;
     read_erase_record(root.path())
@@ -56,14 +57,10 @@ pub(crate) fn write_erase_record(root: &HardenedRoot) -> Result<(), StorageError
 }
 
 /// A copied record may have neither its bytes nor its directory entry on disk yet.
-pub(crate) fn sync_found_record(root: &HardenedRoot) -> Result<bool, StorageError> {
-    let Some(file) = checked_record(root)? else {
-        return Ok(false);
-    };
+pub(crate) fn sync_found_record(root: &HardenedRoot, record: &File) -> Result<(), StorageError> {
     let io = |e: std::io::Error| StorageError::Io(OP, e.kind());
-    sync(&file).map_err(io)?;
-    sync(&root.dir_fd()).map_err(io)?;
-    Ok(true)
+    sync(record).map_err(io)?;
+    sync(&root.dir_fd()).map_err(io)
 }
 
 /// Deletes erase's record, last of every wallet entry, and syncs the directory.

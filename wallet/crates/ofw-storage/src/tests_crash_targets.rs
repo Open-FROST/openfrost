@@ -91,10 +91,11 @@ fn erase_prefix(case: &Case) -> Vec<&'static str> {
     if !case.has_record() {
         return [KEYRING_FILE, ERASE_TEMP_FILE, WALLET, WALLET].into();
     }
-    let mut targets = vec![crate::layout::ERASE_FILE, WALLET];
+    let mut targets = Vec::new();
     if case.has_keyring() {
         targets.push(KEYRING_FILE);
     }
+    targets.extend([ERASE_FILE, WALLET]);
     targets
 }
 
@@ -135,6 +136,9 @@ pub(crate) fn check_changes(calls: &[Call], fault: Option<(usize, Mode)>) {
 
 fn barrier_after(before: &[Call]) -> PathBuf {
     let last = before.last().expect("sync without an operation");
+    if found_record_is_next(before) {
+        return ERASE_FILE.into();
+    }
     if let Some(dir) = adopt_dir(before) {
         return dir.join(STATE_FILE);
     }
@@ -148,9 +152,6 @@ fn barrier_after(before: &[Call]) -> PathBuf {
         "rmdir" if !last.recorded => PARENT.into(),
         "rmdir" => WALLET.into(),
         "write" | "wipe" | "unlink" => last.changed.clone().expect("unknown changed object"),
-        "read" if matches!(before, [lock, _] if lock.op == "flock" && last.recorded) => {
-            ERASE_FILE.into()
-        }
         "read" => KEYRING_FILE.into(),
         "sync" if before.iter().rev().nth(1).is_some_and(|c| c.op == "write") => {
             write_parent(before).into()
@@ -159,6 +160,16 @@ fn barrier_after(before: &[Call]) -> PathBuf {
         "sync" | "fstatat" | "setxattr" | "fstat" => WALLET.into(),
         op => panic!("undeclared sync after {op}"),
     }
+}
+
+/// A resumed erase reads the record and then `keyring`. It syncs any `keyring` before the record.
+fn found_record_is_next(before: &[Call]) -> bool {
+    let ops: Vec<_> = before.iter().map(|c| c.op).collect();
+    let entry: &[&str] = match before[0].committed {
+        true => &["flock", "read", "read", "sync"],
+        false => &["flock", "read", "read"],
+    };
+    before[0].recorded && ops == entry
 }
 
 /// `adopt_state` reads `state`, unlinks `state.tmp` in the state dir, syncs `state`, then syncs

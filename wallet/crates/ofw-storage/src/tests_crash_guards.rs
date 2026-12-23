@@ -138,13 +138,11 @@ mod tests {
     }
 
     #[test]
-    #[should_panic(expected = "resumed step 2 keyring")]
+    #[should_panic(expected = "step 2 keyring")]
     fn omitting_the_keyring_sync_fails_erase_declaration() {
         let calls = vec![
             call("flock", true, true, false),
             call("read", true, true, false),
-            call("sync", true, true, false),
-            call("sync", true, true, false),
             call("read", true, true, false),
             call("readdir.erase", true, true, false),
         ];

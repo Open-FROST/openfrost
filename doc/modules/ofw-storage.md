@@ -99,10 +99,10 @@ Each desktop wallet lives inside one dedicated `0700` directory owned by the cur
   process never inherits a wallet descriptor.
 - **Resumable erase (`wallet_erase.rs`, `erase_record.rs`).** `erase_wallet` follows design 24's
   record rule. A fresh erase requires a parseable format 1 desktop `keyring`, so a non-wallet
-  directory fails closed. After parsing `keyring`, erase syncs the descriptor that supplied the
-  bytes before writing the record on a fresh erase or proceeding on a resumed one. The steps run
-  in this order.
-  1. Write and sync the record `erase` (exactly `OFERASE1`) through `erase.tmp` and a rename.
+  directory fails closed. Erase checks for a record, reads `keyring` and syncs the descriptor that
+  supplied the bytes. The steps then run in this order.
+  1. Write and sync the record `erase` (exactly `OFERASE1`) through `erase.tmp` and a rename. A
+     resumed erase syncs the found record and then the folder instead.
   2. Prove ownership (`erase_owner.rs`). A live `pwslot` item must open this keyring at or above
      the floor, and a missing floor counts as confirmed. The keyring header isn't authenticated,
      so a forged keyring never costs another wallet its unlock item. With the proof, delete the
@@ -125,9 +125,9 @@ Each desktop wallet lives inside one dedicated `0700` directory owned by the cur
   While the record exists, `probe_wallet` reports `WalletProbe::ErasePending`, and every open and
   create refuses with `StorageError::ErasePending`. A failure before the record's `rename` leaves
   the whole wallet. After rename, power loss can still leave a locked wallet without a record
-  until the directory sync. On resume, erase syncs the validated record and then its
-  folder, and syncs any `keyring` it found before any proof, deletion or wipe. Any failure stops
-  erase with nothing changed.
+  until the directory sync. On resume, erase validates the record and then syncs any `keyring` it
+  found, also a half-wiped one. It syncs the record next, and then the folder. All of this comes
+  before any proof, deletion or wipe. If one of these syncs fails, erase stops with nothing changed.
   Resume skips ownership proof for a missing keyring or a four-byte magic with one or
   more bytes of `OFKR` replaced by zero. Other parse failures keep the record.
   After unlink, a failed sync can let a power loss restore the record alone. Unrelated

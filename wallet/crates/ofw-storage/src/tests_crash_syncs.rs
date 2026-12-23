@@ -252,17 +252,17 @@ pub(crate) fn declare_erase_syncs(calls: &[Call], trace: &str) -> BTreeSet<usize
 fn declare_erase_entry_syncs(calls: &[Call], required: &mut BTreeSet<usize>, trace: &str) {
     assert_eq!(calls[0].op, "flock", "{trace}: step 1 flock");
     assert_eq!(calls[1].op, "read", "{trace}: step 1 record read");
+    assert_eq!(calls[2].op, "read", "{trace}: step 2 keyring read");
+    let mut next = 3;
+    if calls[0].committed {
+        require_sync(calls, next, required, "step 2 keyring", trace);
+        next += 1;
+    }
     if calls[0].recorded {
-        require_sync(calls, 2, required, "resumed record file", trace);
-        require_sync(calls, 3, required, "resumed record dir", trace);
-        assert_eq!(calls[4].op, "read", "{trace}: step 2 keyring read");
-        if calls[0].committed {
-            require_sync(calls, 5, required, "resumed step 2 keyring", trace);
-        }
+        require_sync(calls, next, required, "step 3 found record file", trace);
+        require_sync(calls, next + 1, required, "step 3 found record dir", trace);
         return;
     }
-    assert_eq!(calls[2].op, "read", "{trace}: step 2 keyring read");
-    require_sync(calls, 3, required, "fresh step 2 keyring", trace);
     let rec_rename = (0..calls.len() - 1)
         .find(|&i| calls[i].op == "rename" && !calls[i].recorded && calls[i + 1].recorded)
         .unwrap_or_else(|| panic!("{trace}: missing erase record rename"));

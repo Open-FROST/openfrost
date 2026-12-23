@@ -311,9 +311,9 @@ bit, except for a process with root's file access.
 
 | Step | Calls | Sync (or why none) | Durable after the step | Next call after a crash or power loss |
 | --- | --- | --- | --- | --- |
-| 1. Lock the directory and check for a record | `flock`, `read`, on resume `sync`, `sync` | Fresh erase only reads. Resume requires syncs on the validated `erase` file and then the wallet directory (rules 2, 4 and 7), making both the record and any existing wallet directory entries durable. | Nothing new on fresh erase. On resume the record bytes, record name and existing wallet directory entries are durable. | Probe again before resuming. |
-| 2. Read, parse and sync `keyring` | `read`, `sync` (when `keyring` exists) | Required `sync` on the descriptor that supplied the `keyring` bytes (rules 2, 3 and 6), before step 3 on a fresh erase and before step 4, deletions and wipe on a resumed erase. A resumed erase syncs a half-wiped `keyring` too. Only an absent `keyring` skips the sync. A failed sync returns `Io("sync_keyring", kind)` with nothing changed. | Checked `keyring` bytes (when present) | Erase runs again (or probe before resuming). |
-| 3. Write the erase record on a fresh erase | `unlink`, `create`, `write`, `sync`, `sync`, `rename`, `sync` | Required `sync` on `erase.tmp` (rule 2), pre-rename `sync` on wallet dir (rule 4) and post-rename `sync` on wallet dir (rule 4). | `erase` holding `OFERASE1` | Before rename, probe sees `Locked`. Until the last `sync`, power loss can leave the whole wallet with `erase.tmp` or with the record. Probe sees `Locked` or `ErasePending`. After sync, resume erase. |
+| 1. Lock the directory and check for a record | `flock`, `read` | Read-only check. A resumed erase keeps the descriptor of the validated `erase` file for step 3. | Nothing new | Erase runs again (or probe before resuming). |
+| 2. Read, parse and sync `keyring` | `read`, `sync` (when `keyring` exists) | Required `sync` on the descriptor that supplied the `keyring` bytes (rules 2, 3 and 6). It comes before step 3 on every erase. A resumed erase syncs a half-wiped `keyring` too. Only an absent `keyring` skips the sync. A failed sync returns `Io("sync_keyring", kind)` with nothing changed. | Checked `keyring` bytes (when present) | Erase runs again (or probe before resuming). |
+| 3. Write the erase record on a fresh erase, or sync the found record on a resumed one | Fresh: `unlink`, `create`, `write`, `sync`, `sync`, `rename`, `sync`. Resumed: `sync`, `sync`. | Fresh: required `sync` on `erase.tmp` (rule 2), pre-rename `sync` on wallet dir (rule 4) and post-rename `sync` on wallet dir (rule 4). Resumed: required `sync` on the validated `erase` file and then on wallet dir (rules 2, 4 and 7). | `erase` holding `OFERASE1`. A resumed erase also makes the existing wallet directory entries durable. | Before rename, probe sees `Locked`. Until the last `sync`, power loss can leave the whole wallet with `erase.tmp` or with the record. Probe sees `Locked` or `ErasePending`. After sync, resume erase. On a resumed erase, probe again before resuming. |
 | 4. Prove ownership | `kc.get` and `Store::open` (with `sync`, `sync`, `readdir.states`) per live `pwslot` item | Open step 3's `sync` on `keyring` and wallet dir, erase-only housekeeping cleanup syncs and keychain floor raise (rules 2, 4 and 8). Proof itself stays in memory. | Any successful floor raise. Only completed and synced cleanup is durable. | Erase resumes. |
 | 5. With the proof, delete the orphaned items and then the live items | `kc.list`, `kc.delete`, `kc.has` | Keychain calls (rule 8). Orphans go before live items so a retry keeps its proof. | No `pwslot` item of the store | Erase resumes. |
 | 6. Delete the folder's staging item | `kc.delete`, `kc.has` | Keychain call (rule 8). | No staging item of the folder | Erase resumes. |
@@ -352,15 +352,18 @@ doesn't stop erase, because step 7 wipes the files anyway.
 
 ## Resumed erase
 
-A resumed erase runs steps 1 and 2, skips step 3 and runs steps 4 to 8. A copied folder may still
-have unsynced record or keyring bytes. Step 1 syncs the descriptor that supplied the validated
-record bytes, then the directory. When `keyring` parses or its wipe began, step 2 syncs the descriptor that supplied
-those bytes before ownership proof, keychain deletions or the wipe; a fresh erase runs the same
-keyring sync before step 3 writes the record. Without it, a power loss during erase of an unsynced
-copy could leave a torn body under an intact `OFKR` magic and block every retry with
-`KeyslotStart(Format)`. A half-wiped `keyring` torn to fewer than four bytes blocks every retry in
-the same way. Any failed sync stops erase with nothing changed and the record kept on
-resume.
+A resumed erase runs the same steps, but step 3 syncs the found record instead of writing one. A
+copied folder may still have unsynced record or keyring bytes. Step 1 validates the record. Step 2
+then syncs the descriptor that supplied the `keyring` bytes, whether `keyring` parses or its wipe
+began. Step 3 syncs the descriptor that supplied the record bytes, and then the directory. These
+syncs come before ownership proof, keychain deletions and the wipe. Without a `keyring`, only
+step 3 syncs.
+
+The keyring sync matters on an unsynced copy. Without it, a power loss during erase could leave a
+torn body under an intact `OFKR` magic. It could also leave a half-wiped `keyring` of fewer than
+four bytes. Either one blocks every retry with `KeyslotStart(Format)`. Any failed sync in step 2 or
+in a resumed step 3 stops erase with nothing changed. A resumed erase then keeps its record.
+
 Only under a record may a missing keyring or a torn wipe skip steps 4 and 5.
 Step 7 writes zeros over `OFKR` and syncs the file before touching the suffix.
 If none of that write persists, the entire original keyring parses. A torn wipe leaves
@@ -452,8 +455,8 @@ checks, and `src/tests_crash_recover.rs` runs recovery. `src/tests_crash_scenari
   keeps the value, and only a start without the item lacks the item before an open.
 - **Required syncs.** `src/tests_crash_syncs.rs` checks the positions of create and erase
   barriers. These include the parent sync, record write syncs, state write and adoption
-  syncs (file and directory), keyring commit syncs, resumed-erase record and directory syncs, erase's keyring
-  sync, `Store::open`'s pre-cleanup syncs, each
+  syncs (file and directory), keyring commit syncs, erase's keyring sync, resumed-erase
+  record and directory syncs, `Store::open`'s pre-cleanup syncs, each
   file wipe sync, the keyring's magic-first sync and rest sync, each state-dir sync before `rmdir`,
   the final wallet-dir sync before the record's `unlink`, and create's final post-unlink sync.
   Every sync has a classification. Only

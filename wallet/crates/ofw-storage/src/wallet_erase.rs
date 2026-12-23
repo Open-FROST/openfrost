@@ -8,7 +8,9 @@ use std::path::Path;
 use ofw_keyslot::{Keyring, Platform, StartError};
 
 use crate::erase_owner::{prove_ownership, OwnedItems};
-use crate::erase_record::{remove_erase_record, sync_found_record, write_erase_record};
+use crate::erase_record::{
+    find_erase_record, remove_erase_record, sync_found_record, write_erase_record,
+};
 use crate::fs_atomic::sync;
 use crate::keychain::{
     delete_unlock_verified, pwslot_account, pwslot_prefix, KeychainBackend, KeychainDomain,
@@ -19,12 +21,16 @@ use crate::StorageError;
 
 /// Erases the desktop wallet at `dir`, or finishes an erase that an earlier call began.
 ///
-/// A fresh erase needs a parseable format 1 desktop `keyring`. It syncs the descriptor that
-/// supplied the parsed bytes, then writes and syncs the erase-pending record, so that after any
-/// later failure the wallet refuses everything but erase. A resumed erase first syncs the
-/// validated record and then its directory, and syncs any `keyring` it found before proving
-/// ownership, deleting unlock items or wiping files. A copied record or keyring may exist only
-/// in cache. Any failed sync stops erase with nothing changed.
+/// Erase first checks for an erase-pending record. It then reads `keyring` and syncs the descriptor
+/// that supplied the bytes. If that sync fails, erase stops with nothing changed. A fresh erase
+/// needs a parseable format 1 desktop `keyring`. It writes and syncs the record next. After any
+/// later failure the wallet refuses everything but erase.
+///
+/// A resumed erase also accepts a missing or half-wiped `keyring`. It syncs the found record next,
+/// and then the directory. A copied record or keyring may exist only in cache, so these syncs come
+/// before any proof of ownership, keychain deletion or wipe. If one of them fails, erase stops with
+/// nothing changed too.
+///
 /// When a live `pwslot` item opens the keyring, erase deletes every `pwslot` item of the store.
 /// Other copies of the store then lose their keychain unlock, so the app shows
 /// [`WalletProbe::erase_warning`] first. Erase then deletes the folder's own staging item, wipes
@@ -33,10 +39,11 @@ use crate::StorageError;
 pub fn erase_wallet(dir: &Path, keychain: &mut dyn KeychainBackend) -> Result<(), StorageError> {
     let mut root = HardenedRoot::open_existing(dir.to_path_buf())?;
     let staging = staging_account_for_dir(root.path())?;
-    let resuming = sync_found_record(&root)?;
-    let keyring = read_keyring_for_erase(&root, resuming)?;
-    if !resuming {
-        write_erase_record(&root)?;
+    let found = find_erase_record(&root)?;
+    let keyring = read_keyring_for_erase(&root, found.is_some())?;
+    match found {
+        Some(record) => sync_found_record(&root, &record)?,
+        None => write_erase_record(&root)?,
     }
     let owned = match keyring {
         Some(keyring) => prove_ownership(&mut root, &keyring, keychain)?,

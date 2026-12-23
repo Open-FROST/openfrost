@@ -163,10 +163,9 @@ fn files(dir: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
     found
 }
 
-/// A crash can leave a record that only the page cache holds. A resumed erase syncs the folder
-/// before anything goes, and a failed sync stops the erase with every file kept. A twin wallet's
-/// resumed erase gives the sync's position. The wallet has no live keychain item, so the proof of
-/// ownership syncs nothing.
+/// A crash can leave a record that only the page cache holds. A resumed erase syncs the keyring,
+/// the record and the folder before anything goes. Each failed sync stops the erase with every
+/// file kept. The wallet has no live keychain item, so the proof of ownership syncs nothing.
 #[test]
 fn a_resumed_erase_syncs_its_record_before_the_first_wipe() {
     let dir = TestDir::new("erase-resume-sync");
@@ -175,21 +174,19 @@ fn a_resumed_erase_syncs_its_record_before_the_first_wipe() {
     plan::arm(None);
     erase_wallet(&twin, &mut kc).unwrap();
     let calls = plan::disarm();
-    let first_sync = calls.iter().position(|op| *op == "sync").unwrap();
-    let early = &calls[..first_sync];
-    let removes = early.iter().any(|op| ["wipe", "unlink"].contains(op));
-    assert!(
-        !removes,
-        "the erase removed data before its sync: {early:?}"
-    );
+    let removes = |op: &&str| ["wipe", "unlink"].contains(op);
+    let first_removal = calls.iter().position(removes).unwrap();
+    let syncs: Vec<_> = (0..first_removal).filter(|&i| calls[i] == "sync").collect();
+    assert_eq!(syncs.len(), 3, "keyring, record and folder: {calls:?}");
     let mut kc = resumable_wallet(&wdir);
     let before = files(&wdir);
-    plan::arm(Some((first_sync, Mode::FailOnce)));
-    let erased = erase_wallet(&wdir, &mut kc);
-    assert_eq!(plan::disarm().get(first_sync), Some(&"sync"));
-    assert!(erased.is_err(), "the erase ignored its failed sync");
-    let kept = files(&wdir) == before;
-    assert!(kept, "the erase changed files before its sync");
+    for at in syncs {
+        plan::arm(Some((at, Mode::FailOnce)));
+        let erased = erase_wallet(&wdir, &mut kc);
+        assert_eq!(plan::disarm().len(), at + 1);
+        assert!(erased.is_err(), "the erase ignored its failed sync");
+        assert!(files(&wdir) == before, "the erase changed files too early");
+    }
 }
 
 /// A copied record may have no durable bytes, even when its name is already visible.
@@ -201,7 +198,7 @@ fn copied_record_requires_both_barriers_before_any_erase_work() {
     private_file(&dir.join(ERASE_FILE), ERASE_RECORD);
     let before = files(&dir);
     let accounts = unlock_items(&kc);
-    let prefix = ["flock", "read"];
+    let prefix = ["flock", "read", "read", "sync"];
     for (offset, name) in [ERASE_FILE, "."].into_iter().enumerate() {
         let at = prefix.len() + offset;
         plan::arm_watching(Some((at, Mode::FailOnce)), Some(dir.clone()));
@@ -240,8 +237,9 @@ fn recorded_erase_refuses_magic_that_a_zero_wipe_cannot_make() {
     }
 }
 
-/// Fails `sync` at `at` and checks that erase stops at `keyring` with nothing changed.
-fn assert_keyring_sync_blocks_erase(dir: &Path, kc: &mut MemoryKeychain, at: usize) {
+/// Fails erase's first sync and checks that erase stops at `keyring` with nothing changed.
+fn assert_keyring_sync_blocks_erase(dir: &Path, kc: &mut MemoryKeychain) {
+    let at = ["flock", "read", "read"].len();
     let before = files(dir);
     let accounts = unlock_items(kc);
     plan::arm_watching(Some((at, Mode::FailOnce)), Some(dir.to_path_buf()));
@@ -265,11 +263,11 @@ fn copied_keyring_requires_barrier_before_any_erase_work() {
     let tmp = TestDir::new("copied-keyring");
     let (dir, mut kc) = (tmp.wallet(), MemoryKeychain::new());
     keychain_wallet(&dir, &mut kc);
-    assert_keyring_sync_blocks_erase(&dir, &mut kc, 3);
+    assert_keyring_sync_blocks_erase(&dir, &mut kc);
     private_file(&dir.join(ERASE_FILE), ERASE_RECORD);
-    assert_keyring_sync_blocks_erase(&dir, &mut kc, 5);
+    assert_keyring_sync_blocks_erase(&dir, &mut kc);
     let mut empty_kc = MemoryKeychain::new();
-    assert_keyring_sync_blocks_erase(&dir, &mut empty_kc, 5);
+    assert_keyring_sync_blocks_erase(&dir, &mut empty_kc);
     erase_wallet(&dir, &mut kc).unwrap();
     assert_erased(&dir);
 }
@@ -286,7 +284,7 @@ fn copied_half_wiped_keyring_requires_barrier_before_any_erase_work() {
     let mut bytes = fs::read(&keyring).unwrap();
     bytes[..ofw_keyslot::KEYRING_MAGIC.len()].fill(0);
     fs::write(&keyring, &bytes).unwrap();
-    assert_keyring_sync_blocks_erase(&dir, &mut kc, 5);
+    assert_keyring_sync_blocks_erase(&dir, &mut kc);
     erase_wallet(&dir, &mut kc).unwrap();
     assert_erased(&dir);
 }
