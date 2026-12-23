@@ -173,3 +173,81 @@ fn spend_the_budget_on_address_labeled_receipts_before_other_candidates() {
     assert_eq!(loaded.txs().len(), 1);
     assert!(loaded.txs().contains_key(&receipt.txid()));
 }
+
+const OVERSIZED: usize = 7 * MIB / 2;
+
+#[test]
+fn i8_untrusted_spends_cannot_fill_the_snapshot() {
+    let mut state = wallet();
+    let mut entries = Vec::new();
+    for tag in 1..=5 {
+        let coin = received(tag);
+        let spend = payment(&[first(&coin)], 90, own(), OVERSIZED);
+        entries.extend([confirmed(coin, 1), pending(spend)]);
+    }
+    let mut update = core(2, entries);
+    update.max_untrusted_bytes = usize::MAX;
+    let report = state.apply_sync_update(update).unwrap();
+    assert_eq!(
+        report.warnings,
+        [SyncWarning::EvictedUntrusted { count: 1 }]
+    );
+    assert_eq!(roundtrip(&state).balance().confirmed_sats, 100);
+    trim(&mut state, core(3, vec![]), 4);
+    assert_eq!(state.balance().confirmed_sats, 500);
+}
+
+#[test]
+fn i8_spend_the_budget_on_small_live_spends_first() {
+    let small_coin = received(1);
+    let large_coin = received(2);
+    let small = payment(&[first(&small_coin)], 90, own(), 0);
+    let large = (1..=100)
+        .map(|n| payment(&[first(&large_coin)], n, ScriptBuf::new(), 256))
+        .find(|tx| tx.txid() > small.txid())
+        .unwrap();
+    let entries = vec![
+        confirmed(small_coin, 1),
+        confirmed(large_coin, 1),
+        pending(small.clone()),
+        pending(large.clone()),
+    ];
+    let mut update = core(2, entries);
+    update.max_untrusted_bytes = large.raw_bytes().len();
+    let mut state = wallet();
+    state.apply_sync_update(update).unwrap();
+    let loaded = roundtrip(&state);
+    assert!(loaded.txs().contains_key(&small.txid()));
+    assert!(!loaded.txs().contains_key(&large.txid()));
+}
+
+#[test]
+fn i8_a_live_spend_outlasts_a_payment_to_a_labeled_address() {
+    let mut state = wallet();
+    let address = state
+        .derivation()
+        .address_at(KeychainKind::External, 0)
+        .unwrap();
+    let mut labels = LabelStore::new(NET);
+    labels
+        .set_label(Bip329Type::Addr, &address.to_string(), None, "rent")
+        .unwrap();
+    state.replace_labels(labels).unwrap();
+    let coin = received(1);
+    let receipt = received(2);
+    let spend = (1..=100)
+        .map(|n| payment(&[first(&coin)], n, ScriptBuf::new(), 64))
+        .find(|tx| tx.txid() < receipt.txid())
+        .unwrap();
+    let entries = vec![
+        confirmed(coin, 1),
+        pending(receipt.clone()),
+        pending(spend.clone()),
+    ];
+    let mut update = core(2, entries);
+    update.max_untrusted_bytes = spend.raw_bytes().len();
+    state.apply_sync_update(update).unwrap();
+    assert!(state.txs().contains_key(&spend.txid()));
+    assert!(!state.txs().contains_key(&receipt.txid()));
+    trim(&mut state, core(3, vec![]), 1);
+}

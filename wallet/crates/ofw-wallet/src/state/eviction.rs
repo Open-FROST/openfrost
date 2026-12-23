@@ -1,5 +1,6 @@
 //! Eviction removes evidence. Rebuild decisions from the surviving reports.
 
+use std::cmp::Reverse;
 use std::collections::BTreeSet;
 
 use bitcoin::{Address, ScriptBuf, Txid};
@@ -14,7 +15,8 @@ use crate::{
 #[derive(Default)]
 struct Protection {
     keep: BTreeSet<Txid>,
-    preferred: BTreeSet<Txid>,
+    address_labeled: BTreeSet<Txid>,
+    live_spends: BTreeSet<Txid>,
 }
 
 struct Budget {
@@ -79,22 +81,25 @@ impl WalletState {
         before: &Resolution,
         budget: &mut Budget,
     ) -> impl Iterator<Item = Txid> {
-        let mut excluded = Vec::new();
-        let mut other = Vec::new();
-        let mut preferred = Vec::new();
+        let (mut excluded, mut other, mut address, mut spends) =
+            (Vec::new(), Vec::new(), Vec::new(), Vec::new());
         for (&id, tx) in &self.txs {
-            if !protection.keep.contains(&id) {
-                budget.raw += tx.verified.raw_bytes().len();
-                if before.excluded.contains(&id) {
-                    excluded.push(id);
-                } else if protection.preferred.contains(&id) {
-                    preferred.push(id);
-                } else {
-                    other.push(id);
-                }
+            if protection.keep.contains(&id) {
+                continue;
+            }
+            budget.raw += tx.verified.raw_bytes().len();
+            if before.excluded.contains(&id) {
+                excluded.push(id);
+            } else if protection.live_spends.contains(&id) {
+                spends.push(id);
+            } else if protection.address_labeled.contains(&id) {
+                address.push(id);
+            } else {
+                other.push(id);
             }
         }
-        excluded.into_iter().chain(other).chain(preferred)
+        spends.sort_unstable_by_key(|&id| (Reverse(self.txs[&id].verified.raw_bytes().len()), id));
+        [excluded, other, address, spends].into_iter().flatten()
     }
 
     fn remove_branch(
@@ -159,11 +164,13 @@ impl WalletState {
         for (&id, record) in &self.txs {
             let summary = &views.summaries[&id];
             // A server can invent both halves of a receipt and spend pair.
-            // Require trusted wallet funding for every input of a live spend.
+            // Prefer unvouched spends of trusted wallet outputs without pinning them.
             let live_spend = !summary.conflicted
                 && inputs(record).all(|op| self.owns(op) && views.summaries[&op.txid].trusted);
-            if summary.trusted || update.broadcast_txids.contains(&id) || live_spend {
+            if summary.trusted || update.broadcast_txids.contains(&id) {
                 protection.keep.insert(id);
+            } else if live_spend {
+                protection.live_spends.insert(id);
             }
         }
         self.keep_wallet_funding(&mut protection.keep);
@@ -207,7 +214,7 @@ impl WalletState {
             }
         }
         if !scripts.is_empty() {
-            self.include_address_labels(&scripts, &mut protection.preferred);
+            self.include_address_labels(&scripts, &mut protection.address_labeled);
         }
         protection
     }
