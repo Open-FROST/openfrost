@@ -51,8 +51,8 @@ pub use format::{
 };
 pub use hardware::{EnclaveRole, FactorId, HardwareKeystore, SecureEnclave, SecurityKey};
 pub use keychain::{
-    derive_keychain_output, enroll_keychain, keychain_names, DesktopKeystore, Keychain,
-    KeychainNames,
+    derive_keychain_output, enroll_keychain, keychain_names, DeletionIssue, DesktopKeystore,
+    Keychain, KeychainNames,
 };
 pub use keys::{
     BindingAnswer, BindingId, FactorOutput, MasterKey, Salt, SlotId, StateKey, StoreId,

@@ -6,7 +6,7 @@ use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use super::Created;
 use crate::change::{ChangeCause, ChangeError};
 use crate::cleanup::CleanupError;
-use crate::keychain::ItemId;
+use crate::keychain::{DeletionIssue, ItemId};
 use crate::pending::{discard_panic, settle_skipping, Proof};
 use crate::platform::{Env, KeyError};
 use crate::store::Store;
@@ -90,7 +90,7 @@ impl Created {
         &mut self,
         env: &mut Env<'_>,
         first_panic: &mut Option<PanicPayload>,
-    ) -> Option<(crate::StoreId, crate::SlotId, crate::Salt, CleanupError)> {
+    ) -> Option<(crate::StoreId, crate::SlotId, crate::Salt, DeletionIssue)> {
         let (store, slot, salt) = self.new_keychain?;
         let attempt = catch_unwind(AssertUnwindSafe(|| {
             crate::keychain_names(store, slot, salt).delete_verified(env.keystore)

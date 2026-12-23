@@ -1,7 +1,7 @@
 use super::*;
-use crate::CleanupError;
+use crate::DeletionIssue;
 
-fn check_rollback(err: ChangeError, items: &Items, issue: CleanupError) {
+fn check_rollback(err: ChangeError, items: &Items, issue: DeletionIssue) {
     let ChangeError::KeychainRollback {
         store,
         slot,
@@ -36,7 +36,7 @@ fn failed_creation_reports_the_undeleted_item_without_a_keyring() {
             Store::create(e, &mut rng, Platform::Desktop, &ONLY)
         })
         .unwrap_err();
-    check_rollback(err, &items, CleanupError::Keystore(KeyError::Unavailable));
+    check_rollback(err, &items, DeletionIssue::Keystore(KeyError::Unavailable));
     assert!(world.0.borrow().durable_keyring.is_none());
     assert!(world.0.borrow().states.is_empty());
 }
@@ -60,7 +60,7 @@ fn failed_add_reports_a_sticky_item_and_keeps_the_live_factor() {
     let err = items
         .run(&world, |e| store.add(e, &mut rng, fresh, &ONLY))
         .unwrap_err();
-    check_rollback(err, &items, CleanupError::AliasStillPresent);
+    check_rollback(err, &items, DeletionIssue::AliasStillPresent);
     items.fail_read = false;
     open(&world, &mut items, store.keyring(), &Inputs::default()).unwrap();
     assert_eq!(items.values.len(), 2);
@@ -127,7 +127,7 @@ fn create_with_failed_floor_rollback(unreadable: bool) -> Option<ChangeCause> {
     let ChangeError::KeychainRollback { cause, issue, .. } = err else {
         panic!("{err:?}")
     };
-    assert_eq!(issue, CleanupError::Keystore(KeyError::Unavailable));
+    assert_eq!(issue, DeletionIssue::Keystore(KeyError::Unavailable));
     cause
 }
 

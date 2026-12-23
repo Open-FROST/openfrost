@@ -115,7 +115,7 @@ pub enum ChangeError {
         /// The factor salt for that slot.
         salt: crate::Salt,
         /// Why rollback could not confirm deletion.
-        issue: crate::CleanupError,
+        issue: crate::DeletionIssue,
         /// The staging, creation floor or write failure. Only panic recovery has no cause.
         cause: Option<ChangeCause>,
         /// Whether Enclave keys also remained unverified. `enclave-pending` still names them.
@@ -148,6 +148,11 @@ pub enum ChangeError {
     Cleanup(CleanupIssue),
 }
 
+/// The most bytes a [`ChangeError`] may take. A caller's error that wraps it can add a tag word
+/// and still stay below the 128 bytes that Clippy's `result_large_err` allows.
+const MAX_CHANGE_ERROR_LEN: usize = 112;
+const _: () = assert!(size_of::<ChangeError>() <= MAX_CHANGE_ERROR_LEN);
+
 impl fmt::Display for ChangeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -177,7 +182,7 @@ impl fmt::Display for ChangeError {
 
 fn fmt_keychain_rollback(
     f: &mut fmt::Formatter<'_>,
-    issue: crate::CleanupError,
+    issue: crate::DeletionIssue,
     enclave_pending: bool,
 ) -> fmt::Result {
     if enclave_pending {

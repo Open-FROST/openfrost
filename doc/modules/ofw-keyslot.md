@@ -345,7 +345,8 @@ keyrings reject this kind, and phone enrollment refuses it before any draw or pl
 - **Recovery.** Copies of a store share the service. An item absent from this copy may belong
   to another copy or an enrollment in progress. Open, add and a standalone re-key never
   sweep native accounts. A failed rollback that cannot confirm deletion returns
-  `ChangeError::KeychainRollback` with the public store id, slot id, salt and cleanup error.
+  `ChangeError::KeychainRollback` with the public store id, slot id, salt and a
+  `DeletionIssue`, which names the keychain failure or says that the item remained.
   The cause records the staging or write failure. At the final creation floor check,
   `FloorExists` distinguishes an existing record from `FloorUnreadable`, which keeps the
   original floor error.

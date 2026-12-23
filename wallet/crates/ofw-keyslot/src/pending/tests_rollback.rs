@@ -124,7 +124,7 @@ fn both_rollbacks_failing_reports_both() {
     else {
         panic!("expected KeychainRollback, got {err:?}");
     };
-    assert_eq!(issue, CleanupError::Keystore(KeyError::Unavailable));
+    assert_eq!(issue, DeletionIssue::Keystore(KeyError::Unavailable));
     assert_eq!(cause, Some(ChangeCause::Keystore(KeyError::Unavailable)));
     assert!(enclave_pending);
     assert!(err.has_pending_enclave());
