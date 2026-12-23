@@ -51,7 +51,8 @@ and draw nothing.
   even if a wrapper declared the focus stop.
   Apply the returned effects and discard the native composition on refusal.
   An accepted preview leaves the edit to normal dispatch. `TextField::committed_preedit`
-  distinguishes an explicit commit of unchanged text from a cancelled composition.
+  distinguishes an explicit commit of unchanged text from a cancelled composition. The end of a
+  composition always requests a layout, so a form can rebuild its drafts and hints.
 - `Event::Paste` carries pasted text separately from typed `Event::Text`, so widgets distinguish a
   paste from individual keystrokes.
 - `Event::MenuCommand` carries the chosen item identifier from a context menu opened through

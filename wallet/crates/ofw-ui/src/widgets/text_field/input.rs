@@ -78,9 +78,6 @@ impl TextField {
 
     fn cancel_preedit(&mut self, cx: &mut EventCx) -> Handled {
         if self.buf.preedit.take().is_some() {
-            if self.bump_edit() {
-                cx.request_layout(self);
-            }
             self.refresh_scroll(cx);
             cx.request_redraw(self);
         }
@@ -243,7 +240,6 @@ impl TextField {
         // An empty splice checks the entire composed document without moving its selection.
         if self.accept_event(cx, (0, 0), "", true) {
             self.committed_preedit = true;
-            cx.request_layout(self);
             let changed = self.buf.materialize_preedit();
             self.finish_edit(cx, changed);
         }
@@ -258,9 +254,6 @@ impl TextField {
             return Handled::Yes;
         }
         self.committed_preedit = self.has_preedit();
-        if self.committed_preedit {
-            cx.request_layout(self);
-        }
         let changed = self.buf.replace_range(range, text);
         self.finish_edit(cx, changed);
         Handled::Yes
