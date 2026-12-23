@@ -73,13 +73,14 @@ impl ReadProgress {
         self.idle.set(None);
     }
 
-    pub(super) fn finish_poll(&self) -> io::Result<()> {
+    pub(super) fn finish_poll(&self) -> io::Result<bool> {
         // TLS may consume empty records until the frame deadline. Only
         // a poll with no incoming bytes can return to the idle wait.
         let started = self.started.take();
-        if self.idle.take().is_some() && (started || self.partial()) {
+        let empty = self.idle.take().is_some();
+        if empty && (started || self.partial()) {
             return Err(io::ErrorKind::TimedOut.into());
         }
-        Ok(())
+        Ok(empty)
     }
 }

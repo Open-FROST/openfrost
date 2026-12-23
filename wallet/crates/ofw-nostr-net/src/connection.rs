@@ -97,17 +97,24 @@ impl Connection {
     }
 }
 
+// A leading control frame consumes input but returns no text.
+pub(crate) struct Poll {
+    pub(crate) empty: bool,
+    pub(crate) frame: Option<Text>,
+}
+
 impl<W: IoTimer> Socket<W> {
-    pub(crate) fn poll(&mut self, deadline: Instant, idle: Instant) -> Result<Option<Text>, Error> {
+    pub(crate) fn poll(&mut self, deadline: Instant, idle: Instant) -> Result<Poll, Error> {
         let mut socket = self.socket.take().ok_or(Error::Closed)?;
         socket.get_ref().until(deadline);
         socket.get_ref().poll_until(idle.min(deadline));
         let message = socket.read_step()?;
         // A complete message or control frame leaves the socket aligned.
         // Session expiry runs before delivery, even if the last read finished late.
-        socket.get_ref().finish_poll()?;
+        let empty = socket.get_ref().finish_poll()?;
         self.socket = Some(socket);
-        message.map(|msg| self.text(msg, deadline)).transpose()
+        let frame = message.map(|msg| self.text(msg, deadline)).transpose()?;
+        Ok(Poll { empty, frame })
     }
 
     pub(crate) fn send(&mut self, frame: &Text, deadline: Instant) -> Result<(), Error> {

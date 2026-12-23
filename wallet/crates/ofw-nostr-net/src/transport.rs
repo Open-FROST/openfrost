@@ -196,7 +196,7 @@ impl<W> Wire<W> {
         self.0.get_ref().progress.idle.set(Some(idle));
     }
 
-    pub(crate) fn finish_poll(&self) -> io::Result<()> {
+    pub(crate) fn finish_poll(&self) -> io::Result<bool> {
         self.0.get_ref().progress.finish_poll()
     }
 

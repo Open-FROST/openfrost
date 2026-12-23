@@ -28,10 +28,10 @@ fn a_complete_message_or_control_can_end_at_the_deadline() {
         progress.ciphertext(&[&RECORD[split..], RECORD].concat());
         assert_eq!(progress.idle_deadline(), None);
         progress.plaintext();
-        progress.finish_poll().unwrap();
+        assert!(!progress.finish_poll().unwrap());
         progress.idle.set(Some(expired));
         assert_eq!(progress.idle_deadline(), Some(expired));
-        progress.finish_poll().unwrap();
+        assert!(progress.finish_poll().unwrap());
     }
 }
 

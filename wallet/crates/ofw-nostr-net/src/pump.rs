@@ -17,6 +17,7 @@ use std::{
 /// The cap counts live subscriptions, pending queries and pending publications.
 pub const MAX_PENDING: usize = 64;
 const IDLE_POLL: Duration = Duration::from_millis(25);
+const CLOCK_POLL: Duration = Duration::from_millis(1);
 const FRAME_LIMIT: Duration = Duration::from_secs(2);
 
 // Sample the transport clock first. A slow callback or a scheduling delay
@@ -63,6 +64,7 @@ struct Pump<'a> {
     connection: Socket<&'a Timers<'a>>,
     timers: &'a Timers<'a>,
     commands: Receiver<Command>,
+    idle_tick: Option<Duration>,
 }
 
 pub(crate) fn run(
@@ -97,6 +99,7 @@ pub(crate) fn drive<'a>(
         connection,
         timers,
         commands,
+        idle_tick: None,
     }
     .drive()
 }
@@ -124,7 +127,7 @@ impl Pump<'_> {
             return Ok(());
         }
         // Give both directions a turn even under continuous traffic.
-        let Ok(cmd) = self.commands.try_recv() else {
+        let Some(cmd) = self.next_command() else {
             return self.incoming(IDLE_POLL);
         };
         self.outgoing(cmd)?;
@@ -132,6 +135,26 @@ impl Pump<'_> {
             return Ok(());
         }
         self.incoming(Duration::ZERO)
+    }
+
+    fn next_command(&mut self) -> Option<Command> {
+        let stalled = self
+            .idle_tick
+            .take()
+            .is_some_and(|tick| tick == (self.timers.clock)());
+        if !stalled {
+            return self.commands.try_recv().ok();
+        }
+        // An elapsed wake still gets an immediate readiness check. Only
+        // a quiet relay and an unchanged clock need a pause before retry.
+        match self.commands.recv_timeout(CLOCK_POLL) {
+            Ok(cmd) => Some(cmd),
+            Err(mpsc::RecvTimeoutError::Timeout) => None,
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                std::thread::park_timeout(CLOCK_POLL);
+                None
+            }
+        }
     }
 
     fn outgoing(&mut self, cmd: Command) -> Result<(), Error> {
@@ -158,12 +181,16 @@ impl Pump<'_> {
         let window = self
             .timers
             .read_window(idle, |close, end| self.connection.send(close, end))?;
-        let Some((end, idle)) = window else {
+        let Some((end, wake)) = window else {
             return Ok(());
         };
-        let frame = self.connection.poll(end, idle)?;
+        let tick = (!idle.is_zero() && wake <= Instant::now()).then(|| (self.timers.clock)());
+        let poll = self.connection.poll(end, wake)?;
+        if poll.empty {
+            self.idle_tick = tick;
+        }
         self.timers
-            .complete(frame, |close, end| self.connection.send(close, end))
+            .complete(poll.frame, |close, end| self.connection.send(close, end))
     }
 
     fn expire(&mut self) -> Result<(), Error> {
@@ -197,8 +224,14 @@ impl Timers<'_> {
     ) -> Result<Duration, Error> {
         self.drain(send)?;
         let cap = Instant::now() + IDLE_POLL;
-        let wake = deadline(self.clock, self.session.borrow().next_deadline(), cap);
-        Ok(wake.saturating_duration_since(Instant::now()))
+        let due = self.session.borrow().next_deadline();
+        let wake = deadline(self.clock, due, cap);
+        let wait = wake.saturating_duration_since(Instant::now());
+        // Delivery also parks on a transport wake. A dequeue still wakes it early.
+        if wait.is_zero() && due.is_some_and(|when| (self.clock)() < when) {
+            return Ok(CLOCK_POLL);
+        }
+        Ok(wait)
     }
 }
 

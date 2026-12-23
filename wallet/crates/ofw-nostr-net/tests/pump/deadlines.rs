@@ -114,3 +114,35 @@ fn a_ready_count_reply_arrives_one_tick_before_expiry() {
     worker.stop().unwrap();
     task.join().unwrap();
 }
+
+#[test]
+fn an_idle_worker_does_not_spin_one_tick_before_expiry() {
+    use std::sync::atomic::AtomicUsize;
+    const SAMPLE: Duration = Duration::from_millis(100);
+    const MAX_SAMPLES: usize = 1024;
+    let (sent, ready) = sync_channel(0);
+    let (ep, task) = serve(move |tls| {
+        upgrade(tls);
+        assert!(request(tls, 1).starts_with(br#"["COUNT","soon","#));
+        sent.send(()).unwrap();
+        assert_eq!(request(tls, 8), 1000u16.to_be_bytes());
+    });
+    let samples = Arc::new(AtomicUsize::new(0));
+    let count = samples.clone();
+    let mut worker = Worker::start(ep, move || {
+        count.fetch_add(1, Ordering::Relaxed);
+        WAIT - Duration::from_nanos(1)
+    })
+    .unwrap();
+    let link = connected(&mut worker);
+    let c = ChannelSecret::from_bytes(&[1; 16]).channel(Scope::Protocol);
+    link.send(Client::Count("soon", Filter::new(&c)), WAIT)
+        .unwrap();
+    ready.recv_timeout(WAIT).unwrap();
+    let start = samples.load(Ordering::Relaxed);
+    std::thread::sleep(SAMPLE);
+    let calls = samples.load(Ordering::Relaxed) - start;
+    worker.stop().unwrap();
+    task.join().unwrap();
+    assert!(calls < MAX_SAMPLES, "{calls} clock samples in {SAMPLE:?}");
+}
