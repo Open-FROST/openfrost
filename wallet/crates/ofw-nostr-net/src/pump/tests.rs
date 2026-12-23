@@ -147,3 +147,59 @@ fn an_elapsed_wake_keeps_an_immediate_poll_for_a_pending_count() {
     .unwrap();
     assert_eq!(worker.recv_timeout(FRAME_LIMIT).err(), Some(Error::Closed));
 }
+
+fn publication() -> ofw_nostr::event::Event {
+    use ofw_nostr::event::{Draft, Identity};
+    let draft = Draft {
+        created_at: 1,
+        kind: 4,
+        tags: vec![],
+        content: "accepted".into(),
+    };
+    Identity::from_bytes(&[1; 32])
+        .unwrap()
+        .sign(draft, &mut |bytes| {
+            bytes.fill(7);
+            Ok(())
+        })
+        .unwrap()
+}
+
+fn failed_close(control: &Control, event: ofw_nostr::event::Event) -> Result<(), Error> {
+    use crate::transport::IoTimer;
+    let id = event.id();
+    let timers = Timers::new(&|| FRAME_LIMIT, control);
+    let c = ChannelSecret::from_bytes(&[1; 16]).channel(Scope::Protocol);
+    let mut session = timers.session.borrow_mut();
+    session
+        .send(Client::Req("page", Filter::new(&c)), FRAME_LIMIT)
+        .unwrap();
+    session
+        .send(Client::Event(&event), FRAME_LIMIT * 2)
+        .unwrap();
+    drop(session);
+    // The subscription expires between fragments of the OK.
+    (&timers).wait()?;
+    let hex: String = id.iter().map(|byte| format!("{byte:02x}")).collect();
+    let frame = format!(r#"["OK","{hex}",true,""]"#);
+    timers.complete(Some(frame.into()), |close, _| {
+        assert_eq!(close.as_str(), r#"["CLOSE","page"]"#);
+        Err(Error::TimedOut)
+    })
+}
+
+#[test]
+fn a_completed_ok_survives_a_failed_deferred_close_with_space_available() {
+    use ofw_nostr::relay::Relay;
+    let event = publication();
+    let id = event.id();
+    let mut worker = crate::Worker::spawn(move |control, _| failed_close(&control, event)).unwrap();
+    assert!(matches!(worker.recv_timeout(FRAME_LIMIT),
+        Ok(Some(Update::Expired(Timeout::Subscription(key, _)))) if key == "page"));
+    assert!(matches!(worker.recv_timeout(FRAME_LIMIT),
+        Ok(Some(Update::Reply(Relay::Ok(key, true, _)))) if key == id));
+    assert_eq!(
+        worker.recv_timeout(FRAME_LIMIT).err(),
+        Some(Error::TimedOut)
+    );
+}

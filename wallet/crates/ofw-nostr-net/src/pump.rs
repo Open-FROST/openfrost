@@ -157,43 +157,48 @@ impl Pump<'_> {
             return Ok(());
         };
         let frame = self.connection.poll(end, idle)?;
-        self.expire()?;
-        let Some(frame) = frame else {
-            return Ok(());
-        };
-        let result = self.timers.session.borrow_mut().receive(frame.as_bytes());
-        match result {
-            Ok(reply) => self
-                .timers
-                .control
-                .deliver(Update::Reply(reply), || self.wait_for_space()),
-            Err(WireError::Unexpected) => Ok(()),
-            Err(e) => Err(Error::Protocol(e)),
-        }
-    }
-
-    fn wait_for_space(&mut self) -> Result<Duration, Error> {
-        self.drain_due(true)?;
-        let cap = Instant::now() + IDLE_POLL;
-        let wake = deadline(
-            self.timers.clock,
-            self.timers.session.borrow().next_deadline(),
-            cap,
-        );
-        Ok(wake.saturating_duration_since(Instant::now()))
+        self.timers
+            .complete(frame, |close, end| self.connection.send(close, end))
     }
 
     fn expire(&mut self) -> Result<(), Error> {
-        self.drain_due(false)
+        self.timers
+            .drain(|close, end| self.connection.send(close, end))
+    }
+}
+
+impl Timers<'_> {
+    fn complete(
+        &self,
+        frame: Option<ofw_nostr::Text>,
+        mut send: impl FnMut(&ofw_nostr::Text, Instant) -> Result<(), Error>,
+    ) -> Result<(), Error> {
+        if let Some(frame) = frame {
+            // Match the completed message before any deferred CLOSE can fail.
+            self.retire((self.clock)())?;
+            let result = self.session.borrow_mut().receive(frame.as_bytes());
+            match result {
+                Ok(reply) => self
+                    .control
+                    .deliver(Update::Reply(reply), || self.wait_for_space(&mut send))?,
+                Err(WireError::Unexpected) => (),
+                Err(e) => return Err(Error::Protocol(e)),
+            }
+        }
+        self.drain(send)
     }
 
-    fn drain_due(&mut self, reply_waiting: bool) -> Result<(), Error> {
-        self.timers.reply_waiting.set(reply_waiting);
-        let result = self
-            .timers
-            .drain(|close, end| self.connection.send(close, end));
-        self.timers.reply_waiting.set(false);
-        result
+    fn wait_for_space(
+        &self,
+        send: impl FnMut(&ofw_nostr::Text, Instant) -> Result<(), Error>,
+    ) -> Result<Duration, Error> {
+        self.reply_waiting.set(true);
+        let result = self.drain(send);
+        self.reply_waiting.set(false);
+        result?;
+        let cap = Instant::now() + IDLE_POLL;
+        let wake = deadline(self.clock, self.session.borrow().next_deadline(), cap);
+        Ok(wake.saturating_duration_since(Instant::now()))
     }
 }
 

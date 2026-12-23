@@ -118,7 +118,7 @@ impl<'a> Timers<'a> {
         })
     }
 
-    fn retire(&self, now: Duration) -> Result<(), Error> {
+    pub(super) fn retire(&self, now: Duration) -> Result<(), Error> {
         for timeout in self.session.borrow_mut().tick(now) {
             if let Timeout::Subscription(_, close) = &timeout {
                 // Never interleave another frame with a partial write. Each
