@@ -117,6 +117,8 @@ The retry window starts at 250 ms and doubles to a maximum of 30 seconds.
 Each delay falls in the upper half of its window. A connection lasting 30 seconds resets the window.
 The socket failure ends that interval and starts the next availability window.
 Time spent delivering a held reply after the failure counts toward the outage.
+If that wait reaches the availability deadline, the worker emits `Retry` before
+`Unreachable` so the caller can retire the old link first.
 A failed key, mask or jitter draw stops the worker with `Error::Entropy` before a retry.
 An unsupported platform also stops the worker.
 On reconnect, use the new link. Resubmit work explicitly. The pool never replays a publication.

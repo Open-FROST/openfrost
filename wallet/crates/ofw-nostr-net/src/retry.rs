@@ -70,11 +70,12 @@ fn run_with(
             Err(Error::Unsupported) => return Err(Error::Unsupported),
             Err(e) => e,
         };
+        let after = state.backoff.next(random)?;
+        // Invalidate the old link before reporting an overdue outage.
+        control.emit(Update::Retry { error, after })?;
         if !state.check_time(control)? {
             break;
         }
-        let after = state.backoff.next(random)?;
-        control.emit(Update::Retry { error, after })?;
         state.wait(Instant::now() + after, control)?;
     }
     Ok(())
@@ -108,7 +109,7 @@ impl Retry {
     }
 
     // A full queue can consume the stop wakeup during delivery. Check
-    // again before starting another attempt, drawing jitter or parking.
+    // again before starting another attempt or parking.
     fn check_time(&mut self, control: &Control) -> Result<bool, Error> {
         if self.mark_at.is_some_and(|due| Instant::now() >= due) {
             self.mark_at = None;
@@ -218,4 +219,55 @@ fn check_disconnect(up: Instant, control: &Control) {
     state.disconnected(up, delivered, control);
     assert_eq!(state.backoff.0, window);
     assert!(state.mark_at.unwrap() < delivered);
+}
+
+#[test]
+fn retry_invalidates_the_link_before_an_overdue_unreachable() {
+    let mut worker = crate::Worker::spawn(|control, deadline| {
+        let mut jitter = |buf: &mut [u8]| {
+            buf.fill(0);
+            Ok(())
+        };
+        run_with(deadline, &mut jitter, &control, |state| {
+            // Delivering the last reply took longer than the outage window.
+            state.mark_at = Some(Instant::now());
+            Err(Error::Closed)
+        })
+    })
+    .unwrap();
+    let first = worker.recv_timeout(CONNECT_LIMIT).unwrap();
+    assert!(matches!(
+        first,
+        Some(Update::Retry {
+            error: Error::Closed,
+            ..
+        })
+    ));
+    assert!(matches!(
+        worker.recv_timeout(CONNECT_LIMIT),
+        Ok(Some(Update::Unreachable))
+    ));
+    worker.stop().unwrap();
+}
+
+#[test]
+fn stopping_after_a_failed_attempt_skips_jitter() {
+    let mut worker = crate::Worker::spawn(|control, deadline| {
+        run_with(
+            deadline,
+            &mut |_| panic!("unexpected jitter"),
+            &control,
+            |_| {
+                control
+                    .stop
+                    .store(true, std::sync::atomic::Ordering::Release);
+                Err(Error::Closed)
+            },
+        )
+    })
+    .unwrap();
+    assert_eq!(
+        worker.recv_timeout(CONNECT_LIMIT).err(),
+        Some(Error::Closed)
+    );
 }
