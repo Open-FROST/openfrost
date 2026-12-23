@@ -169,6 +169,7 @@ fn is_housekeeping_error(err: CleanupError) -> bool {
             | CleanupError::Keystore(_)
             | CleanupError::StateStillPresent
             | CleanupError::AliasStillPresent
+            | CleanupError::PendingRecord
     )
 }
 

@@ -14,6 +14,7 @@ use crate::keys::{FactorOutput, MasterKey, RecipientPk, Salt, SlotId, StoreId, P
 use crate::keystore_calls::FILL_LOW;
 use crate::open::{Inputs, OpenError};
 use crate::password::{derive_password_output, Password};
+use crate::pending::PendingOrigin;
 use crate::platform::Env;
 use crate::slot_set::OpenedSlotSet;
 use crate::store::Store;
@@ -77,30 +78,28 @@ pub(super) fn prepare_new_slot<'a>(
     env: &mut Env<'_>,
     rng: &mut dyn Entropy,
     header: &Header,
+    origin: PendingOrigin,
     slot: &'a NewSlot<'a>,
     forbidden_ids: &[SlotId],
     created: &mut Created,
 ) -> Result<EnrolledSlot<'a>, ChangeCause> {
     let id = draw_unique_slot_id(rng, forbidden_ids)?;
     let mut specs = draw_factors(rng, slot.factors)?;
-    create_factor_keys(env, header, id, &mut specs, created)?;
+    create_factor_keys(env, header, origin, id, &mut specs, created)?;
     let (entries, outputs) = run_first_pass(env, header, id, specs)?;
-    let transcript = slot_transcript(
-        &header.static_bytes(),
-        &slot_description_bytes(id, &entries),
-    );
+    let desc = slot_description_bytes(id, &entries);
+    let transcript = slot_transcript(&header.static_bytes(), &desc);
     let seed = slot_seed(&transcript, &outputs);
     deposit_keychain(env, header.store_id, id, &entries, &outputs, created)?;
     drop(outputs);
     let recipient_pk = derive_slot_public_key(&seed);
     drop(seed);
-    let retyped_password = slot.factors.iter().find_map(retyped);
     Ok(EnrolledSlot {
         id,
         entries,
         transcript,
         recipient_pk,
-        retyped_password,
+        retyped_password: slot.factors.iter().find_map(retyped),
     })
 }
 

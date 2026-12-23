@@ -56,14 +56,23 @@ pub(super) fn mac_key(
 
 #[cfg(feature = "mac-signer")]
 pub(crate) fn create_mac(
-    keys: &mut dyn Keystore,
+    env: &mut crate::Env<'_>,
+    store_id: StoreId,
+    origin: crate::PendingOrigin,
     id: BindingId,
     created: &mut crate::commit::Created,
 ) -> Result<BindingId, crate::ChangeCause> {
     if id.is_zero() {
         return Err(crate::ChangeCause::Entropy(crate::EntropyError));
     }
-    super::EnclaveKey::create(keys, mac_tag(id), crate::EnclaveRole::Binding, created)
-        .map_err(crate::ChangeCause::Keystore)?;
+    super::EnclaveKey::create(
+        env,
+        Platform::MacSigner,
+        store_id,
+        origin,
+        mac_tag(id),
+        crate::EnclaveRole::Binding,
+        created,
+    )?;
     Ok(id)
 }

@@ -12,6 +12,7 @@ use crate::keys::{
 };
 use crate::keystore_calls::{FILL_HIGH, FILL_LOW};
 use crate::password::Password;
+use crate::pending::PendingOrigin;
 use crate::platform::{binding_alias, state_dir_name, Env, KeyRole};
 use crate::slot_set::{open_slot_set, seal_slot_set, OpenedSlotSet, SlotSetEntry};
 use crate::store::Store;
@@ -47,13 +48,22 @@ pub(super) fn prepare_rekey_keys(
     platform: Platform,
     store_id: StoreId,
     current_binding: Option<BindingId>,
+    origin: PendingOrigin,
     created: &mut Created,
 ) -> Result<(MasterKey, BindingId, StateKey), ChangeCause> {
     let mk_secret =
         draw_secret(rng, Draw::MasterKey, SECRET_DRAW_LEN).map_err(ChangeCause::Entropy)?;
     let new_mk = MasterKey::from_secret(mk_secret);
     let state_key = derive_state_key(store_id, &new_mk);
-    let binding_id = make_binding_key(env, rng, platform, current_binding, created)?;
+    let binding_id = make_binding_key(
+        env,
+        rng,
+        platform,
+        store_id,
+        current_binding,
+        origin,
+        created,
+    )?;
     Ok((new_mk, binding_id, state_key))
 }
 
@@ -65,7 +75,7 @@ pub(super) fn write_rekey_state(
     state_key: &StateKey,
     created: &mut Created,
 ) -> Result<(), StageError> {
-    verify_owner(env, store).map_err(StageError::Abort)?;
+    verify_owner(env, store)?;
     let state_name = state_dir_name(next_gen);
     // Erase any leftover state-<g+1> from an earlier aborted attempt before writing fresh state.
     env.root.erase_state(&state_name).map_err(ChangeCause::Io)?;
@@ -80,29 +90,29 @@ fn make_binding_key(
     env: &mut Env<'_>,
     rng: &mut dyn Entropy,
     platform: Platform,
+    store_id: StoreId,
     current_binding: Option<BindingId>,
+    origin: PendingOrigin,
     created: &mut Created,
 ) -> Result<BindingId, ChangeCause> {
+    let _ = (store_id, origin);
     if !platform.is_signer() {
         return Ok(BindingId::ZERO);
     }
-    let binding_id =
-        BindingId::new(draw_array(rng, Draw::BindingId).map_err(ChangeCause::Entropy)?);
-    if current_binding == Some(binding_id) {
+    let id = BindingId::new(draw_array(rng, Draw::BindingId).map_err(ChangeCause::Entropy)?);
+    if current_binding == Some(id) {
         return Err(ChangeCause::BindingIdCollision);
     }
     #[cfg(feature = "mac-signer")]
     if platform == Platform::MacSigner {
-        return crate::hardware::binding::create_mac(env.keystore, binding_id, created);
+        return crate::hardware::binding::create_mac(env, store_id, origin, id, created);
     }
-    let alias = binding_alias(binding_id);
-    // An adapter can make the key and then fail a check, so the alias is recorded first and a
-    // rollback deletes the key either way. The collision check above keeps the live key out.
+    let alias = binding_alias(id);
     created.new_binding_alias = Some(alias.clone());
     env.keystore
         .create(&alias, KeyRole::Binding)
         .map_err(ChangeCause::Keystore)?;
-    Ok(binding_id)
+    Ok(id)
 }
 
 /// Collects existing slots from `store` (skipping `exclude`) and fetches their binding answers.

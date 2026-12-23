@@ -3,11 +3,13 @@
 use sha2::{Digest, Sha256};
 
 use super::{
-    PendingEntry, PendingError, PendingOrigin, PendingRecord, MAX_PENDING_ENTRIES, MAX_PENDING_LEN,
-    PENDING_DIGEST_LEN, PENDING_MAGIC,
+    pending_enclave_tags, PendingEntry, PendingError, PendingOrigin, PendingRecord,
+    MAX_PENDING_ENTRIES, MAX_PENDING_LEN, PENDING_DIGEST_LEN, PENDING_MAGIC,
 };
+use crate::fakes::FakeWorld;
 use crate::format::Platform;
 use crate::keys::{StoreId, POINT_LEN};
+use crate::CleanupError;
 
 const STORE: StoreId = StoreId::new([0x11; 16]);
 const OTHER_STORE: StoreId = StoreId::new([0x22; 16]);
@@ -249,4 +251,25 @@ fn mac_signer_accepts_signer_factor_and_binding_tags_and_rejects_wallet_tags() {
     let wallet = wallet_tag(STORE, 1, 1);
     let bad = raw_record(3, STORE, 2, &[(1, wallet.as_bytes(), [0; 65])]);
     assert_eq!(PendingRecord::parse(&bad), Err(PendingError::InvalidTag));
+}
+
+#[test]
+fn pending_enclave_tags_reads_empty_valid_and_invalid_records() {
+    let world = FakeWorld::new();
+    assert_eq!(world.with_env(false, pending_enclave_tags), Ok(Vec::new()));
+    let tag = wallet_tag(STORE, 1, 2);
+    let rec = PendingRecord::new(
+        Platform::Desktop,
+        STORE,
+        PendingOrigin::Change,
+        vec![PendingEntry::created(tag.clone())],
+    )
+    .unwrap();
+    world.0.borrow_mut().volatile_pending = Some(rec.to_bytes());
+    assert_eq!(world.with_env(false, pending_enclave_tags), Ok(vec![tag]));
+    world.0.borrow_mut().volatile_pending = Some(b"corrupt".to_vec());
+    assert_eq!(
+        world.with_env(false, pending_enclave_tags),
+        Err(CleanupError::PendingRecord)
+    );
 }

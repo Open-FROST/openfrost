@@ -11,11 +11,15 @@ pub(crate) const WALLET_KS_PREFIX: &str = "org.openfrost.wallet.ks.";
 pub(crate) const SIGNER_KS_PREFIX: &str = "org.openfrost.signer.ks.";
 
 /// Application-tag prefix for Mac signer chip-binding keys.
-#[cfg(feature = "mac-signer")]
 pub(crate) const SIGNER_BIND_PREFIX: &str = "org.openfrost.signer.bind.";
 
 const HEX_ID_LEN: usize = 32;
 const HEX_SALT8_LEN: usize = 16;
+
+/// Returns whether `tag` is a Mac signer binding tag (`org.openfrost.signer.bind.*`).
+pub(crate) fn is_binding_tag(tag: &str) -> bool {
+    tag.starts_with(SIGNER_BIND_PREFIX)
+}
 
 /// Returns whether `tag` is a valid lowercase-ASCII Enclave tag for `platform` and `store_id`.
 pub(crate) fn is_valid_tag(platform: Platform, store_id: StoreId, tag: &str) -> bool {

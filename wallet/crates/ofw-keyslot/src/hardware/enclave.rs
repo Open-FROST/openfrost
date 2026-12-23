@@ -1,7 +1,11 @@
 use super::FactorId;
 use crate::{
-    commit::Created, keys::POINT_LEN, keystore_calls::check_answer, CleanupError, FactorOutput,
-    KeyError, Keystore,
+    change::ChangeCause,
+    commit::Created,
+    keys::POINT_LEN,
+    keystore_calls::check_answer,
+    pending::{merged_record, PendingEntry, PendingOrigin},
+    CleanupError, Env, FactorOutput, KeyError, Keystore, Platform, StoreId,
 };
 use p256::{
     elliptic_curve::{
@@ -86,24 +90,38 @@ impl FactorId {
 }
 
 pub(crate) struct EnclaveKey {
-    pub(super) tag: String,
+    pub(crate) tag: String,
     pub(super) pk: Point,
 }
 
 impl EnclaveKey {
     pub(crate) fn create(
-        keys: &mut dyn Keystore,
+        env: &mut Env<'_>,
+        platform: Platform,
+        store_id: StoreId,
+        origin: PendingOrigin,
         tag: String,
         role: EnclaveRole,
         created: &mut Created,
-    ) -> Result<Point, KeyError> {
-        let pk = keys
+    ) -> Result<Point, ChangeCause> {
+        if env.keystore.enclave().is_none() {
+            return Err(ChangeCause::Keystore(KeyError::Unavailable));
+        }
+        let entry = PendingEntry::created(tag.clone());
+        let record = merged_record(env.root, platform, store_id, origin, vec![entry])?;
+        // Even a failed write can leave the new record on disk, so rollback settles from here on.
+        created.pending = Some((platform, store_id));
+        env.root
+            .write_pending(&record.to_bytes())
+            .map_err(ChangeCause::Io)?;
+        let adapter = env
+            .keystore
             .enclave()
-            .ok_or(KeyError::Unavailable)?
-            .create(&tag, role)?;
+            .ok_or(ChangeCause::Keystore(KeyError::Unavailable))?;
+        let pk = adapter.create(&tag, role).map_err(ChangeCause::Keystore)?;
         // Roll back even a successful insertion that returned a malformed public point.
         created.enclave.push(Self { tag, pk });
-        PublicKey::from_sec1_bytes(&pk).map_err(|_| KeyError::Voided)?;
+        PublicKey::from_sec1_bytes(&pk).map_err(|_| ChangeCause::Keystore(KeyError::Voided))?;
         Ok(pk)
     }
 

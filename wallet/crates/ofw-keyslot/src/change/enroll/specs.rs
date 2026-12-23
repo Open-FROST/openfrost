@@ -1,6 +1,6 @@
 use super::{
     ChangeCause, Created, Draw, Entropy, Env, FactorEntry, FactorKind, FactorParams, Header,
-    NewFactor, Password, PasswordParams, Salt, SlotId,
+    NewFactor, Password, PasswordParams, PendingOrigin, Salt, SlotId,
 };
 use crate::{enroll_keychain, entropy::draw_array, factor_alias, KeyRole};
 use crate::{hardware::EnclaveKey, EnclaveRole, FactorId, KeyError};
@@ -59,6 +59,7 @@ fn draw_factor<'a>(
 pub(super) fn create_factor_keys(
     env: &mut Env<'_>,
     header: &Header,
+    origin: PendingOrigin,
     slot_id: SlotId,
     specs: &mut [(FactorEntry, Source<'_>)],
     created: &mut Created,
@@ -69,12 +70,14 @@ pub(super) fn create_factor_keys(
             Source::SecurityKey(uv) => entry.params = credential(env, id, *uv)?,
             Source::TouchId => {
                 let enclave_pk = EnclaveKey::create(
-                    env.keystore,
+                    env,
+                    header.platform,
+                    header.store_id,
+                    origin,
                     id.touch_id_tag(),
                     EnclaveRole::TouchId,
                     created,
-                )
-                .map_err(ChangeCause::Keystore)?;
+                )?;
                 entry.params = FactorParams::TouchId { enclave_pk };
             }
             Source::Hardware => phone_key(env, slot_id, entry, created)?,

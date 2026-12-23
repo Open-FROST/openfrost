@@ -33,8 +33,8 @@ mod wipe;
 mod wrap;
 
 pub use change::{
-    ChangeCause, ChangeError, CleanupIssue, KeychainPendingCause, NewFactor, NewSlot, Rekey,
-    SlotConfigError,
+    ChangeCause, ChangeError, CleanupIssue, KeychainPendingCause, NewFactor, NewSlot,
+    PendingRecordIssue, Rekey, SlotConfigError,
 };
 pub use cleanup::CleanupError;
 pub use derive::{bind_message, factor_message, BIND_MESSAGE_LEN, FACTOR_MESSAGE_LEN};
@@ -63,9 +63,10 @@ pub use password::{
     MIN_PASSWORD_LEN,
 };
 pub use pending::{
-    PendingEntry, PendingError, PendingKind, PendingOrigin, PendingRecord, MAX_PENDING_ENTRIES,
-    MAX_PENDING_LEN, MAX_TAG_LEN, MIN_PENDING_ENTRIES, MIN_TAG_LEN, PENDING_DIGEST_LEN,
-    PENDING_ENTRY_FIXED_LEN, PENDING_HEADER_LEN, PENDING_MAGIC,
+    erase_enclave_keys, pending_enclave_tags, PendingEntry, PendingError, PendingKind,
+    PendingOrigin, PendingRecord, MAX_PENDING_ENTRIES, MAX_PENDING_LEN, MAX_TAG_LEN,
+    MIN_PENDING_ENTRIES, MIN_TAG_LEN, PENDING_DIGEST_LEN, PENDING_ENTRY_FIXED_LEN,
+    PENDING_HEADER_LEN, PENDING_MAGIC,
 };
 pub use platform::{
     binding_alias, factor_alias, state_dir_name, Env, FloorError, IoError, KeyError, KeyRole,
@@ -74,4 +75,4 @@ pub use platform::{
 };
 pub use rekey_timer::{RekeyClock, REKEY_DAYS, REKEY_SECONDS, SECONDS_PER_DAY};
 pub use slot_set::SlotSetError;
-pub use store::{start, Fresh, Locked, Start, StartError, Store};
+pub use store::{start, Fresh, Locked, PendingRecordState, Start, StartError, Store};

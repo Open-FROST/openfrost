@@ -16,6 +16,7 @@ pub(crate) struct Devices {
 
 impl Devices {
     pub(crate) fn run<T>(&mut self, world: &FakeWorld, f: impl FnOnce(&mut Env<'_>) -> T) -> T {
+        self.chip.world = Some(world.clone());
         let (mut root, mut base, mut states, mut floor) = world.handles();
         let mut keys = HardwareKeystore {
             base: &mut base,
@@ -41,14 +42,54 @@ fn public(sk: &SecretKey) -> Point {
 pub(crate) struct Chip {
     pub(crate) keys: BTreeMap<String, SecretKey>,
     pub(crate) peers: Vec<Point>,
+    pub(crate) create_calls: usize,
+    pub(crate) delete_calls: Vec<String>,
+    pub(crate) panic_delete_tag: Option<String>,
+    pub(crate) fail_delete: bool,
     pub(crate) mismatch: bool,
     pub(crate) sticky: bool,
     pub(crate) short: bool,
+    /// Deletions of a key that a keyring on disk named at that moment.
+    pub(crate) live_deletes: Vec<String>,
+    /// Numbers every call together with the root's calls, for the crash and fault sweeps.
+    world: Option<FakeWorld>,
     sequence: u8,
 }
 
+impl Chip {
+    fn next_call(&self, op: &'static str) -> Result<(), KeyError> {
+        let Some(world) = &self.world else {
+            return Ok(());
+        };
+        let numbered = world.0.borrow_mut().next_call(op);
+        numbered.map_err(|_| KeyError::Unavailable)
+    }
+
+    fn named_on_disk(&self, tag: &str) -> bool {
+        let Some(world) = &self.world else {
+            return false;
+        };
+        let inner = world.0.borrow();
+        let disks = [&inner.volatile_keyring, &inner.durable_keyring];
+        let mut keyrings = disks
+            .into_iter()
+            .flatten()
+            .flat_map(|bytes| PLATFORMS.iter().map(|p| Keyring::parse(bytes, *p)))
+            .flatten();
+        keyrings.any(|keyring| crate::pending::live_enclave_tags(&keyring).contains(tag))
+    }
+}
+
+const PLATFORMS: &[Platform] = &[
+    Platform::Desktop,
+    #[cfg(feature = "mac-signer")]
+    Platform::MacSigner,
+];
+
 impl SecureEnclave for Chip {
     fn create(&mut self, tag: &str, role: EnclaveRole) -> Result<Point, KeyError> {
+        self.create_calls += 1;
+        self.next_call("enclave.create")?;
         match role {
             EnclaveRole::TouchId => assert!(tag.contains(".ks.")),
             #[cfg(feature = "mac-signer")]
@@ -65,6 +106,7 @@ impl SecureEnclave for Chip {
     }
 
     fn public_key(&mut self, tag: &str) -> Result<Point, KeyError> {
+        self.next_call("enclave.public_key")?;
         if self.mismatch {
             return Ok(public(&SecretKey::from_slice(&[0x55; 32]).unwrap()));
         }
@@ -78,6 +120,7 @@ impl SecureEnclave for Chip {
         peer: &Point,
         out: &mut [u8],
     ) -> Result<usize, KeyError> {
+        self.next_call("enclave.agree")?;
         assert_eq!(public(&self.keys[tag]), *pk);
         self.peers.push(*peer);
         let mut guard = Wiped::new("test scalar");
@@ -89,7 +132,18 @@ impl SecureEnclave for Chip {
     }
 
     fn delete(&mut self, tag: &str, pk: &Point) -> Result<(), KeyError> {
-        if self.public_key(tag)? != *pk {
+        self.delete_calls.push(tag.to_string());
+        if self.named_on_disk(tag) {
+            self.live_deletes.push(tag.to_string());
+        }
+        self.next_call("enclave.delete")?;
+        if self.panic_delete_tag.as_deref() == Some(tag) {
+            panic!("enclave delete unwound");
+        }
+        if self.fail_delete {
+            return Err(KeyError::Unavailable);
+        }
+        if self.keys.get(tag).map(public).ok_or(KeyError::NotFound)? != *pk {
             return Err(KeyError::Voided);
         }
         if !self.sticky {

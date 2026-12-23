@@ -2,6 +2,7 @@
 
 use core::fmt;
 
+use super::tags::is_binding_tag;
 use crate::format::Platform;
 use crate::keys::{StoreId, POINT_LEN};
 
@@ -105,6 +106,10 @@ impl PendingEntry {
     /// Returns the 65-byte key field (all zeros for `Created`, uncompressed P-256 for `Retiring`).
     pub const fn pk(&self) -> &[u8; POINT_LEN] {
         &self.pk
+    }
+
+    pub(crate) fn is_binding_tag(&self) -> bool {
+        is_binding_tag(&self.tag)
     }
 }
 

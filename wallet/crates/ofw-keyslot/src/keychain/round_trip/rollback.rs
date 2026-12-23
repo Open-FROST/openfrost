@@ -8,10 +8,12 @@ fn check_rollback(err: ChangeError, items: &Items, issue: CleanupError) {
         salt,
         issue: actual,
         cause,
+        enclave_pending,
     } = err
     else {
         panic!("missing keychain recovery information: {err}");
     };
+    assert!(!enclave_pending);
     assert_eq!(cause, Some(ChangeCause::Keystore(KeyError::Unavailable)));
     assert_eq!(actual, issue);
     let names = keychain_names(store, slot, salt);

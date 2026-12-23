@@ -3,7 +3,7 @@
 use core::fmt;
 use core::sync::atomic::{AtomicU64, Ordering};
 
-pub use crate::start::{start, Start, StartError};
+pub use crate::start::{start, PendingRecordState, Start, StartError};
 
 use crate::cleanup::CleanupError;
 use crate::derive::derive_state_key;
@@ -117,7 +117,7 @@ impl Store {
     ///
     /// A listing or deletion failure in cleanup doesn't deny the store, and the
     /// next unlock retries cleanup. A later re-key whose step 7 sweeps and verifies every leftover
-    /// clears the failure. An add deletes nothing, so the failure stays after an add.
+    /// clears the failure. An add sweeps no state or phone key, so the failure stays after an add.
     pub fn cleanup_issue(&self) -> Option<CleanupError> {
         self.cleanup_issue
     }

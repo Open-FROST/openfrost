@@ -49,17 +49,23 @@ mod tests_step7;
 mod tests_unreadable;
 mod types;
 
-pub use error::{ChangeCause, ChangeError, CleanupIssue, KeychainPendingCause, SlotConfigError};
+pub use error::{
+    ChangeCause, ChangeError, CleanupIssue, KeychainPendingCause, PendingRecordIssue,
+    SlotConfigError,
+};
 pub use types::{NewFactor, NewSlot, Rekey};
 
 use enroll::validate_new_slot;
 use guards::{check_create_floor, fail_rolling_back, require_empty_root, StageError};
 use stage::{stage_add, stage_create, stage_rekey};
 
-use crate::commit::{commit_bytes, finish_floor_only_step_seven, finish_rekey_step_seven, Created};
+use crate::commit::{
+    commit_bytes, finish_create_or_add_step_seven, finish_rekey_step_seven, Created,
+};
 use crate::entropy::Entropy;
 use crate::format::{Platform, MAX_SLOTS};
 use crate::keys::SlotId;
+use crate::pending::{prepare_add_pending, prepare_rekey_pending, refuse_recorded_root};
 use crate::platform::Env;
 use crate::store::{Fresh, Store};
 
@@ -69,16 +75,19 @@ pub(super) const INITIAL_GENERATION: u64 = 1;
 impl Store {
     /// Creates a new store, writes `state-0000000000000001`, enrolls `first` and commits.
     ///
-    /// Callers must pass this build's own [`Platform`] in `platform`. After the commit succeeds,
-    /// this method records a new session number with [`crate::Root::set_session`], making the
-    /// returned handle the only live session on `env.root`.
+    /// Callers must pass this build's own [`Platform`] in `platform`. A root that holds an
+    /// `enclave-pending` record but no keyring is refused with [`ChangeError::PendingRecord`], and
+    /// nothing is deleted. The record can name the keys of a keyring that is only missing for a
+    /// while. The app offers to restore the keyring, or to erase the store with
+    /// [`crate::erase_enclave_keys`] once the user confirms, and then calls `create` again.
     ///
-    /// [`ChangeError::Damaged`] and [`ChangeError::Cleanup`] come after the commit, so the new
-    /// store exists on disk although no handle returns. After [`ChangeError::Uncertain`] it may
-    /// exist. [`ChangeError::KeychainPending`] names a new item left after a guard refusal
-    /// or an uncertain commit. The caller then runs [`crate::start`], opens the store with [`Store::open`] when a
-    /// keyring exists, and creates again only on an empty root, because a second `create` refuses
-    /// with [`ChangeError::StoreExists`].
+    /// After the commit succeeds, this method records a new session number with
+    /// [`crate::Root::set_session`], making the returned handle the only live session on
+    /// `env.root`. [`ChangeError::Damaged`] and [`ChangeError::Cleanup`] come after the commit, so
+    /// the new store exists on disk although no handle returns. After [`ChangeError::Uncertain`]
+    /// it may exist. [`ChangeError::KeychainPending`] names a new item left after a guard refusal
+    /// or an uncertain commit. The caller then runs [`crate::start`], opens the store with
+    /// [`Store::open`] when a keyring exists, and creates again only on an empty root.
     pub fn create(
         env: &mut Env<'_>,
         rng: &mut dyn Entropy,
@@ -87,6 +96,7 @@ impl Store {
     ) -> Result<Store, ChangeError> {
         validate_new_slot(platform, first).map_err(ChangeError::InvalidSlot)?;
         require_empty_root(env)?;
+        refuse_recorded_root(env, platform)?;
         let (_, parsed, slot_set, mk, state_key) = Created::run(env, None, |env, _, created| {
             let staged = stage_create(env, rng, platform, first, created);
             let candidate = fail_rolling_back(env, None, created, staged)?;
@@ -102,9 +112,9 @@ impl Store {
             .adopt(INITIAL_GENERATION, &state_key)
             .map_err(ChangeError::Damaged)?;
         drop(state_key);
-        finish_floor_only_step_seven(env, platform, parsed.header().store_id, INITIAL_GENERATION)?;
         let mut store = Store::from_opened(parsed, slot_set, mk);
         store.set_session(session);
+        finish_create_or_add_step_seven(&store, env)?;
         Ok(store)
     }
 
@@ -124,14 +134,16 @@ impl Store {
         let next_gen = self.next_generation()?;
         validate_new_slot(self.platform(), slot).map_err(ChangeError::InvalidSlot)?;
         self.require_on_disk(env)?;
+        prepare_add_pending(self, env.root, slot)?;
         let (_, parsed, slot_set, new_id) = self.stage_and_commit(
             env,
+            false,
             |store, env, created| stage_add(store, env, rng, next_gen, slot, created),
             |candidate| &candidate.0,
         )?;
         self.after_commit(|store| {
             store.replace_state(parsed, slot_set, None);
-            finish_floor_only_step_seven(env, store.platform(), store.store_id(), next_gen)?;
+            finish_create_or_add_step_seven(store, env)?;
             Ok(new_id)
         })
     }
@@ -208,11 +220,13 @@ impl Store {
     fn stage_and_commit<T>(
         &mut self,
         env: &mut Env<'_>,
+        wrote_pending: bool,
         stage: impl FnOnce(&Store, &mut Env<'_>, &mut Created) -> Result<T, StageError>,
         bytes: impl FnOnce(&T) -> &[u8],
     ) -> Result<T, ChangeError> {
         Created::run(env, Some(self), |env, owner, created| {
             let store = owner.expect("an existing store owns this change");
+            created.pending = wrote_pending.then(|| (store.platform(), store.store_id()));
             let staged = stage(store, env, created);
             let result =
                 fail_rolling_back(env, Some(store), created, staged).and_then(|candidate| {
@@ -220,14 +234,7 @@ impl Store {
                     commit_bytes(env, bytes(&candidate), Some(store), created)?;
                     Ok(candidate)
                 });
-            if matches!(
-                result,
-                Err(ChangeError::Uncertain(_)
-                    | ChangeError::StaleStore
-                    | ChangeError::BelowFloor
-                    | ChangeError::FloorUnreadable(_)
-                    | ChangeError::KeyringUnreadable(_))
-            ) {
+            if locks_on_precommit_error(&result) {
                 store.lock();
             }
             result
@@ -244,11 +251,11 @@ impl Store {
     ) -> Result<Option<SlotId>, ChangeError> {
         self.require_on_disk(env)?;
         let mut retired = crate::hardware::Retired::collect(self.keyring(), env.keystore, exclude)?;
+        let wrote = prepare_rekey_pending(self, env.root, &retired, enroll_new)?;
         let (_, parsed, slot_set, new_mk, state_key, new_id) = self.stage_and_commit(
             env,
-            |store, env, created| {
-                stage_rekey(store, env, rng, next_gen, exclude, enroll_new, created)
-            },
+            wrote,
+            |s, e, c| stage_rekey(s, e, rng, next_gen, exclude, enroll_new, c),
             |candidate| &candidate.0,
         )?;
         self.after_commit(|store| {
@@ -263,4 +270,15 @@ impl Store {
             Ok(new_id)
         })
     }
+}
+
+fn locks_on_precommit_error<T>(result: &Result<T, ChangeError>) -> bool {
+    matches!(
+        result,
+        Err(ChangeError::Uncertain(_)
+            | ChangeError::StaleStore
+            | ChangeError::BelowFloor
+            | ChangeError::FloorUnreadable(_)
+            | ChangeError::KeyringUnreadable(_))
+    )
 }

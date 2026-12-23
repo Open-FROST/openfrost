@@ -6,13 +6,14 @@ use super::build::{
 };
 use super::enroll::{prepare_new_slot, EnrolledSlot};
 use super::guards::{check_create_floor, StageError};
-use super::{ChangeCause, NewSlot, INITIAL_GENERATION};
+use super::{ChangeCause, ChangeError, NewSlot, INITIAL_GENERATION};
 use crate::commit::Created;
 use crate::derive::derive_sender_keypair;
 use crate::entropy::{draw_array, Draw, Entropy};
 use crate::format::{Header, Keyring, Platform};
 use crate::keys::{BindingId, MasterKey, SenderSk, SlotId, StateKey, StoreId, POINT_LEN};
 use crate::password::Password;
+use crate::pending::PendingOrigin;
 use crate::platform::Env;
 use crate::slot_set::OpenedSlotSet;
 use crate::store::Store;
@@ -119,10 +120,17 @@ fn create_identity(
     platform: Platform,
 ) -> Result<(Header, SenderSk, MasterKey, StateKey), StageError> {
     let id = StoreId::new(draw_array(ctx.rng, Draw::StoreId).map_err(ChangeCause::Entropy)?);
-    check_create_floor(ctx.env, platform, id).map_err(|err| StageError::Abort(err.into()))?;
+    check_create_floor(ctx.env, platform, id).map_err(ChangeError::from)?;
     let (sender_sk, sender_pk) = derive_sender_keypair(ctx.rng).map_err(ChangeCause::Entropy)?;
-    let (mk, bind, state_key) =
-        prepare_rekey_keys(ctx.env, ctx.rng, platform, id, None, ctx.created)?;
+    let (mk, bind, state_key) = prepare_rekey_keys(
+        ctx.env,
+        ctx.rng,
+        platform,
+        id,
+        None,
+        PendingOrigin::Create,
+        ctx.created,
+    )?;
     write_rekey_state(None, ctx.env, INITIAL_GENERATION, &state_key, ctx.created)?;
     let header = initial_header(platform, id, sender_pk, bind);
     Ok((header, sender_sk, mk, state_key))
@@ -132,10 +140,19 @@ fn enroll_slot<'a>(
     ctx: &mut StageCtx<'_, '_>,
     header: &Header,
     binding_id: BindingId,
+    origin: PendingOrigin,
     slot: &'a NewSlot<'a>,
     forbidden: &[SlotId],
 ) -> Result<(SlotMaterial, EnrollInfo<'a>), ChangeCause> {
-    let enrolled = prepare_new_slot(ctx.env, ctx.rng, header, slot, forbidden, ctx.created)?;
+    let enrolled = prepare_new_slot(
+        ctx.env,
+        ctx.rng,
+        header,
+        origin,
+        slot,
+        forbidden,
+        ctx.created,
+    )?;
     let binding = fetch_binding(
         ctx.env,
         header.platform,
@@ -155,7 +172,14 @@ pub(super) fn stage_create(
 ) -> Result<StagedCreate, StageError> {
     let mut ctx = StageCtx { env, rng, created };
     let (header, sender_sk, mk, state_key) = create_identity(&mut ctx, platform)?;
-    let (mat, info) = enroll_slot(&mut ctx, &header, header.binding_id, first, &[])?;
+    let (mat, info) = enroll_slot(
+        &mut ctx,
+        &header,
+        header.binding_id,
+        PendingOrigin::Create,
+        first,
+        &[],
+    )?;
     let seal = StageSeal {
         header,
         sender_sk,
@@ -206,6 +230,7 @@ fn prepare_rekey_with_bindings(
         store.platform(),
         store.store_id(),
         Some(store.binding_id()),
+        PendingOrigin::Change,
         ctx.created,
     )?;
     let materials = existing_slot_materials(store, ctx.env, exclude, bind)?;
@@ -268,7 +293,8 @@ fn maybe_enroll<'a>(
         return Ok(None);
     };
     let ids = store.slot_ids();
-    let (mat, info) = enroll_slot(ctx, store.keyring().header(), binding_id, new_spec, &ids)?;
+    let hdr = store.keyring().header();
+    let (mat, info) = enroll_slot(ctx, hdr, binding_id, PendingOrigin::Change, new_spec, &ids)?;
     materials.push(mat);
     Ok(Some(info))
 }

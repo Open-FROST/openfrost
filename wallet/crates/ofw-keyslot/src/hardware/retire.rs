@@ -59,18 +59,18 @@ impl Retired {
         self.item.is_none() && self.enclave.is_empty()
     }
 
-    pub(crate) fn delete(&mut self, keys: &mut dyn Keystore) -> Result<(), CleanupError> {
-        let mut result = Ok(());
-        for key in &self.enclave {
-            result = result.and(key.delete_verified(keys));
-        }
+    pub(crate) fn pending_entries(&self) -> Vec<crate::PendingEntry> {
+        self.enclave
+            .iter()
+            .map(|key| crate::PendingEntry::retiring(key.tag.clone(), key.pk))
+            .collect()
+    }
+
+    pub(crate) fn delete_keychain(&mut self, keys: &mut dyn Keystore) -> Result<(), CleanupError> {
         if let Some((id, slot, salt)) = self.item {
-            let deleted = crate::keychain_names(id, slot, salt).delete_verified(keys);
-            if deleted.is_ok() {
-                self.item = None;
-            }
-            result = result.and(deleted);
+            crate::keychain_names(id, slot, salt).delete_verified(keys)?;
+            self.item = None;
         }
-        result
+        Ok(())
     }
 }
