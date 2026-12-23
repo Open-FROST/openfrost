@@ -779,7 +779,10 @@ with a reason the caller can show. There is no override.
 Use [one policy](modules/ofw-script-policy.md) for the wallet, Nostr and signers. It
 reads byte slices and has no dependencies, so the wire decoder can stay independent of
 the Bitcoin library and signers can stay independent of the wallet. Callers verify
-the commitment to any disclosed script before applying the policy.
+the commitment to any disclosed script before applying the policy. Callers of
+`check_tapleaf` must also validate each 32-byte key as an x-only secp256k1 public key.
+`check_payable` does not yet refuse a Taproot output whose 32 bytes fail to encode
+a valid x-only key.
 
 Keep permission to pay separate from decoding. History, address ownership checks and
 labels must still work for destinations we refuse to fund. A BIP-21 request names a

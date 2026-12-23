@@ -5,7 +5,7 @@ use crate::{LeafForm, Refusal};
 
 const TAPSCRIPT: u8 = 0xc0;
 const INACTIVE_LEAF: u8 = 0xc2;
-const KEY_BYTES: u8 = 32;
+const KEY_BYTES: usize = 32;
 const MIN_GROUP_KEYS: u8 = 2;
 const MAX_KEYS: u8 = 20;
 const FIRST_PUSHED_THRESHOLD: u8 = 17;
@@ -41,14 +41,17 @@ pub fn check_tapleaf(leaf_version: u8, script: &[u8]) -> Result<LeafForm, Refusa
 
 // Defer the unknown-key refusal until the entire script matches a template.
 fn template(script: &[u8]) -> Option<(LeafForm, u8)> {
-    let (len, first, mut rest) = key_check(script)?;
-    let mut unknown = u8::from(len != KEY_BYTES);
+    let (key, first, mut rest) = key_check(script, &[])?;
+    let mut unknown = u8::from(key.len() != KEY_BYTES);
     if first == CHECKSIG && rest.is_empty() {
         return Some((LeafForm::SingleKey, unknown));
     }
+    let mut seen = [key; MAX_KEYS as usize];
     for keys in MIN_GROUP_KEYS..=MAX_KEYS {
-        let (len, op, next) = key_check(rest)?;
-        unknown += u8::from(len != KEY_BYTES);
+        let index = usize::from(keys - 1);
+        let (key, op, next) = key_check(rest, &seen[..index])?;
+        seen[index] = key;
+        unknown += u8::from(key.len() != KEY_BYTES);
         match (first, op) {
             (CHECKSIGVERIFY, CHECKSIGVERIFY) => {}
             (CHECKSIGVERIFY, CHECKSIG) if next.is_empty() => {
@@ -67,13 +70,17 @@ fn template(script: &[u8]) -> Option<(LeafForm, u8)> {
     None
 }
 
-fn key_check(script: &[u8]) -> Option<(u8, u8, &[u8])> {
+fn key_check<'a>(script: &'a [u8], seen: &[&[u8]]) -> Option<(&'a [u8], u8, &'a [u8])> {
     let (&len, data) = script.split_first()?;
     if !(1..=MAX_DIRECT_PUSH).contains(&len) {
         return None;
     }
-    let (&op, rest) = data.get(usize::from(len)..)?.split_first()?;
-    Some((len, op, rest))
+    let (key, tail) = data.split_at_checked(usize::from(len))?;
+    if seen.contains(&key) {
+        return None;
+    }
+    let (&op, rest) = tail.split_first()?;
+    Some((key, op, rest))
 }
 
 fn threshold(tail: &[u8]) -> Option<u8> {

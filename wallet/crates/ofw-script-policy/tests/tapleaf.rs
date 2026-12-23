@@ -23,15 +23,26 @@ fn signature(len: u8, op: u8) -> Vec<u8> {
     [vec![len], vec![SUCCESS; len.into()], vec![op]].concat()
 }
 
+fn distinct_key(id: u8, op: u8) -> Vec<u8> {
+    let mut push = signature(KEY_BYTES, op);
+    push[1] = id;
+    push
+}
+
 fn all_of(keys: u8) -> Vec<u8> {
-    let mut script = signature(KEY_BYTES, CHECKSIGVERIFY).repeat(usize::from(keys - 1));
+    let mut script = Vec::new();
+    for id in 1..keys {
+        script.extend(distinct_key(id, CHECKSIGVERIFY));
+    }
     script.extend(signature(KEY_BYTES, CHECKSIG));
     script
 }
 
 fn add_keys(keys: u8) -> Vec<u8> {
     let mut script = signature(KEY_BYTES, CHECKSIG);
-    script.extend(signature(KEY_BYTES, CHECKSIGADD).repeat(usize::from(keys - 1)));
+    for id in 1..keys {
+        script.extend(distinct_key(id, CHECKSIGADD));
+    }
     script
 }
 
@@ -58,6 +69,34 @@ fn recognizes_single_all_of_and_every_threshold_through_twenty() {
             );
         }
     }
+}
+
+#[test]
+fn all_of_refuses_a_repeated_key() {
+    let script = [signature(KEY_BYTES, CHECKSIGVERIFY), all_of(1)].concat();
+    assert_eq!(check(&script), Err(Unsupported));
+}
+
+#[test]
+fn threshold_refuses_a_repeated_key() {
+    let mut script = signature(KEY_BYTES, CHECKSIG);
+    script.extend(signature(KEY_BYTES, CHECKSIGADD));
+    script.extend([0x52, NUMEQUAL]);
+    assert_eq!(check(&script), Err(Unsupported));
+}
+
+#[test]
+fn threshold_refuses_nonadjacent_repeated_keys() {
+    let mut script = add_keys(2);
+    script.extend(signature(KEY_BYTES, CHECKSIGADD));
+    script.extend([0x52, NUMEQUAL]);
+    assert_eq!(check(&script), Err(Unsupported));
+}
+
+#[test]
+fn repeated_unknown_keys_are_unsupported() {
+    let script = [signature(48, CHECKSIGVERIFY), signature(48, CHECKSIG)].concat();
+    assert_eq!(check(&script), Err(Unsupported));
 }
 
 #[test]

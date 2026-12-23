@@ -12,11 +12,13 @@ today. The [roadmap](../roadmap.md#wallet) lists the remaining callers.
 Each check takes a byte slice and returns the recognized form or a `Refusal`.
 `Refusal::text()` gives the message to show.
 
-- `check_output(script_pubkey)` returns an `OutputForm`.
+- `check_output(script_pubkey)` returns an `OutputForm`. The wallet's `check_payable`
+  does not yet refuse a Taproot output whose 32 bytes fail to encode a valid x-only key.
 - `check_redeem_script(script)` and `check_witness_script(script)` return a `ScriptForm`.
   Only the first can return a witness program.
 - `check_tapleaf(leaf_version, script)` returns a `LeafForm`. The caller clears the low
-  bit of the control byte before passing the version.
+  bit of the control byte before passing the version. The caller must also validate
+  each 32-byte key in the leaf as an x-only secp256k1 public key.
 
 A P2SH or P2WSH output alone hides its script. A P2TR output hides whether it has a
 script tree and what any leaves contain. Approval of the outer form says nothing
@@ -24,6 +26,8 @@ about those hidden conditions. For a disclosed script, the caller must first ver
 its HASH160, SHA-256 or Taproot commitment against the output. Then check the script
 in the right context. The crate checks byte patterns only. It does no hashing, key
 validation, script execution or ownership checks.
+The policy refuses repeated keys in multisig and tapleaf templates as `Unsupported`,
+comparing all pushed bytes including the `02` or `03` prefix in multisig.
 
 ## Output scripts
 

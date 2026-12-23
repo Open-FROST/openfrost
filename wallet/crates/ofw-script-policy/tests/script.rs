@@ -54,6 +54,30 @@ fn both_positions_accept_compressed_key_multisig() {
 }
 
 #[test]
+fn multisig_refuses_repeated_keys_in_both_positions() {
+    let a = [&[0x21, 0x02][..], &[1; 32]].concat();
+    let u = [&[0x21, 0x03][..], &[2; 32]].concat();
+    for (second, third) in [(&a, &u), (&u, &a), (&u, &u)] {
+        let script = [&[0x52][..], &a, second, third, &[0x53, 0xae]].concat();
+        assert_eq!(check_redeem_script(&script), Err(Unsupported));
+        assert_eq!(check_witness_script(&script), Err(Unsupported));
+    }
+}
+
+#[test]
+fn opposite_compressed_prefixes_make_distinct_keys() {
+    let even = [&[0x21, 0x02][..], &[1; 32]].concat();
+    let odd = [&[0x21, 0x03][..], &[1; 32]].concat();
+    let script = [&[0x52][..], &even, &odd, &[0x52, 0xae]].concat();
+    let expected = Ok(Multisig {
+        required: 2,
+        keys: 2,
+    });
+    assert_eq!(check_redeem_script(&script), expected);
+    assert_eq!(check_witness_script(&script), expected);
+}
+
+#[test]
 fn rejects_bad_counts_keys_and_endings_in_both_positions() {
     let key = [&[0x21, 0x02][..], &[1; 32]].concat();
     for script in [

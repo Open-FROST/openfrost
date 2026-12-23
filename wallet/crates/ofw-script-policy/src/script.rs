@@ -33,8 +33,11 @@ pub fn check_witness_script(script: &[u8]) -> Result<ScriptForm, Refusal> {
     if required > keys || keys > MAX_KEYS || pushes.len() != usize::from(keys) * KEY_PUSH_BYTES {
         return Err(Refusal::Unsupported);
     }
-    for push in pushes.chunks_exact(KEY_PUSH_BYTES) {
-        if !matches!(push, [KEY_BYTES, EVEN_KEY | ODD_KEY, ..]) {
+    let mut remaining = pushes.chunks_exact(KEY_PUSH_BYTES);
+    while let Some(push) = remaining.next() {
+        if !matches!(push, [KEY_BYTES, EVEN_KEY | ODD_KEY, ..])
+            || remaining.clone().any(|other| other == push)
+        {
             return Err(Refusal::Unsupported);
         }
     }
