@@ -361,8 +361,10 @@ step 3 syncs.
 
 The keyring sync matters on an unsynced copy. Without it, a power loss during erase could leave a
 torn body under an intact `OFKR` magic. It could also leave a half-wiped `keyring` of fewer than
-four bytes. Either one blocks every retry with `KeyslotStart(Format)`. Any failed sync in step 2 or
-in a resumed step 3 stops erase with nothing changed. A resumed erase then keeps its record.
+four bytes. A `keyring` that no longer parses blocks every retry with `KeyslotStart(Format)`. A torn
+one that still parses fails the ownership proof. Erase then finishes, but it leaves the store's
+unlock items in the keychain. Any failed sync in step 2 or in a resumed step 3 stops erase with
+nothing changed. A resumed erase then keeps its record.
 
 Only under a record may a missing keyring or a torn wipe skip steps 4 and 5.
 Step 7 writes zeros over `OFKR` and syncs the file before touching the suffix.
