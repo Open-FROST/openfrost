@@ -22,23 +22,33 @@ pub fn check_tapleaf(leaf_version: u8, script: &[u8]) -> Result<LeafForm, Refusa
         INACTIVE_LEAF => return Err(Refusal::NotActiveYet),
         _ => return Err(Refusal::NoSpendingRules),
     }
-    let (form, unknown_key) = template(script).ok_or(Refusal::Unsupported)?;
-    if unknown_key {
-        return Err(Refusal::NoSpendingRules);
+    let (form, unknown) = template(script).ok_or(Refusal::Unsupported)?;
+    if unknown == 0 {
+        return Ok(form);
     }
-    Ok(form)
+    // Any nonempty signature counts for an unknown key under BIP 342.
+    let required = match form {
+        LeafForm::SingleKey => 1,
+        LeafForm::AllOf { keys } => keys,
+        LeafForm::Threshold { required, .. } => required,
+    };
+    if unknown >= required {
+        Err(Refusal::NoSpendingRules)
+    } else {
+        Err(Refusal::Unsupported)
+    }
 }
 
 // Defer the unknown-key refusal until the entire script matches a template.
-fn template(script: &[u8]) -> Option<(LeafForm, bool)> {
+fn template(script: &[u8]) -> Option<(LeafForm, u8)> {
     let (len, first, mut rest) = key_check(script)?;
-    let mut unknown = len != KEY_BYTES;
+    let mut unknown = u8::from(len != KEY_BYTES);
     if first == CHECKSIG && rest.is_empty() {
         return Some((LeafForm::SingleKey, unknown));
     }
     for keys in MIN_GROUP_KEYS..=MAX_KEYS {
         let (len, op, next) = key_check(rest)?;
-        unknown |= len != KEY_BYTES;
+        unknown += u8::from(len != KEY_BYTES);
         match (first, op) {
             (CHECKSIGVERIFY, CHECKSIGVERIFY) => {}
             (CHECKSIGVERIFY, CHECKSIG) if next.is_empty() => {

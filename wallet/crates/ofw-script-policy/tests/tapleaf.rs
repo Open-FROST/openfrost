@@ -61,13 +61,11 @@ fn recognizes_single_all_of_and_every_threshold_through_twenty() {
 }
 
 #[test]
-fn unknown_key_types_in_each_position_have_no_spending_rules() {
+fn unknown_keys_suffice_for_single_key_and_one_of_two() {
     for len in (1..=75).filter(|&len| len != KEY_BYTES) {
         let single = signature(len, CHECKSIG);
         for script in [
             single.clone(),
-            [signature(len, CHECKSIGVERIFY), all_of(1)].concat(),
-            [signature(KEY_BYTES, CHECKSIGVERIFY), single.clone()].concat(),
             [
                 single,
                 signature(KEY_BYTES, CHECKSIGADD),
@@ -80,6 +78,31 @@ fn unknown_key_types_in_each_position_have_no_spending_rules() {
         }
     }
     assert_eq!(check(&[0, CHECKSIG]), Err(Unsupported));
+}
+
+#[test]
+fn all_of_needs_a_signature_if_any_key_has_the_known_size() {
+    let unknown = signature(33, CHECKSIGVERIFY);
+    let other = signature(48, CHECKSIG);
+    let all_unknown = [unknown.clone(), other.clone()].concat();
+    assert_eq!(check(&all_unknown), Err(NoSpendingRules));
+    for mixed in [
+        [unknown, all_of(1)].concat(),
+        [signature(KEY_BYTES, CHECKSIGVERIFY), other].concat(),
+    ] {
+        assert_eq!(check(&mixed), Err(Unsupported));
+    }
+}
+
+#[test]
+fn threshold_counts_unknown_keys_below_at_and_above_the_requirement() {
+    let mut script = signature(33, CHECKSIG);
+    script.extend(signature(KEY_BYTES, CHECKSIGADD));
+    script.extend(signature(48, CHECKSIGADD));
+    for (required, reason) in [(3, Unsupported), (2, NoSpendingRules), (1, NoSpendingRules)] {
+        let leaf = [script.clone(), vec![0x50 + required, NUMEQUAL]].concat();
+        assert_eq!(check(&leaf), Err(reason), "required {required}");
+    }
 }
 
 #[test]

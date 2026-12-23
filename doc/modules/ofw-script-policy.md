@@ -66,12 +66,16 @@ then `OP_n CHECKMULTISIG`. The script has exactly `3 + 34n` bytes and `1 <= k <=
 | --- | --- |
 | `0xc0` with a decoded `OP_SUCCESSx` | `NoSpendingRules` |
 | `0xc0` matching a template below | `SingleKey`, `AllOf { keys }` or `Threshold { required, keys }` |
-| `0xc0` matching a template except for a direct key push of 1 to 75 bytes other than 32 | `NoSpendingRules` |
+| `0xc0` with only unknown keys in a single-key or all-of template | `NoSpendingRules` |
+| `0xc0` with at least `k` unknown keys in a threshold template | `NoSpendingRules` |
+| `0xc0` with other mixtures of known and unknown key sizes | `Unsupported` |
 | Any other `0xc0` script, including a time lock or hash lock | `Unsupported` |
 | `0xc2` with any script | `NotActiveYet` |
 | Every other version | `NoSpendingRules` |
 
-Each key is `20 <32>`. Each template consumes the entire script.
+Each accepted key is `20 <32>`. A direct push of 1 to 75 bytes other than 32
+in a key position is an unknown key. Any nonempty signature counts for that key.
+Each template consumes the entire script.
 
 - A single key takes `CHECKSIG`.
 - To require all `n` signatures, use 2 to 20 keys. Each key except the last takes
