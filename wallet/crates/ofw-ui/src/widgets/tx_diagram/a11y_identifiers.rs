@@ -79,7 +79,7 @@ pub(super) fn emit_identifier(
         let node_id = b.id_for_key(key.clone().part(id.name).part(i.to_string()));
         let mut node = A11yNode::new(node_id, Role::Text, name, bounds);
         node.states.insert(States::READ_ONLY);
-        node.value = Some(A11yValue::Text(text.clone()));
+        node.value = Some(A11yValue::Text(text.clone().into()));
         node.text = Some(TextInfo {
             value: text,
             char_bounds,

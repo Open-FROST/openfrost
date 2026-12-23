@@ -272,7 +272,7 @@ fn a_host_limit_cannot_hide_a_key_assembled_across_a_paste() {
     app.perform_a11y(
         id,
         A11yAction::SetText,
-        Some(A11yValue::Text(start.clone())),
+        Some(A11yValue::Text(start.clone().into())),
     );
     let effects = app.handle(Event::Paste(WIF[1..].into()));
     refusal(&effects);

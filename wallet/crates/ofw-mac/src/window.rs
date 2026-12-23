@@ -8,8 +8,8 @@ use ofw_ui::Size;
 use crate::app::{self, catch_app_panic};
 use crate::events::sanitize_min_window_size;
 use crate::objc::{
-    add_method, class, ns_string, objc_allocateClassPair, objc_registerClassPair, sel, send_id_0,
-    send_void_0, Class, Id, NSRect, NSSize, OwnedObj, NO, YES,
+    add_method, class, objc_allocateClassPair, objc_registerClassPair, sel, send_id_0, send_void_0,
+    Class, Id, NSRect, NSSize, OwnedObj, NO, YES,
 };
 use crate::objc_msg::{
     send_bool_1_id, send_f64_0, send_init_window, send_void_1_bool, send_void_1_id,
@@ -52,7 +52,7 @@ pub unsafe fn create_window(
 ) -> OwnedObj {
     let frame = NSRect::new(0.0, 0.0, f64::from(size.w), f64::from(size.h));
     let min_ns = ns_min_size(min_size);
-    let ns_title = ns_string(title);
+    let ns_title = crate::native_title::NativeTitle::new(title);
     // SAFETY: `NSWindow` responds to allocation, initialization and standard configuration calls.
     unsafe {
         let alloc = send_id_0(class(c"NSWindow"), sel(c"alloc"));
@@ -65,7 +65,8 @@ pub unsafe fn create_window(
             NO,
         );
         let window = OwnedObj::from_retained(raw);
-        configure_window(window.as_ptr(), ns_title.as_ptr(), min_ns, view, delegate);
+        configure_window(raw, ns_title.visible.as_ptr(), min_ns, view, delegate);
+        ns_title.label(raw);
         window
     }
 }

@@ -1,0 +1,266 @@
+use super::common::a11y_main::run_main_thread_tests;
+use super::common::a11y_objc::{msg_bool, msg_id, msg_selector_allowed, read_array};
+use ofw_mac::a11y::HeadlessA11y;
+use ofw_ui::{App, Event, Key, Mods, NodeId, RailItem, SideRail, Theme};
+
+fn step(host: &mut HeadlessA11y, key: Key) {
+    host.dispatch_event(Event::Key {
+        key,
+        mods: Mods::NONE,
+        down: true,
+    });
+    // Drive the bridge publish that the next native frame would run.
+    host.sync();
+}
+
+fn rail_reports_current() {
+    let [rail, coins, signers] = [(); 3].map(|_| NodeId::next());
+    let items = vec![
+        RailItem::new("Coins").with_id(coins),
+        RailItem::new("Signers").with_id(signers),
+    ];
+    let sections = SideRail::new(items).with_id(rail);
+    let root = ofw_ui::Row::new()
+        .with_a11y(Role::Group, "Shell")
+        .push(sections);
+    let mut app = App::new(Box::new(root), Theme::light());
+    let _ = app.set_focus(Some(rail));
+    let mut host = HeadlessA11y::new(app);
+    let _ = host.take_posted_notifications();
+    step(&mut host, Key::Down);
+    assert_eq!(
+        host.with_app(|a| a.a11y_snapshot().active_descendant),
+        Some(signers)
+    );
+    assert!(!host
+        .take_posted_notifications()
+        .contains(&"AXSelectedChildrenChanged"));
+    selected(&host, rail, coins, signers);
+    step(&mut host, Key::Enter);
+    selected(&host, rail, signers, coins);
+    let posts = host.take_posted_notifications();
+    let selected = posts.iter().filter(|&&p| p == "AXSelectedChildrenChanged");
+    assert_eq!(selected.count(), 1);
+}
+
+fn selected(host: &HeadlessA11y, rail: NodeId, current: NodeId, other: NodeId) {
+    let (group, on, off) = (
+        host.element(rail),
+        host.element(current),
+        host.element(other),
+    );
+    assert!(msg_selector_allowed(
+        group,
+        c"accessibilitySelectedChildren"
+    ));
+    assert_eq!(
+        read_array(msg_id(group, c"accessibilitySelectedChildren")),
+        vec![on]
+    );
+    for button in [on, off] {
+        assert!(msg_selector_allowed(button, c"isAccessibilitySelected"));
+        assert_eq!(msg_bool(button, c"isAccessibilitySelected"), button == on);
+    }
+}
+
+use super::common::a11y_objc::{sel, Id, Sel};
+use ofw_mac::menu::{MenuAction, CMD_ACTUAL_SIZE, CMD_BIGGER, CMD_SMALLER};
+
+fn choose(host: &mut HeadlessA11y, id: u32) {
+    // SAFETY: A null event represents a menu click without a key equivalent.
+    unsafe { host.choose_menu_item(std::ptr::null_mut(), MenuAction::MenuBar(id)) };
+}
+
+fn select_row(host: &HeadlessA11y, table: NodeId) -> (Id, Id) {
+    let element = host.element(table);
+    let row = read_array(msg_id(element, c"accessibilityRows"))[0];
+    assert!(msg_bool(row, c"accessibilityPerformPick"));
+    (element, row)
+}
+
+fn commands_keep_focus() {
+    let table = NodeId::next();
+    let root = super::common::a11y_text_mock::make_thousand_row_table(table);
+    let theme = Theme::light().with_reduced_motion(true);
+    let theme = theme.with_text_scale(1.3);
+    let mut app = App::new(Box::new(root), theme);
+    let _ = app.set_focus(Some(table));
+    let mut host = HeadlessA11y::new(app);
+    let (element, row) = select_row(&host, table);
+    let values = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let saved = values.clone();
+    host.on_text_scale_changed(move |v| saved.borrow_mut().push(v));
+    for (cmd, scale) in [
+        (CMD_BIGGER, 1.4),
+        (CMD_SMALLER, 1.3),
+        (CMD_ACTUAL_SIZE, 1.0),
+        (CMD_SMALLER, 1.0),
+    ] {
+        choose(&mut host, cmd);
+        host.with_app(|a| {
+            assert_eq!(a.focus(), Some(table));
+            assert_eq!(*a.theme(), theme.with_text_scale(scale));
+        });
+        assert_eq!(
+            read_array(msg_id(element, c"accessibilitySelectedRows")),
+            vec![row]
+        );
+    }
+    assert_eq!(*values.borrow(), [1.4, 1.3, 1.0]);
+}
+
+extern "C" {
+    static NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification: Id;
+    fn objc_getClass(name: *const std::ffi::c_char) -> Id;
+    fn objc_msgSend();
+}
+
+fn post_display_options(workspace: Id) {
+    let center = msg_id(workspace, c"notificationCenter");
+    // SAFETY: The live workspace center accepts a notification name and a sender.
+    unsafe {
+        let post: extern "C" fn(Id, Sel, Id, Id) = std::mem::transmute(objc_msgSend as *const ());
+        post(
+            center,
+            sel(c"postNotificationName:object:"),
+            NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification,
+            workspace,
+        );
+    }
+}
+
+fn workspace_motion() {
+    // SAFETY: NSWorkspace is an AppKit class with a sharedWorkspace class method.
+    let class = unsafe { objc_getClass(c"NSWorkspace".as_ptr()) };
+    let workspace = msg_id(class, c"sharedWorkspace");
+    let reduced = msg_bool(workspace, c"accessibilityDisplayShouldReduceMotion");
+    let table = NodeId::next();
+    let root = super::common::a11y_text_mock::make_thousand_row_table(table);
+    let theme = Theme::light()
+        .with_text_scale(1.7)
+        .with_reduced_motion(!reduced);
+    let mut app = App::new(Box::new(root), theme);
+    let _ = app.set_focus(Some(table));
+    let mut host = HeadlessA11y::new_with_workspace_motion(app);
+    assert_eq!(host.with_app(|a| a.theme().reduced_motion), reduced);
+    let (element, row) = select_row(&host, table);
+    host.with_app(|a| a.set_theme(theme));
+    post_display_options(workspace);
+    host.with_app(|a| {
+        assert_eq!(a.focus(), Some(table));
+        assert_eq!(*a.theme(), theme.with_reduced_motion(reduced));
+    });
+    assert_eq!(
+        read_array(msg_id(element, c"accessibilitySelectedRows")),
+        vec![row]
+    );
+    host.teardown();
+    host.with_app(|a| a.set_theme(theme));
+    post_display_options(workspace);
+    assert_eq!(host.with_app(|a| *a.theme()), theme);
+}
+
+use super::common::a11y_objc::msg_str;
+use ofw_ui::widgets::table::{Align, Column, Table, TableModel};
+use ofw_ui::{Button, Role, TextField};
+
+const RAW: &str = "A\u{202e}B [LF] \n";
+const SPEECH: &str = "A right-to-left override B left square bracket LF] line feed";
+
+fn speak_button_name_and_title() {
+    let id = NodeId::next();
+    let button = Button::new(RAW).with_id(id);
+    let host = HeadlessA11y::new(App::new(Box::new(button), Theme::light()));
+    for selector in [c"accessibilityLabel", c"accessibilityTitle"] {
+        assert_eq!(msg_str(host.element(id), selector).as_deref(), Some(SPEECH));
+    }
+}
+
+struct Fixture;
+impl TableModel for Fixture {
+    fn rows(&self) -> usize {
+        1
+    }
+    fn revision(&self) -> u64 {
+        1
+    }
+    fn row_key(&self, _: usize) -> u64 {
+        1
+    }
+    fn cell(&self, _: usize, _: usize) -> String {
+        RAW.into()
+    }
+    fn sort(&mut self, _: usize, _: bool) {}
+}
+
+fn speak_table_cell_value() {
+    let col = Column {
+        title: "Memo".into(),
+        width: 180.0,
+        min_width: 60.0,
+        align: Align::Left,
+        sortable: false,
+    };
+    let table = Table::new(vec![col], Box::new(Fixture));
+    let app = App::new(Box::new(table), Theme::light());
+    let cell = app
+        .a11y_snapshot()
+        .nodes
+        .iter()
+        .find(|n| n.role == Role::Cell)
+        .unwrap()
+        .id;
+    let host = HeadlessA11y::new(app);
+    assert_eq!(
+        msg_str(host.element(cell), c"accessibilityValue").as_deref(),
+        Some(SPEECH)
+    );
+}
+
+fn speak_hint() {
+    let id = NodeId::next();
+    let field = TextField::new()
+        .with_id(id)
+        .placeholder(RAW)
+        .with_value("[LF]");
+    let host = HeadlessA11y::new(App::new(Box::new(field), Theme::light()));
+    let element = host.element(id);
+    assert_eq!(
+        msg_str(element, c"accessibilityValue").as_deref(),
+        Some("[LF]")
+    );
+    assert_eq!(
+        msg_str(element, c"accessibilityHelp").as_deref(),
+        Some(SPEECH)
+    );
+}
+
+mod reading;
+mod speech;
+mod titles;
+mod unwind;
+
+pub fn run() {
+    run_main_thread_tests(&[
+        ("bigger_keys", titles::bigger_keys),
+        ("menu_titles", titles::menu_titles),
+        ("window_title", titles::window_title),
+        ("spoken_diff", speech::spoken_diff),
+        ("custom_names", speech::custom_names),
+        ("custom_actions", speech::custom_actions),
+        ("literal_values", speech::literal_values),
+        ("marked_value", speech::marked_value),
+        ("initial_refresh_unwind", unwind::initial_refresh_unwind),
+        (
+            "rail_leaves_table_visible",
+            reading::rail_leaves_table_visible,
+        ),
+        ("mount_limits_scale", reading::mount_limits_scale),
+        ("speak_button_name_and_title", speak_button_name_and_title),
+        ("speak_table_cell_value", speak_table_cell_value),
+        ("speak_hint", speak_hint),
+        ("commands_keep_focus", commands_keep_focus),
+        ("workspace_motion", workspace_motion),
+        ("rail_reports_current", rail_reports_current),
+    ]);
+}

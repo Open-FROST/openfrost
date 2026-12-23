@@ -44,7 +44,7 @@ pub(super) fn value_key(node: &A11yNode) -> Option<ValueKey> {
             ExposedValue::Int(n) => ExposedKey::Int(n),
             ExposedValue::F64(f) => ExposedKey::F64Bits(f.to_bits()),
         }),
-        description: value_description(node).map(str::to_owned),
+        description: value_description(node).map(|text| ofw_ui::spoken_text(text).into_owned()),
         limits: range_limits(node).map(|limit| limit.map(f64::to_bits)),
         text: node.text.as_ref().map(|info| info.value.clone()),
     };

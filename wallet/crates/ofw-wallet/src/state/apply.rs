@@ -1,0 +1,148 @@
+//! Every fallible step operates on a private candidate.
+
+use std::collections::BTreeSet;
+
+use crate::{
+    AnchorProvenance, HeaderChain, LabelStore, StoredTx, SyncReport, SyncUpdate, TxAnchor,
+    WalletError, WalletState,
+};
+
+impl WalletState {
+    /// Replaces labels and freeze flags only if the complete wallet still fits.
+    pub fn replace_labels(&mut self, labels: LabelStore) -> Result<(), WalletError> {
+        if labels.network() != self.network() {
+            return Err(WalletError::WrongNetwork);
+        }
+        let mut next = self.clone();
+        next.labels = labels;
+        next.check_size()?;
+        next.rebuild()?;
+        *self = next;
+        Ok(())
+    }
+
+    /// Commits one complete batch from a trusted adapter.
+    ///
+    /// The caller checks backend claims and proofs before building the batch. This method
+    /// checks consistency with the committed wallet. An error leaves the wallet unchanged.
+    pub fn apply_sync_update(&mut self, update: SyncUpdate) -> Result<SyncReport, WalletError> {
+        let (next, report) = self.prepare_update(update)?;
+        *self = next;
+        Ok(report)
+    }
+
+    pub(crate) fn prepare_update(
+        &self,
+        mut update: SyncUpdate,
+    ) -> Result<(Self, SyncReport), WalletError> {
+        let mut next = self.clone();
+        next.stage_chain(&update)?;
+        let spv = update.headers.is_some();
+        next.tip = update.tip;
+        next.merge(std::mem::take(&mut update.txs), spv)?;
+        if let Some(chain) = update.headers.take() {
+            next.headers = chain;
+        }
+        next.check_batch(self)?;
+        if spv {
+            next.headers.compact(update.max_reorg_depth)?;
+        } else {
+            next.headers = HeaderChain::new(next.headers.checkpoint());
+        }
+        let report = next.enforce_limits(&update)?;
+        Ok((next, report))
+    }
+
+    fn stage_chain(&mut self, update: &SyncUpdate) -> Result<(), WalletError> {
+        let (height, hash) = update.tip;
+        if height < self.headers.checkpoint().height() {
+            return Err(WalletError::ReorgBelowCheckpoint);
+        }
+        if height == u64::MAX {
+            return Err(WalletError::InvalidHeader);
+        }
+        if let Some(chain) = &update.headers {
+            let fork = chain.fork_from(&self.headers)?;
+            if self.tip == self.headers.tip() {
+                if let Some(common) = fork {
+                    if self.tip.0 - common > update.max_reorg_depth {
+                        return Err(WalletError::BrokenHeaderChain);
+                    }
+                    self.clear_disconnected(common);
+                }
+                return Ok(());
+            }
+            if chain.hash_at(self.tip.0) != Some(self.tip.1) {
+                return Err(WalletError::InsufficientChainWork);
+            }
+        }
+        if height < self.tip.0 || (height == self.tip.0 && hash != self.tip.1) {
+            return Err(WalletError::InsufficientChainWork);
+        }
+        Ok(())
+    }
+
+    fn clear_disconnected(&mut self, common: u64) {
+        for entry in self.txs.values_mut() {
+            if entry.anchor.is_some_and(|a| a.height > common) {
+                entry.disconnect();
+            }
+        }
+    }
+
+    fn merge(&mut self, changes: Vec<StoredTx>, spv: bool) -> Result<(), WalletError> {
+        let mut seen = BTreeSet::new();
+        for mut record in changes {
+            let id = record.verified.txid();
+            if !seen.insert(id) {
+                return Err(WalletError::InvalidTransaction);
+            }
+            let previous = self.txs.get(&id);
+            record.disproved = record.anchor.is_none()
+                && (record.disproved || previous.is_some_and(StoredTx::disproved));
+            let old = previous.and_then(|t| t.anchor);
+            if let Some(anchor) = old {
+                preserve_anchor(anchor, &mut record, self.headers.checkpoint().height())?;
+                // A txid commits to the base transaction only. Keep the first anchored witness.
+                record.verified = self.txs[&id].verified.clone();
+            }
+            if let Some(anchor) = record.anchor {
+                let proof = matches!(anchor.provenance, AnchorProvenance::SpvVerified { .. });
+                if old != Some(anchor)
+                    && (proof != spv || (spv && anchor.height < self.headers.checkpoint().height()))
+                {
+                    return Err(WalletError::InvalidTransaction);
+                }
+            }
+            self.txs.insert(id, record);
+        }
+        Ok(())
+    }
+}
+
+fn preserve_anchor(
+    old: TxAnchor,
+    record: &mut StoredTx,
+    checkpoint: u64,
+) -> Result<(), WalletError> {
+    let same = record
+        .anchor
+        .is_some_and(|a| a.height == old.height && a.block_hash == old.block_hash);
+    if !same {
+        return Err(if old.height <= checkpoint {
+            WalletError::ReorgBelowCheckpoint
+        } else {
+            WalletError::InvalidTransaction
+        });
+    }
+    if let AnchorProvenance::SpvVerified { .. } = old.provenance {
+        if record
+            .anchor
+            .is_some_and(|a| a.provenance != AnchorProvenance::CoreConfirmed && a != old)
+        {
+            return Err(WalletError::InvalidTransaction);
+        }
+        record.anchor = Some(old);
+    }
+    Ok(())
+}

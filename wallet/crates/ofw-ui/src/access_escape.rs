@@ -4,6 +4,11 @@
 //! apart. `doc/design/wallet-accessibility.md` sets the tokens and the truncation notice.
 
 mod marks;
+mod speech;
+mod text;
+pub use speech::spoken_text;
+pub use text::A11yText;
+use text::Escape;
 
 /// True when a scalar can supply visible content on its own in a required label.
 pub fn is_label_content(c: char) -> bool {
@@ -40,11 +45,19 @@ pub(crate) fn paint_label(raw: &str, limit: usize) -> String {
     safe
 }
 
+/// `presentation_label` prepares matching paint and speech for a native control.
+pub fn presentation_label(raw: &str) -> (String, A11yText) {
+    (
+        paint_label(raw, MAX_NAME_CHARS),
+        a11y_name("", raw, MAX_NAME_CHARS),
+    )
+}
+
 /// Give a blank label the same fallback as paint.
-pub(crate) fn a11y_label(raw: &str, fallback: &str) -> String {
+pub(crate) fn a11y_label(raw: &str, fallback: impl Into<A11yText>) -> A11yText {
     let text = a11y_name("", raw, MAX_NAME_CHARS);
     if text.trim().is_empty() {
-        fallback.to_string()
+        fallback.into()
     } else {
         text
     }
@@ -61,31 +74,6 @@ const LOZENGE: char = '\u{25CA}';
 /// a name starts a token the escaper made, and no label text can pass for one.
 const TOKEN_OPEN: char = '[';
 
-/// These characters get a name in their token. Every other escaped character gets its code point.
-const NAMED: &[(char, &str)] = &[
-    ('\n', "LF"),
-    ('\r', "CR"),
-    ('\u{061C}', "U+061C ALM"),
-    ('\u{200B}', "U+200B ZWSP"),
-    ('\u{200C}', "U+200C ZWNJ"),
-    ('\u{200D}', "U+200D ZWJ"),
-    ('\u{200E}', "U+200E LRM"),
-    ('\u{200F}', "U+200F RLM"),
-    ('\u{2028}', "U+2028 LS"),
-    ('\u{2029}', "U+2029 PS"),
-    ('\u{202A}', "U+202A LRE"),
-    ('\u{202B}', "U+202B RLE"),
-    ('\u{202C}', "U+202C PDF"),
-    ('\u{202D}', "U+202D LRO"),
-    ('\u{202E}', "U+202E RLO"),
-    ('\u{2060}', "U+2060 WJ"),
-    ('\u{2066}', "U+2066 LRI"),
-    ('\u{2067}', "U+2067 RLI"),
-    ('\u{2068}', "U+2068 FSI"),
-    ('\u{2069}', "U+2069 PDI"),
-    ('\u{FEFF}', "U+FEFF BOM"),
-];
-
 /// `a11y_name` joins the trusted `prefix` and the untrusted `label` into an accessible name of at
 /// most `max_chars` Unicode scalars. Each character that paint shows as `◊` becomes a token such as
 /// `[U+202E RLO]` or `[LF]`, and so does a literal `[`. The cap applies after escaping. A name too
@@ -93,7 +81,7 @@ const NAMED: &[(char, &str)] = &[
 /// its closing bracket. A prefix that leaves no room for the notice is cut as well, and a cap
 /// shorter than the notice cuts without one. The prefix holds no `[`, because the label could
 /// close it into a token the name never held.
-pub(crate) fn a11y_name(prefix: &str, label: &str, max_chars: usize) -> String {
+pub(crate) fn a11y_name(prefix: &str, label: &str, max_chars: usize) -> A11yText {
     debug_assert!(
         !prefix.contains(TOKEN_OPEN),
         "the trusted prefix holds a `[`: {prefix}"
@@ -107,65 +95,104 @@ pub(crate) fn a11y_name(prefix: &str, label: &str, max_chars: usize) -> String {
 }
 
 /// Table cells also have a byte budget, including retained capacity.
-pub(crate) fn a11y_cell(raw: &str, bytes: usize, chars: usize) -> String {
+pub(crate) fn a11y_cell(raw: &str, bytes: usize, chars: usize) -> A11yText {
     const ELLIPSIS: &str = "…";
     let notice = if chars > 0 && ELLIPSIS.len() <= bytes {
         ELLIPSIS
     } else {
         ""
     };
-    let mut text = bounded("", label_source(raw), bytes, chars, notice);
-    text.shrink_to_fit();
-    text
+    bounded("", label_source(raw), bytes, chars, notice)
 }
 
 /// Keep room for the notice at a whole token and accent boundary.
 /// Look past the next mark so the sanitizer cannot replace the mark with an ellipsis.
-fn bounded(prefix: &str, raw: &str, bytes: usize, chars: usize, notice: &str) -> String {
+fn bounded(prefix: &str, raw: &str, bytes: usize, chars: usize, notice: &str) -> A11yText {
     const LOOKAHEAD: usize = 2;
     let shown = display_safe(raw, bytes.min(chars).saturating_add(LOOKAHEAD));
     let prefix = prefix.chars().map(|c| (c, c));
     let room = chars - notice.chars().count();
-    let mut text = String::new();
+    let (mut text, mut escapes) = (String::new(), Vec::new());
     let (mut cut, mut count) = (0, 0);
     let mut pieces = prefix.chain(raw.chars().zip(shown.chars())).peekable();
     while let Some((c, s)) = pieces.next() {
         if count == chars || text.len() == bytes {
-            text.truncate(cut);
-            text.push_str(notice);
-            break;
+            return text::cut(text, escapes, cut, notice);
         }
-        count += push_piece(&mut text, c, s);
+        let start = text.len();
+        let width = push_piece(&mut text, c, s);
+        if width > 1 {
+            escapes.push(Escape::new(start, text.len(), Some(c)));
+        }
+        count += width;
         let fits = count <= room && text.len() <= bytes - notice.len();
-        if fits
-            && pieces
-                .peek()
-                .is_none_or(|&(_, next)| !continues_label(next))
-        {
+        let whole = pieces
+            .peek()
+            .is_none_or(|&(_, next)| !continues_label(next));
+        if fits && whole {
             cut = text.len();
         } else if count > chars || text.len() > bytes {
-            text.truncate(cut);
-            text.push_str(notice);
-            break;
+            return text::cut(text, escapes, cut, notice);
         }
     }
-    text
+    A11yText::new(text, escapes)
 }
 
 /// Write tokens directly into the result. All generated token text is ASCII.
-pub(crate) fn push_piece(text: &mut String, c: char, shown: char) -> usize {
+fn push_piece(text: &mut String, c: char, shown: char) -> usize {
     use std::fmt::Write;
     if (shown != LOZENGE || c == LOZENGE) && c != TOKEN_OPEN {
         text.push(c);
         return 1;
     }
     let start = text.len();
-    match NAMED.iter().find(|(named, _)| *named == c) {
-        Some((_, name)) => write!(text, "[{name}]"),
+    match speech::named(c) {
+        Some(name) => write!(text, "[{name}]"),
         None => write!(text, "[U+{:04X}]", u32::from(c)),
     }
     .expect("writing to a String cannot fail");
     text.len() - start
+}
+
+/// A page groups a base or generated token with any marks that follow it.
+#[derive(Clone, Default)]
+pub(crate) struct LabelPiece {
+    pub text: String,
+    token: Option<(char, usize)>,
+}
+
+impl LabelPiece {
+    pub fn clear(&mut self) {
+        self.text.clear();
+        self.token = None;
+    }
+
+    pub fn push(&mut self, c: char, shown: char) {
+        let width = push_piece(&mut self.text, c, shown);
+        if width > 1 {
+            self.token = Some((c, width));
+        }
+    }
+
+    pub fn escaped_mark(c: char) -> Self {
+        let text = format!("[U+{:04X}]", u32::from(c));
+        Self {
+            token: Some((c, text.len())),
+            text,
+        }
+    }
+
+    pub fn page(pieces: &[Self]) -> A11yText {
+        let mut text = String::new();
+        let mut escapes = Vec::new();
+        for piece in pieces {
+            if let Some((c, len)) = piece.token {
+                escapes.push(Escape::new(text.len(), text.len() + len, Some(c)));
+            }
+            text.push_str(&piece.text);
+        }
+        A11yText::new(text, escapes)
+    }
 }
 
 #[cfg(test)]

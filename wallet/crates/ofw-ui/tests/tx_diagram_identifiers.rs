@@ -68,7 +68,7 @@ fn texts(snap: &A11ySnapshot, parent: &A11yNode, prefix: &str) -> Vec<(String, S
             assert!(n.states.contains(States::READ_ONLY), "{} read-only", n.name);
             let text = n.text.as_ref();
             let text = text.unwrap_or_else(|| panic!("{} has no TextInfo", n.name));
-            (n.name.clone(), text.value.clone())
+            (n.name.to_string(), text.value.clone())
         })
         .collect()
 }

@@ -43,7 +43,7 @@ const OUT_LABELS: [&str; 5] = [
 
 pub(super) fn build_diagram_a11y(
     widget_id: NodeId,
-    name: &str,
+    name: &crate::A11yText,
     model: &TxModel,
     warning_keys: &[String],
     layout: &DiagramLayout,
@@ -144,7 +144,7 @@ fn emit_count_group(
         let word = if count == 1 { singular } else { plural };
         leaf.value = Some(match i64::try_from(count) {
             Ok(v) => A11yValue::int(v, format!("{count} {word}")),
-            Err(_) => A11yValue::Text(format!("{count} {word}")),
+            Err(_) => A11yValue::Text(format!("{count} {word}").into()),
         });
         b.add_leaf(leaf);
     });
@@ -161,7 +161,7 @@ fn emit_tx_group(ctx: &EmitCtx<'_>, model: &TxModel, b: &mut A11yBuilder) -> Opt
         emit_fee_leaf(ctx.wid, model, bounds, b);
         let mid = b.id_for_key(A11yKey::model("ofw-ui:tx-meta", ctx.wid.raw()));
         let mut meta = A11yNode::new(mid, Role::Text, "Transaction metadata", bounds);
-        meta.value = Some(A11yValue::Text(tx_meta_line(model)));
+        meta.value = Some(A11yValue::Text(tx_meta_line(model).into()));
         b.add_leaf(meta);
     });
     record_scroll_target(ctx, gid, live, ctx.layout.tx_group);

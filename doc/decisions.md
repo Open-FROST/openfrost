@@ -629,6 +629,38 @@ studio repository, because the phone-signer machine shares that design.
 A moved folder can leave a staging item at the old path. It still contains a slot password.
 Treat it as a secret even though current readers ignore it during unlock.
 
+## 50. Focus moves by one ordered rule set
+
+`App` in `ofw-ui` owns keyboard focus and resolves every focus change through one ordered rule set
+once per publish. Focus runs after layout, overlay settlement, snapshot build, secure sealing, modal
+isolation, fallback headings and focus-order collection. `doc/design/focus.md` records the focus
+rules and build steps. The full-label reveal view gets its own design later, building on the paged
+sanitized-name inspector already in `ofw-app`.
+
+The chrome review of PR #56 found eight focus defects across separate code paths. Closing a
+no-opener overlay queued `Some(None)` as a primary request, suppressing new dialogs and defocusing
+open modals. A covered dialog burned `needs_initial_focus` while hidden and snapped the active
+upper dialog's wheel scroll. Pre-layout popup settlement missed a `MenuLayer` revealed during
+layout, and one held opener slot resurrected an older stop across an A, B, A switch. Losing a
+dialog's focused stop left the modal unfocused, and `Tab` left scrolled composite items out of view.
+
+The ordered rule set assigns each intent a distinct kind and strict priority order. A window lock
+clears focus, drops locked-build intents, keeps `prev_modals` and `needs_initial_focus`, and clears
+`prev_modal`. Explicit requests from `App::set_focus`, `A11yAction::Focus`,
+`EventCx::request_focus`, queued `Tab` traversal and authorized `Widget::take_focus_request` calls
+run before overlay rules. Overlays track live node id and opening generation, anchor close restores
+to the last published opening and verify widget ownership for plain popup restores. Only a
+participating active modal (`DialogSheet` or `MenuLayer`) runs automatic initial focus or
+continuity recovery. Custom `States::MODAL` hosts keep universal modal isolation without automatic
+child focus. `MenuLayer` replays a FIFO transition log before drains, before layout and after
+layout. Composite focus entry reveals active items and rebuilds geometry before dialog and pane
+reveal, while live pointer capture defers reveal until release.
+
+This decision replaces `apply_focus_pair`, dispatch-time `Tab` mutation in `app_keyboard.rs` and
+unconditional `DialogSheet::resolve_initial_focus`. It also replaces `MenuLayer::layout` initial
+focus, the single-slot `Held` field in `LayerState` and silent focus loss inside open modals during
+`FocusManager::reconcile`.
+
 ## 51. The signer names its nonce streams in generations
 
 The signer chooses its own nonce streams in random generations. The wallet never creates a stream id
@@ -720,3 +752,43 @@ buffering text or dispatching a replacement. On refusal it discards the mark
 and pending input, preserving the offsets of the committed text. The field
 also checks the delivered edit because focus or text can change between
 preview and delivery.
+
+## 53. Save the watch-only wallet in one bounded snapshot
+
+The tip, headers, transaction history, derivation cursors and labels describe one wallet at
+one point in time. Saving them separately could leave a new tip paired with old history after
+a crash. The wallet encodes them together in one canonical snapshot. `WalletStore` replaces
+the previous snapshot in one atomic commit. A failed save leaves the previous snapshot intact.
+Balances and spendable outputs are rebuilt on restore.
+
+Rewriting the whole snapshot costs more as history grows. The wallet caps the encoded bytes
+at 16 MiB before sealing. Sync measures the complete candidate before publishing it.
+A server can send enough untrusted unconfirmed transactions to fill that space. Sync therefore
+limits their eligible raw bytes to 2 MiB by default. It considers eligible roots in ascending
+txid order and removes each with its descendants. Decision 55 explains which evidence must
+stay. The wallet reports the total number of records removed.
+
+If protected history alone exceeds the cap, sync returns `SnapshotFull` and keeps the last
+committed wallet. The [sync protocol](modules/ofw-wallet-sync-protocol.md) specifies which
+records survive eviction. The [roadmap](roadmap.md) tracks separate storage for raw transactions
+so larger wallets can keep their history.
+
+## 55. Wallet conflicts use a greedy canonical order
+
+A child can outrank a transaction competing with its parent. Sorting by both parent order and
+spend priority can then create a cycle. Breaking that cycle can change the winner on another
+input. The wallet uses the same model as BDK's canonicalization. It visits transactions in
+rank order and admits each with all the stored ancestors it still needs. Each pass decides
+each record once. No priority edges can form cycles.
+
+A confirmed child implies confirmation of its stored parents. The wallet derives the latest
+height each could have used. It keeps local disproof separate from the server's report.
+If pending receipts push the balance over the money limit, the wallet excludes one untrusted
+gain and runs selection again. These exclusions depend on the current evidence and stay
+out of the snapshot.
+
+Eviction must preserve the result for every retained transaction. It removes a transaction
+with its descendants. A protected descendant keeps all of its funding. When an evicted
+child gave an ancestor priority, a retained rival must stay conflicted. The wallet checks
+that removing evidence cannot revive a value-excluded receipt. These checks cost extra
+work under storage pressure. They let a reload reproduce the same spend decisions.

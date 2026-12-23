@@ -240,7 +240,7 @@ impl Widget for RangeSlider {
             min: 0.0,
             max: 100.0,
             step: 1.0,
-            text: String::new(),
+            text: Default::default(),
         });
         Some(b.add_leaf(node))
     }

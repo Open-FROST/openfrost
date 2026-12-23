@@ -87,6 +87,14 @@ pub fn verify_raw_tx(raw_tx: &[u8], expected: Option<Txid>) -> Result<VerifiedTx
         return Err(WalletError::InvalidTransaction);
     }
     let tx: Transaction = deserialize(raw_tx).map_err(|_| WalletError::InvalidTransaction)?;
+    verify_decoded(raw_tx, tx, expected)
+}
+
+fn verify_decoded(
+    raw_tx: &[u8],
+    tx: Transaction,
+    expected: Option<Txid>,
+) -> Result<VerifiedTx, WalletError> {
     let base_size = tx.base_size();
     if base_size == FORBIDDEN_BASE_SIZE {
         return Err(WalletError::Forbidden64ByteTx);
@@ -98,17 +106,18 @@ pub fn verify_raw_tx(raw_tx: &[u8], expected: Option<Txid>) -> Result<VerifiedTx
         return Err(WalletError::InvalidTransaction);
     }
     check_inputs_and_outputs(&tx)?;
+    // Lengths in the wire format can exceed usize on narrow targets.
+    let raw = bitcoin::consensus::serialize(&tx);
+    if raw != raw_tx {
+        return Err(WalletError::InvalidTransaction);
+    }
     let txid = tx.compute_txid();
     if let Some(want) = expected {
         if txid != want {
             return Err(WalletError::TxidMismatch);
         }
     }
-    Ok(VerifiedTx {
-        txid,
-        tx,
-        raw: raw_tx.to_vec(),
-    })
+    Ok(VerifiedTx { txid, tx, raw })
 }
 
 /// Refuses invalid coinbase scripts, null non-coinbase inputs, duplicate inputs, and sums over
@@ -145,4 +154,33 @@ fn check_outputs_sum(tx: &Transaction) -> Result<(), WalletError> {
         }
     }
     Ok(())
+}
+
+#[test]
+fn rejects_a_script_length_truncated_to_zero_by_a_narrow_decoder() {
+    use bitcoin::consensus::encode::{serialize, VarInt};
+    use bitcoin::constants::genesis_block;
+    use bitcoin::{Network, ScriptBuf};
+
+    let mut tx = genesis_block(Network::Regtest).txdata.remove(0);
+    tx.input[0].previous_output.vout = 0;
+    tx.input[0].script_sig = ScriptBuf::new();
+    let mut raw = serialize(&tx);
+    let script_length = serialize(&tx.version).len()
+        + serialize(&VarInt(1)).len()
+        + serialize(&tx.input[0].previous_output).len();
+    assert_eq!(raw[script_length], 0);
+    raw.splice(
+        script_length..=script_length,
+        serialize(&VarInt(1u64 << u32::BITS)),
+    );
+    // Supply the transaction a 32-bit decoder sees after narrowing the CompactSize.
+    assert_eq!(
+        verify_decoded(&raw, tx, None),
+        Err(WalletError::InvalidTransaction)
+    );
+    assert_eq!(
+        verify_raw_tx(&raw, None),
+        Err(WalletError::InvalidTransaction)
+    );
 }

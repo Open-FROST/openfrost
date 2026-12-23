@@ -151,7 +151,7 @@ impl EffectHost for LockedAnnounceRecorder {
     fn request_redraw(&mut self) {}
     fn announce(&mut self, announcement: &Announcement) {
         self.0
-            .push((announcement.text.clone(), announcement.priority));
+            .push((announcement.text.to_string(), announcement.priority));
     }
 }
 
@@ -178,6 +178,6 @@ impl EffectHost for AnnounceRecorder {
     fn request_redraw(&mut self) {}
     fn announce(&mut self, announcement: &Announcement) {
         self.0
-            .push((announcement.text.clone(), announcement.priority));
+            .push((announcement.text.to_string(), announcement.priority));
     }
 }

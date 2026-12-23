@@ -162,7 +162,7 @@ impl Widget for TextMock {
             A11yAction::SetCaret(p) => (self.info.caret, self.info.selection) = (p, (p, p)),
             A11yAction::SetSelection(s, e) => (self.info.selection, self.info.caret) = ((s, e), e),
             A11yAction::SetText => match val {
-                Some(A11yValue::Text(text)) => self.info.value = text,
+                Some(A11yValue::Text(text)) => self.info.value = text.into_string(),
                 _ => return A11yResult::Rejected,
             },
             _ => return A11yResult::Unsupported,

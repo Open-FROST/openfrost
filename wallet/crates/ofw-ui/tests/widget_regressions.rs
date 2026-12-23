@@ -123,7 +123,7 @@ fn text_field_default_cap_and_hard_limit_bound_inserts() {
     let id2 = ids2.id_for_key(A11yKey::widget("cap-hard"));
     let f2 = TextField::new().with_id(id2).max_chars(usize::MAX);
     let mut app2 = field_app(f2, id2, ids2);
-    let big = Some(A11yValue::Text("b".repeat(70_000)));
+    let big = Some(A11yValue::Text("b".repeat(70_000).into()));
     let _ = app2.perform_a11y(id2, A11yAction::SetText, big);
     assert_eq!(root_field(&app2).value().chars().count(), 65_536);
 }
