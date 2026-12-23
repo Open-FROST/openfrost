@@ -81,6 +81,8 @@ impl Workspace {
     }
 
     pub(in crate::workspace) fn current_coins(&self) -> Vec<Coin> {
+        #[cfg(test)]
+        warning::CHECKS.set(warning::CHECKS.get() + 1);
         self.coins
             .rows
             .iter()

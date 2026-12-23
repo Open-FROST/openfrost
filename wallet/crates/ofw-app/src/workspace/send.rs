@@ -286,3 +286,6 @@ impl Warning {
         }
     }
 }
+
+#[cfg(test)]
+mod warning;

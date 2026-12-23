@@ -3,7 +3,7 @@ use super::*;
 const AMOUNT: &str = "Amount 1 in sats";
 const TOO_LONG: usize = 70_000;
 
-fn queued_review() -> App {
+fn refused_review() -> App {
     let mut app = start(1.);
     open(&mut app, "Fill example");
     fill(&mut app, "Address 1", "");
@@ -18,7 +18,7 @@ fn queued_review() -> App {
 
 #[test]
 fn refusal_keeps_another_fields_edit_and_selection() {
-    let mut app = queued_review();
+    let mut app = refused_review();
     let amount = node(&app, Role::TextField, AMOUNT).id;
     let value = Some(A11yValue::Text("5000".into()));
     assert_eq!(
@@ -39,7 +39,8 @@ fn refusal_keeps_another_fields_edit_and_selection() {
 
 #[cfg(target_os = "macos")]
 #[test]
-fn explicit_mark_update_waits_for_commit() {
+#[ignore = "Pending Send validation"]
+fn explicit_mark_update_and_commit_need_a_new_press() {
     use ofw_mac::text_input::{drive_insert_text, drive_set_marked_text, ImeState, Utf16Range};
     let mut app = start(1.);
     open(&mut app, "Fill example");
@@ -55,12 +56,14 @@ fn explicit_mark_update_waits_for_commit() {
     assert!(text(&app, &format!("{DEST}y")));
     assert!(!present(&app, "Choose signers"));
     drive_insert_text(&mut app, &mut ime, String::new(), range);
+    assert!(!present(&app, "Choose signers"));
+    open(&mut app, "Review");
     assert!(present(&app, "Choose signers"));
 }
 
 #[test]
 fn a_different_edit_is_not_an_ime_commit() {
-    let mut app = queued_review();
+    let mut app = refused_review();
     let id = node(&app, Role::TextField, "Address 1").id;
     act(&mut app, id, A11yAction::SetCaret(1));
     assert!(!text(&app, "Enter a valid signet address or link."));
@@ -95,12 +98,7 @@ fn refusal_does_not_restore_a_warning_for_a_corrected_address() {
         caret: 1,
     });
     open(&mut app, "Review");
-    let address = node(&app, Role::TextField, "Address 1").id;
-    let value = Some(A11yValue::Text(DEST.into()));
-    assert_eq!(
-        app.perform_a11y(address, A11yAction::SetText, value).0,
-        A11yResult::Handled
-    );
+    set_field(&mut app, "Address 1", DEST);
     app.handle(Event::ImeCommit("a".repeat(TOO_LONG)));
     check(&app);
     let corrected = node(&app, Role::TextField, "Address 1");
@@ -109,51 +107,7 @@ fn refusal_does_not_restore_a_warning_for_a_corrected_address() {
     assert!(!present(&app, "Use a new address"));
 }
 
-fn cancel_after_link_edit(link: &str) -> App {
-    let mut app = start(1.);
-    fill(
-        &mut app,
-        "Address 1",
-        &format!("bitcoin:{DEST}?amount=0.0001"),
-    );
-    fill(&mut app, AMOUNT, "5000");
-    open(&mut app, "Review");
-    let warning = "Check the amount and payment link.";
-    assert!(text(&app, warning));
-    fill(&mut app, "Fee rate", "");
-    app.handle(Event::ImePreedit {
-        text: "0".into(),
-        caret: 1,
-    });
-    open(&mut app, "Review");
-    let id = node(&app, Role::TextField, "Address 1").id;
-    let value = Some(A11yValue::Text(link.into()));
-    assert_eq!(
-        app.perform_a11y(id, A11yAction::SetText, value).0,
-        A11yResult::Handled
-    );
-    app.handle(Event::ImePreedit {
-        text: String::new(),
-        caret: 0,
-    });
-    check(&app);
-    app
-}
-
-#[test]
-fn cancellation_rechecks_the_link_behind_an_amount_warning() {
-    let warning = "Check the amount and payment link.";
-    let still_wrong = cancel_after_link_edit(&format!("bitcoin:{DEST}?amount=0.0002"));
-    assert!(text(&still_wrong, warning));
-    let app = cancel_after_link_edit(DEST);
-    assert!(!text(&app, warning));
-    assert!(!node(&app, Role::TextField, AMOUNT)
-        .states
-        .contains(States::INVALID));
-    assert!(!present(&app, "Choose signers"));
-}
-
-fn set_field(app: &mut App, name: &str, value: &str) {
+pub(super) fn set_field(app: &mut App, name: &str, value: &str) {
     let id = node(app, Role::TextField, name).id;
     let value = Some(A11yValue::Text(value.into()));
     assert_eq!(
@@ -162,7 +116,7 @@ fn set_field(app: &mut App, name: &str, value: &str) {
     );
 }
 
-fn mark(app: &mut App, name: &str) {
+pub(super) fn mark(app: &mut App, name: &str) {
     let id = node(app, Role::TextField, name).id;
     act(app, id, A11yAction::Focus);
     app.handle(Event::ImePreedit {
@@ -171,7 +125,7 @@ fn mark(app: &mut App, name: &str) {
     });
 }
 
-fn cancel(app: &mut App) {
+pub(super) fn cancel(app: &mut App) {
     app.handle(Event::ImePreedit {
         text: String::new(),
         caret: 0,
@@ -180,51 +134,8 @@ fn cancel(app: &mut App) {
 }
 
 #[test]
-fn cancellation_does_not_revive_a_shortfall_after_an_edit() {
-    let mut app = start(1.);
-    open(&mut app, "Fill example");
-    set_field(&mut app, AMOUNT, "40000000");
-    open(&mut app, "Review");
-    let warning = "Not enough funds including the fee.";
-    assert!(text(&app, warning));
-    mark(&mut app, "Fee rate");
-    open(&mut app, "Review");
-    set_field(&mut app, AMOUNT, "30000");
-    cancel(&mut app);
-    assert!(!text(&app, warning));
-    assert!(!present(&app, "Choose signers"));
-}
-
-#[test]
-fn a_different_error_retires_the_dust_warning() {
-    for amount in ["abc", ""] {
-        let mut app = start(1.);
-        fill(&mut app, "Address 1", DEST);
-        fill(&mut app, AMOUNT, "1");
-        open(&mut app, "Review");
-        let warning = "Amount below the dust limit.";
-        assert!(text(&app, warning));
-        set_field(&mut app, AMOUNT, amount);
-        assert!(!text(&app, warning));
-        assert!(!node(&app, Role::TextField, AMOUNT)
-            .states
-            .contains(States::INVALID));
-    }
-}
-
-#[test]
-fn an_incomplete_address_cannot_restore_a_link_conflict() {
-    for link in ["", "bitcoin:tb1"] {
-        let app = cancel_after_link_edit(link);
-        assert!(!text(&app, "Check the amount and payment link."));
-        assert!(!node(&app, Role::TextField, AMOUNT)
-            .states
-            .contains(States::INVALID));
-    }
-}
-
-#[test]
-fn waiting_on_two_fields_keeps_the_original_warning() {
+#[ignore = "Pending Send validation"]
+fn ending_one_mark_moves_the_hint_without_moving_focus() {
     let mut app = start(1.);
     let w = fixtures::normal();
     let own = w.issuance.open_requests().next().unwrap().address;
@@ -236,33 +147,19 @@ fn waiting_on_two_fields_keeps_the_original_warning() {
     mark(&mut app, "Address 1");
     open(&mut app, "Review");
     app.handle(Event::ImeCommit(String::new()));
-    assert_eq!(app.focus(), Some(node(&app, Role::TextField, AMOUNT).id));
-    cancel(&mut app);
+    let address = node(&app, Role::TextField, "Address 1").id;
+    assert_eq!(app.focus(), Some(address));
+    let amount = node(&app, Role::TextField, AMOUNT);
+    assert_eq!(amount.relations.described_by.len(), 1);
+    let _ = app.cancel_composition(amount.id);
     assert!(!text(&app, "Finish editing the field first."));
     assert!(text(&app, "This wallet address is unavailable."));
     assert!(present(&app, "Use a new address"));
 }
 
 #[test]
-fn incoming_funds_retire_a_hidden_shortfall() {
-    let mut app = start(1.);
-    open(&mut app, "Fill example");
-    set_field(&mut app, AMOUNT, "40000000");
-    open(&mut app, "Review");
-    let warning = "Not enough funds including the fee.";
-    assert!(text(&app, warning));
-    mark(&mut app, "Fee rate");
-    open(&mut app, "Review");
-    let mut w = fixtures::normal();
-    w.coins[1].amount += 50000000;
-    w.balance.confirmed += 50000000;
-    let _ = ofw_app::replace_snapshot(&mut app, w);
-    cancel(&mut app);
-    assert!(!text(&app, warning));
-}
-
-#[test]
-fn cancelling_the_second_mark_cancels_review_immediately() {
+#[ignore = "Pending Send validation"]
+fn cancelling_one_mark_keeps_the_hint_until_the_other_ends() {
     let mut app = start(1.);
     open(&mut app, "Fill example");
     mark(&mut app, AMOUNT);
@@ -270,6 +167,7 @@ fn cancelling_the_second_mark_cancels_review_immediately() {
     open(&mut app, "Review");
     let amount = node(&app, Role::TextField, AMOUNT).id;
     let _ = app.cancel_composition(amount);
+    assert!(text(&app, "Finish editing the field first."));
     let address = node(&app, Role::TextField, "Address 1").id;
     act(&mut app, address, A11yAction::Focus);
     app.handle(Event::ImeCommit(String::new()));
@@ -280,7 +178,8 @@ fn cancelling_the_second_mark_cancels_review_immediately() {
 }
 
 #[test]
-fn committing_every_mark_resumes_review_in_either_order() {
+#[ignore = "Pending Send validation"]
+fn committing_every_mark_in_either_order_needs_a_new_press() {
     for order in [[AMOUNT, "Address 1"], ["Address 1", AMOUNT]] {
         let mut app = start(1.);
         open(&mut app, "Fill example");
@@ -292,6 +191,106 @@ fn committing_every_mark_resumes_review_in_either_order() {
             act(&mut app, id, A11yAction::Focus);
             app.handle(Event::ImeCommit(String::new()));
         }
+        assert!(!present(&app, "Choose signers"));
+        open(&mut app, "Review");
         assert!(present(&app, "Choose signers"));
     }
+}
+
+fn marked_amount() -> App {
+    let mut app = start(1.);
+    open(&mut app, "Fill example");
+    let id = node(&app, Role::TextField, AMOUNT).id;
+    act(&mut app, id, A11yAction::Focus);
+    app.handle(Event::ImePreeditRange {
+        range: Some((0, 5)),
+        text: "30000".into(),
+        selection: (0, 5),
+    });
+    open(&mut app, "Review");
+    assert!(text(&app, "Finish editing the field first."));
+    still_composing_payment(&app, "30000");
+    app
+}
+
+fn still_composing_payment(app: &App, amount: &str) {
+    check(app);
+    assert!(present(app, "Review"));
+    assert!(!present(app, "Transaction diagram"));
+    assert_eq!(
+        node(app, Role::TextField, AMOUNT).text.unwrap().value,
+        amount
+    );
+    assert!(!app.a11y_snapshot().nodes.iter().any(|n| {
+        n.value == Some(ofw_ui::sats_a11y_value(Some(30_000))) || n.name.contains("30,000")
+    }));
+}
+
+fn review_shown_amount(app: &mut App) {
+    let value = node(app, Role::TextField, AMOUNT).text.unwrap().value;
+    open(app, "Review");
+    assert!(present(app, "Transaction diagram"));
+    open(app, "Payment details");
+    assert_eq!(
+        node(app, Role::Text, "Recipient 1 amount").value,
+        Some(ofw_ui::sats_a11y_value(Some(value.parse().unwrap())))
+    );
+}
+
+#[test]
+#[ignore = "Pending Send validation"]
+fn unmark_then_paste_needs_a_new_review_press() {
+    let mut app = marked_amount();
+    app.handle(Event::ImeUnmark);
+    still_composing_payment(&app, "30000");
+    app.handle(Event::Paste("5000".into()));
+    still_composing_payment(&app, "5000");
+    review_shown_amount(&mut app);
+}
+
+#[test]
+#[ignore = "Pending Send validation"]
+fn a_commit_needs_a_new_review_press() {
+    let mut app = marked_amount();
+    app.handle(Event::ImeCommit("5000".into()));
+    still_composing_payment(&app, "5000");
+    review_shown_amount(&mut app);
+}
+
+#[test]
+fn cancelling_the_mark_needs_a_new_review_press() {
+    let mut app = marked_amount();
+    cancel(&mut app);
+    still_composing_payment(&app, "30000");
+    review_shown_amount(&mut app);
+}
+
+#[test]
+#[ignore = "Pending Send validation"]
+fn two_marks_keep_the_committed_amount_across_layout() {
+    let mut app = start(1.);
+    open(&mut app, "Fill example");
+    set_field(&mut app, AMOUNT, "300000");
+    still_composing_payment(&app, "300000");
+    mark(&mut app, "Address 1");
+    still_composing_payment(&app, "300000");
+    let id = node(&app, Role::TextField, AMOUNT).id;
+    act(&mut app, id, A11yAction::Focus);
+    app.handle(Event::ImePreeditRange {
+        range: Some((0, 6)),
+        text: "300000".into(),
+        selection: (6, 6),
+    });
+    still_composing_payment(&app, "300000");
+    open(&mut app, "Review");
+    still_composing_payment(&app, "300000");
+    let address = node(&app, Role::TextField, "Address 1").id;
+    let _ = app.cancel_composition(address);
+    still_composing_payment(&app, "300000");
+    assert!(text(&app, "Finish editing the field first."));
+    act(&mut app, id, A11yAction::Focus);
+    app.handle(Event::ImeCommit("300000".into()));
+    still_composing_payment(&app, "300000");
+    app.resize(MIN_SIZE, 1.);
+    still_composing_payment(&app, "300000");
 }

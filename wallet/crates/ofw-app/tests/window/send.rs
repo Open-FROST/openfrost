@@ -268,3 +268,6 @@ mod coin_refresh;
 
 #[path = "send/pending.rs"]
 mod pending;
+
+#[path = "send/warnings.rs"]
+mod warnings;

@@ -170,7 +170,7 @@ fn correcting_the_roster_or_threshold_retires_the_warning() {
 }
 
 #[test]
-fn correcting_the_roster_retires_the_warning_behind_a_mark() {
+fn a_roster_refresh_keeps_finish_until_the_mark_ends() {
     let mut app = invalid_signers(true);
     fill(&mut app, "Transaction label", "");
     app.handle(Event::ImePreedit {
@@ -180,8 +180,10 @@ fn correcting_the_roster_retires_the_warning_behind_a_mark() {
     open(&mut app, "Choose signers");
     assert!(text(&app, "Finish editing the field first."));
     let _ = ofw_app::replace_snapshot(&mut app, fixtures::normal());
+    assert!(text(&app, "Finish editing the field first."));
     let label = node(&app, Role::TextField, "Transaction label").id;
     let _ = app.cancel_composition(label);
+    assert!(!text(&app, "Finish editing the field first."));
     assert!(!text(&app, "Check the wallet signer threshold."));
     assert!(!present(&app, "Start demo"));
 }

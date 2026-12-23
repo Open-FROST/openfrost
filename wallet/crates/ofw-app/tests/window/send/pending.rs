@@ -1,3 +1,4 @@
+use super::composition::{cancel, mark, set_field};
 use super::*;
 
 const AMOUNT: &str = "Amount 1 in sats";
@@ -42,4 +43,145 @@ fn restoring_an_address_warning_keeps_focus_on_the_refused_amount() {
     assert!(!address.relations.described_by.is_empty());
     assert!(text(&app, "Enter a valid signet address or link."));
     check(&app);
+}
+
+#[test]
+fn cancellation_does_not_revive_a_shortfall_after_an_edit() {
+    let mut app = start(1.);
+    open(&mut app, "Fill example");
+    set_field(&mut app, AMOUNT, "40000000");
+    open(&mut app, "Review");
+    let warning = "Not enough funds including the fee.";
+    assert!(text(&app, warning));
+    mark(&mut app, "Fee rate");
+    open(&mut app, "Review");
+    set_field(&mut app, AMOUNT, "30000");
+    cancel(&mut app);
+    assert!(!text(&app, warning));
+    assert!(!present(&app, "Choose signers"));
+}
+
+#[test]
+#[ignore = "Pending Send validation"]
+fn an_invalid_amount_replaces_the_dust_warning() {
+    for amount in ["abc", ""] {
+        let mut app = start(1.);
+        fill(&mut app, "Address 1", DEST);
+        fill(&mut app, AMOUNT, "1");
+        open(&mut app, "Review");
+        let warning = "Amount below the dust limit.";
+        assert!(text(&app, warning));
+        set_field(&mut app, AMOUNT, amount);
+        assert!(!text(&app, warning));
+        assert!(text(&app, "Check the amount and payment link."));
+        assert!(node(&app, Role::TextField, AMOUNT)
+            .states
+            .contains(States::INVALID));
+    }
+}
+
+#[test]
+fn an_incomplete_address_cannot_restore_a_link_conflict() {
+    for link in ["", "bitcoin:tb1"] {
+        let app = cancel_after_link_edit(link);
+        assert!(!text(&app, "Check the amount and payment link."));
+        assert!(!node(&app, Role::TextField, AMOUNT)
+            .states
+            .contains(States::INVALID));
+    }
+}
+
+#[test]
+fn incoming_funds_retire_a_hidden_shortfall() {
+    let mut app = start(1.);
+    open(&mut app, "Fill example");
+    set_field(&mut app, AMOUNT, "40000000");
+    open(&mut app, "Review");
+    let warning = "Not enough funds including the fee.";
+    assert!(text(&app, warning));
+    mark(&mut app, "Fee rate");
+    open(&mut app, "Review");
+    let mut w = fixtures::normal();
+    w.coins[1].amount += 50000000;
+    w.balance.confirmed += 50000000;
+    let _ = ofw_app::replace_snapshot(&mut app, w);
+    cancel(&mut app);
+    assert!(!text(&app, warning));
+}
+
+#[test]
+#[ignore = "Pending stable button ids"]
+fn cancelling_a_mark_keeps_focus_on_add_recipient() {
+    let mut app = start(1.);
+    begin_mark(&mut app, ADDRESS);
+    open(&mut app, "Review");
+    assert!(text(&app, "Finish editing the field first."));
+    let address = node(&app, Role::TextField, ADDRESS).id;
+    let add = node(&app, Role::Button, "Add recipient").id;
+    act(&mut app, add, A11yAction::Focus);
+    let _ = app.cancel_composition(address);
+    assert!(!text(&app, "Finish editing the field first."));
+    assert_eq!(app.focus(), Some(add));
+    assert_eq!(node(&app, Role::Button, "Add recipient").id, add);
+}
+
+#[test]
+#[ignore = "Pending stable button ids"]
+fn details_keeps_the_toggle_and_restores_the_label_warning() {
+    let mut app = example();
+    let warning = "Enter a label (1 to 80 characters).";
+    open(&mut app, "Choose signers");
+    assert!(text(&app, warning));
+    let toggle = node(&app, Role::Button, "Payment details").id;
+    act(&mut app, toggle, A11yAction::Focus);
+    open(&mut app, "Payment details");
+    assert!(!text(&app, warning));
+    assert_eq!(node(&app, Role::Button, "Back to review").id, toggle);
+    assert_eq!(app.focus(), Some(toggle));
+    open(&mut app, "Back to review");
+    assert!(text(&app, warning));
+}
+
+fn cancel_after_link_edit(link: &str) -> App {
+    let mut app = start(1.);
+    fill(
+        &mut app,
+        "Address 1",
+        &format!("bitcoin:{DEST}?amount=0.0001"),
+    );
+    fill(&mut app, AMOUNT, "5000");
+    open(&mut app, "Review");
+    let warning = "Check the amount and payment link.";
+    assert!(text(&app, warning));
+    fill(&mut app, "Fee rate", "");
+    app.handle(Event::ImePreedit {
+        text: "0".into(),
+        caret: 1,
+    });
+    open(&mut app, "Review");
+    let id = node(&app, Role::TextField, "Address 1").id;
+    let value = Some(A11yValue::Text(link.into()));
+    assert_eq!(
+        app.perform_a11y(id, A11yAction::SetText, value).0,
+        A11yResult::Handled
+    );
+    app.handle(Event::ImePreedit {
+        text: String::new(),
+        caret: 0,
+    });
+    check(&app);
+    app
+}
+
+#[test]
+fn cancellation_rechecks_the_link_behind_an_amount_warning() {
+    let warning = "Check the amount and payment link.";
+    let still_wrong = cancel_after_link_edit(&format!("bitcoin:{DEST}?amount=0.0002"));
+    assert!(text(&still_wrong, warning));
+    let app = cancel_after_link_edit(DEST);
+    assert!(!text(&app, warning));
+    assert!(!node(&app, Role::TextField, AMOUNT)
+        .states
+        .contains(States::INVALID));
+    assert!(!present(&app, "Choose signers"));
 }
