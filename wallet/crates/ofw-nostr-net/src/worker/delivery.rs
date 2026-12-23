@@ -2,7 +2,7 @@ use super::*;
 
 const WAIT: Duration = Duration::from_secs(2);
 
-fn blocked_acceptance() -> Worker {
+fn blocked_acceptance(failure: Error) -> Worker {
     let (failed, seen) = mpsc::sync_channel(0);
     let worker = Worker::spawn(move |control, _| {
         for _ in 0..QUEUE_SIZE {
@@ -13,7 +13,7 @@ fn blocked_acceptance() -> Worker {
         control.deliver(Update::Reply(accepted), || {
             // A failed automatic CLOSE must never be attempted again.
             failed.send(()).unwrap();
-            Err(Error::TimedOut)
+            Err(failure)
         })
     })
     .unwrap();
@@ -23,7 +23,7 @@ fn blocked_acceptance() -> Worker {
 
 #[test]
 fn a_blocked_acceptance_precedes_a_failed_automatic_close() {
-    let mut worker = blocked_acceptance();
+    let mut worker = blocked_acceptance(Error::TimedOut);
     for _ in 0..QUEUE_SIZE {
         assert!(matches!(
             worker.recv_timeout(WAIT),
@@ -39,6 +39,12 @@ fn a_blocked_acceptance_precedes_a_failed_automatic_close() {
 
 #[test]
 fn stop_interrupts_a_blocked_acceptance_even_after_a_failed_close() {
-    let worker = blocked_acceptance();
+    let worker = blocked_acceptance(Error::TimedOut);
     worker.stop().unwrap();
+}
+
+#[test]
+fn shutdown_preserves_a_failed_mask_draw_behind_a_blocked_acceptance() {
+    let worker = blocked_acceptance(Error::from(ofw_ws::WsError::Entropy));
+    assert_eq!(worker.stop(), Err(Error::Entropy));
 }

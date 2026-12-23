@@ -82,7 +82,8 @@ impl Control {
 
     // Keep one reliable update in hand until the caller drains a slot.
     // A dequeue or stop wakes this thread. The timeout also lets the
-    // pump service timers when the caller has paused.
+    // pump service timers when the caller has paused. After a failed
+    // CLOSE, keep the reply but stop using the socket.
     pub(crate) fn deliver(
         &self,
         mut event: Update,
@@ -95,8 +96,6 @@ impl Control {
                 Err(TrySendError::Full(event)) => event,
                 Err(TrySendError::Disconnected(_)) => return Err(Error::Closed),
             };
-            // The reply was already accepted. Stop using a failed socket,
-            // but deliver the reply before reporting the failure.
             let wait = if outcome.is_err() {
                 QUEUE_POLL
             } else {
@@ -109,7 +108,10 @@ impl Control {
                 thread::park_timeout(wait);
             }
         }
-        Ok(())
+        match outcome {
+            Err(Error::Entropy) => Err(Error::Entropy),
+            _ => Ok(()),
+        }
     }
 
     pub(crate) fn expired(&self, timeout: Timeout, reply_waiting: bool) -> Result<(), Error> {
