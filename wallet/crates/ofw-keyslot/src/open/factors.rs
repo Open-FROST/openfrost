@@ -1,7 +1,8 @@
 //! Factor lookup, validation and output collection for opening a slot.
 
 use super::types::{Inputs, MissingFloor, OpenError};
-use crate::format::{FactorEntry, FactorKind, FactorParams, Header, Keyring, SlotRecord};
+use crate::format::{FactorEntry, FactorKind, FactorParams, Header, Keyring, Platform, SlotRecord};
+use crate::hardware::{require_binding_adapter, require_factor_adapters};
 use crate::keys::{BindingAnswer, FactorOutput, SlotId, StoreId};
 use crate::keystore_calls::FILL_HIGH;
 use crate::password::derive_password_output;
@@ -45,7 +46,10 @@ pub(super) fn find_slot(keyring: &Keyring, slot: SlotId) -> Result<&SlotRecord, 
         .ok_or(OpenError::SlotNotFound)
 }
 
+/// Checks the password and every adapter that the slot needs, before the first prompt.
 pub(super) fn check_slot_factors(
+    env: &mut Env<'_>,
+    platform: Platform,
     record: &SlotRecord,
     inputs: &Inputs<'_>,
 ) -> Result<(), OpenError> {
@@ -57,7 +61,9 @@ pub(super) fn check_slot_factors(
         let pwd = inputs.password.ok_or(OpenError::MissingPassword)?;
         pwd.validate().map_err(OpenError::Password)?;
     }
-    Ok(())
+    let kinds = record.entries.iter().map(|entry| entry.kind);
+    require_factor_adapters(env.keystore, kinds).map_err(OpenError::FactorKey)?;
+    require_binding_adapter(env.keystore, platform).map_err(OpenError::BindingKey)
 }
 
 pub(super) fn collect_factor_outputs(

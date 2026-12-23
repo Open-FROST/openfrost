@@ -101,8 +101,12 @@ blocks once and zeroizes every block on drop.
 
 Pass a `HardwareKeystore` in `Env::keystore`. Its base handles the phone keystore or
 the desktop keychain. Use `NoKeystore` as the base when neither is needed. The two
-optional adapters serve all the slots in the store. Missing adapters fail closed
-with `KeyError::Unavailable`. The public `FactorId` contains the checked platform,
+optional adapters serve all the slots in the store. Before any key,
+credential, prompt, draw or password derivation, create, add, replace and open check
+that every adapter the slot needs is present, and that the Mac signer has an Enclave.
+A missing one gives `KeyError::Unavailable`. Enrollment makes the platform keys before
+the credentials, so a root that can't keep the pending record refuses before the user
+touches a security key. The public `FactorId` contains the checked platform,
 store id, slot id and full salt. Everything read from a keyring is untrusted until
 the wrap and slot set open.
 

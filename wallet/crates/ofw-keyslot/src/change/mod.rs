@@ -55,7 +55,7 @@ pub use error::{
 };
 pub use types::{NewFactor, NewSlot, Rekey};
 
-use enroll::validate_new_slot;
+use enroll::check_new_slot;
 use guards::{check_create_floor, fail_rolling_back, require_empty_root, StageError};
 use stage::{stage_add, stage_create, stage_rekey};
 
@@ -94,7 +94,7 @@ impl Store {
         platform: Platform,
         first: &NewSlot<'_>,
     ) -> Result<Store, ChangeError> {
-        validate_new_slot(platform, first).map_err(ChangeError::InvalidSlot)?;
+        check_new_slot(env, platform, first)?;
         require_empty_root(env)?;
         refuse_recorded_root(env, platform)?;
         let (_, parsed, slot_set, mk, state_key) = Created::run(env, None, |env, _, created| {
@@ -132,7 +132,7 @@ impl Store {
             return Err(ChangeError::TooManySlots);
         }
         let next_gen = self.next_generation()?;
-        validate_new_slot(self.platform(), slot).map_err(ChangeError::InvalidSlot)?;
+        check_new_slot(env, self.platform(), slot)?;
         self.require_on_disk(env)?;
         prepare_add_pending(self, env.root, slot)?;
         let (_, parsed, slot_set, new_id) = self.stage_and_commit(
@@ -194,7 +194,7 @@ impl Store {
         self.require_live_session(env)?;
         self.require_fresh(&fresh)?;
         self.require_slot_exists(old)?;
-        validate_new_slot(self.platform(), new).map_err(ChangeError::InvalidSlot)?;
+        check_new_slot(env, self.platform(), new)?;
         let next_gen = self.next_generation()?;
         self.run_rekey_commit(env, rng, next_gen, Some(old), Some(new))
             .map(|id| id.expect("replace enrolls one new slot"))

@@ -14,6 +14,8 @@ pub(crate) struct Devices {
     pub(crate) fido: Fido,
     /// Runs without a version floor backend.
     pub(crate) no_floor: bool,
+    pub(crate) no_enclave: bool,
+    pub(crate) no_security_key: bool,
 }
 
 impl Devices {
@@ -22,8 +24,8 @@ impl Devices {
         let (mut root, mut base, mut states, mut floor) = world.handles();
         let mut keys = HardwareKeystore {
             base: &mut base,
-            enclave: Some(&mut self.chip),
-            security_key: Some(&mut self.fido),
+            enclave: (!self.no_enclave).then_some(&mut self.chip as &mut dyn SecureEnclave),
+            security_key: (!self.no_security_key).then_some(&mut self.fido as &mut dyn SecurityKey),
         };
         f(&mut Env {
             root: &mut root,

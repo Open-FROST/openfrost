@@ -64,8 +64,10 @@ fn draw_factor<'a>(
     Ok((entry, source))
 }
 
-/// Creates each key and credential in the caller's order, then puts complete entries in the
-/// record's order.
+/// Creates the platform keys, then each credential in the caller's order, and then puts the
+/// complete entries in the record's order.
+///
+/// The user takes part only after the platform accepted every key and the root its pending record.
 pub(super) fn create_factor_keys(
     env: &mut Env<'_>,
     header: &Header,
@@ -77,25 +79,30 @@ pub(super) fn create_factor_keys(
     for (entry, source) in specs.iter_mut() {
         let id = FactorId::new(header, slot_id, entry.salt);
         match source {
-            Source::SecurityKey(uv) => entry.params = credential(env, id, *uv)?,
-            Source::TouchId => {
-                let enclave_pk = EnclaveKey::create(
-                    env,
-                    header.platform,
-                    header.store_id,
-                    origin,
-                    id.touch_id_tag(),
-                    EnclaveRole::TouchId,
-                    created,
-                )?;
-                entry.params = FactorParams::TouchId { enclave_pk };
-            }
+            Source::TouchId => entry.params = touch_id_key(env, id, origin, created)?,
             Source::Hardware => phone_key(env, slot_id, entry, created)?,
             _ => {}
         }
     }
+    for (entry, source) in specs.iter_mut() {
+        if let Source::SecurityKey(uv) = source {
+            let id = FactorId::new(header, slot_id, entry.salt);
+            entry.params = credential(env, id, *uv)?;
+        }
+    }
     specs.sort_by_key(|(entry, _)| canonical_order(entry));
     Ok(())
+}
+
+fn touch_id_key(
+    env: &mut Env<'_>,
+    id: FactorId,
+    origin: PendingOrigin,
+    created: &mut Created,
+) -> Result<FactorParams, ChangeCause> {
+    let (tag, role) = (id.touch_id_tag(), EnclaveRole::TouchId);
+    let enclave_pk = EnclaveKey::create(env, id.platform, id.store, origin, tag, role, created)?;
+    Ok(FactorParams::TouchId { enclave_pk })
 }
 
 fn credential(env: &mut Env<'_>, id: FactorId, uv: bool) -> Result<FactorParams, ChangeCause> {

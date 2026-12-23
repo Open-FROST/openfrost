@@ -8,6 +8,8 @@ mod retire;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_adapters;
+#[cfg(test)]
 mod tests_order;
 
 pub(crate) use enclave::EnclaveKey;
@@ -15,9 +17,9 @@ pub use enclave::{EnclaveRole, SecureEnclave};
 pub(crate) use retire::Retired;
 
 use crate::{
-    FactorEntry, FactorOutput, FactorParams, FidoUv, Header, KeyError, KeyRole, Keystore, Platform,
-    Salt, SecurityKeyParams, SlotId, StoreId, MAX_FIDO_CRED_ID_LEN, MIN_FIDO_CRED_ID_LEN,
-    TRANSPORT_NFC, TRANSPORT_USB,
+    FactorEntry, FactorKind, FactorOutput, FactorParams, FidoUv, Header, KeyError, KeyRole,
+    Keystore, Platform, Salt, SecurityKeyParams, SlotId, StoreId, MAX_FIDO_CRED_ID_LEN,
+    MIN_FIDO_CRED_ID_LEN, TRANSPORT_NFC, TRANSPORT_USB,
 };
 use p256::PublicKey;
 
@@ -84,6 +86,40 @@ impl FactorId {
             _ => Err(KeyError::Unavailable),
         }
     }
+}
+
+/// Checks that `keys` has the adapter of every factor kind.
+///
+/// Callers run it before any key, credential, prompt or password derivation, so a missing adapter
+/// never leaves work half done.
+pub(crate) fn require_factor_adapters(
+    keys: &mut dyn Keystore,
+    kinds: impl IntoIterator<Item = FactorKind>,
+) -> Result<(), KeyError> {
+    for kind in kinds {
+        let present = match kind {
+            FactorKind::SecurityKey => keys.security_key().is_some(),
+            FactorKind::TouchId => keys.enclave().is_some(),
+            FactorKind::Keychain => keys.keychain().is_some(),
+            FactorKind::PhonePin | FactorKind::Fingerprint | FactorKind::Password => true,
+        };
+        if !present {
+            return Err(KeyError::Unavailable);
+        }
+    }
+    Ok(())
+}
+
+/// Checks that `keys` can hold the chip binding key of `platform`.
+pub(crate) fn require_binding_adapter(
+    keys: &mut dyn Keystore,
+    platform: Platform,
+) -> Result<(), KeyError> {
+    let needs_enclave = platform.is_signer() && platform != Platform::Phone;
+    if needs_enclave && keys.enclave().is_none() {
+        return Err(KeyError::Unavailable);
+    }
+    Ok(())
 }
 
 /// CTAP 2.1 operations implemented by the client in `ofw-fido`.

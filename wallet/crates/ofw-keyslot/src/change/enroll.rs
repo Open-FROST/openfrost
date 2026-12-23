@@ -1,7 +1,7 @@
 //! Enrollment validation, hardware key creation and two-pass round-trip verification.
 
 mod specs;
-use super::{ChangeCause, NewFactor, NewSlot, SlotConfigError};
+use super::{ChangeCause, ChangeError, NewFactor, NewSlot, SlotConfigError};
 use crate::commit::Created;
 use crate::derive::{derive_slot_public_key, slot_seed, slot_transcript, TRANSCRIPT_LEN};
 use crate::entropy::{draw_array, Draw, Entropy};
@@ -9,6 +9,7 @@ use crate::format::{
     FactorEntry, FactorKind, FactorParams, Header, Keyring, PasswordParams, Platform, SlotRecord,
     MAX_SECURITY_KEYS_PER_SLOT, MIN_FACTORS, WRAP_CT_LEN,
 };
+use crate::hardware::{require_binding_adapter, require_factor_adapters};
 use crate::keychain::keychain_names;
 use crate::keys::{FactorOutput, MasterKey, RecipientPk, Salt, SlotId, StoreId, POINT_LEN};
 use crate::keystore_calls::FILL_LOW;
@@ -30,10 +31,7 @@ pub(super) struct EnrolledSlot<'a> {
 }
 
 /// Validates a [`NewSlot`] before creating any hardware key or state directory.
-pub(super) fn validate_new_slot(
-    platform: Platform,
-    slot: &NewSlot<'_>,
-) -> Result<(), SlotConfigError> {
+fn validate_new_slot(platform: Platform, slot: &NewSlot<'_>) -> Result<(), SlotConfigError> {
     if !(MIN_FACTORS..=platform.max_factors()).contains(&slot.factors.len()) {
         return Err(SlotConfigError::BadFactorCount);
     }
@@ -58,6 +56,19 @@ pub(super) fn validate_new_slot(
         }
     }
     Ok(())
+}
+
+/// Validates a [`NewSlot`] and checks that the platform has every adapter it needs.
+pub(super) fn check_new_slot(
+    env: &mut Env<'_>,
+    platform: Platform,
+    slot: &NewSlot<'_>,
+) -> Result<(), ChangeError> {
+    validate_new_slot(platform, slot).map_err(ChangeError::InvalidSlot)?;
+    let kinds = slot.factors.iter().map(NewFactor::kind);
+    require_factor_adapters(env.keystore, kinds)
+        .and_then(|()| require_binding_adapter(env.keystore, platform))
+        .map_err(|err| ChangeError::NotCommitted(ChangeCause::Keystore(err)))
 }
 
 impl NewFactor<'_> {

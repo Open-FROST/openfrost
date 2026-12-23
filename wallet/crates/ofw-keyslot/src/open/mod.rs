@@ -59,7 +59,7 @@ impl Store {
     ) -> Result<(Store, Fresh), OpenError> {
         check_floor(env, keyring.header(), missing)?;
         let record = find_slot(keyring, slot)?;
-        check_slot_factors(record, inputs)?;
+        check_slot_factors(env, keyring.header().platform, record, inputs)?;
         check_disk_keyring(env, keyring)?;
         let (mut store, fresh) = Self::open_checked_slot(env, keyring, record, inputs)?;
         store.set_session(Store::begin_session(env));
@@ -140,7 +140,7 @@ impl Store {
         inputs: &Inputs<'_>,
     ) -> Result<(Store, Fresh), OpenError> {
         let record = find_slot(keyring, slot)?;
-        check_slot_factors(record, inputs)?;
+        check_slot_factors(env, keyring.header().platform, record, inputs)?;
         Self::open_checked_slot(env, keyring, record, inputs)
     }
 
