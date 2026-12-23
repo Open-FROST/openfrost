@@ -10,9 +10,11 @@
 mod opcode;
 mod output;
 mod script;
+mod tapleaf;
 
 pub use output::check_output;
 pub use script::{check_redeem_script, check_witness_script};
+pub use tapleaf::check_tapleaf;
 
 /// Why a payment is refused. No override exists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -60,6 +62,25 @@ pub enum ScriptForm {
     V0ScriptHash,
     /// Compressed public keys with CHECKMULTISIG.
     Multisig {
+        /// Number of signatures needed.
+        required: u8,
+        /// Number of public keys.
+        keys: u8,
+    },
+}
+
+/// A disclosed 0xc0 leaf the wallet recognizes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LeafForm {
+    /// One key with CHECKSIG.
+    SingleKey,
+    /// All signatures must pass.
+    AllOf {
+        /// Number of public keys.
+        keys: u8,
+    },
+    /// CHECKSIGADD with an exact signature count.
+    Threshold {
         /// Number of signatures needed.
         required: u8,
         /// Number of public keys.
