@@ -215,14 +215,8 @@ pub(crate) fn finish_floor_only_step_seven(
     store_id: StoreId,
     generation: u64,
 ) -> Result<(), ChangeError> {
-    if platform.uses_floor() {
-        if let Some(floor) = env.floor.as_deref_mut() {
-            floor
-                .raise(&store_id, generation)
-                .map_err(|err| ChangeError::Cleanup(CleanupIssue::Floor(err)))?;
-        }
-    }
-    Ok(())
+    env.raise_floor(platform, &store_id, generation)
+        .map_err(|err| ChangeError::Cleanup(CleanupIssue::Floor(err)))
 }
 
 fn map_cleanup_issue(err: CleanupError) -> CleanupIssue {

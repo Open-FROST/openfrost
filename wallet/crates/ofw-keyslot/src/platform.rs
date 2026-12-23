@@ -8,7 +8,7 @@ use std::io;
 pub use errors::{FloorError, IoError, StateError};
 pub use key_error::KeyError;
 
-use crate::format::FactorKind;
+use crate::format::{FactorKind, Platform};
 use crate::keys::{BindingId, Salt, SlotId, StateKey, StoreId};
 
 /// This prefix starts every sealed state directory name under the store root.
@@ -220,6 +220,39 @@ pub struct Env<'a> {
     pub keystore: &'a mut dyn Keystore,
     /// This field holds the sealed state directory backend.
     pub states: &'a mut dyn States,
-    /// This field holds the optional desktop version floor backend.
+    /// This field holds the version floor backend. The Mac signer requires one. The desktop wallet
+    /// can run without it, and the phone never reads it.
     pub floor: Option<&'a mut dyn VersionFloor>,
+}
+
+impl<'a> Env<'a> {
+    /// Returns the floor backend that `platform` must consult, if any.
+    ///
+    /// Without a floor, a restored older keyring opens on the Mac signer, so a missing backend is
+    /// an error there.
+    pub(crate) fn floor_for(
+        &mut self,
+        platform: Platform,
+    ) -> Result<Option<&mut (dyn VersionFloor + 'a)>, FloorError> {
+        if !platform.uses_floor() {
+            return Ok(None);
+        }
+        match self.floor.as_deref_mut() {
+            None if platform != Platform::Desktop => Err(FloorError::Unavailable),
+            floor => Ok(floor),
+        }
+    }
+
+    /// Raises the floor of `store` where [`Env::floor_for`] names a backend.
+    pub(crate) fn raise_floor(
+        &mut self,
+        platform: Platform,
+        store: &StoreId,
+        generation: u64,
+    ) -> Result<(), FloorError> {
+        match self.floor_for(platform)? {
+            Some(floor) => floor.raise(store, generation),
+            None => Ok(()),
+        }
+    }
 }

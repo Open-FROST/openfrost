@@ -19,6 +19,8 @@ mod tests_desktop_helpers;
 mod tests_faults;
 #[cfg(test)]
 mod tests_floor_raise;
+#[cfg(all(test, feature = "mac-signer"))]
+mod tests_mac_floor;
 #[cfg(test)]
 mod tests_open_crash;
 
@@ -153,15 +155,11 @@ impl Store {
     }
 
     fn raise_desktop_floor(&mut self, env: &mut Env<'_>) -> Result<(), CleanupError> {
-        if self.platform().uses_floor() {
-            if let Some(floor) = env.floor.as_deref_mut() {
-                if let Err(err) = floor.raise(&self.store_id(), self.generation()) {
-                    self.lock();
-                    return Err(CleanupError::Floor(err));
-                }
-            }
-        }
-        Ok(())
+        env.raise_floor(self.platform(), &self.store_id(), self.generation())
+            .map_err(|err| {
+                self.lock();
+                CleanupError::Floor(err)
+            })
     }
 }
 

@@ -172,10 +172,11 @@ and the binding role for the Enclave adapter. Without it the parser returns
   and no trailing zero. Use the raw ECDH x-coordinate as the 32-byte binding
   answer. Every wrap requires AuthPSK. Its PSK id uses
   `openfrost/keyslot/v1/psk-id || 0x00 || binding_id || slot_id`.
-- The Mac uses the same version floor checks as the desktop wallet when a
-  `VersionFloor` is supplied. The signer should supply one and use `RekeyClock`
-  for monthly re-keys. Re-keying uses the stored recipient keys. It needs no
-  new Touch ID or CTAP assertion for unchanged slots.
+- The Mac uses the same version floor checks as the desktop wallet, but its floor backend is
+  mandatory. Without `env.floor`, create, open, every change and cleanup refuse with
+  `FloorError::Unavailable` and change nothing. The signer uses `RekeyClock` for monthly re-keys.
+  Re-keying uses the stored recipient keys. It needs no new Touch ID or CTAP assertion for unchanged
+  slots.
 - Step 7 deletes the previous binding key by tag and public key and checks absence. An uncertain
   rename preserves both keys, and the [pending record](#pending-enclave-keys-pending) lists them
   until an unlock proves which one is retired. Verified deletion protects file-only copies. Anyone
@@ -366,28 +367,29 @@ keyrings reject this kind, and phone enrollment refuses it before any draw or pl
   when `env.floor` is `Some`, refusing unreadable floors with `OpenError::FloorUnreadable`, lower
   generations with `OpenError::BelowFloor` and missing floors with `OpenError::FloorMissing` unless
   the caller passes `MissingFloor::Accept`. Callers must pass `MissingFloor::Accept` only after the
-  user confirms opening with no floor. When `env.floor` is `None`, or on the phone, no floor check
-  runs. `Store::open` locates the requested slot, checks that a slot with a password factor has
-  `Inputs::password` and runs `Password::validate` before any keystore call. A missing or invalid
-  password gives `OpenError::MissingPassword` or `OpenError::Password`. Before prompting any factor
-  or querying the binding key, `Store::open` reads `<root>/keyring` and compares the bytes against
-  `keyring`, refusing mismatches with `OpenError::KeyringChanged` and read errors with
-  `OpenError::Io`. It then collects factor outputs in canonical order and drops those outputs right
-  after it derives `seed_i`. It derives `(sk_i, pk_i)`, drops `seed_i`, reads any signer binding
-  answer and opens the wrap. It drops `sk_i` and the binding answer before it verifies the slot set.
-  It records a new session number with `Root::set_session`, so this handle becomes the only live
-  session on the root. Post-unlock cleanup is its last step before it returns `(Store, Fresh)`.
-  Safety, sync, floor and keyring read failures in cleanup drop the opened store so every secret
-  wipes and return `OpenError::Cleanup` or `OpenError::Io`. The new session stays recorded after
-  such a failure, so every older handle on the root stays superseded and the user unlocks again.
-  Cleanup ran on the keyring the open proved, and an older handle must never outlive a newer
-  session. Listing or deletion failures in cleanup steps 5 and 8 (`Io`, `Keystore`,
-  `StateStillPresent`, `AliasStillPresent`) still let step 9 raise the desktop floor, and
-  `Store::open` returns the store with that error kept on `Store::cleanup_issue()` so the app can
-  warn the user while the next unlock retries cleanup. A later re-key whose step 7 sweeps and
-  verifies every leftover clears `Store::cleanup_issue()`. An add sweeps no state or phone key and
-  keeps the cleanup issue. After `Store::open` returns, the caller opens `state-<state_gen>` with
-  `Store::state_key`, which takes the environment and checks the session.
+  user confirms opening with no floor. When `env.floor` is `None` on the desktop, or on the phone,
+  no floor check runs. The Mac signer refuses to run without a floor backend. `Store::open` locates
+  the requested slot, checks that a slot with a password factor has `Inputs::password` and runs
+  `Password::validate` before any keystore call. A missing or invalid password gives
+  `OpenError::MissingPassword` or `OpenError::Password`. Before prompting any factor or querying the
+  binding key, `Store::open` reads `<root>/keyring` and compares the bytes against `keyring`,
+  refusing mismatches with `OpenError::KeyringChanged` and read errors with `OpenError::Io`. It then
+  collects factor outputs in canonical order and drops those outputs right after it derives
+  `seed_i`. It derives `(sk_i, pk_i)`, drops `seed_i`, reads any signer binding answer and opens the
+  wrap. It drops `sk_i` and the binding answer before it verifies the slot set. It records a new
+  session number with `Root::set_session`, so this handle becomes the only live session on the root.
+  Post-unlock cleanup is its last step before it returns `(Store, Fresh)`. Safety, sync, floor and
+  keyring read failures in cleanup drop the opened store so every secret wipes and return
+  `OpenError::Cleanup` or `OpenError::Io`. The new session stays recorded after such a failure, so
+  every older handle on the root stays superseded and the user unlocks again. Cleanup ran on the
+  keyring the open proved, and an older handle must never outlive a newer session. Listing or
+  deletion failures in cleanup steps 5 and 8 (`Io`, `Keystore`, `StateStillPresent`,
+  `AliasStillPresent`) still let step 9 raise the desktop floor, and `Store::open` returns the store
+  with that error kept on `Store::cleanup_issue()` so the app can warn the user while the next
+  unlock retries cleanup. A later re-key whose step 7 sweeps and verifies every leftover clears
+  `Store::cleanup_issue()`. An add sweeps no state or phone key and keeps the cleanup issue. After
+  `Store::open` returns, the caller opens `state-<state_gen>` with `Store::state_key`, which takes
+  the environment and checks the session.
 - **Re-authentication.** `Store::reauthenticate` takes `&mut self`, opens one slot of this store's
   own keyring with fresh factors and returns only a `Fresh` proof without keeping a second unlocked
   `Store` handle or beginning a new root session. A locked store refuses immediately with

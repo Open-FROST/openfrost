@@ -212,13 +212,11 @@ impl Store {
         Ok(on_disk.is_some_and(|bytes| bytes == self.keyring.to_bytes()))
     }
 
-    /// Reads the desktop version floor when `env.floor` is `Some`, refusing an unreadable floor
-    /// or one above this store's generation.
+    /// Reads the desktop or Mac signer version floor, refusing an unreadable floor, one above this
+    /// store's generation, or a Mac signer without a floor backend.
     pub(crate) fn check_desktop_floor(&self, env: &mut Env<'_>) -> Result<(), FloorCheckError> {
-        if !self.platform().uses_floor() {
-            return Ok(());
-        }
-        let Some(floor) = env.floor.as_deref_mut() else {
+        let backend = env.floor_for(self.platform());
+        let Some(floor) = backend.map_err(FloorCheckError::Unreadable)? else {
             return Ok(());
         };
         match floor

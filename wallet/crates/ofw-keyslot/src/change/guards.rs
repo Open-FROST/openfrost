@@ -75,10 +75,8 @@ pub(super) fn check_create_floor(
     platform: Platform,
     store_id: StoreId,
 ) -> Result<(), FloorCheckError> {
-    if !platform.uses_floor() {
-        return Ok(());
-    }
-    let Some(floor) = env.floor.as_deref_mut() else {
+    let backend = env.floor_for(platform);
+    let Some(floor) = backend.map_err(FloorCheckError::Unreadable)? else {
         return Ok(());
     };
     match floor.read(&store_id).map_err(FloorCheckError::Unreadable)? {

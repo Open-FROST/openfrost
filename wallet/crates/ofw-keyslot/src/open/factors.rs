@@ -12,10 +12,8 @@ pub(super) fn check_floor(
     header: &Header,
     missing: MissingFloor,
 ) -> Result<(), OpenError> {
-    if !header.platform.uses_floor() {
-        return Ok(());
-    }
-    let Some(floor) = env.floor.as_deref_mut() else {
+    let backend = env.floor_for(header.platform);
+    let Some(floor) = backend.map_err(OpenError::FloorUnreadable)? else {
         return Ok(());
     };
     match floor

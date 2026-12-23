@@ -12,6 +12,8 @@ type Point = [u8; POINT_LEN];
 pub(crate) struct Devices {
     pub(crate) chip: Chip,
     pub(crate) fido: Fido,
+    /// Runs without a version floor backend.
+    pub(crate) no_floor: bool,
 }
 
 impl Devices {
@@ -27,7 +29,7 @@ impl Devices {
             root: &mut root,
             keystore: &mut keys,
             states: &mut states,
-            floor: Some(&mut floor),
+            floor: (!self.no_floor).then_some(&mut floor as &mut dyn VersionFloor),
         })
     }
 }

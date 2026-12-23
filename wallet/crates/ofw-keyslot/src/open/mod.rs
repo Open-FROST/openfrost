@@ -38,8 +38,8 @@ use crate::wrap::{open_wrap, WrapMode};
 impl Store {
     /// Opens `slot` in `keyring` using `env` and `inputs`, following design 24's unlock order.
     ///
-    /// On the desktop with a floor backend, this method reads the floor before any factor, and
-    /// [`MissingFloor::Accept`] requires user confirmation. Before prompting any factor or
+    /// On the desktop with a floor backend, and always on the Mac signer, this method reads the
+    /// floor before any factor. [`MissingFloor::Accept`] requires user confirmation. Before prompting any factor or
     /// querying the phone binding key, it validates the slot's inputs and compares `<root>/keyring`
     /// byte for byte against `keyring`, refusing with [`OpenError::KeyringChanged`] on mismatch
     /// and [`OpenError::Io`] on a read error. Right after the slot opens and before post-unlock
