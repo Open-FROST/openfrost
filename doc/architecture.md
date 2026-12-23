@@ -89,6 +89,7 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 | `ofw-storage` | It seals the desktop wallet's state under a keyring and unlocks it through the macOS Keychain or a password. |
 | [`ofw-select`](modules/ofw-select.md) | It selects Taproot inputs, calculates fees and change, and reports payment warnings. |
 | [`ofw-psbt`](modules/ofw-psbt.md) | It builds and reviews version 0 PSBTs, verifies wallet signatures and extracts transactions. |
+| [`ofw-script-policy`](modules/ofw-script-policy.md) | It checks payment outputs and disclosed scripts against a closed list of byte patterns. |
 | `ofw-wallet` | It parses watch-only descriptors, derives addresses and verifies raw transactions and Proof-of-Work header chains. It also reads and writes BIP-21 URIs, BIP-329 labels and public wallet cards. |
 
 - **Codec.** The base64 decoder refuses whitespace, wrong padding and spare bits that aren't zero,
@@ -168,7 +169,8 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 - **Wallet engine.** `ofw-wallet` parses watch-only Taproot and P2WPKH descriptors and derives
   bounded BIP-32 addresses. It verifies raw transactions against CVE-2017-12842 and validates
   Proof-of-Work header chains. It reads and writes BIP-21 URIs, BIP-329 labels and public wallet
-  cards. It holds no wallet state, snapshots or chain sync yet.
+  cards. BIP-21 requests must pass `ofw-script-policy`. Address lookup, labels and transaction
+  history can still read destinations the wallet refuses to pay.
 - **Storage.** `ofw-storage` keeps the desktop wallet in one locked `0700` directory under an
   `ofw-keyslot` keyring. Its `unsafe` code stays in `fs_unix.rs`, for `openat`, `unlinkat`,
   `fchmod` and extended attributes, and in `mac_cf.rs` and `mac_keychain.rs`, for

@@ -768,3 +768,19 @@ with its descendants. A protected descendant keeps all of its funding. When an e
 child gave an ancestor priority, a retained rival must stay conflicted. The wallet checks
 that removing evidence cannot revive a value-excluded receipt. These checks cost extra
 work under storage pressure. They let a reload reproduce the same spend decisions.
+
+## 59. Pay only to recognized scripts
+
+A valid address can encode a witness program with no signature check. The wallet accepts
+payments only to P2PKH, P2SH, SegWit v0 key and script hashes, and native Taproot.
+Disclosed scripts have their own closed lists. An unrecognized form stops the payment
+with a reason the caller can show. There is no override.
+
+Use [one policy](modules/ofw-script-policy.md) for the wallet, Nostr and signers. It
+reads byte slices and has no dependencies, so the wire decoder can stay independent of
+the Bitcoin library and signers can stay independent of the wallet. Callers verify
+the commitment to any disclosed script before applying the policy.
+
+Keep permission to pay separate from decoding. History, address ownership checks and
+labels must still work for destinations we refuse to fund. A BIP-21 request names a
+payment destination, so both constructors check it after checking the network.
