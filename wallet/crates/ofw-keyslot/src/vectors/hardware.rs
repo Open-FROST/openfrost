@@ -54,19 +54,21 @@ fn enroll(c: &Case, platform: Platform, dev: &mut Devices, world: &FakeWorld) ->
     store
 }
 
+fn device_outputs(kr: &Keyring, dev: &mut Devices, world: &FakeWorld) -> Vec<FactorOutput> {
+    let slot = &kr.slots()[0];
+    let output = |env: &mut Env<'_>, entry: &FactorEntry| {
+        FactorId::new(kr.header(), slot.id, entry.salt).output(env.keystore, entry, 0)
+    };
+    dev.run(world, |env| {
+        let outputs = slot.entries.iter().map(|entry| output(env, entry));
+        outputs.collect::<Result<_, _>>().unwrap()
+    })
+}
+
 fn verify_outputs(c: &Case, store: &Store, dev: &mut Devices, world: &FakeWorld) {
     let kr = store.keyring();
     let slot = &kr.slots()[0];
-    let outputs = dev.run(world, |env| {
-        slot.entries
-            .iter()
-            .map(|entry| {
-                FactorId::new(kr.header(), slot.id, entry.salt)
-                    .output(env.keystore, entry, 0)
-                    .unwrap()
-            })
-            .collect::<Vec<_>>()
-    });
+    let outputs = device_outputs(kr, dev, world);
     assert!(outputs[0].bytes() == c.hex("security"));
     assert!(outputs[1].bytes() == c.hex("touch"));
     assert_eq!(dev.chip.peers.last().unwrap(), &c.arr("peer"));

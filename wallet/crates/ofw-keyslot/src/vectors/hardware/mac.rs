@@ -95,13 +95,11 @@ fn mac_signer_monthly_rekey_retires_only_the_old_binding() {
     dev.run(&world, |e| store.rekey(e, &mut rng, Rekey::Monthly))
         .unwrap();
     assert_ne!(old, store.binding_id());
-    assert_eq!(dev.chip.keys.len(), 2);
-    let names = &dev.chip.keys;
-    assert!(names
-        .keys()
-        .all(|name| name.starts_with("org.openfrost.signer.")));
-    let tag = format!("org.openfrost.signer.bind.{}", old.to_hex());
-    assert!(!names.contains_key(&tag));
+    let kr = store.keyring();
+    let salt = kr.slots()[0].entries[1].salt;
+    let touch = FactorId::new(kr.header(), slot, salt).touch_id_tag();
+    let bind = format!("org.openfrost.signer.bind.{}", store.binding_id().to_hex());
+    assert!(dev.chip.keys.keys().eq([&bind, &touch]));
     assert_eq!(dev.fido.assertions.len(), 2);
     dev.run(&world, |e| {
         store.reauthenticate(e, slot, &Inputs::default())
