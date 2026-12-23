@@ -1,18 +1,22 @@
 use std::cell::Cell;
 
+use bitcoin::OutPoint;
+
+use super::canonical::MAX_UNCONFIRMED_PACKAGE;
 use crate::sync::fixtures::*;
 use crate::*;
 
-// At most three selections before and after eviction. Measure the whole
-// snapshot once and each removed record once.
+// At most three selections before and after eviction, each with one visit to a
+// record without stored parents. Measure the whole snapshot once and each
+// removed record once.
 const MAX_VISITS_PER_RECORD: usize = 2 * 3 + 2;
 
 thread_local! {
     static VISITS: Cell<usize> = const { Cell::new(0) };
 }
 
-pub(super) fn visit(records: usize) {
-    VISITS.set(VISITS.get() + records);
+pub(super) fn visit() {
+    VISITS.set(VISITS.get() + 1);
 }
 
 // Count work, independent of CPU speed or other tests on the machine.
@@ -108,4 +112,90 @@ fn repeated_hostile_updates_have_a_fixed_work_budget_per_call() {
         roundtrip(&state).balance().untrusted_pending_sats,
         MAX_MONEY
     );
+}
+
+fn pending_chain(n: usize) -> Vec<StoredTx> {
+    let script = own();
+    let mut op = prev(1);
+    let mut batch = Vec::new();
+    for _ in 0..n {
+        let next = payment(&[op], 100, script.clone(), 0);
+        op = first(&next);
+        batch.push(StoredTx::pending(next, false, false));
+    }
+    batch
+}
+
+fn check_order(mut batch: Vec<StoredTx>) -> WalletState {
+    let mut forward = wallet();
+    forward.apply_sync_update(core(2, batch.clone())).unwrap();
+    let mut backward = wallet();
+    batch.reverse();
+    backward.apply_sync_update(core(2, batch)).unwrap();
+    assert_eq!(forward.transactions(), backward.transactions());
+    assert_eq!(forward.to_snapshot_bytes(), backward.to_snapshot_bytes());
+    roundtrip(&backward)
+}
+
+#[test]
+fn i7_the_package_limit_spares_confirmed_chains() {
+    for size in [MAX_UNCONFIRMED_PACKAGE, MAX_UNCONFIRMED_PACKAGE + 1] {
+        let mut batch = pending_chain(size);
+        let last = batch.last_mut().unwrap();
+        last.active_mempool = true;
+        let id = last.verified().txid();
+        let state = check_order(batch.clone());
+        assert_eq!(
+            state.transactions()[&id].conflicted,
+            size > MAX_UNCONFIRMED_PACKAGE
+        );
+        let tx = batch.pop().unwrap().verified().clone();
+        batch.push(confirmed(tx, 2));
+        let mined = check_order(batch);
+        assert!(mined.transactions().values().all(|t| t.trusted));
+    }
+}
+
+#[test]
+fn i7_repeated_failed_package_walks_cost_a_fixed_number_of_visits_per_record() {
+    // One failed walk stops at the limit. Encoding visits each record once more.
+    const VISITS_PER_RECORD: usize = MAX_UNCONFIRMED_PACKAGE + 2;
+    let script = own();
+    for count in [4 * MAX_UNCONFIRMED_PACKAGE, 8 * MAX_UNCONFIRMED_PACKAGE] {
+        let mut batch = pending_chain(count);
+        let tip = first(batch.last().unwrap().verified());
+        for n in 0..count {
+            let extra = OutPoint::new(prev(2).txid, n as u32);
+            // The far end of the chain already spends the first input.
+            let child = payment(&[prev(1), extra, tip], 1, script.clone(), 0);
+            batch.push(pending(child));
+        }
+        let limit = VISITS_PER_RECORD * batch.len();
+        VISITS.set(0);
+        wallet().apply_sync_update(core(2, batch)).unwrap();
+        let visits = VISITS.get();
+        assert!(
+            visits <= limit,
+            "{count} children cost {visits} visits, limit {limit}"
+        );
+    }
+}
+
+#[test]
+fn i7_two_parents_that_share_an_input_reject_only_their_child() {
+    let a = received(1);
+    let b = payment(&[prev(1)], 90, own(), 0);
+    let child = payment(&[first(&a), first(&b)], 80, own(), 0);
+    let id = child.txid();
+    let batch = vec![
+        StoredTx::pending(a, false, false),
+        StoredTx::pending(b, false, false),
+        pending(child),
+    ];
+    let state = check_order(batch);
+    assert_eq!(
+        state.transactions()[&id].reason,
+        Some(NonCanonicalReason::Conflict)
+    );
+    assert_eq!(state.utxos().len(), 1);
 }
