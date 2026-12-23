@@ -66,6 +66,8 @@ impl Workspace {
     pub fn carry_drafts(&mut self, old: &mut Self) {
         self.signers.inherit(&old.signers);
         if self.receive.signet && old.receive.signet {
+            self.flow.asked = old.flow.asked;
+            self.flow.buttons = std::mem::take(&mut old.flow.buttons);
             self.flow.draft = std::mem::take(&mut old.flow.draft);
             self.flow.saved = std::mem::take(&mut old.flow.saved);
         }

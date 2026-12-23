@@ -144,10 +144,12 @@ impl Widget for Editor {
         cx.paint_child(Rect::from_origin_size(Point::ZERO, self.size), &self.field);
     }
     fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
+        let marked = self.field.has_preedit();
         self.changed.set(false);
         let rect = Rect::from_origin_size(Point::ZERO, self.size);
         let handled = cx.dispatch_child(rect, &mut self.field, ev);
-        if self.changed.get() {
+        // A second mark can change which field owns the Finish hint.
+        if self.changed.get() || (!marked && self.field.has_preedit()) {
             cx.request_layout(self);
         }
         handled

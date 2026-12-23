@@ -1,7 +1,7 @@
 use super::*;
 
 impl Flow {
-    pub(super) fn warning(&self, theme: &Theme) -> Column {
+    pub(super) fn warning(&mut self, theme: &Theme) -> Column {
         self.page("Check the recipient")
             .push(
                 Label::new("Recipient address reused")
@@ -40,7 +40,7 @@ impl Flow {
         page = self.notes(page, theme);
         self.review_controls(page)
     }
-    fn review_controls(&self, page: Column) -> Column {
+    fn review_controls(&mut self, page: Column) -> Column {
         page.push(
             Row::new()
                 .gap(GAP)

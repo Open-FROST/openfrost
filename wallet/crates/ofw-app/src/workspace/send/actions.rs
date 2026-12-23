@@ -48,7 +48,6 @@ impl Workspace {
             .filter(|row| self.flow.selected(&row.coin))
         {
             row.frozen.set(false);
-            self.flow.controls = None;
             self.flow.picked = Some(i);
         }
     }
@@ -61,7 +60,6 @@ impl Workspace {
             coin.frozen.set(false);
             picks.insert(coin.coin.outpoint.clone());
         }
-        self.flow.controls = None;
         self.flow.picked = Some(i);
     }
 
@@ -126,7 +124,10 @@ impl Flow {
             Act::Choose => self.asked = !self.validate(signers),
             Act::Toggle(slot) => self.toggle(slot),
             Act::Start => self.start(),
-            Act::Details => self.detail = !self.detail,
+            Act::Details => {
+                self.detail = !self.detail;
+                self.next.set(self.buttons.get(&action).copied());
+            }
             Act::Sign(slot) => self.sign(slot),
             _ => {}
         }

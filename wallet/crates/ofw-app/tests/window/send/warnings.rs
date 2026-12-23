@@ -187,3 +187,32 @@ fn a_temporary_mark_does_not_dismiss_a_changed_payment() {
     set_field(&mut app, AMOUNT, "5000");
     assert!(!text(&app, CHANGED));
 }
+
+#[test]
+fn a_second_mark_can_move_finish_to_the_first_field_without_a_press() {
+    let mut app = start(1.);
+    let finish = "Finish editing the field first.";
+    super::composition::mark(&mut app, AMOUNT);
+    open(&mut app, "Review");
+    warned(&app, AMOUNT, finish);
+    super::composition::mark(&mut app, ADDRESS);
+    warned(&app, ADDRESS, finish);
+    let amount = node(&app, Role::TextField, AMOUNT);
+    assert!(amount.relations.described_by.is_empty());
+    assert!(!amount.states.contains(States::INVALID));
+    super::composition::cancel(&mut app);
+    warned(&app, AMOUNT, finish);
+    assert_eq!(app.focus(), Some(node(&app, Role::TextField, ADDRESS).id));
+}
+
+#[test]
+fn a_wallet_refresh_away_from_send_keeps_the_drafts_validation_state() {
+    let mut app = start(1.);
+    fill(&mut app, ADDRESS, "bad");
+    open(&mut app, "Review");
+    warned(&app, ADDRESS, BAD_ADDRESS);
+    open(&mut app, "Transactions");
+    let _ = replace_snapshot(&mut app, fixtures::normal());
+    open(&mut app, "Send");
+    warned(&app, ADDRESS, BAD_ADDRESS);
+}

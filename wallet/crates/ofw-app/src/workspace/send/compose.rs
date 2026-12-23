@@ -30,7 +30,7 @@ impl Flow {
         page = self.hint(page, Some(Field::Rate), theme);
         self.controls(page)
     }
-    fn controls(&self, page: Column) -> Column {
+    fn controls(&mut self, page: Column) -> Column {
         let mode = match &self.draft.picks {
             None => "Automatic · confirmed only".into(),
             Some(p) => format!("{} picked", p.len()),
@@ -43,7 +43,7 @@ impl Flow {
         self.commands(page.push(coins))
     }
 
-    fn commands(&self, mut page: Column) -> Column {
+    fn commands(&mut self, mut page: Column) -> Column {
         page = page.push(
             Row::new()
                 .gap(GAP)
@@ -122,12 +122,8 @@ impl Flow {
             .push(
                 Row::new()
                     .gap(GAP)
-                    .push(
-                        self.button("Use coins", Act::Edit)
-                            .with_id(controls.done)
-                            .primary(),
-                    )
-                    .push(self.button("Automatic", Act::Auto).with_id(controls.auto)),
+                    .push(self.button("Use coins", Act::Edit).primary())
+                    .push(self.button("Automatic", Act::Auto)),
             );
         for (i, (output, ids)) in coins.rows.iter().zip(&controls.rows).enumerate() {
             page = page.push(self.coin_row(i, output, ids, theme));
@@ -141,7 +137,7 @@ impl Flow {
             .as_ref()
             .is_some_and(|p| p.contains(&coin.outpoint))
     }
-    fn pick_button(&self, i: usize, output: &Output, id: NodeId) -> Button {
+    fn pick_button(&mut self, i: usize, output: &Output, id: NodeId) -> Button {
         let n = i + 1;
         let verb = if self.selected(&output.coin) {
             "Remove"
@@ -176,7 +172,7 @@ impl Flow {
             )
     }
     fn coin_row(
-        &self,
+        &mut self,
         i: usize,
         output: &Output,
         ids: &coin_controls::RowIds,
@@ -204,7 +200,7 @@ impl Flow {
         self.coin_warnings(body, output, i, ids, theme)
     }
     fn coin_warnings(
-        &self,
+        &mut self,
         mut body: Column,
         output: &Output,
         i: usize,

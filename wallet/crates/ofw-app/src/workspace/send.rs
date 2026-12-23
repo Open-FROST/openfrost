@@ -40,7 +40,7 @@ enum Stage {
     Done,
 }
 
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum Act {
     Example,
     Max,
@@ -107,6 +107,7 @@ pub(super) struct Flow {
     pending: Rc<Cell<Option<Act>>>,
     asked: bool,
     answer: Option<Answer>,
+    buttons: BTreeMap<Act, NodeId>,
     retained: BTreeMap<NodeId, TextField>,
     fields: BTreeMap<Field, NodeId>,
     stage: Stage,
@@ -127,15 +128,17 @@ impl Flow {
             ..Self::default()
         }
     }
-    fn button(&self, name: impl Into<String>, act: Act) -> Button {
+    fn button(&mut self, name: impl Into<String>, act: Act) -> Button {
         let pending = self.pending.clone();
-        Button::new(name).on_press(move |button, cx| {
+        let id = *self.buttons.entry(act).or_insert_with(NodeId::next);
+        Button::new(name).with_id(id).on_press(move |button, cx| {
             pending.set(Some(act));
             cx.request_layout(button);
         })
     }
 
     fn reset(&mut self) {
+        self.buttons.clear();
         self.asked = false;
         self.answer = None;
         self.draft = Draft::default();

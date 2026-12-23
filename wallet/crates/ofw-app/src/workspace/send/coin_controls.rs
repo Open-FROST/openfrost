@@ -3,8 +3,6 @@ use super::*;
 // Row numbers change when coins are reordered. Give each action its own
 // identity so a retained opener still targets the same outpoint.
 pub(super) struct Controls {
-    pub done: NodeId,
-    pub auto: NodeId,
     pub rows: Vec<RowIds>,
 }
 
@@ -29,19 +27,8 @@ impl RowIds {
 impl Controls {
     pub fn new(coins: &Records<Output>) -> Self {
         Self {
-            done: NodeId::next(),
-            auto: NodeId::next(),
             rows: coins.rows.iter().map(|_| RowIds::new()).collect(),
         }
-    }
-
-    fn contains(&self, id: NodeId) -> bool {
-        self.done == id
-            || self.auto == id
-            || self
-                .rows
-                .iter()
-                .any(|row| [row.pick, row.outpoint, row.label, row.unfreeze].contains(&id))
     }
 }
 
@@ -72,7 +59,6 @@ impl Flow {
             };
             controls.rows.push(ids);
         }
-        self.next.set(focus.filter(|id| controls.contains(*id)));
         self.controls = Some(controls);
         reading
     }

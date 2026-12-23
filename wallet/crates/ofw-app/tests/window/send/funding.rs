@@ -233,7 +233,6 @@ fn only_a_new_or_changed_refresh_warning_is_spoken_once_politely() {
 }
 
 #[test]
-#[ignore = "Pending stable button ids"]
 fn review_keeps_its_id_across_warnings_coin_control_and_refresh() {
     let mut app = start(1.);
     let review = node(&app, Role::Button, "Review").id;
@@ -250,6 +249,8 @@ fn review_keeps_its_id_across_warnings_coin_control_and_refresh() {
         same(&app);
     }
     open(&mut app, "Coin control");
+    // The bridge releases destroyed nodes before a page can reuse their published ids.
+    app.release_destroyed_a11y(&[review]);
     open(&mut app, "Use coins");
     same(&app);
     let mut w = fixtures::normal();

@@ -3,7 +3,7 @@ use super::*;
 const AMOUNT: &str = "Amount 1 in sats";
 const TOO_LONG: usize = 70_000;
 
-fn refused_review() -> App {
+pub(super) fn refused_review() -> App {
     let mut app = start(1.);
     open(&mut app, "Fill example");
     fill(&mut app, "Address 1", "");
@@ -14,27 +14,6 @@ fn refused_review() -> App {
     open(&mut app, "Review");
     assert!(text(&app, "Finish editing the field first."));
     app
-}
-
-#[test]
-fn refusal_keeps_another_fields_edit_and_selection() {
-    let mut app = refused_review();
-    let amount = node(&app, Role::TextField, AMOUNT).id;
-    let value = Some(A11yValue::Text("5000".into()));
-    assert_eq!(
-        app.perform_a11y(amount, A11yAction::SetText, value).0,
-        A11yResult::Handled
-    );
-    act(&mut app, amount, A11yAction::SetSelection(1, 3));
-    app.handle(Event::ImeCommit("a".repeat(TOO_LONG)));
-    check(&app);
-    let after = node(&app, Role::TextField, AMOUNT).text.unwrap();
-    assert_eq!(after.value, "5000");
-    assert_eq!(after.selection, (1, 3));
-    let addr = node(&app, Role::TextField, "Address 1");
-    assert_eq!(addr.description.as_deref(), Some("Text too long."));
-    assert_eq!(addr.text.unwrap().value, DEST);
-    assert!(!present(&app, "Choose signers"));
 }
 
 #[cfg(target_os = "macos")]
@@ -286,4 +265,25 @@ fn two_marks_keep_the_committed_amount_across_layout() {
     still_composing_payment(&app, "300000");
     app.resize(MIN_SIZE, 1.);
     still_composing_payment(&app, "300000");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn edit_menu_paste_after_a_refused_review_uses_the_new_amount() {
+    use ofw_mac::menu::CMD_PASTE;
+    use ofw_mac::text_input::{
+        drive_menu_bar_command, drive_set_marked_text, ImeState, Utf16Range,
+    };
+    let mut app = start(1.);
+    open(&mut app, "Fill example");
+    let id = node(&app, Role::TextField, AMOUNT).id;
+    act(&mut app, id, A11yAction::Focus);
+    let mut ime = ImeState::new();
+    let amount = Utf16Range::new(0, 5);
+    drive_set_marked_text(&mut app, &mut ime, "30000".into(), amount, amount);
+    open(&mut app, "Review");
+    assert!(text(&app, "Finish editing the field first."));
+    drive_menu_bar_command(&mut app, &mut ime, CMD_PASTE, Some("5000".into()));
+    still_composing_payment(&app, "5000");
+    review_shown_amount(&mut app);
 }

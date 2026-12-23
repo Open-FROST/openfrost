@@ -109,7 +109,6 @@ fn incoming_funds_retire_a_hidden_shortfall() {
 }
 
 #[test]
-#[ignore = "Pending stable button ids"]
 fn cancelling_a_mark_keeps_focus_on_add_recipient() {
     let mut app = start(1.);
     begin_mark(&mut app, ADDRESS);
@@ -125,7 +124,6 @@ fn cancelling_a_mark_keeps_focus_on_add_recipient() {
 }
 
 #[test]
-#[ignore = "Pending stable button ids"]
 fn details_keeps_the_toggle_and_restores_the_label_warning() {
     let mut app = example();
     let warning = "Enter a label (1 to 80 characters).";
@@ -169,5 +167,68 @@ fn cancellation_rechecks_the_link_behind_an_amount_warning() {
     assert!(!node(&app, Role::TextField, AMOUNT)
         .states
         .contains(States::INVALID));
+    assert!(!present(&app, "Choose signers"));
+}
+
+#[test]
+fn coin_control_keeps_its_commands_and_unrelated_rows_when_picks_change() {
+    let mut app = start(1.);
+    open(&mut app, "Coin control");
+    let button = |app: &App, name| node(app, Role::Button, name).id;
+    let automatic = button(&app, "Automatic");
+    let done = button(&app, "Use coins");
+    let other = button(&app, "Pick 4");
+    open(&mut app, "Pick 2");
+    assert_eq!(button(&app, "Automatic"), automatic);
+    assert_eq!(button(&app, "Use coins"), done);
+    assert_eq!(button(&app, "Pick 4"), other);
+    open(&mut app, "Use coins");
+    app.release_destroyed_a11y(&[automatic, done]);
+    open(&mut app, "Coin control");
+    assert_eq!(button(&app, "Automatic"), automatic);
+    assert_eq!(button(&app, "Use coins"), done);
+}
+
+#[test]
+fn returning_from_details_keeps_focus_on_the_toggle_while_signing() {
+    let mut app = prepared();
+    let id = node(&app, Role::Button, "Payment details").id;
+    act(&mut app, id, A11yAction::Focus);
+    open(&mut app, "Payment details");
+    assert_eq!(app.focus(), Some(id));
+    open(&mut app, "Back to review");
+    assert_eq!(app.focus(), Some(id));
+}
+
+#[test]
+fn review_keeps_its_live_id_when_the_bridge_still_holds_the_previous_page() {
+    let mut app = start(1.);
+    open(&mut app, "Coin control");
+    open(&mut app, "Use coins");
+    let id = node(&app, Role::Button, "Review").id;
+    open(&mut app, "Review");
+    assert_eq!(node(&app, Role::Button, "Review").id, id);
+    super::composition::set_field(&mut app, ADDRESS, DEST);
+    assert_eq!(node(&app, Role::Button, "Review").id, id);
+}
+
+#[test]
+fn refusal_keeps_another_fields_edit_and_selection() {
+    let mut app = super::composition::refused_review();
+    let amount = node(&app, Role::TextField, AMOUNT).id;
+    let value = Some(A11yValue::Text("5000".into()));
+    assert_eq!(
+        app.perform_a11y(amount, A11yAction::SetText, value).0,
+        A11yResult::Handled
+    );
+    act(&mut app, amount, A11yAction::SetSelection(1, 3));
+    app.handle(Event::ImeCommit("a".repeat(70_000)));
+    check(&app);
+    let after = node(&app, Role::TextField, AMOUNT).text.unwrap();
+    assert_eq!(after.value, "5000");
+    assert_eq!(after.selection, (1, 3));
+    let addr = node(&app, Role::TextField, "Address 1");
+    assert_eq!(addr.description.as_deref(), Some("Text too long."));
+    assert_eq!(addr.text.unwrap().value, DEST);
     assert!(!present(&app, "Choose signers"));
 }

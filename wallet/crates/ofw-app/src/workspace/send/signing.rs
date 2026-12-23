@@ -34,7 +34,7 @@ impl Flow {
         }
     }
 
-    pub(super) fn signing(&self, signers: &[Signer], theme: &Theme) -> Column {
+    pub(super) fn signing(&mut self, signers: &[Signer], theme: &Theme) -> Column {
         let Some(model) = self.labelled() else {
             return Column::new();
         };
@@ -46,9 +46,7 @@ impl Flow {
         if self.stage == Stage::Pick {
             page = self.choose(page, signers, theme);
         } else {
-            for s in signers.iter().filter(|s| self.choices.contains(&s.slot)) {
-                page = page.push(self.simulation(s, theme));
-            }
+            page = self.responses(page, signers, theme);
         }
         if self.stage == Stage::Ready {
             page = page
@@ -64,7 +62,7 @@ impl Flow {
         page.push(self.button("Cancel draft", Act::Cancel))
     }
 
-    fn choose(&self, mut page: Column, signers: &[Signer], theme: &Theme) -> Column {
+    fn choose(&mut self, mut page: Column, signers: &[Signer], theme: &Theme) -> Column {
         let (need, total) = self.threshold;
         page = page.push(Label::new(format!("Choose {need} of {total}")).style(TextStyle::Strong));
         if self.next.get().is_none() {
@@ -125,23 +123,37 @@ impl Flow {
         })
     }
 
-    fn simulation(&self, s: &Signer, theme: &Theme) -> impl Widget {
+    fn responses(&mut self, mut page: Column, signers: &[Signer], theme: &Theme) -> Column {
+        for s in signers {
+            if self.choices.contains(&s.slot) {
+                page = page.push(self.simulation(s, theme));
+            }
+        }
+        page
+    }
+
+    fn simulation(&mut self, s: &Signer, theme: &Theme) -> impl Widget {
         let slot = s.slot;
-        let ids = &self.checks[&slot];
+        let Slot {
+            group,
+            response,
+            action,
+            ..
+        } = self.checks[&slot];
         let lines = self.lines(s, theme);
         let name = crate::signers::name(s);
         let tile = if self.signed.contains(&slot) {
-            SignerTile::card(slot, name, lines, Marker::response(ids.response, slot))
+            SignerTile::card(slot, name, lines, Marker::response(response, slot))
         } else {
             let button = self
                 .button(format!("Sign as {slot}"), Act::Sign(slot))
-                .with_id(ids.action);
+                .with_id(action);
             if self.next.get().is_none() {
-                self.next.set(Some(ids.action));
+                self.next.set(Some(action));
             }
             SignerTile::overview(slot, name, lines, button)
         };
-        tile.with_id(ids.group)
+        tile.with_id(group)
     }
 }
 
