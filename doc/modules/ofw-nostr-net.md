@@ -72,9 +72,11 @@ When the queue is empty it waits up to 25 ms for input.
 A standalone ping or pong also gives the command queue another turn.
 A partial TLS record or WebSocket message has at most two seconds to finish.
 The next session deadline shortens the idle wait. A quiet timeout wakes the worker to
-expire due requests. If the transport wake has passed, the worker checks timers
-and still polls for ready input. After an empty immediate poll with an unchanged
-caller clock, the worker waits up to one millisecond for a command before polling again.
+expire due requests. After retiring a request the worker uses the next deadline.
+If a wake passes while the same request is still pending, the worker checks for
+ready input. After an empty poll reaches its wake with no change in the caller
+clock, it waits up to one millisecond for a command before polling again.
+The same pause bounds repeated short waits when the update channel is full.
 Once a record or frame starts, its own deadline covers the rest
 of the message and any pong replies. A pending request can expire during
 a partial read. The worker reports the expiry and continues reading the
@@ -84,6 +86,9 @@ A request can expire while its frame is on the way to the relay.
 The worker checks for expired requests before and after writing and
 between TCP attempts. A timer can wake a blocked write. The worker
 reports the expiry and resumes the same write under its original deadline.
+During a partial read or blocked write, a coarse clock just short of a request
+deadline can still cause repeated short socket waits. These waits end at the
+frame deadline. The minimum socket timeout is one microsecond.
 It defers any subscription CLOSE until the current frame finishes.
 A failed write can still leave a publication unsettled.
 Automatic CLOSE messages share one two-second budget across an expiry pass.

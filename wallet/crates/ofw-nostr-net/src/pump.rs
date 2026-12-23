@@ -194,9 +194,10 @@ impl Pump<'_> {
         let Some((end, wake)) = window else {
             return Ok(());
         };
-        let tick = (!idle.is_zero() && wake <= Instant::now()).then(|| (self.timers.clock)());
+        let pending = self.timers.session.borrow().next_deadline().is_some();
+        let tick = (!idle.is_zero() && pending).then(|| (self.timers.clock)());
         let poll = self.connection.poll(end, wake)?;
-        if poll.empty {
+        if poll.empty && Instant::now() >= wake {
             self.idle_tick = tick;
         }
         self.timers
@@ -215,8 +216,9 @@ impl Timers<'_> {
         result: Result<(), Error>,
         mut send: impl FnMut(&ofw_nostr::Text, Instant) -> Result<(), Error>,
     ) -> Result<(), Error> {
+        let mut previous = None;
         self.control.deliver(self.check_failure(result), || {
-            self.check_failure(self.wait_for_space(&mut send))
+            self.check_failure(self.wait_for_space(&mut previous, &mut send))
         })
     }
 
@@ -246,22 +248,6 @@ impl Timers<'_> {
         }
         self.drain(send)
     }
-
-    fn wait_for_space(
-        &self,
-        send: impl FnMut(&ofw_nostr::Text, Instant) -> Result<(), Error>,
-    ) -> Result<Duration, Error> {
-        self.drain(send)?;
-        let cap = Instant::now() + IDLE_POLL;
-        let due = self.session.borrow().next_deadline();
-        let wake = deadline(self.clock, due, cap);
-        let wait = wake.saturating_duration_since(Instant::now());
-        // Delivery also parks on a transport wake. A dequeue still wakes it early.
-        if wait.is_zero() && due.is_some_and(|when| (self.clock)() < when) {
-            return Ok(CLOCK_POLL);
-        }
-        Ok(wait)
-    }
 }
 
 #[cfg(test)]
@@ -281,3 +267,6 @@ mod failures;
 
 #[cfg(test)]
 mod commands;
+
+#[cfg(test)]
+mod clock;

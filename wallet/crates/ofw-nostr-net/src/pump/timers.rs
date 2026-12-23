@@ -1,3 +1,4 @@
+use super::{CLOCK_POLL, IDLE_POLL};
 use crate::{transport::IoTimer, worker::Control, Error};
 use ofw_nostr::{
     session::{Session, Timeout},
@@ -43,20 +44,50 @@ impl<'a> Timers<'a> {
         idle: Duration,
         send: impl FnMut(&Text, Instant) -> Result<(), Error>,
     ) -> Result<Option<(Instant, Instant)>, Error> {
-        let start = Instant::now();
+        let mut start = Instant::now();
         let mut end = start + super::FRAME_LIMIT;
-        let wake = super::deadline(self.clock, self.session.borrow().next_deadline(), end);
+        let due = self.session.borrow().next_deadline();
+        let mut wake = super::deadline(self.clock, due, end);
         if wake <= Instant::now() {
             self.drain(send)?;
-            // The caller clock may still be one tick short. Keep the
-            // elapsed wake for a nonblocking poll. An automatic CLOSE
-            // during expiry used its own budget before this read.
-            end = Instant::now() + super::FRAME_LIMIT;
+            // CLOSE has its own budget. Keep an immediate probe only if
+            // the same request is still waiting for a coarse clock tick.
+            start = Instant::now();
+            end = start + super::FRAME_LIMIT;
+            let next = self.session.borrow().next_deadline();
+            if next != due {
+                wake = super::deadline(self.clock, next, end);
+            }
         }
         if self.control.stopped() || self.control.holding() {
             return Ok(None);
         }
         Ok(Some((end, wake.min(start + idle))))
+    }
+
+    pub(super) fn wait_for_space(
+        &self,
+        previous: &mut Option<(Duration, Instant)>,
+        send: impl FnMut(&Text, Instant) -> Result<(), Error>,
+    ) -> Result<Duration, Error> {
+        self.drain(send)?;
+        let Some(due) = self.session.borrow().next_deadline() else {
+            return Ok(IDLE_POLL);
+        };
+        let start = Instant::now();
+        let tick = (self.clock)();
+        let wake = start + due.saturating_sub(tick).min(IDLE_POLL);
+        let now = Instant::now();
+        let stalled = previous
+            .replace((tick, wake))
+            .is_some_and(|(last, end)| last == tick && end <= now);
+        let wait = wake.saturating_duration_since(now);
+        // A dequeue can wake us early. Only a completed wait gives
+        // evidence that the session clock is too coarse for this timer.
+        if tick < due && (stalled || (wait.is_zero() && (self.clock)() == tick)) {
+            return Ok(wait.max(CLOCK_POLL));
+        }
+        Ok(wait)
     }
 
     pub(super) fn shutdown(

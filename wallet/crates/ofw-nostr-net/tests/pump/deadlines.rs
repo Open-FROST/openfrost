@@ -115,11 +115,9 @@ fn a_ready_count_reply_arrives_one_tick_before_expiry() {
     task.join().unwrap();
 }
 
-#[test]
-fn an_idle_worker_does_not_spin_one_tick_before_expiry() {
+fn idle_samples(left: Duration) -> usize {
     use std::sync::atomic::AtomicUsize;
     const SAMPLE: Duration = Duration::from_millis(100);
-    const MAX_SAMPLES: usize = 1024;
     let (sent, ready) = sync_channel(0);
     let (ep, task) = serve(move |tls| {
         upgrade(tls);
@@ -131,7 +129,7 @@ fn an_idle_worker_does_not_spin_one_tick_before_expiry() {
     let count = samples.clone();
     let mut worker = Worker::start(ep, move || {
         count.fetch_add(1, Ordering::Relaxed);
-        WAIT - Duration::from_nanos(1)
+        WAIT - left
     })
     .unwrap();
     let link = connected(&mut worker);
@@ -144,5 +142,12 @@ fn an_idle_worker_does_not_spin_one_tick_before_expiry() {
     let calls = samples.load(Ordering::Relaxed) - start;
     worker.stop().unwrap();
     task.join().unwrap();
-    assert!(calls < MAX_SAMPLES, "{calls} clock samples in {SAMPLE:?}");
+    calls
+}
+
+#[test]
+fn an_idle_worker_does_not_spin_one_tick_before_expiry() {
+    const MAX_SAMPLES: usize = 1024;
+    let samples = [1, 1_000, 10_000].map(|ns| idle_samples(Duration::from_nanos(ns)));
+    assert!(samples.iter().all(|&n| n < MAX_SAMPLES), "{samples:?}");
 }
