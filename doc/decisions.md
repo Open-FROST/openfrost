@@ -574,8 +574,8 @@ are gone.
 Erase deletes the store's `pwslot` items once a live item opens the keyring at or
 above the floor. The macOS delete query requests every exact match across the search list.
 Before writing its record on a fresh erase, and before ownership proof, keychain deletions or
-file wipes on a resumed erase, erase syncs the descriptor that supplied the parsed `keyring`
-bytes. Without that barrier, a power loss on a copied or restored folder could persist a torn
+file wipes on a resumed erase, erase syncs the descriptor that supplied the `keyring`
+bytes, also when an earlier wipe began. Without that barrier, a power loss on a copied or restored folder could persist a torn
 keyring body under an intact `OFKR` magic and block every retry. A fresh erase then syncs the
 directory after publishing the record. Until then, power loss can leave a locked wallet without a
 record. Resume first syncs the validated record file and then the directory before any

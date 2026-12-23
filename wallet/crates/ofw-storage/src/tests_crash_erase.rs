@@ -40,11 +40,9 @@ fn start_case(start: Erase) -> Case {
     case
 }
 
-/// Runs an erase from `start` without a fault, checks the run and returns its calls and whether
-/// the starting fixture held a parseable keyring.
-fn baseline(start: Erase) -> (Vec<Call>, bool) {
+/// Runs an erase from `start` without a fault, checks the run and returns its calls.
+fn baseline(start: Erase) -> Vec<Call> {
     let mut case = start_case(start);
-    let parseable = case.has_parseable_keyring();
     let targets = crate::tests_crash_targets::erase_targets(&case);
     let (result, calls) = planned(None, &mut case, erase);
     let name = format!("{start:?} erase");
@@ -55,7 +53,7 @@ fn baseline(start: Erase) -> (Vec<Call>, bool) {
     assert_lists_and_stats(start, &calls, &name);
     assert_temp_wipes(start, &calls, &name);
     assert_erased(&case, &name);
-    (calls, parseable)
+    calls
 }
 
 /// Runs an erase from `start` whose call `target` fails. A failed sync in `required` must stop
@@ -125,8 +123,8 @@ fn assert_temp_wipes(start: Erase, calls: &[Call], trace: &str) {
 }
 
 fn every_call_of(start: Erase) {
-    let (calls, parseable) = baseline(start);
-    let required = declare_erase_syncs(&calls, parseable, &format!("{start:?} erase"));
+    let calls = baseline(start);
+    let required = declare_erase_syncs(&calls, &format!("{start:?} erase"));
     every_target(&calls, 0, |target| run_erase(start, target, &required));
 }
 
@@ -183,7 +181,7 @@ fn every_call_of_an_erase_of_a_copy_below_the_floor() {
 
 /// Runs every call of an erase that resumes from the fresh erase's crash point `index`.
 fn every_call_of_a_resumed_erase(index: usize) {
-    let (fresh, _) = baseline(Erase::Fresh);
+    let fresh = baseline(Erase::Fresh);
     every_call_of(Erase::ResumedAt(resume_points(&fresh)[index]));
 }
 
@@ -223,7 +221,7 @@ fn every_call_of_an_erase_resumed_with_temp_files() {
 
 #[test]
 fn every_erase_baseline_syncs_the_expected_objects() {
-    let (fresh, _) = baseline(Erase::Fresh);
+    let fresh = baseline(Erase::Fresh);
     let resumed = resume_points(&fresh).map(Erase::ResumedAt);
     let starts = [
         Erase::Fresh,
@@ -235,7 +233,7 @@ fn every_erase_baseline_syncs_the_expected_objects() {
         Erase::ResumedWithTemps,
     ];
     for start in starts.into_iter().chain(resumed) {
-        let (calls, parseable) = baseline(start);
-        declare_erase_syncs(&calls, parseable, &format!("{start:?}"));
+        let calls = baseline(start);
+        declare_erase_syncs(&calls, &format!("{start:?}"));
     }
 }

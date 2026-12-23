@@ -126,7 +126,7 @@ Each desktop wallet lives inside one dedicated `0700` directory owned by the cur
   create refuses with `StorageError::ErasePending`. A failure before the record's `rename` leaves
   the whole wallet. After rename, power loss can still leave a locked wallet without a record
   until the directory sync. On resume, erase syncs the validated record and then its
-  folder, and syncs a parsed `keyring` before any proof, deletion or wipe. Any failure stops
+  folder, and syncs any `keyring` it found before any proof, deletion or wipe. Any failure stops
   erase with nothing changed.
   Resume skips ownership proof for a missing keyring or a four-byte magic with one or
   more bytes of `OFKR` replaced by zero. Other parse failures keep the record.

@@ -22,7 +22,7 @@ use crate::StorageError;
 /// A fresh erase needs a parseable format 1 desktop `keyring`. It syncs the descriptor that
 /// supplied the parsed bytes, then writes and syncs the erase-pending record, so that after any
 /// later failure the wallet refuses everything but erase. A resumed erase first syncs the
-/// validated record and then its directory, and syncs a parsed `keyring` before proving
+/// validated record and then its directory, and syncs any `keyring` it found before proving
 /// ownership, deleting unlock items or wiping files. A copied record or keyring may exist only
 /// in cache. Any failed sync stops erase with nothing changed.
 /// When a live `pwslot` item opens the keyring, erase deletes every `pwslot` item of the store.
@@ -91,10 +91,11 @@ pub(crate) fn erase_entries(
     remove_erase_record(root)
 }
 
-/// Reads and parses `keyring`, syncing the descriptor that supplied the bytes before erase relies
-/// on it. A fresh erase requires a parseable keyring and a resumed erase may find it wiped or
-/// gone. Any other read or parse failure stops a resumed erase too, because the keyring may still
-/// open with a live item that erase must delete.
+/// Reads and parses `keyring`, then syncs the descriptor that supplied the bytes. A fresh erase
+/// requires a parseable keyring. A resumed erase may find it half-wiped or gone. A half-wiped
+/// keyring needs the sync too, because a power loss could tear bytes that exist only in cache and
+/// block every retry. Any other read or parse failure stops a resumed erase, because the keyring
+/// may still open with a live item that erase must delete.
 fn read_keyring_for_erase(
     root: &HardenedRoot,
     resuming: bool,
@@ -107,14 +108,13 @@ fn read_keyring_for_erase(
             Err(StorageError::NotFound)
         };
     };
-    match Keyring::parse(&bytes, Platform::Desktop) {
-        Ok(keyring) => {
-            sync(&file).map_err(|e| StorageError::Io("sync_keyring", e.kind()))?;
-            Ok(Some(keyring))
-        }
-        Err(_) if resuming && wipe_began(&bytes) => Ok(None),
-        Err(err) => Err(StorageError::KeyslotStart(StartError::Format(err))),
-    }
+    let keyring = match Keyring::parse(&bytes, Platform::Desktop) {
+        Ok(keyring) => Some(keyring),
+        Err(_) if resuming && wipe_began(&bytes) => None,
+        Err(err) => return Err(StorageError::KeyslotStart(StartError::Format(err))),
+    };
+    sync(&file).map_err(|e| StorageError::Io("sync_keyring", e.kind()))?;
+    Ok(keyring)
 }
 
 /// A torn zero write can only replace some of the original magic bytes with zeros.

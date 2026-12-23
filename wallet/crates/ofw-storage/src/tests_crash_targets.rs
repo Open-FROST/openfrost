@@ -92,7 +92,7 @@ fn erase_prefix(case: &Case) -> Vec<&'static str> {
         return [KEYRING_FILE, ERASE_TEMP_FILE, WALLET, WALLET].into();
     }
     let mut targets = vec![crate::layout::ERASE_FILE, WALLET];
-    if case.has_parseable_keyring() {
+    if case.has_keyring() {
         targets.push(KEYRING_FILE);
     }
     targets

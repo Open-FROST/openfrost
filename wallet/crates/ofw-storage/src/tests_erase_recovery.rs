@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 
 use crate::fault::plan::{self, Mode};
 use crate::keychain::{floor_account, KeychainBackend, KeychainDomain, MemoryKeychain};
+use crate::layout::{ERASE_FILE, ERASE_RECORD, KEYRING_FILE};
+use crate::tests_create::private_file;
 use crate::tests_faulty_keychain::{on_nth, Fault, FaultyKeychain, Op};
 use crate::tests_lifecycle::{TestDir, T0};
 use crate::unlock::{CreateAuth, WalletProbe};
@@ -193,9 +195,6 @@ fn a_resumed_erase_syncs_its_record_before_the_first_wipe() {
 /// A copied record may have no durable bytes, even when its name is already visible.
 #[test]
 fn copied_record_requires_both_barriers_before_any_erase_work() {
-    use crate::layout::{ERASE_FILE, ERASE_RECORD};
-    use crate::tests_create::private_file;
-
     let tmp = TestDir::new("copied-record");
     let (dir, mut kc) = (tmp.wallet(), MemoryKeychain::new());
     keychain_wallet(&dir, &mut kc);
@@ -220,9 +219,6 @@ fn copied_record_requires_both_barriers_before_any_erase_work() {
 
 #[test]
 fn recorded_erase_refuses_magic_that_a_zero_wipe_cannot_make() {
-    use crate::layout::{ERASE_FILE, ERASE_RECORD, KEYRING_FILE};
-    use crate::tests_create::private_file;
-
     let dir = TestDir::new("bad-magic");
     let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
     keychain_wallet(&wdir, &mut kc);
@@ -257,10 +253,7 @@ fn assert_keyring_sync_blocks_erase(dir: &Path, kc: &mut MemoryKeychain, at: usi
     );
     assert_eq!(calls.len(), at + 1);
     assert_eq!(calls[at].op, "sync");
-    assert_eq!(
-        calls[at].synced.as_deref(),
-        Some(Path::new(crate::layout::KEYRING_FILE))
-    );
+    assert_eq!(calls[at].synced.as_deref(), Some(Path::new(KEYRING_FILE)));
     assert_eq!(files(dir), before);
     assert_eq!(unlock_items(kc), accounts);
 }
@@ -269,9 +262,6 @@ fn assert_keyring_sync_blocks_erase(dir: &Path, kc: &mut MemoryKeychain, at: usi
 /// its descriptor after parsing before writing a record, checking ownership, or wiping.
 #[test]
 fn copied_keyring_requires_barrier_before_any_erase_work() {
-    use crate::layout::{ERASE_FILE, ERASE_RECORD};
-    use crate::tests_create::private_file;
-
     let tmp = TestDir::new("copied-keyring");
     let (dir, mut kc) = (tmp.wallet(), MemoryKeychain::new());
     keychain_wallet(&dir, &mut kc);
@@ -280,6 +270,23 @@ fn copied_keyring_requires_barrier_before_any_erase_work() {
     assert_keyring_sync_blocks_erase(&dir, &mut kc, 5);
     let mut empty_kc = MemoryKeychain::new();
     assert_keyring_sync_blocks_erase(&dir, &mut empty_kc, 5);
+    erase_wallet(&dir, &mut kc).unwrap();
+    assert_erased(&dir);
+}
+
+/// A folder copied in the middle of an erase can hold a half-wiped keyring that exists only in
+/// cache. A torn copy of its first bytes would block every retry.
+#[test]
+fn copied_half_wiped_keyring_requires_barrier_before_any_erase_work() {
+    let tmp = TestDir::new("copied-half-wiped");
+    let (dir, mut kc) = (tmp.wallet(), MemoryKeychain::new());
+    keychain_wallet(&dir, &mut kc);
+    private_file(&dir.join(ERASE_FILE), ERASE_RECORD);
+    let keyring = dir.join(KEYRING_FILE);
+    let mut bytes = fs::read(&keyring).unwrap();
+    bytes[..ofw_keyslot::KEYRING_MAGIC.len()].fill(0);
+    fs::write(&keyring, &bytes).unwrap();
+    assert_keyring_sync_blocks_erase(&dir, &mut kc, 5);
     erase_wallet(&dir, &mut kc).unwrap();
     assert_erased(&dir);
 }

@@ -139,7 +139,7 @@ mod tests {
 
     #[test]
     #[should_panic(expected = "resumed step 2 keyring")]
-    fn omitting_the_parsed_keyring_sync_fails_erase_declaration() {
+    fn omitting_the_keyring_sync_fails_erase_declaration() {
         let calls = vec![
             call("flock", true, true, false),
             call("read", true, true, false),
@@ -148,6 +148,6 @@ mod tests {
             call("read", true, true, false),
             call("readdir.erase", true, true, false),
         ];
-        let _ = crate::tests_crash_syncs::declare_erase_syncs(&calls, true, "missing keyring sync");
+        let _ = crate::tests_crash_syncs::declare_erase_syncs(&calls, "missing keyring sync");
     }
 }

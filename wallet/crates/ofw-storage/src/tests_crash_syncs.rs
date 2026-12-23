@@ -230,13 +230,9 @@ fn declare_create_rollback_syncs(
 }
 
 /// Declares and asserts every required sync of a fresh or resumed erase per protocol step.
-pub(crate) fn declare_erase_syncs(
-    calls: &[Call],
-    parseable_keyring: bool,
-    trace: &str,
-) -> BTreeSet<usize> {
+pub(crate) fn declare_erase_syncs(calls: &[Call], trace: &str) -> BTreeSet<usize> {
     let mut required = BTreeSet::new();
-    declare_erase_entry_syncs(calls, parseable_keyring, &mut required, trace);
+    declare_erase_entry_syncs(calls, &mut required, trace);
     let cleanup = declare_open_syncs_in_erase(calls, &mut required, trace);
     let wipe_start = calls
         .iter()
@@ -251,20 +247,16 @@ pub(crate) fn declare_erase_syncs(
     required
 }
 
-/// Declares step 1-3 syncs for fresh and resumed erase, including step 2's parsed-keyring sync.
-fn declare_erase_entry_syncs(
-    calls: &[Call],
-    parseable_keyring: bool,
-    required: &mut BTreeSet<usize>,
-    trace: &str,
-) {
+/// Declares step 1-3 syncs for fresh and resumed erase. Step 2 syncs every keyring that lets
+/// erase go on, so a half-wiped keyring needs the sync too.
+fn declare_erase_entry_syncs(calls: &[Call], required: &mut BTreeSet<usize>, trace: &str) {
     assert_eq!(calls[0].op, "flock", "{trace}: step 1 flock");
     assert_eq!(calls[1].op, "read", "{trace}: step 1 record read");
     if calls[0].recorded {
         require_sync(calls, 2, required, "resumed record file", trace);
         require_sync(calls, 3, required, "resumed record dir", trace);
         assert_eq!(calls[4].op, "read", "{trace}: step 2 keyring read");
-        if parseable_keyring {
+        if calls[0].committed {
             require_sync(calls, 5, required, "resumed step 2 keyring", trace);
         }
         return;
