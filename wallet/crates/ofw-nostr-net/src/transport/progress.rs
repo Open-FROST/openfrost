@@ -65,7 +65,8 @@ impl ReadProgress {
         let idle = self.idle_deadline();
         // A session timer can wake a partial read. Only the frame deadline
         // may end it with a timeout visible to TLS or WebSocket framing.
-        attempt(idle.unwrap_or(end), stop, idle.is_none(), timer, read)
+        let n = attempt(idle.unwrap_or(end), stop, idle.is_none(), timer, read)?;
+        super::checked_read(n, timer)
     }
 
     pub(super) fn plaintext(&self) {

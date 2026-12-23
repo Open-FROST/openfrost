@@ -158,3 +158,29 @@ fn a_sub_microsecond_timer_keeps_a_nonzero_socket_timeout() {
     let wait = attempt(end, None, false, &NearlyDue, Ok).unwrap();
     assert_eq!(wait, Duration::from_micros(1));
 }
+
+#[test]
+fn eof_during_a_partial_read_reports_the_earlier_count_expiry() {
+    use crate::{pump::Timers, Error, Update, Worker};
+    use ofw_nostr::session::Timeout;
+    const WAIT: Duration = Duration::from_secs(2);
+    let mut worker = Worker::spawn(|control, _| {
+        let time = Cell::new(Duration::ZERO);
+        let clock = || time.get();
+        let timers = &Timers::new(&clock, &control);
+        timers.pending_count(WAIT / 2);
+        let mut progress = ReadProgress::default();
+        progress.idle.set(Some(Instant::now()));
+        progress.ciphertext(&RECORD[..1]);
+        let n = progress.read_until(Instant::now() + WAIT, None, &timers, |_| {
+            time.set(WAIT);
+            Ok(0)
+        })?;
+        assert_eq!(n, 0);
+        Err(Error::Closed)
+    })
+    .unwrap();
+    assert!(matches!(worker.recv_timeout(WAIT),
+        Ok(Some(Update::Expired(Timeout::Count(id)))) if id == "soon"));
+    assert_eq!(worker.recv_timeout(WAIT).err(), Some(Error::Closed));
+}

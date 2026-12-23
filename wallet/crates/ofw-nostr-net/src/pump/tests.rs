@@ -116,6 +116,16 @@ fn stale_count_skips_the_wire_and_leaves_capacity_for_the_next_command() {
     assert_eq!(session.next_deadline(), Some(due));
 }
 
+impl Timers<'_> {
+    pub(crate) fn pending_count(&self, due: Duration) {
+        let c = ChannelSecret::from_bytes(&[1; 16]).channel(Scope::Protocol);
+        self.session
+            .borrow_mut()
+            .send(Client::Count("soon", Filter::new(&c)), due)
+            .unwrap();
+    }
+}
+
 #[test]
 fn an_elapsed_wake_keeps_an_immediate_poll_for_a_pending_count() {
     let mut worker = crate::Worker::spawn(|control, _| {
@@ -126,12 +136,7 @@ fn an_elapsed_wake_keeps_an_immediate_poll_for_a_pending_count() {
             due - Duration::from_nanos(1)
         };
         let timers = Timers::new(&clock, &control);
-        let c = ChannelSecret::from_bytes(&[1; 16]).channel(Scope::Protocol);
-        timers
-            .session
-            .borrow_mut()
-            .send(Client::Count("soon", Filter::new(&c)), due)
-            .unwrap();
+        timers.pending_count(due);
         let window = timers.read_window(IDLE_POLL, |_, _| panic!("unexpected CLOSE"))?;
         let (end, idle) = window.expect("check for ready input");
         let now = Instant::now();
