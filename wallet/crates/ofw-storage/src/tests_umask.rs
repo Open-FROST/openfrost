@@ -76,7 +76,18 @@ fn refused_body() {
     let mut kc = MemoryKeychain::new();
     let (made, found) = (dir.wallet(), private_dir(&dir.0.join("found")));
     for wdir in [&made, &found] {
+        plan::arm_watching(None, Some(wdir.clone()));
         let created = create_wallet(wdir, CreateAuth::Keychain, &mut kc, T0);
+        let calls = plan::disarm_calls();
+        crate::tests_crash_targets::check_changes(&calls, None);
+        if wdir == &made {
+            use crate::tests_crash_targets::{check, PARENT};
+            check(
+                &calls,
+                &[PARENT],
+                "remove made folder under restrictive umask",
+            );
+        }
         assert_eq!(created.err(), Some(StorageError::RestrictiveUmask));
     }
     assert!(!made.exists(), "create left its folder");

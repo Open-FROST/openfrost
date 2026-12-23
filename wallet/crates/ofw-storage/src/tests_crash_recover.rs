@@ -36,6 +36,7 @@ pub(crate) fn recover(case: &mut Case, password: Option<&Password>, trace: &str)
         return recreate(case, trace);
     }
     match probe_wallet(&case.dir, &case.kc) {
+        Ok(WalletProbe::NeedsRecovery) => panic!("{trace}: unrecorded wallet fragments"),
         Ok(WalletProbe::Empty) => recreate(case, trace),
         Ok(WalletProbe::ErasePending) => erase(case, "resumed erase", trace),
         Ok(WalletProbe::Locked { .. }) => {

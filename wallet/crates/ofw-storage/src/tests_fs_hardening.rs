@@ -238,3 +238,32 @@ fn erase_unlinks_a_hard_link_or_a_socket_without_opening_the_entry() {
     fs::set_permissions(&outside, fs::Permissions::from_mode(0o600)).unwrap();
     assert_eq!(fs::read(&outside).unwrap(), b"another file's bytes");
 }
+
+#[test]
+fn both_state_listings_bound_all_entries_before_filtering_or_wiping() {
+    const LIMIT: usize = 4096;
+    const GENERATION: &str = "state-0000000000000001";
+    let dir = WorkDir::new("listing");
+    let mut root = HardenedRoot::create_or_open(dir.path().join("wallet")).unwrap();
+    let state = root.path().join(GENERATION);
+    fs::create_dir(&state).unwrap();
+    for n in 1..LIMIT {
+        fs::File::create(root.path().join(n.to_string())).unwrap();
+    }
+    assert_eq!(root.states().unwrap(), [GENERATION]);
+    let extra = root.path().join("extra");
+    fs::File::create(&extra).unwrap();
+    let read = root.states().map_err(|e| e.kind());
+    let erase = root.erase_wallet_entries_only();
+    assert_eq!(
+        (read, erase),
+        (
+            Err(ErrorKind::InvalidData),
+            Err(StorageError::Io("erase_wallet", ErrorKind::InvalidData))
+        )
+    );
+    assert!(state.is_dir());
+    fs::remove_file(extra).unwrap();
+    root.erase_wallet_entries_only().unwrap();
+    assert!(!state.exists());
+}

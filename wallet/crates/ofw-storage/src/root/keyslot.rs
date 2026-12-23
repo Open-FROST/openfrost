@@ -3,13 +3,15 @@
 
 #![forbid(unsafe_code)]
 
-use std::fs;
+use std::fs::File;
 use std::io::ErrorKind;
 
 use ofw_keyslot::{IoError, Root, MAX_KEYRING_LEN, STATE_DIR_PREFIX};
 
 use super::{map_io, HardenedRoot};
-use crate::fs_atomic::{erase_state_dir_at, read_capped, rename, sync, write_temp_and_sync};
+use crate::fs_atomic::{
+    erase_state_dir_at, list_state_names, read_capped_with_file, rename, sync, write_temp_and_sync,
+};
 use crate::fs_open::{check_regular_single_link, is_umask_error, open_file_read_hardened};
 use crate::fs_unix::unlink_at;
 use crate::layout::{is_hex_state_dir, KEYRING_FILE, KEYRING_TEMP_FILE};
@@ -18,11 +20,19 @@ fn is_safe_state_name(name: &str) -> bool {
     name.starts_with(STATE_DIR_PREFIX) && !name.contains(['/', '\\', '\0'])
 }
 
+impl HardenedRoot {
+    /// Reads `keyring` and keeps its descriptor so erase can sync the exact bytes it parsed.
+    pub(crate) fn read_keyring_with_file(&self) -> Result<Option<(File, Vec<u8>)>, IoError> {
+        self.verify_root_identity("read_keyring")?;
+        read_capped_with_file(&self.path.join(KEYRING_FILE), MAX_KEYRING_LEN + 1)
+            .map_err(|kind| IoError::new("read_keyring", kind))
+    }
+}
+
 impl Root for HardenedRoot {
     fn read_keyring(&mut self) -> Result<Option<Vec<u8>>, IoError> {
-        self.verify_root_identity("read_keyring")?;
-        read_capped(&self.path.join(KEYRING_FILE), MAX_KEYRING_LEN + 1)
-            .map_err(|kind| IoError::new("read_keyring", kind))
+        self.read_keyring_with_file()
+            .map(|read| read.map(|(_, bytes)| bytes))
     }
 
     fn write_temp(&mut self, bytes: &[u8]) -> Result<(), IoError> {
@@ -73,21 +83,15 @@ impl Root for HardenedRoot {
 
     fn states(&mut self) -> Result<Vec<String>, IoError> {
         self.verify_root_identity("states")?;
-        let mut names = Vec::new();
         crate::fault::point("readdir.states").map_err(|e| map_io("states", e))?;
-        for entry in fs::read_dir(&self.path).map_err(|e| map_io("states", e))? {
-            if let Some(name) = entry.map_err(|e| map_io("states", e))?.file_name().to_str() {
-                if is_safe_state_name(name) {
-                    names.push(name.to_owned());
-                }
-            }
-        }
-        names.sort();
-        Ok(names)
+        list_state_names(&self.path, is_safe_state_name).map_err(|e| map_io("states", e))
     }
 
     fn erase_state(&mut self, name: &str) -> Result<(), IoError> {
         self.verify_root_identity("erase_state")?;
+        if self.preserve_generations {
+            return Err(IoError::new("erase_state", ErrorKind::PermissionDenied));
+        }
         if !is_hex_state_dir(name) {
             return Err(IoError::new("erase_state", ErrorKind::InvalidInput));
         }

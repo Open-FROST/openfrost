@@ -90,6 +90,10 @@ pub fn floor_account(store_id: StoreId) -> String {
 }
 
 /// Injectable platform keychain backend storing small secrets and version floors by domain.
+///
+/// The power-loss protocol requires successful writes and deletions to survive a restart.
+/// Read-back checks visibility only. The macOS adapter cannot establish this persistence
+/// condition, so the guarantee across power loss is conditional.
 pub trait KeychainBackend {
     /// Reads the item for `(domain, account)` directly into a wiping [`Secret`], or `Ok(None)`.
     fn get(&self, domain: KeychainDomain, account: &str) -> Result<Option<Secret>, KeychainError>;
@@ -102,7 +106,7 @@ pub trait KeychainBackend {
         value: &[u8],
     ) -> Result<(), KeychainError>;
 
-    /// Deletes `(domain, account)`, returning `Ok(())` when the item is already absent.
+    /// Deletes every matching `(domain, account)` item, returning `Ok(())` when the item is already absent.
     fn delete(&mut self, domain: KeychainDomain, account: &str) -> Result<(), KeychainError>;
 
     /// Reports whether the item for `(domain, account)` exists, without reading the item's value.
@@ -256,4 +260,18 @@ impl KeychainBackend for MemoryKeychain {
             .map(|(_, acct)| acct.clone())
             .collect())
     }
+}
+
+/// Several searchable keychains can hold the same account. A successful delete
+/// alone does not establish that the last match is gone.
+pub(crate) fn delete_unlock_verified(
+    kc: &mut dyn KeychainBackend,
+    account: &str,
+) -> Result<(), KeychainError> {
+    let domain = KeychainDomain::UnlockSecret;
+    kc.delete(domain, account)?;
+    if kc.contains(domain, account)? {
+        return Err(KeychainError::DuplicateItem);
+    }
+    Ok(())
 }
