@@ -14,7 +14,7 @@ impl Flow {
         for i in 0..self.draft.payees.len() {
             page = page.push(self.recipient(i, theme));
         }
-        let rate = self.field(Field::Rate, "Fee rate", self.draft.rate.clone());
+        let rate = self.field(Field::Rate, "Fee rate", |d| &d.rate);
         page = page.push(
             Row::new()
                 .gap(GAP)
@@ -55,15 +55,9 @@ impl Flow {
     fn recipient(&mut self, i: usize, theme: &Theme) -> Column {
         let n = i + 1;
         let address = self
-            .field(
-                Field::Address(i),
-                &format!("Address {n}"),
-                self.draft
-                    .payees
-                    .get(i)
-                    .map(|p| p.address.clone())
-                    .unwrap_or_default(),
-            )
+            .field(Field::Address(i), &format!("Address {n}"), |d| {
+                &d.payees[i].address
+            })
             .placeholder("Signet address or bitcoin: link");
         let title = format!("Recipient {n} · Address or payment link");
         let page = Column::new()
@@ -81,15 +75,9 @@ impl Flow {
     fn amount(&mut self, page: Column, i: usize, theme: &Theme) -> Column {
         let n = i + 1;
         let amount = self
-            .field(
-                Field::Amount(i),
-                &format!("Amount {n} in sats"),
-                self.draft
-                    .payees
-                    .get(i)
-                    .map(|p| p.amount.clone())
-                    .unwrap_or_default(),
-            )
+            .field(Field::Amount(i), &format!("Amount {n} in sats"), |d| {
+                &d.payees[i].amount
+            })
             .placeholder("Or use link amount");
         let action = if self.draft.payees.len() == 1 {
             self.button("Send max", Act::Max)
@@ -106,30 +94,41 @@ impl Flow {
     }
 
     pub(super) fn hint(&mut self, page: Column, field: Option<Field>, theme: &Theme) -> Column {
-        let Some((key, message)) = &self.error else {
+        let Some(Warning { key, message, .. }) = &self.error else {
             return page;
         };
         if *key != field {
             return page;
         }
-        let hint = Label::new(message).style(TextStyle::Small).color(theme.bad);
+        let hint = Label::new(*message)
+            .style(TextStyle::Small)
+            .color(theme.bad);
         self.hint = Some(hint.id());
         page.push(hint)
     }
 
-    pub(super) fn coins(&self, coins: &Records<Output>, theme: &Theme) -> Column {
+    pub(super) fn coins(&mut self, coins: &Records<Output>, theme: &Theme) -> Column {
+        let controls = self
+            .controls
+            .take()
+            .unwrap_or_else(|| coin_controls::Controls::new(coins));
         let mut page = self
             .page("Coin control")
             .push(Label::new("Pick inputs or return to automatic selection.").muted())
             .push(
                 Row::new()
                     .gap(GAP)
-                    .push(self.button("Use coins", Act::Edit).primary())
-                    .push(self.button("Automatic", Act::Auto)),
+                    .push(
+                        self.button("Use coins", Act::Edit)
+                            .with_id(controls.done)
+                            .primary(),
+                    )
+                    .push(self.button("Automatic", Act::Auto).with_id(controls.auto)),
             );
-        for (i, output) in coins.rows.iter().enumerate() {
-            page = page.push(self.coin_row(i, output, theme));
+        for (i, (output, ids)) in coins.rows.iter().zip(&controls.rows).enumerate() {
+            page = page.push(self.coin_row(i, output, ids, theme));
         }
+        self.controls = Some(controls);
         page
     }
     pub(super) fn selected(&self, coin: &Coin) -> bool {
@@ -138,7 +137,7 @@ impl Flow {
             .as_ref()
             .is_some_and(|p| p.contains(&coin.outpoint))
     }
-    fn pick_button(&self, i: usize, output: &Output) -> Button {
+    fn pick_button(&self, i: usize, output: &Output, id: NodeId) -> Button {
         let n = i + 1;
         let verb = if self.selected(&output.coin) {
             "Remove"
@@ -147,30 +146,41 @@ impl Flow {
         } else {
             "Pick"
         };
-        let button = self.button(format!("{verb} {n}"), Act::Pick(i));
+        let button = self.button(format!("{verb} {n}"), Act::Pick(i)).with_id(id);
         if self.picked == Some(i) {
             self.next.set(Some(button.id()));
         }
         button
     }
-    fn coin_details(&self, n: usize, coin: &Coin) -> Row {
+    fn coin_details(&self, n: usize, coin: &Coin, ids: &coin_controls::RowIds) -> Row {
         let label = coin.label.as_deref().unwrap_or("No label");
         Row::new()
             .gap(GAP)
-            .push(self.readers.button(
-                format!("ID {n}"),
-                "Selected outpoint",
-                crate::outpoint::validated(&coin.outpoint),
-            ))
             .push(
                 self.readers
-                    .button(format!("Label {n}"), "Coin label", label),
+                    .button(
+                        format!("ID {n}"),
+                        "Selected outpoint",
+                        crate::outpoint::validated(&coin.outpoint),
+                    )
+                    .with_id(ids.outpoint),
+            )
+            .push(
+                self.readers
+                    .button(format!("Label {n}"), "Coin label", label)
+                    .with_id(ids.label),
             )
     }
-    fn coin_row(&self, i: usize, output: &Output, theme: &Theme) -> Column {
+    fn coin_row(
+        &self,
+        i: usize,
+        output: &Output,
+        ids: &coin_controls::RowIds,
+        theme: &Theme,
+    ) -> Column {
         let n = i + 1;
         let coin = &output.coin;
-        let button = self.pick_button(i, output);
+        let button = self.pick_button(i, output, ids.pick);
         let title = if coins::missing(coin) {
             "Needs a label"
         } else {
@@ -181,16 +191,31 @@ impl Flow {
             .gap(GAP)
             .push_flex(1., Label::new(title).preview())
             .push(button);
-        let mut body = Column::new()
+        let body = Column::new()
             .gap(GAP)
             .with_a11y(Role::Group, format!("Coin {n}"))
             .push(line)
             .push(coin_amount(n, coin))
-            .push(self.coin_details(n, coin));
+            .push(self.coin_details(n, coin, ids));
+        self.coin_warnings(body, output, i, ids, theme)
+    }
+    fn coin_warnings(
+        &self,
+        mut body: Column,
+        output: &Output,
+        i: usize,
+        ids: &coin_controls::RowIds,
+        theme: &Theme,
+    ) -> Column {
+        let n = i + 1;
+        let coin = &output.coin;
         if output.frozen.get() && self.selected(coin) {
             body = body
                 .push(Label::new("Selected coin is frozen.").color(theme.wait))
-                .push(self.button(format!("Unfreeze {n}"), Act::Unfreeze(i)));
+                .push(
+                    self.button(format!("Unfreeze {n}"), Act::Unfreeze(i))
+                        .with_id(ids.unfreeze),
+                );
         }
         if coin.reuse.is_some() {
             body = body.push(Label::new("Address reused").color(theme.wait));

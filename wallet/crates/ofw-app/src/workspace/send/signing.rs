@@ -94,28 +94,35 @@ impl Flow {
     }
 
     fn lines(&self, s: &Signer, theme: &Theme) -> Column {
-        let step = match s.kind {
-            SignerTransport::Usb => "Plug in",
-            SignerTransport::Qr => "Show QR",
-            SignerTransport::Nostr => "Asked over Nostr",
-            SignerTransport::File => "Open a file",
-        };
-        let state = if self.stage == Stage::Pick {
-            Label::new("Not asked")
-        } else if self.signed.contains(&s.slot) {
-            Label::new("Signed").color(theme.ok)
-        } else {
-            Label::new(step)
-        };
-        let mut lines = Column::new()
-            .gap(GAP)
+        let mut lines = Column::new().gap(GAP);
+        if self.stage == Stage::Pick {
+            lines = lines
+                .push(Label::new(format!("Signer {}", s.slot)).style(TextStyle::Small))
+                .push(crate::signers::DeviceLine::new(s, theme));
+        }
+        lines = lines
             .push(Label::new(s.kind.label()).muted().style(TextStyle::Small))
-            .push(state)
+            .push(self.signer_state(s, theme))
             .push(Label::new(NOTICE).style(TextStyle::Small).muted());
         if s.backup != crate::BackupStatus::Confirmed {
             lines = lines.push(Label::new(s.backup.text()).color(theme.wait));
         }
         lines
+    }
+
+    fn signer_state(&self, s: &Signer, theme: &Theme) -> Label {
+        if self.stage == Stage::Pick {
+            return Label::new("Not asked");
+        }
+        if self.signed.contains(&s.slot) {
+            return Label::new("Signed").color(theme.ok);
+        }
+        Label::new(match s.kind {
+            SignerTransport::Usb => "Plug in",
+            SignerTransport::Qr => "Show QR",
+            SignerTransport::Nostr => "Asked over Nostr",
+            SignerTransport::File => "Open a file",
+        })
     }
 
     fn simulation(&self, s: &Signer, theme: &Theme) -> impl Widget {

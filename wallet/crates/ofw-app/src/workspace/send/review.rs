@@ -32,7 +32,7 @@ impl Flow {
             .push(self.button("Payment details", Act::Details))
             .push(diagram);
         page = self.fees(page);
-        let label = self.field(Field::Label, "Transaction label", self.draft.label.clone());
+        let label = self.field(Field::Label, "Transaction label", |d| &d.label);
         page = page
             .push(Label::new("Transaction label · Required").style(TextStyle::Strong))
             .push(label.placeholder("Private to this wallet"));
@@ -69,8 +69,9 @@ impl Flow {
             .collect();
         for (i, point) in missing {
             let title = format!("Input {} label", i + 1);
-            let value = self.draft.notes.get(&point).cloned().unwrap_or_default();
-            let field = self.field(Field::Note(i), &title, value);
+            let field = self.field(Field::Note(i), &title, |d| {
+                d.notes.get(&point).map_or("", String::as_str)
+            });
             page = page
                 .push(Label::new(format!("{title} · Optional")))
                 .push(field);
@@ -89,6 +90,11 @@ impl Flow {
             .push(Label::new(format!("Target rate {rate} sat/vB")).whole())
     }
 
+    pub(super) fn valid_threshold(&self, signers: &[crate::Signer]) -> bool {
+        let (need, total) = self.threshold;
+        need > 0 && need <= total && usize::from(total) == signers.len()
+    }
+
     pub(super) fn validate(&mut self, signers: &[crate::Signer]) {
         let Some(plan) = &self.plan else {
             return;
@@ -96,9 +102,12 @@ impl Flow {
         if let Err(problem) = plan.labelled(&self.draft.label) {
             return self.refuse(problem);
         }
-        let (need, total) = self.threshold;
-        if need == 0 || need > total || usize::from(total) != signers.len() {
-            self.error = Some((None, "Check the wallet signer threshold.".into()));
+        if !self.valid_threshold(signers) {
+            self.error = Some(Warning {
+                key: None,
+                message: "Check the wallet signer threshold.",
+                cause: Cause::Threshold,
+            });
             return;
         }
         self.stage = Stage::Pick;

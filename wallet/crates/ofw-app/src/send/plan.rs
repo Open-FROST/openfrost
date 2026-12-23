@@ -85,7 +85,7 @@ fn inputs(book: &Issuance, coins: &[Coin], selection: &Selection) -> Result<Vec<
     }
     let addresses: BTreeMap<_, _> = book
         .addresses()
-        .filter_map(|a| Some((a.outpoint.as_deref()?, a.address)))
+        .filter_map(|a| Some((point(a.outpoint.as_deref()?).ok()?, a.address)))
         .collect();
     selection
         .coins
@@ -96,7 +96,7 @@ fn inputs(book: &Issuance, coins: &[Coin], selection: &Selection) -> Result<Vec<
                 outpoint: coin.outpoint.clone(),
                 value_sats: Some(input.value),
                 address_or_script: addresses
-                    .get(coin.outpoint.as_str())
+                    .get(&input.outpoint)
                     .copied()
                     .unwrap_or("Unknown input address")
                     .into(),

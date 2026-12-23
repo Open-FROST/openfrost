@@ -1,9 +1,10 @@
 use super::{Draft, Problem};
 use ofw_select::{Coin, Error, FeeRate, OutPoint, Policy, Recipient, Script, Selection};
 use ofw_wallet::{parse_sats, Bip21Uri};
+use std::collections::BTreeSet;
 
 const POLICY: Policy = Policy::ConfirmedOnly;
-const MAX: &str = "max";
+pub(super) const MAX: &str = "max";
 
 pub(super) fn select(
     d: &Draft,
@@ -12,27 +13,46 @@ pub(super) fn select(
 ) -> Result<Selection, Problem> {
     let rate = rate(&d.rate)?;
     let pool = pool(d, coins)?;
-    if d.payees.len() != uris.len() {
-        return Err(Problem::Address(d.payees.len().min(uris.len())));
-    }
-    if let ([uri], [payee]) = (uris, d.payees.as_slice()) {
-        if payee.amount.eq_ignore_ascii_case(MAX) && uri.amount_sats().is_none() {
-            let policy = max_policy(d);
-            return ofw_select::send_max(&pool, script(uri), rate, policy).map_err(Problem::Select);
+    let outputs = match payments(d, uris)? {
+        Payments::Max(script) => {
+            return ofw_select::send_max(&pool, script, rate, max_policy(d))
+                .map_err(Problem::Select);
         }
-    }
-    let outputs = uris
-        .iter()
-        .zip(&d.payees)
-        .enumerate()
-        .map(|(i, (uri, payee))| recipient(i, uri, &payee.amount))
-        .collect::<Result<Vec<_>, _>>()?;
+        Payments::Fixed(outputs) => outputs,
+    };
     if d.picks.is_some() {
         ofw_select::manual(&pool, &outputs, rate)
     } else {
         ofw_select::automatic(&pool, &outputs, rate, POLICY)
     }
     .map_err(Problem::Select)
+}
+
+enum Payments {
+    Max(Script),
+    Fixed(Vec<Recipient>),
+}
+
+fn payments(d: &Draft, uris: &[Bip21Uri]) -> Result<Payments, Problem> {
+    if d.payees.len() != uris.len() {
+        return Err(Problem::Address(d.payees.len().min(uris.len())));
+    }
+    if let ([uri], [payee]) = (uris, d.payees.as_slice()) {
+        if send_max(uri, &payee.amount) {
+            return Ok(Payments::Max(script(uri)));
+        }
+    }
+    let mut outputs = Vec::with_capacity(uris.len());
+    let mut total = 0;
+    for (index, (uri, p)) in uris.iter().zip(&d.payees).enumerate() {
+        let output = recipient(index, uri, &p.amount)?;
+        total += output.value;
+        if total > ofw_select::MAX_MONEY {
+            return Err(Problem::Select(Error::AmountOutOfRange));
+        }
+        outputs.push(output);
+    }
+    Ok(Payments::Fixed(outputs))
 }
 
 fn max_policy(d: &Draft) -> Policy {
@@ -52,7 +72,25 @@ fn script(uri: &Bip21Uri) -> Script {
     }
 }
 
-pub(super) fn recipient(i: usize, uri: &Bip21Uri, text: &str) -> Result<Recipient, Problem> {
+fn send_max(uri: &Bip21Uri, amount: &str) -> bool {
+    amount.eq_ignore_ascii_case(MAX) && uri.amount_sats().is_none()
+}
+
+impl Draft {
+    pub(crate) fn amount_problem(
+        &self,
+        index: usize,
+        uri: &Bip21Uri,
+        amount: &str,
+    ) -> Option<Problem> {
+        if self.payees.len() == 1 && send_max(uri, amount) {
+            return None;
+        }
+        recipient(index, uri, amount).err()
+    }
+}
+
+fn recipient(i: usize, uri: &Bip21Uri, text: &str) -> Result<Recipient, Problem> {
     let value = if text.is_empty() {
         uri.amount_sats().ok_or(Problem::Amount(i))?
     } else {
@@ -62,21 +100,28 @@ pub(super) fn recipient(i: usize, uri: &Bip21Uri, text: &str) -> Result<Recipien
         }
         value
     };
-    Ok(Recipient {
-        value,
-        script: script(uri),
-    })
+    let script = script(uri);
+    let minimum = ofw_select::dust_limit(script).map_err(Problem::Select)?;
+    if value < minimum {
+        return Err(Problem::Select(Error::Dust { index: i, minimum }));
+    }
+    Ok(Recipient { value, script })
+}
+
+fn picked(set: &BTreeSet<String>) -> Result<BTreeSet<OutPoint>, Problem> {
+    set.iter().map(|key| point(key)).collect()
 }
 
 fn pool(d: &Draft, coins: &[crate::Coin]) -> Result<Vec<Coin>, Problem> {
+    let picks = d.picks.as_ref().map(picked).transpose()?;
     let mut result = Vec::new();
-    let mut seen = std::collections::BTreeSet::new();
+    let mut seen = BTreeSet::new();
     for c in coins {
         let outpoint = point(&c.outpoint)?;
         if !seen.insert(outpoint) {
             return Err(Problem::Select(Error::Duplicate(outpoint)));
         }
-        if d.picks.as_ref().is_none_or(|p| p.contains(&c.outpoint)) {
+        if picks.as_ref().is_none_or(|p| p.contains(&outpoint)) {
             result.push(Coin {
                 outpoint,
                 value: c.amount,
@@ -85,7 +130,7 @@ fn pool(d: &Draft, coins: &[crate::Coin]) -> Result<Vec<Coin>, Problem> {
             });
         }
     }
-    if d.picks
+    if picks
         .as_ref()
         .is_some_and(|p| p.is_empty() || p.len() != result.len())
     {
@@ -107,7 +152,7 @@ fn checked_pool(pool: Vec<Coin>, manual: bool) -> Result<Vec<Coin>, Problem> {
     Ok(pool)
 }
 
-pub(super) fn point(text: &str) -> Result<OutPoint, Problem> {
+pub(crate) fn point(text: &str) -> Result<OutPoint, Problem> {
     let (hex, index) = crate::outpoint::validated(text)
         .split_once(':')
         .ok_or(Problem::Coin)?;

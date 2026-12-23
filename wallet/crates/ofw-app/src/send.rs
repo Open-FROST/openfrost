@@ -1,5 +1,8 @@
 //! Unsigned signet drafts for the in-memory demo. There are no keys or network calls.
+mod fresh;
+pub(crate) use fresh::PaymentText;
 mod fund;
+pub(crate) use fund::point;
 mod plan;
 use crate::{Chain, Coin, Issuance, RequestId};
 use ofw_wallet::{Bip21Uri, WalletNetwork};
@@ -17,6 +20,7 @@ pub struct Payee {
     refused: Option<Refusal>,
 }
 
+#[derive(Clone, Copy)]
 enum Refusal {
     PrivateKey,
     Address,
@@ -39,12 +43,11 @@ impl Payee {
     /// Begin with no right to spend to an issued wallet address.
     pub fn new(address: &str, amount: &str) -> Self {
         let refused = Refusal::check(address, amount);
-        if refused.is_some() {
-            return Self {
-                refused,
-                ..Self::default()
-            };
-        }
+        let (address, amount) = if refused.is_some() {
+            ("", "")
+        } else {
+            (address, amount)
+        };
         Self {
             refused,
             address: address.into(),
@@ -62,11 +65,11 @@ impl Payee {
             });
         }
         let uri = parse(&self.address, index)?;
-        let dest = uri.address().to_string();
+        let dest = PaymentText(uri.address().to_string());
         // The canonical signet encoding identifies one script. Include
         // unissued pool entries so a guessed future index cannot collide.
-        if own(&dest)
-            && self.owner.and_then(|id| book.held(Chain::Receive, id)) != Some(dest.as_str())
+        if own(&dest.0)
+            && self.owner.and_then(|id| book.held(Chain::Receive, id)) != Some(dest.0.as_str())
         {
             return Err(Problem::Own(index));
         }
@@ -100,8 +103,8 @@ pub(crate) fn parse(text: &str, i: usize) -> Result<Bip21Uri, Problem> {
     })?;
     let wrapped;
     let uri = if bare {
-        wrapped = format!("{SCHEME}{text}");
-        &wrapped
+        wrapped = PaymentText([SCHEME, text].concat());
+        &wrapped.0
     } else {
         text
     };
@@ -144,21 +147,6 @@ impl Draft {
             .get(i)
             .is_some_and(|p| p.address == old && matches!(p.target(i, book), Err(Problem::Own(_))))
     }
-    /// Replace a recipient with a new, exclusively reserved receive index.
-    pub fn fresh(&mut self, index: usize, book: &mut Issuance) -> Result<(), Problem> {
-        let p = self.payees.get_mut(index).ok_or(Problem::Address(index))?;
-        if let Ok(uri) = parse(&p.address, index) {
-            if let Some(sats) = uri.amount_sats() {
-                fund::recipient(index, &uri, &p.amount)?;
-                p.amount = sats.to_string();
-            }
-        }
-        let (owner, address) = book.reserve(Chain::Receive)?;
-        p.address = address.into();
-        p.owner = Some(owner);
-        Ok(())
-    }
-
     /// Validate every output and reserve change only after successful selection.
     /// Supply the other open drafts in this window for the payee reuse warning.
     pub fn review(
@@ -167,13 +155,31 @@ impl Draft {
         coins: &[Coin],
         others: &[Self],
     ) -> Result<Plan, Problem> {
-        let (targets, selection, reuse) = self.funding(book, coins, others)?;
+        let targets = self.targets(book, None)?;
+        let (plan, change) = self.plan(book, coins, targets, others)?;
+        self.change = change;
+        Ok(plan)
+    }
+
+    fn plan(
+        &self,
+        book: &mut Issuance,
+        coins: &[Coin],
+        targets: Vec<Bip21Uri>,
+        others: &[Self],
+    ) -> Result<(Plan, Option<RequestId>), Problem> {
+        let selection = fund::select(self, coins, &targets)?;
+        let reuse = repeated(&targets, book, others);
+        let mut owner = self.change;
         let change = if selection.change().is_some() {
-            Some(self.reserve_change(book)?)
+            let (id, address) = self.reserve_change(book)?;
+            owner = Some(id);
+            Some(address)
         } else {
             None
         };
-        Plan::build(book, coins, targets, selection, change, reuse)
+        let plan = Plan::build(book, coins, targets, selection, change, reuse)?;
+        Ok((plan, owner))
     }
     // A refresh can invalidate approval but must never issue an address.
     pub(crate) fn recheck(
@@ -182,7 +188,9 @@ impl Draft {
         coins: &[Coin],
         others: &[Self],
     ) -> Result<Plan, Problem> {
-        let (targets, selection, reuse) = self.funding(book, coins, others)?;
+        let targets = self.targets(book, None)?;
+        let selection = fund::select(self, coins, &targets)?;
+        let reuse = repeated(&targets, book, others);
         let change = if selection.change().is_some() {
             Some(
                 self.change
@@ -203,10 +211,8 @@ impl Draft {
         }
         let mut length = None;
         for (i, p) in self.payees.iter().enumerate() {
-            if matches!(p.refused, Some(Refusal::PrivateKey)) {
-                return Err(Problem::PrivateKeyRefused);
-            }
-            if let Some(problem) = Refusal::check(&p.address, &p.amount) {
+            let current = Refusal::check(&p.address, &p.amount);
+            for problem in p.refused.into_iter().chain(current) {
                 length.get_or_insert(match problem {
                     Refusal::PrivateKey => return Err(Problem::PrivateKeyRefused),
                     Refusal::Amount => Problem::Amount(i),
@@ -220,31 +226,29 @@ impl Draft {
         rate.map_err(|_| Problem::Select(ofw_select::Error::InvalidFeeRate))
     }
 
-    fn funding(
-        &self,
-        book: &Issuance,
-        coins: &[Coin],
-        others: &[Self],
-    ) -> Result<(Vec<Bip21Uri>, ofw_select::Selection, bool), Problem> {
+    // Only the address being replaced may have an ownership conflict.
+    fn targets(&self, book: &Issuance, replacing: Option<usize>) -> Result<Vec<Bip21Uri>, Problem> {
         self.check_inputs()?;
-        let targets = self
-            .payees
+        self.payees
             .iter()
             .enumerate()
-            .map(|(i, p)| p.target(i, book))
-            .collect::<Result<Vec<_>, _>>()?;
-        let reuse = repeated(&targets, book, others);
-        let selection = fund::select(self, coins, &targets)?;
-        Ok((targets, selection, reuse))
+            .map(|(i, p)| {
+                if replacing == Some(i) {
+                    parse(&p.address, i)
+                } else {
+                    p.target(i, book)
+                }
+            })
+            .collect()
     }
 
-    fn reserve_change(&mut self, book: &mut Issuance) -> Result<&'static str, Problem> {
-        if let Some(address) = self.change.and_then(|id| book.held(Chain::Change, id)) {
-            return Ok(address);
+    fn reserve_change(&self, book: &mut Issuance) -> Result<(RequestId, &'static str), Problem> {
+        if let Some(id) = self.change {
+            if let Some(address) = book.held(Chain::Change, id) {
+                return Ok((id, address));
+            }
         }
-        let (id, address) = book.reserve(Chain::Change)?;
-        self.change = Some(id);
-        Ok(address)
+        book.reserve(Chain::Change)
     }
 }
 

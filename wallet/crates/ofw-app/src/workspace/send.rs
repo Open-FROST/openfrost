@@ -2,6 +2,7 @@ mod actions;
 mod amount;
 use amount::Amount;
 mod broadcast;
+mod coin_controls;
 mod compose;
 mod details;
 mod input;
@@ -93,20 +94,21 @@ pub(super) struct Flow {
     draft: Draft,
     saved: Vec<Draft>,
     plan: Option<Plan>,
-    keep_landmark: bool,
+    preserve_focus: bool,
     picked: Option<usize>,
+    controls: Option<coin_controls::Controls>,
     choices: BTreeSet<u16>,
     signed: BTreeSet<u16>,
     checks: BTreeMap<u16, Slot>,
     pending: Rc<Cell<Option<Act>>>,
-    waiting: Option<(Field, Act, String)>,
-    marked: Option<(Field, TextField)>,
-    restore: Option<(Field, NodeId)>,
+    waiting: Option<(BTreeSet<Field>, Act)>,
+    retained: BTreeMap<NodeId, TextField>,
+    refused: bool,
     fields: BTreeMap<Field, NodeId>,
     stage: Stage,
-    error: Option<(Option<Field>, String)>,
-    own: Option<(usize, String)>,
-    previous_error: Option<(Option<Field>, String)>,
+    error: Option<Warning>,
+    own: Option<(usize, crate::send::PaymentText)>,
+    previous_error: Option<Warning>,
     dirty: bool,
     next: Cell<Option<NodeId>>,
     hint: Option<NodeId>,
@@ -140,8 +142,8 @@ impl Flow {
         self.waiting = None;
         self.own = None;
         self.previous_error = None;
-        self.marked = None;
-        self.restore = None;
+        self.retained.clear();
+        self.refused = false;
         self.detail = false;
         self.fields.clear();
         self.plan = None;
@@ -149,6 +151,7 @@ impl Flow {
         self.signed.clear();
         self.choices.clear();
         self.checks.clear();
+        self.controls = None;
     }
 
     fn page(&self, title: &str) -> Column {
@@ -174,9 +177,6 @@ impl Workspace {
 
     fn render_send(&mut self, theme: &Theme, focus: bool) {
         let f = &mut self.flow;
-        if f.stage != Stage::Compose && f.marked.is_none() {
-            f.fields.clear();
-        }
         f.hint = None;
         f.fresh_button = None;
         let page = match f.stage {
@@ -196,20 +196,20 @@ impl Workspace {
             .reveal_groups()
             .overlapping_pages();
         self.layer = MenuLayer::new(pane);
+        f.retained.clear();
+        f.refused = false;
         f.picked = None;
         f.dirty = false;
-        if focus {
-            self.focus_send();
-        }
+        self.link_send_warning(focus);
     }
 
-    fn focus_send(&mut self) {
+    fn link_send_warning(&mut self, focus: bool) {
         let f = &self.flow;
         let root = self.layer.background_mut();
         let error = f
             .error
             .as_ref()
-            .and_then(|(field, _)| f.fields.get(&(*field)?))
+            .and_then(|warning| f.fields.get(&warning.key?))
             .copied();
         if let Some(id) = error {
             if let Some(field) = crate::receive::find::<TextField>(root, id) {
@@ -217,21 +217,18 @@ impl Workspace {
                 field.set_described_by(f.hint);
             }
         }
-        self.receive.focus = error
-            .or_else(|| f.next.take())
-            .or_else(|| stops(root).first().copied());
+        if focus {
+            self.receive.focus = error
+                .or_else(|| f.next.take())
+                .or_else(|| stops(root).first().copied());
+        }
     }
 
     pub(super) fn sync_send(&mut self, theme: &Theme) {
         if self.flow.dirty {
-            // Move the field only after its queued refusal has been delivered.
-            if let Some((key, id)) = self.flow.restore.take() {
-                let root = self.layer.background_mut();
-                if let Some(field) = crate::receive::find::<TextField>(root, id) {
-                    self.flow.marked = Some((key, std::mem::take(field)));
-                }
-            }
-            let focus = !std::mem::take(&mut self.flow.keep_landmark);
+            // Wait until each field has delivered its pending announcement.
+            self.flow.retain_fields(self.layer.background_mut());
+            let focus = !std::mem::take(&mut self.flow.preserve_focus);
             self.render_send(theme, focus);
         }
     }
@@ -267,3 +264,25 @@ impl Workspace {
 
 #[cfg(test)]
 mod stale;
+
+enum Cause {
+    Hint,
+    Threshold,
+    Payment(Problem),
+}
+
+struct Warning {
+    key: Option<Field>,
+    message: &'static str,
+    cause: Cause,
+}
+
+impl Warning {
+    fn hint(key: Option<Field>, message: &'static str) -> Self {
+        Self {
+            key,
+            message,
+            cause: Cause::Hint,
+        }
+    }
+}

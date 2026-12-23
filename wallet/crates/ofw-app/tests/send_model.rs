@@ -42,7 +42,7 @@ fn only_the_unsigned_draft_that_reserved_a_fresh_receive_can_pay_it() {
             Err(Problem::Own(0))
         ));
     }
-    d.fresh(0, &mut w.issuance).unwrap();
+    d.fresh(0, &mut w.issuance, &w.coins).unwrap();
     let fresh = d.payees[0].address.clone();
     assert!(d.review(&mut w.issuance, &w.coins, &[]).is_ok());
     let mut other = payment();
@@ -148,10 +148,102 @@ fn fresh_replacing_a_retired_payee_checks_link_amount_before_issuing() {
         let mut d = payment();
         d.payees[0] = Payee::new(&uri, amount);
         assert!(matches!(
-            d.fresh(0, &mut w.issuance),
+            d.fresh(0, &mut w.issuance, &w.coins),
             Err(Problem::Amount(0))
         ));
         assert_eq!(d.payees[0].address, uri);
         assert_eq!(w.issuance.highest_issued(Chain::Receive), before);
     }
+}
+
+#[test]
+fn fresh_rejects_dust_and_excessive_totals_before_issuance() {
+    let mut w = fixtures::normal();
+    let before = w.issuance.clone();
+    let mut d = payment();
+    d.payees.push(Payee::new(DEST, "1"));
+    assert!(matches!(
+        d.fresh(0, &mut w.issuance, &w.coins),
+        Err(Problem::Select(ofw_select::Error::Dust { index: 1, .. }))
+    ));
+    d.payees[1].amount = ofw_select::MAX_MONEY.to_string();
+    assert!(matches!(
+        d.fresh(0, &mut w.issuance, &w.coins),
+        Err(Problem::Select(ofw_select::Error::AmountOutOfRange))
+    ));
+    assert_eq!(before, w.issuance);
+}
+
+#[test]
+fn manual_picks_in_two_hex_cases_select_one_coin() {
+    let mut w = fixtures::normal();
+    let mut d = payment();
+    let key = &w.coins[1].outpoint;
+    d.picks = Some([key.clone(), key.to_ascii_uppercase()].into());
+    let plan = d.review(&mut w.issuance, &w.coins, &[]).unwrap();
+    assert_eq!(plan.selection().coins.len(), 1);
+    assert_eq!(&plan.diagram().inputs[0].outpoint, key);
+}
+
+#[test]
+fn fresh_checks_manual_picks_and_live_funds_before_issuing() {
+    let mut w = fixtures::normal();
+    let frozen = w.coins.iter().find(|c| c.frozen).unwrap();
+    let missing = format!("{}:1", "ff".repeat(32));
+    let old = w.issuance.open_requests().next().unwrap().address;
+    let before = w.issuance.clone();
+    for picks in [
+        Some(Default::default()),
+        Some(["broken".into()].into()),
+        Some([missing].into()),
+        Some([frozen.outpoint.clone()].into()),
+        None,
+    ] {
+        let mut d = payment();
+        let amount = if picks.is_none() { "40000000" } else { "5000" };
+        d.payees[0] = Payee::new(old, amount);
+        d.picks = picks;
+        assert!(d.fresh(0, &mut w.issuance, &w.coins).is_err());
+        assert_eq!(w.issuance, before);
+        assert_eq!(d.payees[0].address, old);
+        assert_eq!(d.payees[0].amount, amount);
+    }
+}
+
+#[test]
+fn fresh_checks_dust_on_the_new_script_and_preserves_the_old_link_on_error() {
+    let mut w = fixtures::normal();
+    let small = "tb1qw508d6qejxtdg4y5r3zarvary0c5xw7kxpjzsx";
+    let link = format!("bitcoin:{small}?amount=0.000003");
+    for (address, amount) in [(small, "300"), (link.as_str(), "")] {
+        let mut d = payment();
+        d.payees[0] = Payee::new(address, amount);
+        assert!(d.review(&mut w.issuance.clone(), &w.coins, &[]).is_ok());
+        let before = w.issuance.clone();
+        assert!(matches!(
+            d.fresh(0, &mut w.issuance, &w.coins),
+            Err(Problem::Select(ofw_select::Error::Dust {
+                index: 0,
+                minimum: 330
+            }))
+        ));
+        assert_eq!(w.issuance, before);
+        assert_eq!(d.payees[0].address, address);
+        assert_eq!(d.payees[0].amount, amount);
+    }
+}
+
+#[test]
+fn fresh_keeps_the_link_amount_but_only_review_takes_change() {
+    let mut w = fixtures::normal();
+    let mut d = payment();
+    let link = format!("bitcoin:{DEST}?amount=0.0001");
+    d.payees[0] = Payee::new(&link, "");
+    let before = w.issuance.highest_issued(Chain::Change);
+    d.fresh(0, &mut w.issuance, &w.coins).unwrap();
+    assert_eq!(w.issuance.highest_issued(Chain::Change), before);
+    assert_eq!(d.payees[0].amount, "10000");
+    let plan = d.review(&mut w.issuance, &w.coins, &[]).unwrap();
+    assert_eq!(plan.selection().sent, 10000);
+    assert!(plan.change().is_some());
 }

@@ -97,3 +97,91 @@ fn typing_space_does_not_latch_a_command_during_composition() {
     press(&mut app, Key::Space);
     assert!(text(&app, "0 selected"));
 }
+
+#[test]
+fn held_key_cannot_reopen_wallet_status_after_done() {
+    for key in [Key::Space, Key::Enter] {
+        let mut app = start(1.);
+        let id = node(&app, Role::StatusBar, "Wallet status").id;
+        act(&mut app, id, A11yAction::Press);
+        reach(&mut app, "Done");
+        key_event(&mut app, key, true);
+        assert_eq!(app.focus(), Some(id));
+        key_event(&mut app, key, true);
+        assert_eq!(app.focus(), Some(id));
+        assert!(!present(&app, "Done"));
+    }
+}
+
+#[test]
+fn native_repeats_from_a_field_cannot_activate_the_rail_status_or_table() {
+    let mut app = start(1.);
+    fill(&mut app, "Fee rate", "");
+    for key in [Key::Space, Key::Enter] {
+        assert!(app.allow_key_down(key, false));
+        assert!(app.allow_key_down(key, true));
+    }
+    open(&mut app, COINS);
+    for (role, name) in [
+        (Role::Navigation, "Wallet sections"),
+        (Role::StatusBar, "Wallet status"),
+        (Role::Row, "Column headers"),
+        (Role::Table, "Coins"),
+    ] {
+        let id = node(&app, role, name).id;
+        assert!(app.set_focus(Some(id)).0);
+        for key in [Key::Space, Key::Enter] {
+            assert!(!app.allow_key_down(key, true), "{role:?}");
+            assert!(app.allow_key_down(key, false));
+        }
+    }
+}
+
+fn invalid_signers(duplicate: bool) -> App {
+    let mut w = fixtures::normal();
+    if duplicate {
+        w.signers[1].device_id = w.signers[0].device_id;
+    } else {
+        w.threshold = (4, 3);
+    }
+    let mut app = wallet(w);
+    for step in ["Send", "Fill example", "Review"] {
+        open(&mut app, step);
+    }
+    fill(&mut app, "Transaction label", "Lunch");
+    open(&mut app, "Choose signers");
+    assert!(text(&app, "Check the wallet signer threshold."));
+    app
+}
+
+#[test]
+fn correcting_the_roster_or_threshold_retires_the_warning() {
+    for duplicate in [true, false] {
+        let mut app = invalid_signers(duplicate);
+        let mut invalid = fixtures::normal();
+        invalid.threshold = (0, 3);
+        let _ = ofw_app::replace_snapshot(&mut app, invalid);
+        assert!(text(&app, "Check the wallet signer threshold."));
+        let _ = ofw_app::replace_snapshot(&mut app, fixtures::normal());
+        assert!(!text(&app, "Check the wallet signer threshold."));
+        open(&mut app, "Choose signers");
+        assert!(present(&app, "Start demo"));
+    }
+}
+
+#[test]
+fn correcting_the_roster_retires_the_warning_behind_a_mark() {
+    let mut app = invalid_signers(true);
+    fill(&mut app, "Transaction label", "");
+    app.handle(Event::ImePreedit {
+        text: "!".into(),
+        caret: 1,
+    });
+    open(&mut app, "Choose signers");
+    assert!(text(&app, "Finish editing the field first."));
+    let _ = ofw_app::replace_snapshot(&mut app, fixtures::normal());
+    let label = node(&app, Role::TextField, "Transaction label").id;
+    let _ = app.cancel_composition(label);
+    assert!(!text(&app, "Check the wallet signer threshold."));
+    assert!(!present(&app, "Start demo"));
+}

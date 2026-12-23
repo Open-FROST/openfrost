@@ -256,3 +256,15 @@ mod responses;
 
 #[path = "send/funding.rs"]
 mod funding;
+
+#[path = "send/composition.rs"]
+mod composition;
+
+#[path = "send/continuity.rs"]
+mod continuity;
+
+#[path = "send/coin_refresh.rs"]
+mod coin_refresh;
+
+#[path = "send/pending.rs"]
+mod pending;
