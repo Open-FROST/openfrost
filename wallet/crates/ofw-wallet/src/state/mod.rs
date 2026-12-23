@@ -8,6 +8,8 @@ mod canonical;
 mod canonical_tests;
 mod eviction;
 #[cfg(test)]
+mod eviction_evidence_tests;
+#[cfg(test)]
 mod evidence_tests;
 mod history;
 mod index;

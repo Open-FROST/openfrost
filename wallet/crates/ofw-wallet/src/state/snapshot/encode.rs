@@ -40,7 +40,7 @@ impl WalletState {
 }
 
 impl StoredTx {
-    // The record count has fixed width and eviction never rewrites survivors.
+    // The record count has fixed width; eviction accounts for any survivor status change.
     pub(in crate::state) fn snapshot_len(&self) -> usize {
         let mut size = Encoder::default();
         size.record(self);

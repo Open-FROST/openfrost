@@ -59,11 +59,13 @@ impl WalletState {
         };
         let candidates = self.candidates(&protection, before, &mut budget);
         let initial = self.txs.len();
+        let mut orphaned = BTreeSet::new();
         for id in candidates {
             if budget.fits(update) {
                 break;
             }
-            self.remove_branch(id, edges, &protection.keep, &mut budget);
+            let removed = self.remove_branch(id, edges, &protection.keep, &mut budget);
+            self.preserve_lost_conflicts(removed, edges, &before.views, &mut orphaned, &mut budget);
         }
         if !budget.fits(update) {
             return Err(WalletError::SnapshotFull);
@@ -101,7 +103,8 @@ impl WalletState {
         edges: &Relations,
         keep: &BTreeSet<Txid>,
         budget: &mut Budget,
-    ) {
+    ) -> Vec<Txid> {
+        let mut removed = Vec::new();
         let mut todo = vec![root];
         while let Some(id) = todo.pop() {
             // A pinned transaction can outlive unverified foreign funding.
@@ -111,9 +114,42 @@ impl WalletState {
             if let Some(tx) = self.txs.remove(&id) {
                 budget.raw -= tx.verified.raw_bytes().len();
                 budget.encoded -= tx.snapshot_len();
+                removed.push(id);
                 if let Some(children) = edges.children.get(&id) {
                     todo.extend(children);
                 }
+            }
+        }
+        removed
+    }
+
+    // A kept non-canonical transaction that loses an ancestor to eviction stays
+    // non-canonical across rebuild and reload until a new report replaces it.
+    fn preserve_lost_conflicts(
+        &mut self,
+        removed: Vec<Txid>,
+        edges: &Relations,
+        views: &Views,
+        orphaned: &mut BTreeSet<Txid>,
+        budget: &mut Budget,
+    ) {
+        let mut todo: Vec<_> = removed
+            .into_iter()
+            .flat_map(|id| edges.children.get(&id).into_iter().flatten().copied())
+            .collect();
+        while let Some(id) = todo.pop() {
+            if !orphaned.insert(id) {
+                continue;
+            }
+            if let Some(tx) = self.txs.get_mut(&id) {
+                if views.summaries[&id].conflicted && !tx.server_conflicted && !tx.disproved {
+                    let old_len = tx.snapshot_len();
+                    tx.disconnect();
+                    budget.encoded -= old_len - tx.snapshot_len();
+                }
+            }
+            if let Some(children) = edges.children.get(&id) {
+                todo.extend(children);
             }
         }
     }

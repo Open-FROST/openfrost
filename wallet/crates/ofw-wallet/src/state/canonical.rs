@@ -18,7 +18,7 @@ pub enum NonCanonicalReason {
     Immature,
     /// Counting this untrusted receipt would exceed the wallet value limit.
     Excluded,
-    /// A backend conflict or disconnected anchor.
+    /// A backend conflict, disconnected anchor or evicted non-canonical ancestor.
     ServerConflicted,
     /// A stored ancestor is outside the canonical set.
     Ancestor,
