@@ -25,6 +25,8 @@ const ERR_INVALID_SUBCOMMAND: u8 = 0x3E;
 #[derive(Default, Debug)]
 pub(crate) struct Seen {
     pub(crate) shared: Vec<[u8; 64]>,
+    /// Each platform key-agreement point that a request carried, in order.
+    pub(crate) platforms: Vec<Vec<u8>>,
     pub(crate) pin_hashes: Vec<Vec<u8>>,
     pub(crate) salts: Vec<Vec<u8>>,
     pub(crate) outputs: Vec<[u8; 32]>,
@@ -132,6 +134,7 @@ impl FakeKey {
         point.extend_from_slice(map.int(-2).unwrap().as_bytes().unwrap());
         point.extend_from_slice(map.int(-3).unwrap().as_bytes().unwrap());
         let platform = PublicKey::from_sec1_bytes(&point).unwrap();
+        self.seen.platforms.push(point);
         let shared = crypto::shared(&self.agreement, &platform);
         self.seen.shared.push(shared);
         shared

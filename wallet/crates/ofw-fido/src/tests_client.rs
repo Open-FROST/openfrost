@@ -70,7 +70,19 @@ fn client_repeats_the_vector_with_fresh_agreements() {
         .filter(|(d, _)| *d == Draw::FidoKeyAgreement)
         .collect();
     assert_eq!(agreements.len(), 3);
-    assert!(agreements.windows(2).all(|pair| pair[0] != pair[1]));
+    assert_own_exchanges(&key.seen.platforms);
+}
+
+/// The creation sends one platform point with its token request. Each assertion sends its own point
+/// twice, for the token and for `hmac-secret`.
+fn assert_own_exchanges(sent: &[Vec<u8>]) {
+    let [create, first_token, first_salt, second_token, second_salt] = sent else {
+        panic!("{} platform points", sent.len());
+    };
+    assert_eq!(first_token, first_salt);
+    assert_eq!(second_token, second_salt);
+    let distinct = std::collections::BTreeSet::from([create, first_token, second_token]);
+    assert_eq!(distinct.len(), 3);
 }
 
 #[test]
