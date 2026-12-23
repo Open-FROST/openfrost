@@ -197,6 +197,7 @@ fn uv_lockout_without_pin_and_failed_uv_with_pin_end_the_exchange() {
     assert_eq!(prompts.pins, 0);
 }
 
+mod pin_wipe;
 mod prompts;
 mod store;
 mod tries;

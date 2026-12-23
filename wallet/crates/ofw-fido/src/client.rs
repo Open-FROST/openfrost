@@ -164,7 +164,10 @@ impl<'a> KeyslotClient<'a> {
             Verify::Pin(pin) => exchange.pin_token_request(pin, permission, rp, self.rng)?,
             Verify::BuiltIn => exchange.uv_token_request(permission, rp)?,
         };
-        match pending.accept_token(self.send(token)?) {
+        let accepted = pending.accept_token(self.send(token)?);
+        // The key has answered, so the PIN goes before any other request is built.
+        drop(verify);
+        match accepted {
             Err(FidoError::Status(Status::PinInvalid)) => Err(self.wrong_pin(info)),
             Err(FidoError::Status(Status::UvInvalid)) => Err(self.failed_uv(info)),
             accepted => Ok(accepted?),

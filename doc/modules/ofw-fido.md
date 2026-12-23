@@ -20,21 +20,20 @@ that connection for the whole exchange and bounds the reply before copying into
 the client's fixed 7,609-byte buffer. A selection with no supported transport
 in common with the entry fails before any command.
 
-The client chooses `openfrost:wallet` for the desktop wallet and `openfrost:signer`
-for both signers, including the optional Mac profile. It reads the PIN
-retry counter before it prompts, so a blocked key never costs the user a prompt, and it
-asks for explicit confirmation before the last attempt. Only a PIN entry's PIN comes first,
-because the app asks for it before the user reaches for the key. The user can swap the key
-while a prompt waits. After each prompt the client selects the key again, checks `getInfo`
-and the retry counter again, and only then starts the key agreement. It never
-retries a PIN. After a wrong PIN it reads the counter again and reports
+The client chooses `openfrost:wallet` for the desktop wallet and `openfrost:signer` for both
+signers, including the optional Mac profile. It reads the PIN retry counter before it prompts, so a
+blocked key never costs the user a prompt, and it asks for explicit confirmation before the last
+attempt. Only a PIN entry's PIN comes first, because the app asks for it before the user reaches for
+the key. The user can swap the key while a prompt waits. After each prompt the client selects the
+key again, checks `getInfo` and the retry counter again, and only then starts the key agreement. It
+never retries a PIN. It wipes the PIN as soon as the key has answered the token request, before it
+builds any other request. After a wrong PIN it reads the counter again and reports
 `FidoError::WrongPin` with the tries left. After a failed built-in verification it reads
-`getUVRetries` and reports `FidoError::FailedUv`. If the counter is out of reach, the
-key's own status stays as the error. If built-in verification locks during unlock and the key can
-verify a PIN, the client prompts for it and starts a new exchange. Each
-exchange has its own token path, permission, RP id and fresh key agreement.
-`last_error()` preserves the protocol reason for a `KeyError::Unavailable`.
-Transport and prompt errors pass through directly.
+`getUVRetries` and reports `FidoError::FailedUv`. If the counter is out of reach, the key's own
+status stays as the error. If built-in verification locks during unlock and the key can verify a
+PIN, the client prompts for it and starts a new exchange. Each exchange has its own token path,
+permission, RP id and fresh key agreement. `last_error()` preserves the protocol reason for a
+`KeyError::Unavailable`. Transport and prompt errors pass through directly.
 
 The keyslot round trip calls `create` once and `assertion` twice. Each assertion
 uses `Salt1::derive` with the full store id, slot id and factor salt. The fake
