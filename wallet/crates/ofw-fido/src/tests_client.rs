@@ -116,6 +116,19 @@ fn bad_signature_never_returns_a_factor_output() {
     assert_eq!(prompts.pins, 1);
 }
 
+#[test]
+fn an_answer_without_its_credential_never_returns_a_factor_output() {
+    let id = factor(Platform::Phone);
+    let mut key = FakeKey::new(InfoSpec::pin_key(), Some(PIN));
+    key.faults.omit_credential = true;
+    let (mut prompts, mut rng) = (Prompts::default(), ScriptedEntropy::new());
+    let mut client = KeyslotClient::new(&mut key, &mut prompts, &mut rng);
+    let params = client.create(id, true).unwrap();
+    assert!(client.assertion(id, &params).is_err());
+    let missing = FidoError::Malformed("credential");
+    assert_eq!(client.last_error(), Some(missing));
+}
+
 struct LockedUv(FakeKey);
 
 impl Authenticator for LockedUv {

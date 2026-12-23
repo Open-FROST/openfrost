@@ -268,16 +268,10 @@ fn verifies_under_the_stored_credential_key() {
     );
 }
 
+/// CTAP 2.0 allowed the omission after a request with one credential. CTAP 2.1 requires the
+/// descriptor, and this crate speaks only CTAP 2.1.
 #[test]
-fn a_single_credential_allows_either_answer_shape_and_still_needs_a_signature() {
-    let (mut run, entry) = enrolled(InfoSpec::pin_key(), UvSetting::Off);
-    let echoed = run.unlocked(&entry, None, &salt1());
-    run.key.faults.omit_credential = true;
-    let omitted = run.unlocked(&entry, None, &salt1());
-    assert_eq!(bytes(omitted), bytes(echoed));
-    run.key.faults.bad_signature = true;
-    assert_eq!(
-        run.unlock(&entry, None, &salt1()).unwrap_err(),
-        FidoError::BadSignature
-    );
+fn refuses_an_answer_without_the_credential_descriptor() {
+    let missing = bent(|run| run.key.faults.omit_credential = true);
+    assert_eq!(missing, FidoError::Malformed("credential"));
 }
