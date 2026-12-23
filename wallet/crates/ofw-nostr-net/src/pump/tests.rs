@@ -205,3 +205,25 @@ fn a_completed_ok_survives_a_failed_deferred_close_with_space_available() {
         Some(Error::TimedOut)
     );
 }
+
+#[test]
+fn expiry_in_read_window_defers_input_until_delivery() {
+    let (sent, seen) = mpsc::sync_channel(0);
+    let worker = crate::Worker::spawn(move |control, _| {
+        for _ in 0..QUEUE_SIZE {
+            control.emit(Update::Unreachable)?;
+        }
+        let timers = Timers::new(&|| FRAME_LIMIT, &control);
+        timers.pending_count(FRAME_LIMIT);
+        let window = timers.read_window(IDLE_POLL, |_, _| panic!("unexpected CLOSE"))?;
+        assert!(control.holding());
+        sent.send(window.is_none()).unwrap();
+        Ok(())
+    })
+    .unwrap();
+    assert!(
+        seen.recv_timeout(FRAME_LIMIT).unwrap(),
+        "started another read"
+    );
+    worker.stop().unwrap();
+}

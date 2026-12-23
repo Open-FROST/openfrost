@@ -53,7 +53,7 @@ impl<'a> Timers<'a> {
             // during expiry used its own budget before this read.
             end = Instant::now() + super::FRAME_LIMIT;
         }
-        if self.control.stopped() {
+        if self.control.stopped() || self.control.holding() {
             return Ok(None);
         }
         Ok(Some((end, wake.min(start + idle))))
