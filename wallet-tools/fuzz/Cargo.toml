@@ -118,6 +118,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "pending_parse"
+path = "fuzz_targets/pending_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "descriptor_parse"
 path = "fuzz_targets/descriptor_parse.rs"
 test = false
