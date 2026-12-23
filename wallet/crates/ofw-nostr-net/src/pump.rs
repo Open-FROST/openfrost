@@ -65,6 +65,7 @@ struct Pump<'a> {
     timers: &'a Timers<'a>,
     commands: Receiver<Command>,
     idle_tick: Option<Duration>,
+    input_due: bool,
 }
 
 pub(crate) fn run(
@@ -100,6 +101,7 @@ pub(crate) fn drive<'a>(
         timers,
         commands,
         idle_tick: None,
+        input_due: false,
     }
     .drive()
 }
@@ -140,13 +142,17 @@ impl Pump<'_> {
         if self.timers.control.holding() {
             return Ok(());
         }
-        // Give both directions a turn even under continuous traffic.
-        let Some(cmd) = self.next_command() else {
-            return self.incoming(IDLE_POLL);
-        };
-        self.outgoing(cmd)?;
-        if self.timers.control.holding() {
-            return Ok(());
+        // A held expiry can interrupt the turn between dispatch and the
+        // readiness probe. Resume that probe before taking another command.
+        if !self.input_due {
+            let Some(cmd) = self.next_command() else {
+                return self.incoming(IDLE_POLL);
+            };
+            self.outgoing(cmd)?;
+            self.input_due = true;
+            if self.timers.control.holding() {
+                return Ok(());
+            }
         }
         self.incoming(Duration::ZERO)
     }
@@ -197,6 +203,7 @@ impl Pump<'_> {
         let pending = self.timers.session.borrow().next_deadline().is_some();
         let tick = (!idle.is_zero() && pending).then(|| (self.timers.clock)());
         let poll = self.connection.poll(end, wake)?;
+        self.input_due = false;
         if poll.empty && Instant::now() >= wake {
             self.idle_tick = tick;
         }
