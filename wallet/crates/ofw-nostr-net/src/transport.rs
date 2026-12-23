@@ -108,8 +108,8 @@ pub(crate) fn attempt<T>(
         match op(wait.max(MIN_SOCKET_WAIT)) {
             Err(e) if retryable(&e) => continue,
             Err(error) => {
-                // A terminal failure may have consumed the last timer slice.
-                timer.wait()?;
+                // Report any expiries without masking the socket failure.
+                let _ = timer.wait();
                 return Err(error);
             }
             Ok(value) => return Ok(value),

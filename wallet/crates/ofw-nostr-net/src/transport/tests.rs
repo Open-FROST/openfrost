@@ -184,3 +184,27 @@ fn eof_during_a_partial_read_reports_the_earlier_count_expiry() {
         Ok(Some(Update::Expired(Timeout::Count(id)))) if id == "soon"));
     assert_eq!(worker.recv_timeout(WAIT).err(), Some(Error::Closed));
 }
+
+#[test]
+fn a_terminal_socket_error_survives_a_failed_timer_check() {
+    struct Timer(Cell<usize>);
+    impl IoTimer for Timer {
+        fn wait(&self) -> io::Result<Duration> {
+            let checks = self.0.get();
+            self.0.set(checks + 1);
+            if checks == 0 {
+                Ok(Duration::MAX)
+            } else {
+                Err(io::ErrorKind::TimedOut.into())
+            }
+        }
+    }
+
+    let timer = Timer(Cell::new(0));
+    let end = Instant::now() + Duration::from_secs(2);
+    let result: io::Result<()> = attempt(end, None, false, &timer, |_| {
+        Err(io::ErrorKind::BrokenPipe.into())
+    });
+    assert_eq!(timer.0.get(), 2);
+    assert_eq!(result.unwrap_err().kind(), io::ErrorKind::BrokenPipe);
+}
