@@ -227,3 +227,42 @@ fn expiry_in_read_window_defers_input_until_delivery() {
     );
     worker.stop().unwrap();
 }
+
+#[test]
+fn the_caller_clock_can_expire_work_while_a_reply_is_held() {
+    use std::cell::Cell;
+    let (held, ready) = mpsc::sync_channel(0);
+    let (closed, seen) = mpsc::sync_channel(0);
+    let worker = crate::Worker::spawn(move |control, _| {
+        let now = Cell::new(Duration::ZERO);
+        let clock = || now.get();
+        let timers = Timers::new(&clock, &control);
+        hold_notice(&timers)?;
+        assert!(control.holding());
+        held.send(()).unwrap();
+        now.set(FRAME_LIMIT);
+        timers.finish_step(Ok(()), |frame, _| {
+            assert_eq!(frame.as_str(), r#"["CLOSE","page"]"#);
+            closed.send(()).unwrap();
+            Ok(())
+        })
+    })
+    .unwrap();
+    ready.recv_timeout(FRAME_LIMIT).unwrap();
+    seen.recv_timeout(FRAME_LIMIT).unwrap();
+    worker.stop().unwrap();
+}
+
+fn hold_notice(timers: &Timers<'_>) -> Result<(), Error> {
+    let c = ChannelSecret::from_bytes(&[1; 16]).channel(Scope::Protocol);
+    timers
+        .session
+        .borrow_mut()
+        .send(Client::Req("page", Filter::new(&c)), FRAME_LIMIT)
+        .unwrap();
+    for _ in 0..QUEUE_SIZE {
+        timers.control.emit(Update::Unreachable)?;
+    }
+    let notice = r#"["NOTICE","held"]"#;
+    timers.complete(Some(notice.into()), |_, _| panic!("early CLOSE"))
+}

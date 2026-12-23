@@ -70,33 +70,36 @@ fn check_burst(worker: &mut Worker) {
     assert_eq!(received, expected);
 }
 
+fn hold_eose(tls: &mut ServerTls, held: SyncSender<()>) {
+    upgrade(tls);
+    assert!(request(tls, 1).starts_with(br#"["REQ","guard","#));
+    assert!(request(tls, 1).starts_with(br#"["REQ","page","#));
+    let notice = b"\x81\x0e[\"NOTICE\",\"x\"]";
+    tls.write_all(&notice.repeat(QUEUE_SIZE)).unwrap();
+    tls.write_all(b"\x89\x01p").unwrap();
+    assert_eq!(request(tls, 10), b"p");
+    text(tls, r#"["EOSE","guard"]"#);
+    // With every slot still occupied, only a held EOSE can save guard
+    // from its earlier deadline. Otherwise its CLOSE would come first.
+    assert_eq!(request(tls, 1), br#"["CLOSE","page"]"#);
+    held.send(()).unwrap();
+    assert_eq!(request(tls, 8), 1000u16.to_be_bytes());
+}
+
 #[test]
 fn a_reply_waiting_for_space_still_allows_expiry_and_stop() {
-    let due = Arc::new(AtomicBool::new(false));
-    let mark = due.clone();
-    let (sent, start) = sync_channel(1);
-    let (ep, task) = serve(move |tls| {
-        upgrade(tls);
-        assert!(request(tls, 1).starts_with(br#"["REQ","page","#));
-        let notice = b"\x81\x0e[\"NOTICE\",\"x\"]";
-        tls.write_all(&notice.repeat(QUEUE_SIZE)).unwrap();
-        // A pong proves the worker enqueued every preceding notice.
-        tls.write_all(b"\x89\x01p").unwrap();
-        assert_eq!(request(tls, 10), b"p");
-        tls.write_all(notice).unwrap();
-        sent.send(()).unwrap();
-        assert_eq!(request(tls, 1), br#"["CLOSE","page"]"#);
-        sent.send(()).unwrap();
-        assert_eq!(request(tls, 8), 1000u16.to_be_bytes());
-    });
-    let clock = move || WAIT * u32::from(mark.load(Ordering::Acquire));
-    let mut worker = Worker::start(ep, clock).unwrap();
+    const WINDOW: Duration = Duration::from_millis(300);
+    let (held, ready) = sync_channel(0);
+    let (ep, task) = serve(move |tls| hold_eose(tls, held));
+    let start = Instant::now();
+    let mut worker = Worker::start(ep, move || start.elapsed()).unwrap();
     let tx = link(&mut worker);
     let c = ChannelSecret::from_bytes(&[1; 16]).channel(Scope::Protocol);
-    tx.send(Client::Req("page", Filter::new(&c)), WAIT).unwrap();
-    start.recv_timeout(WAIT).unwrap();
-    due.store(true, Ordering::Release);
-    start.recv_timeout(WAIT).unwrap();
+    let due = start.elapsed() + WINDOW;
+    tx.send(Client::Req("guard", Filter::new(&c)), due).unwrap();
+    tx.send(Client::Req("page", Filter::new(&c)), due + WINDOW)
+        .unwrap();
+    ready.recv_timeout(WAIT).unwrap();
     worker.stop().unwrap();
     task.join().unwrap();
 }

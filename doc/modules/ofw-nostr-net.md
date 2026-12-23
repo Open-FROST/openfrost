@@ -70,15 +70,16 @@ Treat outstanding work as unsettled on disconnect.
 Between commands the worker checks for ready input without waiting.
 When the queue is empty it waits up to 25 ms for input.
 A standalone ping or pong also gives the command queue another turn.
-A partial TLS record or WebSocket message has at most two seconds to finish.
+The two-second frame deadline starts when the worker begins the poll.
+Waiting for the first byte uses part of that budget.
 The next session deadline shortens the idle wait. A quiet timeout wakes the worker to
 expire due requests. After retiring a request the worker uses the next deadline.
 If a wake passes while the same request is still pending, the worker checks for
 ready input. After an empty poll reaches its wake with no change in the caller
 clock, it waits up to one millisecond for a command before polling again.
 The same pause bounds repeated short waits when the update channel is full.
-Once a record or frame starts, its own deadline covers the rest
-of the message and any pong replies. A pending request can expire during
+The poll deadline covers partial TLS records, the rest of the WebSocket
+message and any pong replies. A pending request can expire during
 a partial read. The worker reports the expiry and continues reading the
 same frame. If the frame stalls, the connection timeout follows that update.
 A write gets up to two seconds from dispatch, independent of the reply deadline.
@@ -97,8 +98,8 @@ Both the caller's clock and the transport clock limit the batch. A clock advance
 can use up the remaining budget between writes or during a retry.
 The driver samples the transport clock first. A slow caller clock can only shorten the budget.
 A timeout during a partial TLS record or WebSocket frame ends the connection.
-The first incoming TLS bytes start the frame wait. Empty records cannot restart
-the idle wait. If no plaintext arrives by the frame deadline, the worker disconnects.
+Once TLS bytes arrive, empty records cannot restart the idle wait.
+If no plaintext arrives by the frame deadline, the worker disconnects.
 The [record progress fuzz target](../../wallet-tools/fuzz/fuzz_targets/nostr_progress.rs)
 checks the record boundaries across split headers, consecutive records and repeated polls.
 A complete message or control frame leaves the connection usable at the deadline.
