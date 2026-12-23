@@ -787,3 +787,25 @@ with its descendants. A protected descendant keeps all of its funding. When an e
 child gave an ancestor priority, a retained rival must stay conflicted. The wallet checks
 that removing evidence cannot revive a value-excluded receipt. These checks cost extra
 work under storage pressure. They let a reload reproduce the same spend decisions.
+
+## 60. The Send form computes its warnings and remembers no command
+
+An input method can commit text just before a paste. A waiting command
+could review the earlier amount and lose the paste. Send refuses the press
+while any field has marked text. Only **Cancel draft** can proceed.
+The user must press again after editing. Each button keeps its ID across
+renders so focus can stay on the same action.
+
+Rules that clear a stored warning on a coin change can hide a real shortfall.
+Send checks the committed draft, fee rate, picks, coins and signers again.
+A new form stays quiet until a failed check sets `asked`.
+Successful validation, reset, save or resume clears the flag.
+An answer takes priority. `Finish` lasts until all marks end.
+An expired review gives `Changed`. A failure outside the draft checks gives
+`Refused`. Both last until the next press or committed text change.
+
+A valid field can handle an edit with only a redraw. Its focus owner forwards
+the event and requests layout on a committed change. `Workspace::event` also
+checks edits after child dispatch. The effect drain cannot request layout.
+`sync_send` checks during layout because accessibility edits bypass event dispatch.
+`adopt_send` checks each wallet refresh and announces a new or changed warning once.
