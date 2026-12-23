@@ -211,5 +211,6 @@ fn uv_lockout_without_pin_and_failed_uv_with_pin_end_the_exchange() {
 
 mod pin_wipe;
 mod prompts;
+mod relying_party;
 mod store;
 mod tries;

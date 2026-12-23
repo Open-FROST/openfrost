@@ -21,8 +21,9 @@ the client's fixed 7,609-byte buffer. A selection with no supported transport
 in common with the entry fails before any command.
 
 The client chooses `openfrost:wallet` for the desktop wallet and `openfrost:signer` for both
-signers, including the optional Mac profile. It reads the PIN retry counter before it prompts, so a
-blocked key never costs the user a prompt, and it asks for explicit confirmation before the last
+signers. The `mac-signer` feature, off by default, passes the same feature on to `ofw-keyslot`, so
+the client can serve the Mac signer's keyrings. It reads the PIN retry counter before it prompts, so
+a blocked key never costs the user a prompt, and it asks for explicit confirmation before the last
 attempt. Only a PIN entry's PIN comes first, because the app asks for it before the user reaches for
 the key. The user can swap the key while a prompt waits. After each prompt the client selects the
 key again, checks `getInfo` and the retry counter again, and only then starts the key agreement. It
