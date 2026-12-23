@@ -104,6 +104,22 @@ pub(crate) fn drive<'a>(
     .drive()
 }
 
+fn pause_for_command(
+    receive: impl FnOnce(Duration) -> Result<Command, mpsc::RecvTimeoutError>,
+    park: impl FnOnce(Duration),
+) -> Option<Command> {
+    let end = Instant::now() + CLOCK_POLL;
+    match receive(end.saturating_duration_since(Instant::now())) {
+        Ok(cmd) => Some(cmd),
+        Err(mpsc::RecvTimeoutError::Timeout) => None,
+        Err(mpsc::RecvTimeoutError::Disconnected) => {
+            // Dropping the last link can wake a receive already in progress.
+            park(end.saturating_duration_since(Instant::now()));
+            None
+        }
+    }
+}
+
 impl Pump<'_> {
     fn drive(mut self) -> Result<(), Error> {
         while !self.timers.control.stopped() {
@@ -145,14 +161,10 @@ impl Pump<'_> {
         }
         // An elapsed wake still gets an immediate readiness check. Only
         // a quiet relay and an unchanged clock need a pause before retry.
-        match self.commands.recv_timeout(CLOCK_POLL) {
-            Ok(cmd) => Some(cmd),
-            Err(mpsc::RecvTimeoutError::Timeout) => None,
-            Err(mpsc::RecvTimeoutError::Disconnected) => {
-                std::thread::park_timeout(CLOCK_POLL);
-                None
-            }
-        }
+        pause_for_command(
+            |wait| self.commands.recv_timeout(wait),
+            std::thread::park_timeout,
+        )
     }
 
     fn outgoing(&mut self, cmd: Command) -> Result<(), Error> {
@@ -266,3 +278,6 @@ mod budgets;
 
 #[cfg(test)]
 mod failures;
+
+#[cfg(test)]
+mod commands;
