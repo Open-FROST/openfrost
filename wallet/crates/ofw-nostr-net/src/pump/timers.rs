@@ -17,6 +17,13 @@ struct Budget {
     limit: Duration,
 }
 
+// A clock can stand still as one request expires and another becomes next.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) struct Tick {
+    due: Duration,
+    now: Duration,
+}
+
 // Session access stays on the worker thread. No borrow spans a socket call.
 pub(crate) struct Timers<'a> {
     pub(super) session: RefCell<Session>,
@@ -65,26 +72,39 @@ impl<'a> Timers<'a> {
         Ok(Some((end, wake.min(start + idle))))
     }
 
+    pub(super) fn idle_tick(&self) -> Option<Tick> {
+        let due = self.session.borrow().next_deadline()?;
+        Some(Tick {
+            due,
+            now: (self.clock)(),
+        })
+    }
+
+    pub(super) fn stalled(&self, tick: Tick) -> bool {
+        self.idle_tick() == Some(tick)
+    }
+
     pub(super) fn wait_for_space(
         &self,
-        previous: &mut Option<(Duration, Instant)>,
+        previous: &mut Option<(Tick, Instant)>,
+        instant: impl Fn() -> Instant,
         send: impl FnMut(&Text, Instant) -> Result<(), Error>,
     ) -> Result<Duration, Error> {
         self.drain(send)?;
-        let Some(due) = self.session.borrow().next_deadline() else {
+        let start = instant();
+        let Some(tick) = self.idle_tick() else {
+            *previous = None;
             return Ok(IDLE_POLL);
         };
-        let start = Instant::now();
-        let tick = (self.clock)();
-        let wake = start + due.saturating_sub(tick).min(IDLE_POLL);
-        let now = Instant::now();
+        let wake = start + tick.due.saturating_sub(tick.now).min(IDLE_POLL);
+        let now = instant();
         let stalled = previous
             .replace((tick, wake))
             .is_some_and(|(last, end)| last == tick && end <= now);
         let wait = wake.saturating_duration_since(now);
         // A dequeue can wake us early. Only a completed wait gives
         // evidence that the session clock is too coarse for this timer.
-        if tick < due && (stalled || (wait.is_zero() && (self.clock)() == tick)) {
+        if tick.now < tick.due && (stalled || (wait.is_zero() && self.stalled(tick))) {
             return Ok(wait.max(CLOCK_POLL));
         }
         Ok(wait)
