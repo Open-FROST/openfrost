@@ -178,6 +178,7 @@ fn parse_txid_ref(raw: &str) -> Result<String, WalletError> {
     Ok(txid.to_string())
 }
 
+/// Labels can refer to any valid address on this network without granting permission to pay.
 fn parse_addr_ref(raw: &str, expected_net: WalletNetwork) -> Result<String, WalletError> {
     if raw.len() > MAX_ADDRESS_LEN {
         return Err(WalletError::InvalidLabelRecord);

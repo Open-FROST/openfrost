@@ -650,6 +650,7 @@ dependencies = [
  "bitcoin",
  "ofw-codec",
  "ofw-json",
+ "ofw-script-policy",
  "ofw-secret",
  "sha2",
 ]

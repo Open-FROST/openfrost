@@ -25,6 +25,7 @@ pub enum AddressOwnership {
 
 impl DerivationState {
     /// `check_address` reports whether `addr_text` belongs to this wallet without mutating caches.
+    /// This ownership check grants no permission to pay the address.
     pub fn check_address(
         &self,
         addr_text: &str,
