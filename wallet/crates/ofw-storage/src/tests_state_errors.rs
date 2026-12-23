@@ -82,7 +82,7 @@ fn reopening_after_a_poisoned_write_syncs_the_active_state_folder() {
     assert_adopt_barriers(&wdir, &mut kc, b"after");
 }
 
-/// A restored wallet folder may hold its `state` file only in cache; open must sync the file
+/// A restored wallet folder may hold its `state` file only in cache. Open must sync the file
 /// itself before the state directory and hand out no wallet if either sync fails.
 #[test]
 fn opening_a_restored_wallet_syncs_its_state_file_before_the_directory() {

@@ -113,11 +113,11 @@ Each desktop wallet lives inside one dedicated `0700` directory owned by the cur
      record kept.
      Orphaned items go first and the authenticating items last, so a retry can authenticate again.
   3. Zero-wipe (up to 32 MiB per file) and unlink only `state-<16 hex>/{state,state.tmp}`,
-     `keyring.tmp`, `keyring` and `erase.tmp` through `*at` calls on the locked descriptor, ending
-     with a required directory `sync_all` before removing the record. For `keyring`, the wipe
-     zeroes and syncs the 4-byte `OFKR` magic before overwriting and syncing the remaining bytes,
-     so a power loss never leaves a zeroed later sector next to an intact magic. Hard-linked files
-     are unlinked without changes to their targets. A regular file in place of a generation
+     `keyring.tmp`, `keyring` and `erase.tmp` through `*at` calls on the locked descriptor. The step
+     ends with a required directory `sync_all` before the record goes. For `keyring`, the wipe
+     zeroes and syncs the 4-byte `OFKR` magic first. It then overwrites and syncs the remaining
+     bytes. A power loss thus never leaves a zeroed later sector next to an intact magic. Hard-linked
+     files are unlinked without changes to their targets. A regular file in place of a generation
      folder gets the same checks and wipe as a `state` file.
   4. Delete the record, last. The directory stays, because erase can't prove that the wallet
      made the directory. The caller can remove the empty directory.

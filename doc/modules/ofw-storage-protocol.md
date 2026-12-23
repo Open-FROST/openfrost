@@ -213,7 +213,7 @@ The rollback is an erase whose proof of ownership is the session that made the s
 | --- | --- | --- | --- | --- |
 | 1. Delete the store's orphaned items and then its live item | `kc.list`, `kc.delete`, `kc.has` | Keychain calls (rule 8). Orphans go before the live item. | No `pwslot` item of the store | Erase finishes the rollback. |
 | 2. Delete the folder's staging item | `kc.delete`, `kc.has` | Keychain call (rule 8). | No staging item of the folder | Erase finishes the rollback. |
-| 3. Wipe the files | `readdir.erase`, `fstatat`, `wipe`, `sync`, `unlink`, `rmdir`, `sync` | Required `sync` on each wiped file (`keyring` zeroes and syncs its 4-byte magic before wiping and syncing the rest, rules 2 and 3), required `sync` on each opened state dir before `rmdir` (rule 4) and required final `sync` on wallet dir after the last entry removal before step 4 (rules 4 and 6). | No wallet file or state directory | Erase finishes the rollback. |
+| 3. Wipe the files | `readdir.erase`, `fstatat`, `wipe`, `sync`, `unlink`, `rmdir`, `sync` | Required `sync` on each wiped file (rules 2 and 3). The wipe of `keyring` zeroes and syncs its 4-byte magic first, and then wipes and syncs the rest. Required `sync` on each opened state dir before `rmdir` (rule 4). Required final `sync` on wallet dir after the last entry removal and before step 4 (rules 4 and 6). | No wallet file or state directory | Erase finishes the rollback. |
 | 4. Delete the record | `unlink`, `sync` | Tolerated `sync` on wallet dir. Step 3 synced all earlier removals (rule 7). | Wallet data is gone. The record can return after a failed directory sync. | Probe sees `Empty` (create runs) or `ErasePending` (erase removes the record, then create runs). |
 | 5. Try to remove a made directory | `rmdir`, `sync` | Tolerated `sync` on parent dir. A folder that survives can be empty or hold the record. | A failed `rmdir` leaves the folder. After removal only a successful parent sync establishes durable absence. | Probe sees `Empty` or `ErasePending`. |
 
@@ -314,10 +314,10 @@ bit, except for a process with root's file access.
 | 1. Lock the directory and check for a record | `flock`, `read` | Read-only check. A resumed erase keeps the descriptor of the validated `erase` file for step 3. | Nothing new | Erase runs again (or probe before resuming). |
 | 2. Read, parse and sync `keyring` | `read`, `sync` (when `keyring` exists) | Required `sync` on the descriptor that supplied the `keyring` bytes (rules 2, 3 and 6). It comes before step 3 on every erase. A resumed erase syncs a half-wiped `keyring` too. Only an absent `keyring` skips the sync. A failed sync returns `Io("sync_keyring", kind)` with nothing changed. | Checked `keyring` bytes (when present) | Erase runs again (or probe before resuming). |
 | 3. Write the erase record on a fresh erase, or sync the found record on a resumed one | Fresh: `unlink`, `create`, `write`, `sync`, `sync`, `rename`, `sync`. Resumed: `sync`, `sync`. | Fresh: required `sync` on `erase.tmp` (rule 2), pre-rename `sync` on wallet dir (rule 4) and post-rename `sync` on wallet dir (rule 4). Resumed: required `sync` on the validated `erase` file and then on wallet dir (rules 2, 4 and 7). | `erase` holding `OFERASE1`. A resumed erase also makes the existing wallet directory entries durable. | Before rename, probe sees `Locked`. Until the last `sync`, power loss can leave the whole wallet with `erase.tmp` or with the record. Probe sees `Locked` or `ErasePending`. After sync, resume erase. On a resumed erase, probe again before resuming. |
-| 4. Prove ownership | `kc.get` and `Store::open` (with `sync`, `sync`, `readdir.states`) per live `pwslot` item | Open step 3's `sync` on `keyring` and wallet dir, erase-only housekeeping cleanup syncs and keychain floor raise (rules 2, 4 and 8). Proof itself stays in memory. | Any successful floor raise. Only completed and synced cleanup is durable. | Erase resumes. |
+| 4. Prove ownership | `kc.get` and `Store::open` (with `sync`, `sync`, `readdir.states`) per live `pwslot` item | Open step 3's `sync` on `keyring` and wallet dir (rules 2 and 4). Erase-only housekeeping adds cleanup syncs (rule 4). The floor raise is a keychain call (rule 8). Proof itself stays in memory. | Any successful floor raise. Only completed and synced cleanup is durable. | Erase resumes. |
 | 5. With the proof, delete the orphaned items and then the live items | `kc.list`, `kc.delete`, `kc.has` | Keychain calls (rule 8). Orphans go before live items so a retry keeps its proof. | No `pwslot` item of the store | Erase resumes. |
 | 6. Delete the folder's staging item | `kc.delete`, `kc.has` | Keychain call (rule 8). | No staging item of the folder | Erase resumes. |
-| 7. Wipe the files | `readdir.erase`, `fstatat`, `wipe`, `sync`, `unlink`, `rmdir`, `sync` | Required `sync` on each wiped file (`keyring` zeroes and syncs its 4-byte magic before wiping and syncing the rest, rules 2 and 3), required `sync` on each opened state dir before `rmdir` (rule 4) and required final `sync` on wallet dir after the last entry removal before step 8 (rules 4 and 6). | No wallet file or state directory | Erase resumes. |
+| 7. Wipe the files | `readdir.erase`, `fstatat`, `wipe`, `sync`, `unlink`, `rmdir`, `sync` | Required `sync` on each wiped file (rules 2 and 3). The wipe of `keyring` zeroes and syncs its 4-byte magic first, and then wipes and syncs the rest. Required `sync` on each opened state dir before `rmdir` (rule 4). Required final `sync` on wallet dir after the last entry removal and before step 8 (rules 4 and 6). | No wallet file or state directory | Erase resumes. |
 | 8. Delete the record | `unlink`, `sync` | Tolerated `sync` on wallet dir. Step 7 synced all earlier removals (rule 7). | Wallet data is gone. The record can return after a failed directory sync. | Probe sees `Empty` (create runs) or `ErasePending` (erase removes the record again). |
 
 Step 5 requires a live proof. Steps 5 and 6 need a keychain backend. Step 7 changes no mode. It
@@ -454,11 +454,12 @@ checks, and `src/tests_crash_recover.rs` runs recovery. `src/tests_crash_scenari
   unlock item. Each erase scenario names its floor item and value (when a floor existed). The item
   keeps the value, and only a start without the item lacks the item before an open.
 - **Required syncs.** `src/tests_crash_syncs.rs` checks the positions of create and erase
-  barriers. These include the parent sync, record write syncs, state write and adoption
-  syncs (file and directory), keyring commit syncs, erase's keyring sync, resumed-erase
-  record and directory syncs, `Store::open`'s pre-cleanup syncs, each
-  file wipe sync, the keyring's magic-first sync and rest sync, each state-dir sync before `rmdir`,
-  the final wallet-dir sync before the record's `unlink`, and create's final post-unlink sync.
+  barriers. For create these are the parent sync, the record write syncs, the state write syncs,
+  the keyring commit syncs, the adoption syncs (file and directory) and the final post-unlink sync.
+  For erase these are the keyring sync, the fresh record's write syncs or the found record's file
+  and directory syncs, and `Store::open`'s pre-cleanup syncs. Each wipe adds every file wipe sync,
+  the keyring's magic-first sync and rest sync, and each state-dir sync before `rmdir`. It ends
+  with the wallet-dir sync before the record's `unlink`.
   Every sync has a classification. Only
   `Store::open`'s housekeeping cleanup syncs between its first and last state listings,
   `ofw-keyslot`'s pre-commit rollback syncs before create's own recorded rollback, and post-record

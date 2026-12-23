@@ -256,8 +256,8 @@ fn assert_keyring_sync_blocks_erase(dir: &Path, kc: &mut MemoryKeychain) {
     assert_eq!(unlock_items(kc), accounts);
 }
 
-/// A copied folder's keyring may exist only in cache, so both fresh and resumed erase must sync
-/// its descriptor after parsing before writing a record, checking ownership, or wiping.
+/// A copied folder's keyring may exist only in cache. A fresh erase must sync its descriptor
+/// before it writes a record. A resumed erase must sync it before it checks ownership or wipes.
 #[test]
 fn copied_keyring_requires_barrier_before_any_erase_work() {
     let tmp = TestDir::new("copied-keyring");
