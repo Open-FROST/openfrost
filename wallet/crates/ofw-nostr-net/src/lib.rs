@@ -16,6 +16,9 @@ pub use connection::{connect, Connection, CONNECT_LIMIT};
 pub use error::Error;
 pub use pool::{Pool, MAX_RELAYS};
 pub use pump::MAX_PENDING;
+#[cfg(feature = "fuzzing")]
+#[doc(hidden)]
+pub use transport::progress::ReadProgress;
 pub use url::{Endpoint, RelayUrl, MAX_URL_BYTES};
 pub use worker::{Link, Update, Worker, QUEUE_SIZE};
 

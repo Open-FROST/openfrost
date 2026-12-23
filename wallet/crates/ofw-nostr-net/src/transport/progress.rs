@@ -10,9 +10,10 @@ use std::{
 const HEADER: usize = 5;
 const LENGTH: usize = 3;
 
+/// Track TLS record boundaries across TCP reads and WebSocket polls.
 #[derive(Default)]
-pub(super) struct ReadProgress {
-    pub(super) idle: Cell<Option<Instant>>,
+pub struct ReadProgress {
+    idle: Cell<Option<Instant>>,
     started: Cell<bool>,
     header: [u8; HEADER],
     used: usize,
@@ -20,9 +21,13 @@ pub(super) struct ReadProgress {
 }
 
 impl ReadProgress {
-    // Track the byte count from the start of TCP, even across short reads.
-    // An empty application record can end without delivering any plaintext.
-    pub(super) fn ciphertext(&mut self, mut bytes: &[u8]) {
+    /// Begin a poll without forgetting a partial record.
+    pub fn begin_poll(&self, idle: Instant) {
+        self.idle.set(Some(idle));
+    }
+
+    /// Count bytes from the start of TCP, even across short reads.
+    pub fn ciphertext(&mut self, mut bytes: &[u8]) {
         if self.idle.get().is_some() && !bytes.is_empty() {
             self.started.set(true);
         }
@@ -49,7 +54,8 @@ impl ReadProgress {
         self.used != 0 || self.remaining != 0
     }
 
-    pub(super) fn idle_deadline(&self) -> Option<Instant> {
+    /// Only a quiet poll at a record boundary may wait for the first byte.
+    pub fn idle_deadline(&self) -> Option<Instant> {
         self.idle
             .get()
             .filter(|_| !self.started.get() && !self.partial())
@@ -69,11 +75,13 @@ impl ReadProgress {
         super::checked_read(n, timer)
     }
 
-    pub(super) fn plaintext(&self) {
+    /// TLS returned plaintext, possibly from an earlier read.
+    pub fn plaintext(&self) {
         self.idle.set(None);
     }
 
-    pub(super) fn finish_poll(&self) -> io::Result<bool> {
+    /// Return whether the poll was empty. Ciphertext alone cannot end the wait.
+    pub fn finish_poll(&self) -> io::Result<bool> {
         // TLS may consume empty records until the frame deadline. Only
         // a poll with no incoming bytes can return to the idle wait.
         let started = self.started.take();

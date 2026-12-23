@@ -27,7 +27,7 @@ pub(crate) fn remaining(deadline: Instant) -> io::Result<Duration> {
         .ok_or_else(|| io::ErrorKind::WouldBlock.into())
 }
 
-mod progress;
+pub(crate) mod progress;
 use progress::ReadProgress;
 
 pub(crate) struct Tcp<W> {
@@ -193,7 +193,7 @@ impl<W> Wire<W> {
     }
 
     pub(crate) fn poll_until(&self, idle: Instant) {
-        self.0.get_ref().progress.idle.set(Some(idle));
+        self.0.get_ref().progress.begin_poll(idle);
     }
 
     pub(crate) fn finish_poll(&self) -> io::Result<bool> {

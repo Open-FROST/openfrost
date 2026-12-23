@@ -8,7 +8,7 @@ fn partial_ciphertext_keeps_the_original_io_deadline() {
     for split in 1..RECORD.len() {
         let mut progress = ReadProgress::default();
         let idle = Instant::now();
-        progress.idle.set(Some(idle));
+        progress.begin_poll(idle);
         progress.ciphertext(&RECORD[..split]);
         assert_eq!(progress.idle_deadline(), None);
         assert_eq!(
@@ -23,13 +23,13 @@ fn a_complete_message_or_control_can_end_at_the_deadline() {
     for split in 0..=RECORD.len() {
         let mut progress = ReadProgress::default();
         let expired = Instant::now();
-        progress.idle.set(Some(expired));
+        progress.begin_poll(expired);
         progress.ciphertext(&RECORD[..split]);
         progress.ciphertext(&[&RECORD[split..], RECORD].concat());
         assert_eq!(progress.idle_deadline(), None);
         progress.plaintext();
         assert!(!progress.finish_poll().unwrap());
-        progress.idle.set(Some(expired));
+        progress.begin_poll(expired);
         assert_eq!(progress.idle_deadline(), Some(expired));
         assert!(progress.finish_poll().unwrap());
     }
@@ -63,7 +63,7 @@ fn immediate_polls_consume_ready_input_and_finish_partial_records() {
     let end = Instant::now() + Duration::from_secs(2);
     let mut tcp = Tcp::open(listener.local_addr().unwrap(), end, None, ()).unwrap();
     let (mut server, _) = listener.accept().unwrap();
-    tcp.progress.idle.set(Some(Instant::now()));
+    tcp.progress.begin_poll(Instant::now());
     let mut header = [0; 1];
     let error = tcp.read(&mut header).unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::WouldBlock);
@@ -114,7 +114,7 @@ fn a_partial_read_resumes_after_the_request_timer_fires() {
     }
 
     let mut progress = ReadProgress::default();
-    progress.idle.set(Some(Instant::now()));
+    progress.begin_poll(Instant::now());
     progress.ciphertext(&RECORD[..1]);
     let timer = Timer(Cell::new(false));
     let mut first = true;
@@ -135,7 +135,7 @@ fn ciphertext_without_plaintext_cannot_restart_the_idle_wait() {
     // TLS can consume a whole authenticated record without returning a byte.
     for split in 0..=RECORD.len() {
         let mut progress = ReadProgress::default();
-        progress.idle.set(Some(Instant::now()));
+        progress.begin_poll(Instant::now());
         progress.ciphertext(&RECORD[..split]);
         progress.ciphertext(&RECORD[split..]);
         assert_eq!(progress.idle_deadline(), None);
@@ -170,7 +170,7 @@ fn eof_during_a_partial_read_reports_the_earlier_count_expiry() {
         let timers = &Timers::new(&clock, &control);
         timers.pending_count(WAIT / 2);
         let mut progress = ReadProgress::default();
-        progress.idle.set(Some(Instant::now()));
+        progress.begin_poll(Instant::now());
         progress.ciphertext(&RECORD[..1]);
         let n = progress.read_until(Instant::now() + WAIT, None, &timers, |_| {
             time.set(WAIT);

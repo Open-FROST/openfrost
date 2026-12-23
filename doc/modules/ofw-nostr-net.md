@@ -92,6 +92,8 @@ The driver samples the transport clock first. A slow caller clock can only short
 A timeout during a partial TLS record or WebSocket frame ends the connection.
 The first incoming TLS bytes start the frame wait. Empty records cannot restart
 the idle wait. If no plaintext arrives by the frame deadline, the worker disconnects.
+The [record progress fuzz target](../../wallet-tools/fuzz/fuzz_targets/nostr_progress.rs)
+checks the record boundaries across split headers, consecutive records and repeated polls.
 A complete message or control frame leaves the connection usable at the deadline.
 The worker retires expired requests before it delivers replies.
 Call `request_stop` to signal shutdown. `stop` and drop also join the thread.

@@ -55,6 +55,7 @@ cargo +nightly fuzz run --fuzz-dir . nostr_outer -- -max_total_time=60
 cargo +nightly fuzz run --fuzz-dir . nostr_message -- -max_total_time=60
 cargo +nightly fuzz run --fuzz-dir . nostr_relay -- -max_total_time=60
 cargo +nightly fuzz run --fuzz-dir . nostr_url -- -max_total_time=60
+cargo +nightly fuzz run --fuzz-dir . nostr_progress -- -max_total_time=60
 ```
 
 `cargo-fuzz` writes its build files, corpora and crash artifacts into `target/`, `corpus/` and
@@ -72,10 +73,13 @@ slowly. `seeds/nostr_outer/signing-creation` selects a signing creation
 with no tags, followed by the `ChannelInitData` vector. At startup, the target
 checks that both the pinned link and the trusted wallet read this seed as a
 signing creation. The `nostr_url` seeds cover a query without a path, an explicit
-IPv6 port and a percent escape. Copy a target's seeds into its corpus before a run.
+IPv6 port and a percent escape. The `nostr_progress` seeds split a header over three reads,
+combine empty and nonempty records and start a record of maximum length.
+Copy a target's seeds into its corpus before a run.
 
 ```sh
-mkdir -p corpus/ws_handshake corpus/ws_frames corpus/nostr_outer corpus/nostr_url
+mkdir -p corpus/ws_handshake corpus/ws_frames corpus/nostr_outer corpus/nostr_url corpus/nostr_progress
+cp seeds/nostr_progress/* corpus/nostr_progress/
 cp seeds/nostr_url/* corpus/nostr_url/
 cp seeds/nostr_outer/* corpus/nostr_outer/
 cp seeds/ws_handshake/* corpus/ws_handshake/
@@ -128,3 +132,4 @@ cargo +nightly fuzz check --fuzz-dir .
 | [`nostr_message`](fuzz_targets/nostr_message.rs) | `ofw-nostr` | It decodes profiles, creation data, lobby messages, DKG payloads, signing tasks and addresses. It checks the consumed prefix byte for byte and rechecks the normalized encoding. A shortened registration must keep its base bytes and at least one valid label. |
 | [`nostr_relay`](fuzz_targets/nostr_relay.rs) | `ofw-nostr` | It parses arbitrary frames, signs a test event for verified EVENT round trips and exercises REQ, COUNT and CLOSE with varied ids and filter bounds. |
 | [`nostr_url`](fuzz_targets/nostr_url.rs) | `ofw-nostr-net` | It parses complete relay URLs, authorities and paths. It checks the normalized HTTP target, TLS name, port and IP address matching without opening a socket. |
+| [`nostr_progress`](fuzz_targets/nostr_progress.rs) | `ofw-nostr-net` | It checks split TLS headers, record lengths and poll boundaries against offsets in the full byte stream. |

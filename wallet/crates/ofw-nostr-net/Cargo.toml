@@ -6,6 +6,9 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+fuzzing = []
+
 [dependencies]
 ofw-nostr = { path = "../ofw-nostr" }
 ofw-tls = { path = "../ofw-tls" }
