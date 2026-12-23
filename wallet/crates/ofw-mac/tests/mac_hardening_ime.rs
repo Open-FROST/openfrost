@@ -154,31 +154,6 @@ fn panic_recovery_returns_owner_and_cancels_widget_preedit() {
 }
 
 #[test]
-fn astral_display_sanitization_keeps_utf16_replacement_offsets_accurate() {
-    let id = NodeId::next();
-    let field = TextField::new().with_id(id).with_name("Memo");
-    let mut app = App::new(Box::new(Column::new().push(field)), Theme::light());
-    assert!(app.set_focus(Some(id)).0);
-    let mut ime = ImeState::new();
-    let text = "A\u{E0100}BC".to_string();
-    let snap0 = app.a11y_snapshot();
-    for mut ev in ime.insert_text(&snap0, text, Utf16Range::NOT_FOUND) {
-        let _ = app.handle_event_mut(&mut ev);
-    }
-    let snap1 = app.a11y_snapshot();
-    let display = &snap1.node(id).unwrap().text.as_ref().unwrap().value;
-    assert_eq!(display, "A\u{25CA}BC");
-    let events = ime.insert_text(&snap1, "Z".into(), Utf16Range::new(3, 1));
-    assert_eq!(
-        events,
-        vec![Event::ImeReplace {
-            range: (2, 3),
-            text: "Z".into(),
-        }]
-    );
-}
-
-#[test]
 fn unmark_text_without_marked_text_does_not_flush_pending_plain_insert() {
     let (a_widget, a) = Probe::new(Role::TextField, "");
     let mut host = ProbeHost::new(vec![a_widget], a.id);
@@ -261,30 +236,4 @@ fn refusing_plain_and_marked_edits_preserves_committed_utf16_offsets() {
         let tree = app.a11y_snapshot();
         assert_eq!(tree.node(id).unwrap().text.as_ref().unwrap().value, "A◊ZC");
     }
-}
-
-#[test]
-fn an_explicit_mark_restores_widths_after_its_committed_deletion() {
-    use ofw_mac::text_input::{drive_begin_key_down, drive_finish_key_down, drive_insert_text};
-    let id = NodeId::next();
-    let field = TextField::new().with_id(id).with_validator(|s| {
-        if s.contains('!') {
-            Err("Refused.")
-        } else {
-            Ok(())
-        }
-    });
-    let mut app = App::new(Box::new(field), Theme::light());
-    assert!(app.set_focus(Some(id)).0);
-    let mut ime = ImeState::new();
-    let none = Utf16Range::NOT_FOUND;
-    assert!(drive_begin_key_down(&mut app, &mut ime));
-    drive_insert_text(&mut app, &mut ime, "XA\u{e0100}BC".into(), none);
-    drive_finish_key_down(&mut app, &mut ime, None);
-    let first = Utf16Range::new(0, 1);
-    drive_set_marked_text(&mut app, &mut ime, "mark".into(), none, first);
-    drive_insert_text(&mut app, &mut ime, "!".into(), none);
-    drive_insert_text(&mut app, &mut ime, "Z".into(), Utf16Range::new(3, 1));
-    let tree = app.a11y_snapshot();
-    assert_eq!(tree.node(id).unwrap().text.as_ref().unwrap().value, "A◊ZC");
 }

@@ -121,14 +121,14 @@ impl App {
     /// ownership, it falls back to the pre-lock owner matched by slot path, concrete type and live
     /// widget ids.
     pub(super) fn cancel_owner(&self, live: NodeId) -> Option<usize> {
-        if let Some(owner) = self.build.records.owner(live) {
+        if let Some(owner) = self.build.records.focus_target(live) {
             return Some(owner);
         }
         let clean = self
             .is_locked()
             .then_some(self.clean_records.as_ref())
             .flatten()?;
-        let old = clean.owner_live(live, &self.id_map)?;
+        let old = clean.focus_target_live(live, &self.id_map)?;
         self.build.records.match_from(clean, old, &self.id_map)
     }
 
