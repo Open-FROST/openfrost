@@ -94,30 +94,6 @@ fn erase_without_a_live_item_keeps_the_store_items() {
     assert!(has(&kc, UNLOCK, &orphan));
 }
 
-/// Models a create that committed and then stopped before the promotion. Only the folder's
-/// staging item holds the keychain secret.
-fn unpromoted_wallet(wdir: &Path, kc: &mut MemoryKeychain) -> String {
-    let (_, live) = keychain_wallet(wdir, kc);
-    let staging = staging_account_for_dir(wdir).unwrap();
-    let secret = kc.get(UNLOCK, &live).unwrap().unwrap();
-    kc.set(UNLOCK, &staging, secret.as_bytes()).unwrap();
-    kc.delete(UNLOCK, &live).unwrap();
-    staging
-}
-
-/// The staging item of the folder's old path belongs to another folder.
-#[test]
-fn erase_keeps_the_staging_item_of_a_moved_folder() {
-    let dir = TestDir::new("erase-moved");
-    let (before, after) = (dir.0.join("before"), dir.0.join("after"));
-    let mut kc = MemoryKeychain::new();
-    let old_staging = unpromoted_wallet(&before, &mut kc);
-    fs::rename(&before, &after).unwrap();
-
-    erase_wallet(&after, &mut kc).unwrap();
-    assert!(has(&kc, UNLOCK, &old_staging));
-}
-
 /// The app warns before it erases a wallet with a keychain unlock, because every copy shares the
 /// keychain items.
 #[test]
@@ -211,4 +187,49 @@ fn erasing_a_copy_blocks_keychain_unlock_even_after_a_failed_staging_delete() {
     let mut kc = assert_copy_erase_beats_leftover_staging(&fallback, auth);
     open_with_password(&fallback.join("a"), &pass, &mut kc, MissingFloor::Refuse)
         .expect("fallback password still opens the original");
+}
+
+#[test]
+fn a_copy_taken_during_promotion_warns_before_resuming_erase() {
+    let tmp = TestDir::new("pending-copy");
+    let (original, copy) = (tmp.wallet(), tmp.0.join("copy"));
+    let (from, to) = (original.clone(), copy.clone());
+    let staging = |op, _, acct: &str| op == Op::Delete && acct.starts_with("staging.");
+    let snapshot = move || {
+        copy_wallet(&from, &to);
+        Fault::Pass
+    };
+    let mut kc = FaultyKeychain::new(MemoryKeychain::new(), on_nth(1, staging, snapshot));
+    drop(create_wallet(&original, CreateAuth::Keychain, &mut kc, T0).unwrap());
+    let mut kc = kc.inner;
+    drop(open_with_keychain(&original, &mut kc, MissingFloor::Refuse).unwrap());
+    let probe = probe_wallet(&copy, &kc).unwrap();
+    assert_eq!(probe, WalletProbe::ErasePending);
+    assert_eq!(
+        probe.erase_warning(),
+        Some(EraseWarning::OtherCopiesLoseKeychainUnlock)
+    );
+
+    erase_wallet(&copy, &mut kc).unwrap();
+    let reopened = open_with_keychain(&original, &mut kc, MissingFloor::Refuse);
+    assert_eq!(reopened.err(), Some(StorageError::NoKeychainSlot));
+}
+
+#[test]
+fn moved_creation_starts_pending_at_the_new_path() {
+    use crate::tests_crash_fixtures::{start_wallet, Erase};
+
+    let mut case = start_wallet(Erase::Moved);
+    assert_eq!(
+        probe_wallet(&case.dir, &case.kc),
+        Ok(WalletProbe::ErasePending)
+    );
+    let old = case.dir.with_file_name("wallet");
+    assert_ne!(old, case.dir);
+    assert!(!old.exists());
+    assert!(case.has_keyring());
+    let accounts = case.accounts(UNLOCK);
+    assert!(!accounts.contains(&case.staging()));
+    erase_wallet(&case.dir, &mut case.kc).unwrap();
+    case.assert_unrelated_kept("old staging after move");
 }

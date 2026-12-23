@@ -97,7 +97,8 @@ pub(crate) enum SecQueryKind<'a> {
     Add(&'a CfOwned),
     Get,
     Exists,
-    UpdateOrDelete,
+    Update,
+    Delete,
     List,
 }
 
@@ -115,7 +116,7 @@ fn sec_kind_extra(kind: SecQueryKind<'_>) -> Option<[(CfTypeRef, CfTypeRef); 2]>
                 (kSecReturnData, cf_bool(false)),
                 (kSecMatchLimit, kSecMatchLimitOne),
             ],
-            SecQueryKind::UpdateOrDelete => return None,
+            SecQueryKind::Update | SecQueryKind::Delete => return None,
             SecQueryKind::List => [
                 (kSecReturnAttributes, cf_bool(true)),
                 (kSecMatchLimit, kSecMatchLimitAll),
@@ -139,7 +140,10 @@ pub(crate) fn build_sec_dict(
         if let Some(a) = acct {
             p.push((kSecAttrAccount, a.as_ptr()));
         }
-        if let Some(extra) = sec_kind_extra(kind) {
+        if matches!(kind, SecQueryKind::Delete) {
+            acct?;
+            p.push((kSecMatchLimit, kSecMatchLimitAll));
+        } else if let Some(extra) = sec_kind_extra(kind) {
             p.extend(extra);
         }
         cf_dict_from_pairs(&p)
@@ -208,8 +212,8 @@ unsafe fn extract_account(dict: CfTypeRef) -> Option<String> {
 }
 
 fn update_existing(svc: &CfOwned, acct: &CfOwned, data: &CfOwned) -> Result<(), KeychainError> {
-    let q = build_sec_dict(svc, Some(acct), SecQueryKind::UpdateOrDelete)
-        .ok_or(KeychainError::InvalidInput)?;
+    let q =
+        build_sec_dict(svc, Some(acct), SecQueryKind::Update).ok_or(KeychainError::InvalidInput)?;
     let u = build_update_attrs(data).ok_or(KeychainError::InvalidInput)?;
     // SAFETY: Both `q` and `u` are valid `CFDictionaryRef` objects.
     match unsafe { SecItemUpdate(q.as_ptr(), u.as_ptr()) } {
@@ -253,7 +257,7 @@ impl KeychainBackend for MacKeychain {
 
     fn delete(&mut self, domain: KeychainDomain, account: &str) -> Result<(), KeychainError> {
         let (svc, acct) = self.svc_acct(domain, account)?;
-        let q = build_sec_dict(&svc, Some(&acct), SecQueryKind::UpdateOrDelete)
+        let q = build_sec_dict(&svc, Some(&acct), SecQueryKind::Delete)
             .ok_or(KeychainError::InvalidInput)?;
         // SAFETY: `q` is a valid `CFDictionaryRef`.
         match unsafe { SecItemDelete(q.as_ptr()) } {

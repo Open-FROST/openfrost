@@ -4,11 +4,15 @@
 
 use std::fs;
 use std::io::ErrorKind;
+use std::path::Path;
 
 use ofw_keyslot::MissingFloor;
 
 use crate::fault::plan::{self, Mode};
 use crate::keychain::MemoryKeychain;
+use crate::layout::KEYRING_FILE;
+use crate::tests_crash_targets::{ACTIVE, STATE};
+use crate::tests_create::{private_dir, private_file};
 use crate::tests_lifecycle::{TestDir, T0};
 use crate::unlock::CreateAuth;
 use crate::wallet_create::create_wallet;
@@ -39,8 +43,31 @@ fn open_reports_why_the_state_did_not_load() {
     );
 }
 
-/// Reopening after a poisoned live write must sync the active state folder before handing out the
-/// wallet, so the renamed state entry survives a power loss.
+/// Checks that `adopt_state` syncs `state` and then its directory, and that failing either
+/// barrier fails open with `Io("adopt_state", _)` and hands out no wallet.
+fn assert_adopt_barriers(wdir: &Path, kc: &mut MemoryKeychain, expected: &[u8]) {
+    plan::arm_watching(None, Some(wdir.to_path_buf()));
+    let reopened = open_with_keychain(wdir, kc, MissingFloor::Refuse).unwrap();
+    let trace = plan::disarm_calls();
+    assert_eq!(reopened.snapshot(), Some(expected));
+    drop(reopened);
+
+    let read = trace.iter().rposition(|call| call.op == "read").unwrap();
+    assert_eq!(trace[read + 1].op, "unlink");
+    for (offset, target) in [(2, STATE), (3, ACTIVE)] {
+        let sync = read + offset;
+        assert_eq!(trace[sync].op, "sync");
+        assert_eq!(trace[sync].synced.as_deref(), Some(Path::new(target)));
+        plan::arm_watching(Some((sync, Mode::FailOnce)), Some(wdir.to_path_buf()));
+        let err = open_with_keychain(wdir, kc, MissingFloor::Refuse).unwrap_err();
+        let calls = plan::disarm_calls();
+        assert_eq!(calls.len(), sync + 1);
+        assert!(matches!(err, StorageError::Io("adopt_state", _)), "{err:?}");
+    }
+}
+
+/// Reopening after a poisoned live write must sync the active state file and then its folder
+/// before handing out the wallet, so both bytes and entry survive a power loss.
 #[test]
 fn reopening_after_a_poisoned_write_syncs_the_active_state_folder() {
     let dir = TestDir::new("state-adopt-sync");
@@ -52,18 +79,48 @@ fn reopening_after_a_poisoned_write_syncs_the_active_state_folder() {
         Err(StorageError::Poisoned)
     );
     drop(w);
+    assert_adopt_barriers(&wdir, &mut kc, b"after");
+}
 
+/// A restored wallet folder may hold its `state` file only in cache. Open must sync the file
+/// itself before the state directory and hand out no wallet if either sync fails.
+#[test]
+fn opening_a_restored_wallet_syncs_its_state_file_before_the_directory() {
+    let dir = TestDir::new("state-restore-sync");
+    let (src, restored, mut kc) = (dir.wallet(), dir.0.join("restored"), MemoryKeychain::new());
+    let mut w = create_wallet(&src, CreateAuth::Keychain, &mut kc, T0).unwrap();
+    w.save_snapshot(b"restored", T0 + 1).unwrap();
+    drop(w);
+
+    private_dir(&restored);
+    private_file(
+        &restored.join(KEYRING_FILE),
+        &fs::read(src.join(KEYRING_FILE)).unwrap(),
+    );
+    private_dir(&restored.join(ACTIVE));
+    private_file(&restored.join(STATE), &fs::read(src.join(STATE)).unwrap());
+    assert_adopt_barriers(&restored, &mut kc, b"restored");
+}
+
+/// The absence check must itself be fallible. A failed removal must stop adoption before sync.
+#[test]
+fn adoption_always_checks_the_temporary_entry_and_propagates_errors() {
+    let dir = TestDir::new("adopt-unlink");
+    let (path, mut kc) = (dir.wallet(), MemoryKeychain::new());
+    drop(create_wallet(&path, CreateAuth::Keychain, &mut kc, T0).unwrap());
+    let mut open = || open_with_keychain(&path, &mut kc, MissingFloor::Refuse);
     plan::arm(None);
-    let reopened = open_with_keychain(&wdir, &mut kc, MissingFloor::Refuse).unwrap();
+    drop(open().unwrap());
     let calls = plan::disarm();
-    assert_eq!(reopened.snapshot(), Some(&b"after"[..]));
-    drop(reopened);
-
-    let state_read = calls.iter().rposition(|op| *op == "read").unwrap();
-    assert_eq!(calls.get(state_read + 1), Some(&"sync"), "{calls:?}");
-
-    plan::arm(Some((state_read + 1, Mode::FailOnce)));
-    let err = open_with_keychain(&wdir, &mut kc, MissingFloor::Refuse).unwrap_err();
-    plan::disarm();
-    assert!(matches!(err, StorageError::Io("adopt_state", _)), "{err:?}");
+    let at = calls.iter().rposition(|op| *op == "read").unwrap() + 1;
+    assert_eq!(calls[at], "unlink");
+    let temp = path.join(crate::tests_crash_targets::TEMP);
+    fs::write(&temp, b"not committed").unwrap();
+    plan::arm(Some((at, Mode::FailOnce)));
+    let error = open().unwrap_err();
+    assert_eq!(plan::disarm().len(), at + 1);
+    assert!(matches!(error, StorageError::Io("adopt_state", _)));
+    assert_eq!(fs::read(&temp).unwrap(), b"not committed");
+    drop(open().unwrap());
+    assert!(!temp.exists());
 }

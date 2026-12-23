@@ -147,6 +147,8 @@ pub enum StorageError {
     InUse,
     /// The wallet directory or its keyring file does not exist.
     NotFound,
+    /// Wallet fragments exist without a keyring or erase record.
+    NeedsRecovery,
     /// A wallet keyring already exists in the target directory.
     AlreadyExists,
     /// An erase record is present, so the wallet refuses everything but [`crate::erase_wallet`].
@@ -196,6 +198,8 @@ pub enum StorageError {
     CreateNotDurable,
 }
 
+const MODE_REPAIR: &str = "the wallet folder's mode changed, so run chmod 700 on the folder";
+
 impl fmt::Display for StorageError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -203,6 +207,7 @@ impl fmt::Display for StorageError {
             Self::Poisoned => f.write_str("wallet storage hit an uncertain sync and must reopen"),
             Self::InUse => f.write_str("the wallet directory is already open"),
             Self::NotFound => f.write_str("the wallet directory or keyring was not found"),
+            Self::NeedsRecovery => f.write_str("restore the missing wallet keyring before opening"),
             Self::AlreadyExists => f.write_str("a wallet already exists in this directory"),
             Self::ErasePending => f.write_str("an unfinished erase must run again"),
             Self::MissingFloor => f.write_str("the version floor is missing"),
@@ -220,9 +225,7 @@ impl fmt::Display for StorageError {
             Self::KeyslotOpen(err) => err.fmt(f),
             Self::KeyslotChange(err) => err.fmt(f),
             Self::Password(err) => err.fmt(f),
-            Self::PermissionsChanged => {
-                f.write_str("the wallet folder's mode changed, so run chmod 700 on the folder")
-            }
+            Self::PermissionsChanged => f.write_str(MODE_REPAIR),
             Self::RestrictiveUmask => f.write_str("the umask clears an owner bit of new entries"),
             Self::CreateNotDurable => f.write_str("create may not have finished"),
         }
