@@ -1,13 +1,15 @@
 //! Drive the CTAP client once per keyslot operation. The caller owns framing and prompts.
 
+mod pin;
+
 use ofw_keyslot::{
     FactorId, FactorOutput, FidoUv, KeyError, SecurityKey, SecurityKeyParams, TRANSPORT_NFC,
     TRANSPORT_USB,
 };
 
 use crate::{
-    Creation, Entropy, Exchange, FidoError, FidoPin, Info, Permission, PinRetries, Request, RpId,
-    Salt1, Status, UvPath, UvSetting, MAX_RESPONSE_LEN,
+    Creation, Entropy, Exchange, FidoError, FidoPin, Info, Permission, Request, RpId, Salt1,
+    Status, UvPath, UvSetting, MAX_RESPONSE_LEN,
 };
 
 /// The caller's connection to a security key.
@@ -146,54 +148,6 @@ impl<'a> KeyslotClient<'a> {
         Ok(Selected { info, transports })
     }
 
-    fn pin(&mut self) -> Result<FidoPin, Failure> {
-        let pin = self.prompts.pin()?;
-        pin.validate().map_err(FidoError::Pin)?;
-        Ok(pin)
-    }
-
-    /// Returns the PIN tries left, or an error when the key would refuse even the right PIN.
-    fn pin_tries(&mut self, info: &Info) -> Result<u64, Failure> {
-        let state = PinRetries::parse(self.send(info.pin_retries_request()?)?)?;
-        if state.retries == 0 {
-            return Err(FidoError::Status(Status::PinBlocked).into());
-        }
-        if state.power_cycle == Some(true) {
-            return Err(FidoError::Status(Status::PinAuthBlocked).into());
-        }
-        Ok(state.retries)
-    }
-
-    /// Prompts until `key` may get a PIN: for consent to the last try, then for a missing `pin`.
-    ///
-    /// The retry counter comes first, so a blocked key never costs the user a prompt. The user can
-    /// swap the key while a prompt waits, so each prompt ends with a new selection and new checks.
-    fn ready_pin(
-        &mut self,
-        id: FactorId,
-        job: Job<'_>,
-        mut key: Selected,
-        mut pin: Option<FidoPin>,
-    ) -> Result<(Selected, FidoPin), Failure> {
-        let mut last_try_agreed = false;
-        loop {
-            if !key.info.pin_path_usable() {
-                return Err(FidoError::NoUvPath.into());
-            }
-            if self.pin_tries(&key.info)? == 1 && !last_try_agreed {
-                if !self.prompts.confirm_last_try() {
-                    return Err(KeyError::Cancelled.into());
-                }
-                last_try_agreed = true;
-            } else if let Some(pin) = pin.take() {
-                return Ok((key, pin));
-            } else {
-                pin = Some(self.pin()?);
-            }
-            key = self.select(id, job)?;
-        }
-    }
-
     fn exchange(
         &mut self,
         info: &Info,
@@ -210,7 +164,11 @@ impl<'a> KeyslotClient<'a> {
             Verify::Pin(pin) => exchange.pin_token_request(pin, permission, rp, self.rng)?,
             Verify::BuiltIn => exchange.uv_token_request(permission, rp)?,
         };
-        Ok(pending.accept_token(self.send(token)?)?)
+        match pending.accept_token(self.send(token)?) {
+            Err(FidoError::Status(Status::PinInvalid)) => Err(self.wrong_pin(info)),
+            Err(FidoError::Status(Status::UvInvalid)) => Err(self.failed_uv(info)),
+            accepted => Ok(accepted?),
+        }
     }
 
     fn enroll(&mut self, id: FactorId, require_uv: bool) -> Result<SecurityKeyParams, Failure> {

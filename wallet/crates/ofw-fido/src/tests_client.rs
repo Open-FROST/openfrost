@@ -193,12 +193,10 @@ fn uv_lockout_without_pin_and_failed_uv_with_pin_end_the_exchange() {
     key.0.info = InfoSpec::pin_key().option("uv", Some(true));
     let mut client = KeyslotClient::new(&mut key.0, &mut prompts, &mut rng);
     assert!(client.assertion(id, &params).is_err());
-    assert_eq!(
-        client.last_error(),
-        Some(FidoError::Status(Status::UvInvalid))
-    );
+    assert_eq!(client.last_error(), Some(FidoError::FailedUv { tries: 3 }));
     assert_eq!(prompts.pins, 0);
 }
 
 mod prompts;
 mod store;
+mod tries;
