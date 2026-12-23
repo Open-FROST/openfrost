@@ -230,8 +230,9 @@ to Reduce Motion leave the saved factor alone.
   The editor accepts the document with its current selection so Edit commands
   use that selection. Editors without a published mark receive the text in
   `Event::ImeCommit`.
-- Callback order stays intact when one `keyDown:` starts and commits a composition, delivering
-  `Event::ImePreedit` before `Event::ImeCommit`.
+- Callback order stays intact when one `keyDown:` starts and accepts a composition. The preedit
+  event, `Event::ImePreedit` or `Event::ImePreeditRange`, comes before `Event::ImeCommit` or
+  `Event::ImeUnmark`.
 - One press can buffer up to 64 plain insertion callbacks and 256 KiB of
   UTF-8 input in total. Empty and filtered input counts toward these limits.
   Exceeding either one wipes the buffer and aborts the press. Function-key

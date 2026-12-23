@@ -377,8 +377,9 @@ and `TextInfo`, so selections and character bounds keep their offsets.
   `FocusChanged` on the node that gained it, or on the window when focus clears. Reparenting a
   surviving node emits `Reordered` on both containers. A table whose logical row or column count
   changes also emits `Reordered`, so a bridge can post its row-count notification. `App` derives
-  `CompositionCommitted` only while it handles `Event::ImeCommit`, because a cleared marked range
-  alone can't tell a commit from a cancel that restores the replaced text. Only the core emits
+  `CompositionCommitted` only while it handles `Event::ImeCommit` or `Event::ImeUnmark`, because a
+  cleared marked range alone can't tell an accepted mark from a cancel that restores the replaced
+  text. Only the core emits
   `Created`, `Destroyed`, `FocusChanged` and `ActiveDescendantChanged`, so `App` drops those
   events when a widget emits them. A change to a description, the actions, the relations or the
   geometry advances the revision without an event, and a bridge reads those from the snapshot.

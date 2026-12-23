@@ -96,6 +96,7 @@ fn typing_over_a_mark_lays_out_again() {
 }
 
 #[test]
-fn a_commit_lays_out_again() {
+fn an_accepted_mark_lays_out_again() {
     assert_eq!(layouts_after(Event::ImeCommit("0".into())), 1);
+    assert_eq!(layouts_after(Event::ImeUnmark), 1);
 }
