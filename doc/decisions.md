@@ -740,15 +740,17 @@ Balances and spendable outputs are rebuilt on restore.
 Rewriting the whole snapshot costs more as history grows. The wallet caps the encoded bytes
 at 16 MiB before sealing. Sync measures the complete candidate before publishing it.
 A server can send enough untrusted unconfirmed transactions to fill that space. Sync therefore
-limits their eligible raw bytes to 2 MiB by default. A server can supply both a receipt and
-its spend or attach foreign funding to a wallet spend. Automatic spend protection requires
-trusted wallet outputs for every input. Confirmations, local trust, broadcasts, transaction
-and input or output labels, and output flags protect records and their wallet funding.
-An unverified foreign parent still counts. A value exclusion gives its support no special
-protection. Anyone can send to a labeled address, so an address label only affects order.
+limits their eligible raw bytes to 2 MiB by default. A server can supply both a receipt and its
+spend or attach foreign funding to a wallet spend. It can also invent large spends of trusted
+wallet outputs, so those spends are preferred but not protected. Confirmations, local trust,
+broadcasts, transaction and input or output labels, and output flags protect records and their
+wallet funding. An unverified foreign parent still counts. A value exclusion gives its support
+no special protection. Anyone can send to a labeled address, so an address label only affects
+order.
 
 Sync counts raw and encoded bytes once. It visits eligible value exclusions first, then
-ordinary roots, then payments to labeled addresses. Each group uses ascending txid order.
+ordinary roots, then payments to labeled addresses, then spends funded only by trusted wallet
+outputs. The last group starts with the largest. The others use ascending txid order.
 It removes each root with its eligible descendants and subtracts each removed record once
 using the snapshot encoder. Removal stops at a protected child.
 The record count has fixed width. Decision 55 explains how the survivors determine the
@@ -786,7 +788,9 @@ final selection. This conservative fallback can exclude a payment that would fit
 another claim lost. It bounds work even on restore. All exclusions stay out of the
 snapshot.
 
-Eviction removes evidence. It must leave every surviving report intact. The wallet runs
-selection again on the remaining records, exactly as on restore. A rival can win when a
-strong child disappears. A receipt can fit once another receipt leaves. Neither decision
-should persist as a server conflict.
+Eviction removes evidence. If a kept transaction was not canonical and loses an ancestor, the
+wallet marks it as conflicted until a new report arrives. Without the mark, the loss could make
+it canonical and hide a confirmed coin. Every other surviving report stays intact. The wallet
+runs selection again on the remaining records, exactly as on restore. A rival can win when a
+strong child disappears. A receipt can fit once another receipt leaves. Neither decision should
+persist as a server conflict.
