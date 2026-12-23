@@ -69,3 +69,26 @@ fn stale_batch_cannot_advance_another_replay_attempt() {
     assert!(replay.start(DEADLINE, 2));
     assert_eq!(replay.processed(&batch, DEADLINE), Err(Error::Unexpected));
 }
+
+#[test]
+fn lost_batch_counts_as_one_incomplete_replay_round() {
+    let c = channel();
+    let mut replay = Replay::after_local(&c);
+    replay.live_opened().unwrap();
+    assert!(replay.start(START, 1));
+    let late = Read::new(&c, [], 1, START).finish().unwrap();
+    assert_eq!(replay.lost(2, START), Err(Error::Unexpected));
+    replay.lost(1, START).unwrap();
+    assert_eq!(replay.lost(1, START), Err(Error::Unexpected));
+    assert!(!replay.start(START, 2));
+    assert!(!replay.start(DEADLINE, 1));
+    assert!(replay.start(START + Duration::from_secs(1), 2));
+    assert_eq!(replay.processed(&late, DEADLINE), Err(Error::Unexpected));
+    replay.lost(2, DEADLINE).unwrap();
+    for round in 3..=4 {
+        assert!(!replay.complete());
+        assert!(replay.start(Duration::MAX, round));
+        replay.lost(round, Duration::MAX).unwrap();
+    }
+    assert!(replay.complete());
+}

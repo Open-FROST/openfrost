@@ -77,7 +77,14 @@ impl Rounds {
     }
 
     fn finish(&mut self, channel: &Channel, batch: &Batch) -> Result<()> {
-        if !batch.matches(channel) || self.active != Some(batch.round) {
+        if !batch.matches(channel) {
+            return Err(Error::Unexpected);
+        }
+        self.retire(batch.round)
+    }
+
+    fn retire(&mut self, round: u64) -> Result<()> {
+        if self.active != Some(round) {
             return Err(Error::Unexpected);
         }
         self.last = self.active.take();
