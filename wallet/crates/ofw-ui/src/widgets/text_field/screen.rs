@@ -66,7 +66,7 @@ impl TextField {
             self.buf.set_caret(0, false);
             self.refuse(reason);
         } else if self.has_preedit() {
-            if let Err(reason) = self.validation.validate(&self.buf.composed_raw().0) {
+            if let Err(reason) = self.validation.validate(self.buf.composed_raw()) {
                 self.refuse(reason);
             }
         }
@@ -153,12 +153,8 @@ impl TextField {
     }
 
     fn check_composed(&self, range: (usize, usize), text: &str) -> Check {
-        if self.has_preedit() && self.validation.check.is_some() {
-            self.validation
-                .candidate(&self.buf.composed_raw().0, range, text, self.buf.max_chars)
-        } else {
-            self.check_committed(range, text)
-        }
+        self.validation
+            .candidate(self.buf.composed_raw(), range, text, self.buf.max_chars)
     }
 
     fn check_committed(&self, range: (usize, usize), text: &str) -> Check {
@@ -166,19 +162,11 @@ impl TextField {
             .candidate(self.value(), range, text, self.buf.max_chars)
     }
 
-    // An explicit native mark first deletes its range and only then sets preedit.
-    // Check both states before the driver dispatches the deletion.
     fn check_ime(&self, text: &str, range: Option<(usize, usize)>, marked: bool) -> Check {
-        if let Some(range) = range {
-            if marked {
-                self.check_composed(range, "")?;
-            }
-            return self.check_composed(range, text);
-        }
         if marked && text.is_empty() {
             return Ok(());
         }
-        self.check_committed(self.buf.composition_range(), text)
+        self.check_composed(range.unwrap_or_else(|| self.buf.composition_range()), text)
     }
 
     pub(crate) fn refuse_ime(

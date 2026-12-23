@@ -33,20 +33,37 @@ and draw nothing.
 - `Key` covers letters, digits and punctuation through `Key::Char`, plus `Tab`, `Enter`, `Escape`,
   `Space`, the four arrow keys, `Home`, `End`, `PageUp`, `PageDown`, `Backspace`, `Delete`, `Menu`
   and `F1` through `F12`. A widget that handles `Key::Char` gets no `Text` for that key press.
-- `App::with_single_press_buttons()` consumes repeated Enter or Space key-downs on
-  focused buttons and check boxes until key-up or window focus loss. Hosts must send both
-  key directions and window focus events. Text entry and accessibility presses stay
-  independent of this check.
+- `App::with_single_press_buttons()` consumes repeated Enter or Space key-downs
+  for controls until key-up or window focus loss. A field can still type spaces
+  and let an input method interpret Enter. A repeated Enter cannot submit a
+  dialog through the field. Hosts must send both key directions and window
+  focus events. Call `App::allow_key_down` before interpreting a press and
+  `App::allow_key_equivalent` for a menu shortcut. A fresh press clears a hold
+  whose release the input method consumed. Accessibility presses stay independent.
+- `App::ime_text` gives the input method the focused ordinary field's raw UTF-8
+  and scalar positions. `ImeText` takes its character bounds from the displayed
+  cells and wipes its own text on drop. `ImeText::visible_bounds` limits point
+  queries to the field's text area and the enclosing clip. Secure fields and
+  locked windows return no document.
 - Native hosts can call `App::refuse_ime_edit` before they buffer an insertion or change
   marked text. Pass the complete insertion and any replacement range in composed scalar
-  coordinates. The app follows the focused owner's published path to its field.
+  coordinates. The app looks up the field that published the focused node,
+  even if a wrapper declared the focus stop.
   Apply the returned effects and discard the native composition on refusal.
   An accepted preview leaves the edit to normal dispatch. `TextField::committed_preedit`
-  distinguishes an explicit commit of unchanged text from a cancelled composition.
+  distinguishes an explicit commit of unchanged text from a cancelled composition. The end of a
+  composition always requests a layout, so a form can rebuild its drafts and hints.
 - `Event::Paste` carries pasted text separately from typed `Event::Text`, so widgets distinguish a
   paste from individual keystrokes.
 - `Event::MenuCommand` carries the chosen item identifier from a context menu opened through
   `AppEffect::ShowMenu`.
+- `Event::ImePreeditRange` carries the selection within the new mark and an
+  optional replacement range in the composed document. Both use scalar offsets.
+  Without a replacement range, the edit covers the current mark or selection.
+  The field limits both endpoints to the part of the mark it kept.
+  It keeps the full provisional document separate
+  from the committed value and selection. Another range can cross the old mark.
+  Cancelling or refusing the edit drops the entire provisional document.
 - `Event::ImeReplace` replaces a Unicode scalar `(start, end)` range in the focused field's text
   for input-method replacement and reconversion.
 - `MenuSpec` describes menus, check items, radio items, separators and nested submenus in a
@@ -88,7 +105,7 @@ and draw nothing.
   never enters that child, so those effects and queries fail closed. `EventCx` uses a `Drop`
   guard around every entry to restore the entered stack and origin when a child panics.
 - `event_wipe.rs` provides `wipe_string`, `Event::take_text` and `Event::wipe_text` to volatile-zero
-  string buffers on `Text`, `Paste`, `ImeCommit`, `ImePreedit` and `ImeReplace` events.
+  string buffers on `Text`, `Paste`, `ImeCommit`, `ImePreedit`, `ImePreeditRange` and `ImeReplace` events.
   `Event::wipe_text` also replaces the character of a `Key::Char` or `Key::Space` key event with
   `Key::Char('\0')` and clears its modifiers, as a best effort: this crate forbids `unsafe`, so
   those stores are plain, and the compiler may remove them. `ofw-mac` overwrites the same fields
@@ -360,8 +377,9 @@ and `TextInfo`, so selections and character bounds keep their offsets.
   `FocusChanged` on the node that gained it, or on the window when focus clears. Reparenting a
   surviving node emits `Reordered` on both containers. A table whose logical row or column count
   changes also emits `Reordered`, so a bridge can post its row-count notification. `App` derives
-  `CompositionCommitted` only while it handles `Event::ImeCommit`, because a cleared marked range
-  alone can't tell a commit from a cancel that restores the replaced text. Only the core emits
+  `CompositionCommitted` only while it handles `Event::ImeCommit` or `Event::ImeUnmark`, because a
+  cleared marked range alone can't tell an accepted mark from a cancel that restores the replaced
+  text. Only the core emits
   `Created`, `Destroyed`, `FocusChanged` and `ActiveDescendantChanged`, so `App` drops those
   events when a widget emits them. A change to a description, the actions, the relations or the
   geometry advances the revision without an event, and a bridge reads those from the snapshot.
@@ -523,7 +541,9 @@ scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
   present, enabled, accessible and inside any open modal.
 - **Composition cancel.** `App::cancel_composition` ends a composition the input method discarded.
   It sends an empty `Event::ImePreedit` to the widget that owns the composing node in the published
-  build. The node's id resolves to its live id first, so a field that returned on a new id, or
+  build. When a wrapper declares a field's focus stop, the field paints focus,
+  accepts forwarded edits and receives the cancel directly. The node's id
+  resolves to its live id first, so a field that returned on a new id, or
   rebuilt under the lock, still gets the cancel. Duplicate node ids clear ownership under the lock,
   so a colliding sibling never takes the cancel. `App` then locates the pre-lock owner by slot
   path, concrete type and widget id. The cancel passes a modal, a disabled node and the
@@ -560,15 +580,19 @@ implement the basic controls alongside `widgets/table.rs`.
   `Button::event` gates on `EventCx::runs_for(self)`. Disabled buttons show a dashed navy border
   with full-opacity navy text and expose no actions.
 - **TextField.** `TextField` stores raw valid UTF-8 in `widgets/text_field/buffer.rs` and maps
-  every scalar 1:1 through `display_safe` for painting and `TextInfo`. New fields default to 4,096
+  every scalar 1:1 through `display_safe` for painting and accessibility. New fields default to 4,096
   characters and clamp explicit `max_chars` limits at 65,536 characters. Plain `Key::Char` and
   `Key::Space` presses return `Handled::No` so the platform delivers `Event::Text`. The field
   handles selection, word jumps, pointer drag, `Cmd+A/C/X`, visible-slice painting, combining-mark
-  hit testing, `ImePreedit`, `ImeCommit`, `ImeReplace` and text accessibility actions in composed
-  coordinates. A painted accent shares the base character's rectangle in `TextInfo`.
+  hit testing, `ImePreedit`, `ImePreeditRange`, `ImeCommit`, `ImeUnmark`, `ImeReplace` and text
+  accessibility actions in composed coordinates. A painted accent shares the base
+  character's rectangle in `TextInfo`.
+  `ImeUnmark` validates and commits the provisional document while keeping its selection.
   `Tab` clears active preedit and unfocused fields hide preedit underlines. Every
   event or accessibility action that ends a composition counts as an edit, also when the committed
-  text stays the same, so state tied to the composition clears. Selected
+  text stays the same, so state tied to the composition clears. A replacement
+  wipes both old buffers and calls `on_change` only if the final committed
+  value differs from the previous committed value. Selected
   ranges paint glacier with a 1-point navy border and navy text.
 - **Field validation.** `TextField::with_validator` installs an optional check that returns
   a short static error. `with_decoders` registers functions that each read the original

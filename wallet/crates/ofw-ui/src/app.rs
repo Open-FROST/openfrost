@@ -11,6 +11,7 @@ mod menu;
 mod publish;
 #[path = "app_screen.rs"]
 mod screen;
+pub use screen::ImeText;
 #[path = "app_state.rs"]
 mod state;
 #[path = "app_wipe.rs"]
@@ -156,8 +157,9 @@ impl App {
     }
 
     /// `cancel_composition` ends the composition the input method discarded on the node `owner`.
-    /// It sends an empty `Event::ImePreedit` to the widget that owns the node in the published
-    /// build. `owner` resolves to its live id first, so a field that returned on a new id since
+    /// It sends an empty `Event::ImePreedit` directly to a publishing text field, even when a
+    /// wrapper declared its focus stop. Other nodes receive the cancel through their owner.
+    /// `owner` resolves to its live id first, so a field that returned on a new id since
     /// the composition, or rebuilt under the lock, still gets the cancel. The cancel reaches that
     /// widget behind a modal, on a disabled node and while the window is locked, so no field keeps
     /// stale marked text. It carries no text, and its effects pass the clipboard guard like those
@@ -196,7 +198,7 @@ impl App {
     /// `dispatch_input` routes `ev` to the widgets. While the window is locked, no event reaches a
     /// widget. The app still handles a window event itself after this call.
     fn dispatch_input(&mut self, ev: &Event) -> (Handled, EventOutcome) {
-        if self.repeat_on_button(ev) {
+        if self.repeated_activation(ev) {
             return (Handled::Yes, EventOutcome::default());
         }
         if self.is_locked() {
