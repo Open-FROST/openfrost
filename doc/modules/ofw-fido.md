@@ -21,8 +21,12 @@ the client's fixed 7,609-byte buffer. A selection with no supported transport
 in common with the entry fails before any command.
 
 The client chooses `openfrost:wallet` for the desktop wallet and `openfrost:signer`
-for both signers, including the optional Mac profile. It checks the PIN retry
-state and asks for explicit confirmation before the last attempt. It never
+for both signers, including the optional Mac profile. It reads the PIN
+retry counter before it prompts, so a blocked key never costs the user a prompt, and it
+asks for explicit confirmation before the last attempt. Only a PIN entry's PIN comes first,
+because the app asks for it before the user reaches for the key. The user can swap the key
+while a prompt waits. After each prompt the client selects the key again, checks `getInfo`
+and the retry counter again, and only then starts the key agreement. It never
 retries a PIN. If built-in verification locks during unlock and the key can
 verify a PIN, the client prompts for it and starts a new exchange. Each
 exchange has its own token path, permission, RP id and fresh key agreement.
@@ -118,12 +122,12 @@ An `Exchange` is one key agreement and the one command it serves.
   refuses the exchange before any draw.
 - **Platform key.** The exchange draws its platform scalar under `Draw::FidoKeyAgreement` and
   refuses a scalar outside 1 to n-1. After four failed draws in total it returns
-  `FidoError::Entropy`. One guarded scalar makes both the shared secret and the platform's
-  public key, and the exchange drops the private key as soon as both exist. `SecretKey`'s `public_key`,
+  `FidoError::Entropy`. One guarded scalar makes both the shared secret and the platform's public
+  key, and the exchange drops the private key as soon as both exist. `SecretKey`'s `public_key`,
   `to_nonzero_scalar`, `to_bytes` and `as_scalar_primitive` copy or lend the scalar out of any
-  guard, so the crate's `clippy.toml` forbids all four. The guarded call in
-  `SharedSecret::agree` is the one shipping call that lifts a ban. That call and each test call
-  carry `#[expect]`, so Clippy fails if a ban stops firing.
+  guard, so the crate's `clippy.toml` forbids all four. The guarded call in `SharedSecret::agree` is
+  the one shipping call that lifts a ban. That call and each test call carry `#[expect]`, so Clippy
+  fails if a ban stops firing.
 - **Key privacy.** Clippy can't ban one `From` impl. Five impls copy the scalar out of a
   `SecretKey`: `NonZeroScalar` from `&SecretKey` and from `SecretKey`, `p256::Scalar` from
   `&SecretKey`, a `Copy` scalar that never wipes, and `ecdsa::SigningKey` from `&SecretKey` and
@@ -165,12 +169,13 @@ no token. The crate never sets the `uv` option. Before any draw, `Exchange::asse
 `Assertion::finish` checks the answer in the order below. Design 24's checks keep the design's
 order. The credential's type in step 1, and steps 2 and 4, go past the design's list.
 
-1. [CTAP 2.1 section 6.2.2](https://fidoalliance.org/specs/fido-v2.1-ps-20210615/fido-client-to-authenticator-protocol-v2.1-ps-errata-20220621.html#authenticatorGetAssertion)
-   requires `credential`. For compatibility with
-   [CTAP 2.0 section 5.2](https://fidoalliance.org/specs/fido-v2.0-ps-20190130/fido-client-to-authenticator-protocol-v2.0-ps-20190130.html#authenticatorGetAssertion),
-   the client accepts its omission because the allow list always contains one id.
-   If present, it must have type `public-key` and a byte-string id (`Malformed`). The id must
-   equal the entry's (`CredentialMismatch`). Both forms require the signature in step 6.
+1. [CTAP 2.1 section
+   6.2.2](https://fidoalliance.org/specs/fido-v2.1-ps-20210615/fido-client-to-authenticator-protocol-v2.1-ps-errata-20220621.html#authenticatorGetAssertion)
+   requires `credential`. For compatibility with [CTAP 2.0 section
+   5.2](https://fidoalliance.org/specs/fido-v2.0-ps-20190130/fido-client-to-authenticator-protocol-v2.0-ps-20190130.html#authenticatorGetAssertion),
+   the client accepts its omission because the allow list always contains one id. If present, it
+   must have type `public-key` and a byte-string id (`Malformed`). The id must equal the entry's
+   (`CredentialMismatch`). Both forms require the signature in step 6.
 2. The authenticator data has no attested credential data (`AttestedData`).
 3. The RP id hash matches (`RpIdMismatch`), UP is set (`NoUserPresence`), and UV equals the
    entry's state (`UvMismatch`).
@@ -232,8 +237,8 @@ keyring operations. A test checks that the two registries share no labels.
 | `FidoIv` | `openfrost/fido/v1/draw/iv` | 16 | the IV of one `encrypt` |
 | `FidoClientDataHash` | `openfrost/fido/v1/draw/client-data-hash` | 32 | one command's `clientDataHash` |
 
-Constant assertions tie each length in the table to the protocol's size, so a change to either
-fails the build. An `ofw_keyslot::EntropyError` stops the operation. The key makes its own credential
+Constant assertions tie each length in the table to the protocol's size, so a change to either fails
+the build. An `ofw_keyslot::EntropyError` stops the operation. The key makes its own credential
 keys, `CredRandom` values, key-agreement key, token and IVs, which design 24 accepts under
 "Randomness".
 

@@ -21,6 +21,7 @@ fn factor(platform: Platform) -> FactorId {
 #[derive(Default)]
 struct Prompts {
     pins: usize,
+    confirms: usize,
     confirmed: bool,
 }
 
@@ -30,6 +31,7 @@ impl PinPrompt for Prompts {
         Ok(FidoPin::from_bytes(PIN).unwrap())
     }
     fn confirm_last_try(&mut self) -> bool {
+        self.confirms += 1;
         self.confirmed
     }
 }
@@ -185,4 +187,5 @@ fn uv_lockout_without_pin_and_failed_uv_with_pin_end_the_exchange() {
     assert_eq!(prompts.pins, 0);
 }
 
+mod prompts;
 mod store;

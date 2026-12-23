@@ -13,7 +13,10 @@ use crate::{
 /// The caller's connection to a security key.
 pub trait Authenticator {
     /// Select the key for one creation (`None`) or assertion. Return its NFC / USB transport bits.
-    /// Treat the entry as unauthenticated. Keep the selected connection for this operation.
+    /// Treat the entry as unauthenticated. Keep the selected connection until the next call.
+    ///
+    /// The client selects again after each prompt, because the user can swap or lift the key while
+    /// the prompt waits. Drop the old connection then.
     fn select(&mut self, id: FactorId, entry: Option<&SecurityKeyParams>) -> Result<u8, KeyError>;
 
     /// Send one request. Bound the framed length before allocating or copying.
@@ -53,6 +56,26 @@ impl From<FidoError> for Failure {
     fn from(value: FidoError) -> Self {
         Self::Protocol(value)
     }
+}
+
+/// What an operation needs from the key that the user presents.
+#[derive(Clone, Copy)]
+enum Job<'e> {
+    Enroll(UvSetting),
+    Unlock(&'e SecurityKeyParams),
+}
+
+/// A selected key that can do its [`Job`].
+struct Selected {
+    info: Info,
+    transports: u8,
+}
+
+/// How the key verifies its user in one exchange.
+enum Verify {
+    Off,
+    BuiltIn,
+    Pin(FidoPin),
 }
 
 fn relying_party(id: FactorId) -> RpId {
@@ -102,11 +125,12 @@ impl<'a> KeyslotClient<'a> {
             .ok_or(FidoError::ResponseTooLong.into())
     }
 
-    fn select(
-        &mut self,
-        id: FactorId,
-        entry: Option<&SecurityKeyParams>,
-    ) -> Result<(Info, u8), Failure> {
+    /// Selects a key and checks that it can do `job`.
+    fn select(&mut self, id: FactorId, job: Job<'_>) -> Result<Selected, Failure> {
+        let entry = match job {
+            Job::Enroll(_) => None,
+            Job::Unlock(entry) => Some(entry),
+        };
         let transports = self.device.select(id, entry)?;
         if transports == 0
             || transports & !(TRANSPORT_NFC | TRANSPORT_USB) != 0
@@ -114,7 +138,12 @@ impl<'a> KeyslotClient<'a> {
         {
             return Err(FidoError::BadTransports.into());
         }
-        Ok((Info::parse(self.send(Info::request())?)?, transports))
+        let info = Info::parse(self.send(Info::request())?)?;
+        match job {
+            Job::Enroll(setting) => drop(info.check_enrollment(setting, relying_party(id))?),
+            Job::Unlock(entry) => info.check_entry(entry, relying_party(id))?,
+        }
+        Ok(Selected { info, transports })
     }
 
     fn pin(&mut self) -> Result<FidoPin, Failure> {
@@ -123,7 +152,8 @@ impl<'a> KeyslotClient<'a> {
         Ok(pin)
     }
 
-    fn check_retries(&mut self, info: &Info) -> Result<(), Failure> {
+    /// Returns the PIN tries left, or an error when the key would refuse even the right PIN.
+    fn pin_tries(&mut self, info: &Info) -> Result<u64, Failure> {
         let state = PinRetries::parse(self.send(info.pin_retries_request()?)?)?;
         if state.retries == 0 {
             return Err(FidoError::Status(Status::PinBlocked).into());
@@ -131,10 +161,37 @@ impl<'a> KeyslotClient<'a> {
         if state.power_cycle == Some(true) {
             return Err(FidoError::Status(Status::PinAuthBlocked).into());
         }
-        if state.retries == 1 && !self.prompts.confirm_last_try() {
-            return Err(KeyError::Cancelled.into());
+        Ok(state.retries)
+    }
+
+    /// Prompts until `key` may get a PIN: for consent to the last try, then for a missing `pin`.
+    ///
+    /// The retry counter comes first, so a blocked key never costs the user a prompt. The user can
+    /// swap the key while a prompt waits, so each prompt ends with a new selection and new checks.
+    fn ready_pin(
+        &mut self,
+        id: FactorId,
+        job: Job<'_>,
+        mut key: Selected,
+        mut pin: Option<FidoPin>,
+    ) -> Result<(Selected, FidoPin), Failure> {
+        let mut last_try_agreed = false;
+        loop {
+            if !key.info.pin_path_usable() {
+                return Err(FidoError::NoUvPath.into());
+            }
+            if self.pin_tries(&key.info)? == 1 && !last_try_agreed {
+                if !self.prompts.confirm_last_try() {
+                    return Err(KeyError::Cancelled.into());
+                }
+                last_try_agreed = true;
+            } else if let Some(pin) = pin.take() {
+                return Ok((key, pin));
+            } else {
+                pin = Some(self.pin()?);
+            }
+            key = self.select(id, job)?;
         }
-        Ok(())
     }
 
     fn exchange(
@@ -142,25 +199,16 @@ impl<'a> KeyslotClient<'a> {
         info: &Info,
         rp: RpId,
         permission: Permission,
-        path: Option<UvPath>,
-        pin: Option<FidoPin>,
+        verify: Verify,
     ) -> Result<Exchange, Failure> {
-        if path == Some(UvPath::Pin) {
-            self.check_retries(info)?;
-        }
         let request = info.key_agreement_request()?;
         let len = self.device.transmit(&request, &mut self.response)?;
         let response = self.response.get(..len).ok_or(FidoError::ResponseTooLong)?;
         let exchange = Exchange::begin(info, response, self.rng)?;
-        let (pending, token) = match path {
-            None => return Ok(exchange),
-            Some(UvPath::Pin) => exchange.pin_token_request(
-                pin.as_ref().ok_or(FidoError::NoUvPath)?,
-                permission,
-                rp,
-                self.rng,
-            )?,
-            Some(UvPath::BuiltIn) => exchange.uv_token_request(permission, rp)?,
+        let (pending, token) = match &verify {
+            Verify::Off => return Ok(exchange),
+            Verify::Pin(pin) => exchange.pin_token_request(pin, permission, rp, self.rng)?,
+            Verify::BuiltIn => exchange.uv_token_request(permission, rp)?,
         };
         Ok(pending.accept_token(self.send(token)?)?)
     }
@@ -172,16 +220,24 @@ impl<'a> KeyslotClient<'a> {
         } else {
             UvSetting::Off
         };
-        let (info, transports) = self.select(id, None)?;
-        let (request, creation) = match info.check_enrollment(setting, rp)? {
-            None => Creation::tokenless(&info, rp, id.slot, self.rng)?,
-            Some(path) => {
-                let pin = (path == UvPath::Pin).then(|| self.pin()).transpose()?;
-                self.exchange(&info, rp, Permission::MakeCredential, Some(path), pin)?
-                    .credential(setting, rp, id.slot, self.rng)?
+        let job = Job::Enroll(setting);
+        let mut key = self.select(id, job)?;
+        let verify = match key.info.check_enrollment(setting, rp)? {
+            None => Verify::Off,
+            Some(UvPath::BuiltIn) => Verify::BuiltIn,
+            Some(UvPath::Pin) => {
+                let (ready, pin) = self.ready_pin(id, job, key, None)?;
+                key = ready;
+                Verify::Pin(pin)
             }
         };
-        Ok(creation.finish(self.send(request)?, transports)?)
+        let (request, creation) = match verify {
+            Verify::Off => Creation::tokenless(&key.info, rp, id.slot, self.rng)?,
+            verify => self
+                .exchange(&key.info, rp, Permission::MakeCredential, verify)?
+                .credential(setting, rp, id.slot, self.rng)?,
+        };
+        Ok(creation.finish(self.send(request)?, key.transports)?)
     }
 
     fn unlock(
@@ -189,28 +245,23 @@ impl<'a> KeyslotClient<'a> {
         id: FactorId,
         params: &SecurityKeyParams,
     ) -> Result<FactorOutput, Failure> {
-        let rp = relying_party(id);
-        let mut pin = (params.uv == FidoUv::Pin).then(|| self.pin()).transpose()?;
-        let (info, _) = self.select(id, Some(params))?;
-        info.check_entry(params, rp)?;
-        let path = match params.uv {
-            FidoUv::Off => None,
-            FidoUv::Pin => Some(UvPath::Pin),
-            FidoUv::BuiltIn if info.builtin_path_usable() => Some(UvPath::BuiltIn),
-            FidoUv::BuiltIn => {
-                pin = Some(self.pin()?);
-                Some(UvPath::Pin)
-            }
-        };
-        match self.assert_once(id, params, &info, path, pin) {
-            Err(Failure::Protocol(FidoError::Status(Status::UvBlocked)))
-                if path == Some(UvPath::BuiltIn) && info.pin_path_usable() =>
-            {
-                let pin = self.pin()?;
-                self.assert_once(id, params, &info, Some(UvPath::Pin), Some(pin))
-            }
-            other => other,
+        let job = Job::Unlock(params);
+        // The app asks for a PIN entry's PIN before the user reaches for the key.
+        let pin = (params.uv == FidoUv::Pin).then(|| self.pin()).transpose()?;
+        let key = self.select(id, job)?;
+        if params.uv == FidoUv::Off {
+            return self.assert_once(id, params, &key.info, Verify::Off);
         }
+        if params.uv == FidoUv::BuiltIn && key.info.builtin_path_usable() {
+            let result = self.assert_once(id, params, &key.info, Verify::BuiltIn);
+            let locked = FidoError::Status(Status::UvBlocked);
+            let fall_back = matches!(&result, Err(Failure::Protocol(e)) if *e == locked);
+            if !fall_back || !key.info.pin_path_usable() {
+                return result;
+            }
+        }
+        let (key, pin) = self.ready_pin(id, job, key, pin)?;
+        self.assert_once(id, params, &key.info, Verify::Pin(pin))
     }
 
     fn assert_once(
@@ -218,11 +269,10 @@ impl<'a> KeyslotClient<'a> {
         id: FactorId,
         params: &SecurityKeyParams,
         info: &Info,
-        path: Option<UvPath>,
-        pin: Option<FidoPin>,
+        verify: Verify,
     ) -> Result<FactorOutput, Failure> {
         let rp = relying_party(id);
-        let exchange = self.exchange(info, rp, Permission::GetAssertion, path, pin)?;
+        let exchange = self.exchange(info, rp, Permission::GetAssertion, verify)?;
         let salt = Salt1::derive(id.store, id.slot, id.salt);
         let (request, assertion) = exchange.assertion(params, rp, &salt, self.rng)?;
         drop(salt);

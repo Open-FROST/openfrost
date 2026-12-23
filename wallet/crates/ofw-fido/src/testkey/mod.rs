@@ -56,6 +56,7 @@ pub(crate) struct FakeKey {
     agreement: SecretKey,
     pin_hash: Option<[u8; 16]>,
     pub(crate) retries: u64,
+    pub(crate) power_cycle: Option<bool>,
     pub(crate) token: [u8; 32],
     grant: Option<(u64, String)>,
     credential: SigningKey,
@@ -78,6 +79,7 @@ impl FakeKey {
             agreement: SecretKey::from_slice(&[0x61; 32]).unwrap(),
             pin_hash: pin.map(|pin| sha256(pin)[..16].try_into().unwrap()),
             retries: INITIAL_RETRIES,
+            power_cycle: None,
             token: [0x7b; 32],
             grant: None,
             credential: SigningKey::from_slice(&[0x62; 32]).unwrap(),
@@ -137,7 +139,11 @@ impl FakeKey {
         match map.int(2).and_then(Value::as_uint).unwrap() {
             0x01 => {
                 let mut enc = Encoder::bare();
-                enc.map(1).int(3).uint(self.retries);
+                enc.map(1 + usize::from(self.power_cycle.is_some()));
+                enc.int(3).uint(self.retries);
+                if let Some(needed) = self.power_cycle {
+                    enc.int(4).bool(needed);
+                }
                 ok(enc.finish())
             }
             0x02 => self.key_agreement(),
