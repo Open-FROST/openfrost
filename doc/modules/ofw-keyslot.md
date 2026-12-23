@@ -110,8 +110,9 @@ the wrap and slot set open.
 
 Supply [`ofw_fido::KeyslotClient`](ofw-fido.md#connecting-a-keyslot) as the security key adapter.
 Use `NewFactor::SecurityKey { require_uv: true }` unless the user opts out of verification.
-Each slot can hold up to four keys. The crate sorts by salt and rejects equal salts
-before credential creation. `SecurityKey::create` returns the actual verification path
+Each slot can hold up to four keys. The crate rejects equal salts,
+creates the credentials in the caller's order, each with its own verification setting, and then
+sorts the complete entries by salt. `SecurityKey::create` returns the actual verification path
 (off, FIDO PIN or built-in), transport bits (NFC and USB), AAGUID, uncompressed P-256
 public key and credential id. The id must have 1 to 1,023 bytes. The adapter checks
 its length before copying. The crate checks all fields with restrictions before the

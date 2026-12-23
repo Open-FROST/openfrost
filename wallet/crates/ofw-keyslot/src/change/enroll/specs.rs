@@ -4,6 +4,7 @@ use super::{
 };
 use crate::{enroll_keychain, entropy::draw_array, factor_alias, KeyRole};
 use crate::{hardware::EnclaveKey, EnclaveRole, FactorId, KeyError};
+use std::collections::BTreeSet;
 
 pub(super) enum Source<'a> {
     Hardware,
@@ -13,19 +14,26 @@ pub(super) enum Source<'a> {
     Keychain(ofw_secret::Secret),
 }
 
+/// Draws every factor in the caller's order, so the user meets the devices in that order too.
 pub(super) fn draw_factors<'a>(
     rng: &mut dyn Entropy,
     factors: &[NewFactor<'a>],
 ) -> Result<Vec<(FactorEntry, Source<'a>)>, ChangeCause> {
     let mut specs = Vec::with_capacity(factors.len());
+    let mut seen = BTreeSet::new();
     for factor in factors {
-        specs.push(draw_factor(rng, factor)?);
-    }
-    specs.sort_by_key(|(entry, _)| (entry.kind.code(), entry.salt));
-    if specs.windows(2).any(|p| p[0].0 == p[1].0) {
-        return Err(ChangeCause::ValidationFailed);
+        let spec = draw_factor(rng, factor)?;
+        if !seen.insert(canonical_order(&spec.0)) {
+            return Err(ChangeCause::ValidationFailed);
+        }
+        specs.push(spec);
     }
     Ok(specs)
+}
+
+/// The order of entries in a slot record.
+fn canonical_order(entry: &FactorEntry) -> (u8, Salt) {
+    (entry.kind.code(), entry.salt)
 }
 
 fn draw_factor<'a>(
@@ -56,6 +64,8 @@ fn draw_factor<'a>(
     Ok((entry, source))
 }
 
+/// Creates each key and credential in the caller's order, then puts complete entries in the
+/// record's order.
 pub(super) fn create_factor_keys(
     env: &mut Env<'_>,
     header: &Header,
@@ -64,7 +74,7 @@ pub(super) fn create_factor_keys(
     specs: &mut [(FactorEntry, Source<'_>)],
     created: &mut Created,
 ) -> Result<(), ChangeCause> {
-    for (entry, source) in specs {
+    for (entry, source) in specs.iter_mut() {
         let id = FactorId::new(header, slot_id, entry.salt);
         match source {
             Source::SecurityKey(uv) => entry.params = credential(env, id, *uv)?,
@@ -84,6 +94,7 @@ pub(super) fn create_factor_keys(
             _ => {}
         }
     }
+    specs.sort_by_key(|(entry, _)| canonical_order(entry));
     Ok(())
 }
 

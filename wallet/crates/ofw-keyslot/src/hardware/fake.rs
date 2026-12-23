@@ -157,6 +157,8 @@ impl SecureEnclave for Chip {
 
 #[derive(Default)]
 pub(crate) struct Fido {
+    /// The first salt byte and UV setting of each created credential, in call order.
+    pub(crate) created: Vec<(u8, bool)>,
     pub(crate) assertions: Vec<u8>,
     pub(crate) fixture: Option<ofw_secret::Secret>,
     pub(crate) oversize: bool,
@@ -165,6 +167,7 @@ pub(crate) struct Fido {
 
 impl SecurityKey for Fido {
     fn create(&mut self, id: FactorId, require_uv: bool) -> Result<SecurityKeyParams, KeyError> {
+        self.created.push((id.salt.as_bytes()[0], require_uv));
         let credential_id = if self.oversize {
             vec![1; MAX_FIDO_CRED_ID_LEN + 1]
         } else if self.fixture.is_some() {

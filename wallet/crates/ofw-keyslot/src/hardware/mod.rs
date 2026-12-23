@@ -7,6 +7,8 @@ pub(crate) mod fake;
 mod retire;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_order;
 
 pub(crate) use enclave::EnclaveKey;
 pub use enclave::{EnclaveRole, SecureEnclave};
