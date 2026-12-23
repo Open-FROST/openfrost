@@ -6,6 +6,7 @@ use ofw_nostr::{
     session::{Prepared, Timeout},
 };
 use std::{
+    cell::Cell,
     sync::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc::{self, Receiver, SyncSender, TrySendError},
@@ -68,12 +69,18 @@ pub enum Update {
 pub(crate) struct Control {
     pub(crate) stop: Arc<AtomicBool>,
     tx: SyncSender<Update>,
+    disconnected: Cell<Option<Instant>>,
     dropped: Arc<AtomicUsize>,
 }
 
 impl Control {
     pub(crate) fn stopped(&self) -> bool {
         self.stop.load(Ordering::Acquire)
+    }
+
+    // The socket can fail before the caller makes room for an accepted reply.
+    pub(crate) fn disconnect_time(&self, returned: Instant) -> Instant {
+        self.disconnected.take().unwrap_or(returned)
     }
 
     pub(crate) fn emit(&self, event: Update) -> Result<(), Error> {
@@ -100,6 +107,7 @@ impl Control {
                 QUEUE_POLL
             } else {
                 waiting().unwrap_or_else(|error| {
+                    self.disconnected.set(Some(Instant::now()));
                     outcome = Err(error);
                     QUEUE_POLL
                 })
@@ -161,6 +169,7 @@ impl Worker {
         let dropped = Arc::new(AtomicUsize::new(0));
         let control = Control {
             tx,
+            disconnected: Cell::new(None),
             dropped: dropped.clone(),
             stop: stop.clone(),
         };

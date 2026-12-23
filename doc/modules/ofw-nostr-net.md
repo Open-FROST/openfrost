@@ -109,6 +109,8 @@ Use `worker(index)` in endpoint order. Poll with `recv_timeout(Duration::ZERO)` 
 A failed attempt or broken connection gives `Update::Retry` with its cause and delay.
 The retry window starts at 250 ms and doubles to a maximum of 30 seconds.
 Each delay falls in the upper half of its window. A connection lasting 30 seconds resets the window.
+The socket failure ends that interval and starts the next availability window.
+Time spent delivering a held reply after the failure counts toward the outage.
 A failed key, mask or jitter draw stops the worker with `Error::Entropy` before a retry.
 An unsupported platform also stops the worker.
 On reconnect, use the new link. Resubmit work explicitly. The pool never replays a publication.

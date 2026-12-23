@@ -94,12 +94,17 @@ impl Retry {
         let connection = connect_until(endpoint, deadline, Some(control.stop.clone()), &timers)?;
         let up = Instant::now();
         let result = pump::drive(connection, &timers);
+        self.disconnected(up, Instant::now(), control);
+        result
+    }
+
+    fn disconnected(&mut self, up: Instant, returned: Instant, control: &Control) {
+        let down = control.disconnect_time(returned);
         // Short-lived connections must not defeat backoff.
-        if up.elapsed() >= STABLE {
+        if down.duration_since(up) >= STABLE {
             self.backoff = Backoff::default();
         }
-        self.mark_at = Some(Instant::now() + CONNECT_LIMIT);
-        result
+        self.mark_at = Some(down + CONNECT_LIMIT);
     }
 
     // A full queue can consume the stop wakeup during delivery. Check
@@ -167,4 +172,50 @@ fn websocket_entropy_failure_stops_before_jitter_or_retry() {
         worker.recv_timeout(CONNECT_LIMIT).err(),
         Some(Error::Entropy)
     );
+}
+
+#[test]
+fn waiting_to_deliver_a_reply_does_not_extend_connection_uptime() {
+    use crate::{Worker, QUEUE_SIZE};
+    use ofw_nostr::relay::Relay;
+    let (failed, seen) = std::sync::mpsc::sync_channel(0);
+    let mut worker = Worker::spawn(move |control, _| {
+        let up = Instant::now();
+        for _ in 0..QUEUE_SIZE {
+            control.emit(Update::Unreachable)?;
+        }
+        let reply = Update::Reply(Relay::Notice("received".into()));
+        let result = control.deliver(reply, || {
+            failed.send(()).unwrap();
+            Err(Error::TimedOut)
+        });
+        assert_eq!(result, Err(Error::TimedOut));
+        check_disconnect(up, &control);
+        result
+    })
+    .unwrap();
+    seen.recv_timeout(CONNECT_LIMIT).unwrap();
+    let next = |worker: &mut Worker| worker.recv_timeout(CONNECT_LIMIT).unwrap().unwrap();
+    for _ in 0..QUEUE_SIZE {
+        assert!(matches!(next(&mut worker), Update::Unreachable));
+    }
+    assert!(matches!(next(&mut worker), Update::Reply(_)));
+    assert_eq!(
+        worker.recv_timeout(CONNECT_LIMIT).err(),
+        Some(Error::TimedOut)
+    );
+}
+
+#[cfg(test)]
+fn check_disconnect(up: Instant, control: &Control) {
+    let window = FIRST_MS * 2;
+    let mut state = Retry {
+        backoff: Backoff(window),
+        mark_at: None,
+    };
+    // The queue drains after both the stability and availability windows.
+    let delivered = up + STABLE + CONNECT_LIMIT;
+    state.disconnected(up, delivered, control);
+    assert_eq!(state.backoff.0, window);
+    assert!(state.mark_at.unwrap() < delivered);
 }
