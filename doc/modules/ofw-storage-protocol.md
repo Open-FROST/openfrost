@@ -163,7 +163,7 @@ lock, so the answer is the same on every system.
 | 9. Write `state-0000000000000001/state` | `read`, `fstatat`, `mkdir`, `lstat`, `unlink`, `create`, `write`, `sync`, `sync`, `rename`, `sync`, `sync` | Required `sync` on `state.tmp` (rule 2), pre- and post-rename `sync` on `state-0000000000000001` (rule 4), then `sync` on wallet dir (rule 4). | `state-0000000000000001/state` and its folder entry | Erase finishes the rollback and wipes the state. |
 | 10. Write `keyring.tmp` | `read`, `kc.get`, `read`, `unlink`, `create`, `write`, `sync`, `sync` | Required `sync` on `keyring.tmp` (rule 2), then `sync` on wallet dir (rule 4). | `keyring.tmp` | Erase finishes the rollback and wipes the file. |
 | 11. Commit `keyring.tmp` as `keyring` | `rename`, `sync` | Required `sync` on wallet dir (rules 1 and 4). Step 10 synced the bytes. | The wallet, under the record | Erase finishes the rollback and wipes the wallet. |
-| 12. Adopt the first state | `read`, `unlink`, `sync` | Required `sync` on `state-0000000000000001` (shared `adopt_state` barrier, rule 4). | Adopted state entry (already synced in step 9) | Erase finishes the rollback. |
+| 12. Adopt the first state | `read`, `unlink`, `sync`, `sync` | Required `sync` on `state-0000000000000001/state` and `state-0000000000000001` (shared `adopt_state` barriers, rules 2 and 4). | Adopted state bytes and entry (already synced in step 9) | Erase finishes the rollback. |
 | 13. Raise the floor and read the floor back | `kc.get`, `kc.set`, `kc.get` | Keychain call (rule 8), verified by read-back. | `floor.<store>` | Erase finishes the rollback and keeps the floor item. |
 | 14. Promote the secret and read the item back | `kc.set`, `kc.get` | Keychain call (rule 8), verified by constant-time read-back. | `pwslot.<store>.<slot>` | Erase proves ownership through the item and deletes the item. |
 | 15. Delete the staging item and check absence | `kc.delete`, `kc.has` | Keychain calls (rule 8). Failure leaves a cleanup warning only. | Staging is gone on success. A failed delete or absence check can leave it behind. | Erase finishes the rollback. |
@@ -243,7 +243,7 @@ Open runs these steps in this order under the lock.
 | 2. Refuse a record and read the keyring | `read`, `read`, on absence `readdir.states` and possibly `fstatat` | Read only | Nothing new | Probe distinguishes a pending erase, a partial restore, a locked wallet and an empty folder. |
 | 3. Open a slot with a live item or password | `kc.get` or password ordering via `kc.list`, `read`, `sync`, `sync`, `readdir.states`, floor reads and possible `kc.set` with read-back | Required `sync` on `keyring` and wallet dir after authentication (rules 2, 4 and 6). A deferred generation removal can add another root sync and listing. | Keyring under rules 2 and 4. Any raised floor under rule 8. | Open runs again. |
 | 4. Confirm the floor once more (`settle_floor`) | `kc.get`, optional `kc.get` + `kc.set` + `kc.get` | Keychain call (rule 8). | `floor.<store>` at or above keyring generation | Open runs again. |
-| 5. Adopt the active state (`adopt_state`) | `read`, `unlink` (`state.tmp`), `sync` | Required `sync` on active `state-<state_gen>` dir (rule 4). This makes any unsynced `state` rename from a poisoned live write or crash durable before handing out the wallet. | Active `state` entry and any `state.tmp` removal | Open runs again. |
+| 5. Adopt the active state (`adopt_state`) | `read`, `unlink` (`state.tmp`), `sync`, `sync` | Required `sync` on the descriptor that supplied the active `state` file (rule 2) and then the active `state-<state_gen>` dir (rules 4 and 6). This makes any unsynced restored `state` bytes and any unsynced `state` rename from a poisoned live write or crash durable before handing out the wallet. | Active `state` bytes, entry and any `state.tmp` removal | Open runs again. |
 | 5a. Remove `keyring.tmp` and apply backup exclusion | `unlink`, `setxattr`, `sync` | Required wallet directory sync (rules 4 and 5) | Removal and any successful exclusion | Open runs again. |
 | 6. Sweep leftover unlock items | `kc.delete`, `kc.has` (`staging`), `kc.list`, `kc.delete`, `kc.has` (each orphan) | Keychain calls (rule 8). Failures become `keychain_cleanup_issue`. | Only successful deletions stand. A failed sweep can leave staging or orphan items. | Open runs again. |
 
@@ -262,7 +262,7 @@ the keyring (or finds a keyring without password slots), it tries to delete the 
 item and returns `NoKeychainSlot`, `WrongCredentials` or `UnsupportedFactor`.
 
 Adoption always attempts the descriptor-relative removal of `state.tmp`. Only a missing entry
-counts as success without removal. Any other error stops adoption before the directory sync.
+counts as success without removal. Any other error stops adoption before either sync.
 A failed adoption in step 5 leaves the synced keyring and any raised floor. A failure of step 5a's
 unlink or sync stops open. A failed exclusion only warns.
 A failure in step 6 leaves the wallet open.
@@ -275,7 +275,7 @@ run `sync` on `state.tmp` (rule 2), `sync` on `state-<state_gen>` (rule 4), `ren
 (rule 1) and `sync` on `state-<state_gen>` (rule 4). A failure before `rename` rolls back memory.
 A failed post-rename `sync` leaves the renamed state's durability unknown (rule 7), keeps memory
 aligned and poisons further writes (`StorageError::Poisoned`) until reopen. Reopening runs step 5's
-`sync` on `state-<state_gen>` before handing out the wallet.
+`sync` on `state` and `state-<state_gen>` before handing out the wallet.
 
 ## Probe and repair
 
@@ -433,7 +433,8 @@ checks, and `src/tests_crash_recover.rs` runs recovery. `src/tests_crash_scenari
   that only runs after a failure. Removing a made folder under a restrictive umask
   requires a sync on its parent. A wrong descriptor or missing baseline wipe fails the check.
 - **Standalone operations.** Repair must retry a failed sync even after the mode changed.
-  Open checks both wallet syncs, the live keyring and active generation. Each failed barrier
+  Open checks both wallet syncs, the live keyring, the active state file and the active
+  generation folder. Each failed barrier
   refuses the session. Live writes check the temporary file and both generation directory
   syncs. Reopen must see the old snapshot before rename and the new one after rename.
 - **Before recovery of create and erase.** Every success leaves a whole wallet with the exact
@@ -450,7 +451,7 @@ checks, and `src/tests_crash_recover.rs` runs recovery. `src/tests_crash_scenari
   keeps the value, and only a start without the item lacks the item before an open.
 - **Required syncs.** `src/tests_crash_syncs.rs` checks the positions of create and erase
   barriers. These include the parent sync, record write syncs, state write and adoption
-  syncs, keyring commit syncs, resumed-erase record and directory syncs, erase's parsed-keyring
+  syncs (file and directory), keyring commit syncs, resumed-erase record and directory syncs, erase's parsed-keyring
   sync, `Store::open`'s pre-cleanup syncs, each
   file wipe sync, the keyring's magic-first sync and rest sync, each state-dir sync before `rmdir`,
   the final wallet-dir sync before the record's `unlink`, and create's final post-unlink sync.

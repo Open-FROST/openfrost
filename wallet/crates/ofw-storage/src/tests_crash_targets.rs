@@ -2,8 +2,10 @@
 
 #![forbid(unsafe_code)]
 
+use std::path::{Path, PathBuf};
+
 use crate::fault::plan::{Call, Mode};
-use crate::layout::{ERASE_TEMP_FILE, KEYRING_FILE, KEYRING_TEMP_FILE};
+use crate::layout::{ERASE_FILE, ERASE_TEMP_FILE, KEYRING_FILE, KEYRING_TEMP_FILE, STATE_FILE};
 use crate::tests_crash_scenario::Create;
 use crate::tests_crash_support::Case;
 use crate::KeychainDomain;
@@ -11,7 +13,7 @@ use crate::KeychainDomain;
 pub(crate) const PARENT: &str = "..";
 pub(crate) const WALLET: &str = ".";
 pub(crate) const ACTIVE: &str = "state-0000000000000001";
-const STATE: &str = "state-0000000000000001/state";
+pub(crate) const STATE: &str = "state-0000000000000001/state";
 pub(crate) const TEMP: &str = "state-0000000000000001/state.tmp";
 const OLD: &str = "state-00000000000000ab";
 const OLD_STATE: &str = "state-00000000000000ab/state";
@@ -42,7 +44,7 @@ pub(crate) fn check_create(calls: &[Call], kind: Create, trace: &str) {
         targets.extend([STATE, ACTIVE, WALLET]);
     } else if kind != Create::FloorUnreadable {
         targets.extend(COMMIT);
-        targets.push(ACTIVE);
+        targets.extend([STATE, ACTIVE]);
     }
     if kind == Create::Fallback {
         targets.extend(COMMIT);
@@ -118,41 +120,56 @@ pub(crate) fn check_changes(calls: &[Call], fault: Option<(usize, Mode)>) {
         // State cleanup still syncs the root after a failed removal. Open also
         // syncs the root when the exclusion attempt failed.
         let expected = if previous_failed {
-            WALLET
+            PathBuf::from(WALLET)
         } else {
             barrier_after(&calls[..i])
         };
         assert_eq!(
             call.synced.as_deref(),
-            Some(std::path::Path::new(expected)),
+            Some(expected.as_path()),
             "sync target at {i} after {} with {fault:?}",
             calls[i - 1].op
         );
     }
 }
 
-fn barrier_after(before: &[Call]) -> &str {
+fn barrier_after(before: &[Call]) -> PathBuf {
     let last = before.last().expect("sync without an operation");
+    if let Some(dir) = adopt_dir(before) {
+        return dir.join(STATE_FILE);
+    }
+    if last.op == "sync" {
+        if let Some(dir) = adopt_dir(&before[..before.len() - 1]) {
+            return dir.to_path_buf();
+        }
+    }
     match last.op {
-        "flock" => PARENT,
-        "rmdir" if !last.recorded => PARENT,
-        "rmdir" => WALLET,
-        "write" | "wipe" | "unlink" => last
-            .changed
-            .as_ref()
-            .and_then(|p| p.to_str())
-            .expect("unknown changed object"),
+        "flock" => PARENT.into(),
+        "rmdir" if !last.recorded => PARENT.into(),
+        "rmdir" => WALLET.into(),
+        "write" | "wipe" | "unlink" => last.changed.clone().expect("unknown changed object"),
         "read" if matches!(before, [lock, _] if lock.op == "flock" && last.recorded) => {
-            crate::layout::ERASE_FILE
+            ERASE_FILE.into()
         }
-        "read" => KEYRING_FILE,
+        "read" => KEYRING_FILE.into(),
         "sync" if before.iter().rev().nth(1).is_some_and(|c| c.op == "write") => {
-            write_parent(before)
+            write_parent(before).into()
         }
-        "rename" => write_parent(before),
-        "sync" | "fstatat" | "setxattr" | "fstat" => WALLET,
+        "rename" => write_parent(before).into(),
+        "sync" | "fstatat" | "setxattr" | "fstat" => WALLET.into(),
         op => panic!("undeclared sync after {op}"),
     }
+}
+
+/// `adopt_state` reads `state`, unlinks `state.tmp` in the state dir, syncs `state`, then syncs
+/// that state dir.
+fn adopt_dir(before: &[Call]) -> Option<&Path> {
+    let [.., read, unlink] = before else {
+        return None;
+    };
+    let dir = unlink.changed.as_deref()?;
+    let state_dir = dir.to_str().is_some_and(crate::layout::is_hex_state_dir);
+    (read.op == "read" && unlink.op == "unlink" && unlink.temp && state_dir).then_some(dir)
 }
 
 fn write_parent(before: &[Call]) -> &str {

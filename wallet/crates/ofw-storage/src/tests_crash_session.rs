@@ -7,7 +7,7 @@ use ofw_keyslot::MissingFloor;
 use crate::fault::plan::{Call, Mode};
 use crate::layout::{KEYRING_FILE, KEYRING_TEMP_FILE};
 use crate::tests_crash_support::{describe, every_target, planned, Case};
-use crate::tests_crash_targets::{check, ACTIVE, TEMP, WALLET};
+use crate::tests_crash_targets::{check, ACTIVE, STATE, TEMP, WALLET};
 use crate::tests_create::private_file;
 use crate::tests_lifecycle::T0;
 use crate::{
@@ -84,7 +84,7 @@ fn open_at(target: Option<(usize, Mode)>) -> Vec<Call> {
 /// A fault can end the sequence early, but cannot reorder its operations.
 fn check_open(calls: &[Call], completed: bool) {
     let expected = [
-        "sync", "sync", "unlink", "sync", "unlink", "setxattr", "sync",
+        "sync", "sync", "unlink", "sync", "sync", "unlink", "setxattr", "sync",
     ];
     let ops: Vec<_> = calls
         .iter()
@@ -95,7 +95,7 @@ fn check_open(calls: &[Call], completed: bool) {
     if completed || ops.contains(&"setxattr") {
         assert_eq!(ops, expected, "open step 5a");
     }
-    let targets = [KEYRING_FILE, WALLET, ACTIVE, WALLET];
+    let targets = [KEYRING_FILE, WALLET, STATE, ACTIVE, WALLET];
     let attempted = ops.iter().filter(|&&op| op == "sync").count();
     check(calls, &targets[..attempted], "open");
 }

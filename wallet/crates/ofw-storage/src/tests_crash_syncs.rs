@@ -179,7 +179,8 @@ fn declare_create_commit_syncs(
         "{trace}: step 12 temporary"
     );
     assert!(calls[kr_rename + 3].temp);
-    require_sync(calls, kr_rename + 4, syncs, "step 12 adopt state", trace);
+    require_sync(calls, kr_rename + 4, syncs, "step 12 state file", trace);
+    require_sync(calls, kr_rename + 5, syncs, "step 12 state dir", trace);
     if kind == Create::Fallback {
         let add_rename = (kr_rename + 1..calls.len())
             .find(|&i| calls[i].op == "rename" && calls[i].committed && calls[i].recorded)

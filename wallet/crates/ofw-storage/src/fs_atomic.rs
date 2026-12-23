@@ -36,11 +36,7 @@ pub(crate) enum AtomicWriteError {
 }
 
 /// Reads up to `cap` bytes from a `0600` regular single-link file, or `Ok(None)` when absent.
-pub(crate) fn read_capped(path: &Path, cap: usize) -> Result<Option<Vec<u8>>, ErrorKind> {
-    read_capped_with_file(path, cap).map(|read| read.map(|(_, bytes)| bytes))
-}
-
-/// Keep the descriptor so callers can sync the exact bytes they validated.
+/// Keeps the descriptor so callers can sync the exact bytes they validated.
 pub(crate) fn read_capped_with_file(
     path: &Path,
     cap: usize,

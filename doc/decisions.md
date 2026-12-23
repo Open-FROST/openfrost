@@ -553,8 +553,10 @@ Power-loss safety still depends on the backend persisting writes and deletions o
 The macOS adapter cannot verify that assumption. Under these rules, the keyring
 wipe zeroes and syncs its four-byte magic before overwriting the rest. Under an erase record,
 a torn wipe must have at least one zero and each other byte must match its position in `OFKR`.
-An intact magic still requires a parseable keyring. `adopt_state` always syncs the active state
-directory so reopening after a poisoned live write makes the renamed state durable.
+An intact magic still requires a parseable keyring. `adopt_state` always syncs the descriptor that
+supplied the active `state` file and then the active state directory so opening a restored folder
+or reopening after a poisoned live write makes both the state bytes and the renamed entry durable
+before handing out the wallet.
 `repair_wallet_permissions` syncs the wallet directory after `fchmod`. The crash harness
 checks the device and inode of each synced descriptor against expected paths. It derives the
 baseline wipe targets from the starting fixture. It checks the trace through each fault and

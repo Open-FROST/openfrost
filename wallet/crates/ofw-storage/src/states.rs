@@ -13,7 +13,7 @@ use ofw_secret::Secret;
 use crate::entropy::{draw_nonce, OsEntropy};
 #[cfg(test)]
 use crate::fs_atomic::write_atomic_with_syncs;
-use crate::fs_atomic::{read_capped, sync, write_atomic, AtomicWriteError};
+use crate::fs_atomic::{read_capped_with_file, sync, write_atomic, AtomicWriteError};
 use crate::fs_open::{is_umask_error, metadata_dev_ino, open_dir_hardened, open_or_make_dir};
 use crate::fs_unix::unlink_at;
 use crate::layout::{STATE_FILE, STATE_TEMP_FILE};
@@ -131,12 +131,12 @@ impl WalletStates {
         self.root_path.join(state_dir_name(state_gen))
     }
 
-    /// Reads and unseals `state-<state_gen>/state`, keeping the redacted cause of a failure.
+    /// Reads and unseals `state-<state_gen>/state`, keeping both descriptors and the redacted error.
     fn read_and_unseal(
         &self,
         state_gen: u64,
         key: &StateKey,
-    ) -> Result<(WalletData, File), StorageError> {
+    ) -> Result<(WalletData, File, File), StorageError> {
         let io = |kind: ErrorKind| StorageError::Io(READ_STATE, kind);
         self.verify_root().map_err(io)?;
         let key_arr: &[u8; 32] = key
@@ -145,25 +145,27 @@ impl WalletStates {
             .map_err(|_| StorageError::InvalidInput)?;
         let dir = self.state_dir_path(state_gen);
         let (dir_fd, _) = open_dir_hardened(&dir).map_err(|err| io(err.kind()))?;
-        let bytes = read_capped(&dir.join(STATE_FILE), MAX_SEALED_FILE_BYTES + 1)
+        let state = dir.join(STATE_FILE);
+        let (file, bytes) = read_capped_with_file(&state, MAX_SEALED_FILE_BYTES + 1)
             .map_err(io)?
             .ok_or(io(ErrorKind::NotFound))?;
-        Ok((unseal_state(&bytes, state_gen, key_arr)?, dir_fd))
+        Ok((unseal_state(&bytes, state_gen, key_arr)?, file, dir_fd))
     }
 
     /// Adopts `state-<state_gen>` as the live state, keeping the redacted cause of a failure.
     ///
-    /// Syncs the state directory after unsealing so an unsynced `state` rename from a poisoned
-    /// live write or crash is durable before open hands out the wallet.
+    /// Syncs `state` and its directory after unsealing so an unsynced restored file or an unsynced
+    /// rename from a poisoned live write or crash is durable before open hands out the wallet.
     pub(crate) fn adopt_state(
         &mut self,
         state_gen: u64,
         key: &StateKey,
     ) -> Result<(), StorageError> {
-        let (parsed, dir_fd) = self.read_and_unseal(state_gen, key)?;
+        let (parsed, state_fd, dir_fd) = self.read_and_unseal(state_gen, key)?;
         let io = |err: std::io::Error| StorageError::Io("adopt_state", err.kind());
         // unlink_at accepts a missing entry. Every other failure must stop adoption.
         unlink_at(&dir_fd, STATE_TEMP_FILE, false).map_err(io)?;
+        sync(&state_fd).map_err(io)?;
         sync(&dir_fd).map_err(io)?;
         let mut key_copy = Secret::try_with_capacity(32).map_err(|_| FormatError::Capacity)?;
         key_copy
@@ -273,7 +275,7 @@ impl States for WalletStates {
     }
 
     fn check(&mut self, state_gen: u64, key: &StateKey) -> Result<(), StateError> {
-        let (parsed, _) = self
+        let (parsed, _, _) = self
             .read_and_unseal(state_gen, key)
             .map_err(to_state_error)?;
         drop(parsed);

@@ -89,8 +89,9 @@ Each desktop wallet lives inside one dedicated `0700` directory owned by the cur
   memory and preserve the previous committed file. Post-rename `sync_all` failures align memory
   with disk and poison further writes until reopen. Adoption unlinks `state.tmp` through the
   active directory descriptor. Only an absent name is harmless. Adoption then syncs
-  the active state directory so an unsynced `state` rename from a poisoned live write
-  or crash is durable before open hands out the wallet.
+  the `state` file descriptor and the active state directory so an unsynced restored `state` file
+  or an unsynced `state` rename from a poisoned live write or crash is durable before open hands
+  out the wallet.
   Every removal of `keyring.tmp`, `state.tmp` or a `state-<16 hex>` directory runs through `*at`
   calls on the locked descriptor. A state directory loses only `state` and `state.tmp`, and any
   other entry makes the final `unlinkat` fail. No removal follows a path or descends further.
