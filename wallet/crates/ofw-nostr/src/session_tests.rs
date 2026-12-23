@@ -130,3 +130,66 @@ fn caller_deadlines_expire_once_and_only_unfinished_requests_need_close() {
     assert_eq!(s.eose("b"), Some(true));
     assert!(s.tick(DUE).is_empty());
 }
+
+#[test]
+fn prepared_requests_own_the_frame_and_respect_the_session_bound() {
+    use crate::session::Prepared;
+    let mut session = Session::default();
+    let request = Prepared::new(Client::Req("page", Filter::new(&channel()))).unwrap();
+    let frame = session.send_prepared(request, DUE, 1).unwrap();
+    assert!(frame.starts_with(r#"["REQ","page","#));
+    let count = Prepared::new(Client::Count("other", Filter::new(&channel()))).unwrap();
+    assert_eq!(
+        session.send_prepared(count, DUE, 1).unwrap_err(),
+        Error::Limit
+    );
+    let close = Prepared::new(Client::Close("page")).unwrap();
+    session.send_prepared(close, DUE, 1).unwrap();
+    assert!(session.tick(DUE).is_empty());
+}
+
+#[test]
+fn conflicts_take_precedence_over_capacity() {
+    use crate::session::Prepared;
+    let mut s = Session::default();
+    let c = channel();
+    let f = Filter::new(&c);
+    let e = signed(4, 1, "");
+    s.send(Client::Count("x", f), DUE).unwrap();
+    s.send(Client::Event(&e), DUE).unwrap();
+    s.send(Client::Req("live", f), DUE).unwrap();
+    for invalid in [
+        Client::Req("x", f),
+        Client::Count("x", f),
+        Client::Count("live", f),
+        Client::Close("x"),
+        Client::Close("gone"),
+        Client::Event(&e),
+    ] {
+        let req = Prepared::new(invalid).unwrap();
+        let error = s.send_prepared(req, DUE, 3).unwrap_err();
+        assert_eq!(error, Error::Unexpected);
+    }
+    let req = Prepared::new(Client::Req("live", f)).unwrap();
+    s.send_prepared(req, DUE, 3).unwrap();
+    assert!(!s.redundant_close(&Prepared::new(Client::Close("x")).unwrap()));
+    assert_eq!(s.tick(DUE).len(), 3);
+}
+
+#[test]
+fn unsent_timeouts_do_not_register_requests_or_retire_an_open_subscription() {
+    use crate::session::Prepared;
+    let mut s = Session::default();
+    let c = channel();
+    let f = Filter::new(&c);
+    let e = signed(4, 1, "");
+    s.send(Client::Req("old", f), DUE).unwrap();
+    let stale = |msg| s.unsent_timeout(&Prepared::new(msg).unwrap()).unwrap();
+    assert!(matches!(stale(Client::Count("x", f)), Some(Timeout::Count(id)) if id=="x"));
+    assert!(matches!(stale(Client::Event(&e)), Some(Timeout::Publish(id)) if id==e.id()));
+    assert!(matches!(stale(Client::Req("old", f)), Some(Timeout::Subscription(id,_)) if id=="old"));
+    assert!(stale(Client::Close("old")).is_none());
+    assert_eq!(s.eose("old"), Some(false));
+    assert!(!s.pending(&e.id()));
+    assert_eq!(s.tick(DUE).len(), 1);
+}

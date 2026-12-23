@@ -556,6 +556,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ofw-nostr-net"
+version = "0.1.0"
+dependencies = [
+ "ofw-nostr",
+ "ofw-tls",
+ "ofw-ws",
+]
+
+[[package]]
 name = "ofw-os"
 version = "0.1.0"
 
