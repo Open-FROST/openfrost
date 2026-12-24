@@ -8,6 +8,7 @@ pub(super) struct Controls {
 
 pub(super) struct RowIds {
     pub pick: NodeId,
+    pub unfreeze_and_pick: NodeId,
     pub outpoint: NodeId,
     pub label: NodeId,
     pub unfreeze: NodeId,
@@ -17,9 +18,20 @@ impl RowIds {
     fn new() -> Self {
         Self {
             pick: NodeId::next(),
+            unfreeze_and_pick: NodeId::next(),
             outpoint: NodeId::next(),
             label: NodeId::next(),
             unfreeze: NodeId::next(),
+        }
+    }
+}
+
+impl RowIds {
+    // An old press must never unfreeze a coin that froze again.
+    fn follow_freeze(&mut self, before: &Output, now: &Output) {
+        if before.frozen.get() != now.frozen.get() {
+            self.unfreeze = NodeId::next();
+            self.unfreeze_and_pick = NodeId::next();
         }
     }
 }
@@ -50,7 +62,7 @@ impl Flow {
         for row in &coins.rows {
             let ids = match previous.remove(&row.coin.outpoint) {
                 Some((before, mut ids)) => {
-                    self.keep_actions(&mut ids, before, row);
+                    ids.follow_freeze(before, row);
                     reading |= focus == Some(ids.outpoint)
                         || (focus == Some(ids.label) && before.coin.label == row.coin.label);
                     ids
@@ -61,15 +73,5 @@ impl Flow {
         }
         self.controls = Some(controls);
         reading
-    }
-
-    fn keep_actions(&self, ids: &mut RowIds, before: &Output, now: &Output) {
-        if before.frozen.get() != now.frozen.get() {
-            // Removing a selected coin is still safe after it freezes.
-            if !self.selected(&now.coin) {
-                ids.pick = NodeId::next();
-            }
-            ids.unfreeze = NodeId::next();
-        }
     }
 }

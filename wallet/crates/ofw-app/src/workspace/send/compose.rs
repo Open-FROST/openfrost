@@ -134,20 +134,24 @@ impl Flow {
             .as_ref()
             .is_some_and(|p| p.contains(&coin.outpoint))
     }
-    fn pick_button(&mut self, i: usize, output: &Output, id: NodeId) -> SendButton {
-        let n = i + 1;
-        let verb = if self.selected(&output.coin) {
-            "Remove"
+    fn pick_button(
+        &mut self,
+        i: usize,
+        output: &Output,
+        ids: &coin_controls::RowIds,
+    ) -> SendButton {
+        let (verb, act, id) = if self.selected(&output.coin) {
+            ("Remove", Act::Pick(i), ids.pick)
         } else if output.frozen.get() {
-            "Unfreeze and pick"
+            let act = Act::UnfreezeAndPick(i);
+            ("Unfreeze and pick", act, ids.unfreeze_and_pick)
         } else {
-            "Pick"
+            ("Pick", Act::Pick(i), ids.pick)
         };
-        let button = self.button(format!("{verb} {n}"), Act::Pick(i));
         if self.picked == Some(i) {
             self.next.set(Some(id));
         }
-        button.with_id(id)
+        self.button(format!("{verb} {}", i + 1), act).with_id(id)
     }
     fn coin_details(&self, n: usize, coin: &Coin, ids: &coin_controls::RowIds) -> Row {
         let label = coin.label.as_deref().unwrap_or("No label");
@@ -177,7 +181,7 @@ impl Flow {
     ) -> Column {
         let n = i + 1;
         let coin = &output.coin;
-        let button = self.pick_button(i, output, ids.pick);
+        let button = self.pick_button(i, output, ids);
         let title = if coins::missing(coin) {
             "Needs a label"
         } else {

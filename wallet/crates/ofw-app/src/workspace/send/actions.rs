@@ -33,7 +33,8 @@ impl Workspace {
     fn run_send(&mut self, action: Act) {
         match action {
             Act::Review | Act::Fresh(_) => self.fund(action),
-            Act::Pick(index) => self.pick(index),
+            Act::Pick(index) => self.pick(index, false),
+            Act::UnfreezeAndPick(index) => self.pick(index, true),
             Act::Unfreeze(index) => self.unfreeze(index),
             Act::Broadcast => self.post(),
             other => self.flow.apply(other, self.signers.participants()),
@@ -51,10 +52,15 @@ impl Workspace {
             self.flow.picked = Some(i);
         }
     }
-    fn pick(&mut self, i: usize) {
+    // Only the button that says so may unfreeze a coin.
+    fn pick(&mut self, i: usize, unfreeze: bool) {
         let Some(coin) = self.coins.rows.get(i) else {
             return;
         };
+        let selected = self.flow.selected(&coin.coin);
+        if unfreeze != (coin.frozen.get() && !selected) {
+            return;
+        }
         let picks = self.flow.draft.picks.get_or_insert_with(BTreeSet::new);
         if !picks.remove(&coin.coin.outpoint) {
             coin.frozen.set(false);

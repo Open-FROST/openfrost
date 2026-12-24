@@ -63,19 +63,42 @@ fn an_outpoint_reader_can_follow_a_reordered_coin_and_changed_label() {
 }
 
 #[test]
-fn changing_the_pick_action_retires_the_old_button() {
+fn freezing_a_coin_retires_pick_and_moves_focus_to_the_heading() {
     let mut app = coins();
-    let id = node(&app, Role::Button, "Pick 4").id;
-    act(&mut app, id, A11yAction::Focus);
+    let pick = node(&app, Role::Button, "Pick 4").id;
+    act(&mut app, pick, A11yAction::Focus);
     let mut w = fixtures::normal();
     w.coins[3].frozen = true;
     let _ = replace_snapshot(&mut app, w);
     check(&app);
-    assert!(app.a11y_snapshot().node(id).is_none());
-    assert_ne!(
-        app.focus(),
-        Some(node(&app, Role::Button, "Unfreeze and pick 4").id)
-    );
+    assert!(app.a11y_snapshot().node(pick).is_none());
+    let heading = node(&app, Role::Heading, "Coin control").id;
+    assert_eq!(app.focus(), Some(heading));
+    let old = app.perform_a11y(pick, A11yAction::Press, None).0;
+    assert_ne!(old, A11yResult::Handled);
+    assert!(present(&app, "Unfreeze and pick 4"));
+    app.release_destroyed_a11y(&[pick]);
+    let _ = replace_snapshot(&mut app, fixtures::normal());
+    assert_eq!(node(&app, Role::Button, "Pick 4").id, pick);
+}
+
+#[test]
+fn an_old_press_never_unfreezes_a_coin() {
+    let mut app = coins();
+    let old = node(&app, Role::Button, "Unfreeze and pick 3").id;
+    let mut w = fixtures::normal();
+    w.coins[2].frozen = false;
+    let _ = replace_snapshot(&mut app, w);
+    app.release_destroyed_a11y(&[old]);
+    let _ = replace_snapshot(&mut app, fixtures::normal());
+    let now = node(&app, Role::Button, "Unfreeze and pick 3").id;
+    assert_ne!(now, old);
+    let answer = app.perform_a11y(old, A11yAction::Press, None).0;
+    assert_ne!(answer, A11yResult::Handled);
+    act(&mut app, now, A11yAction::Focus);
+    press(&mut app, Key::Space);
+    let picked = node(&app, Role::Button, "Remove 3").id;
+    assert_eq!(app.focus(), Some(picked));
 }
 
 #[test]
