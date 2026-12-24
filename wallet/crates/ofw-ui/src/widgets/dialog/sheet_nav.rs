@@ -9,6 +9,7 @@ use crate::access::{A11ySnapshot, NodeId, NodeIdMap};
 use crate::action_scope::run_with_action_cx;
 use crate::event::{Event, Handled, Key, Mods};
 use crate::event_cx::Entry;
+use crate::focus::is_active_modal;
 use crate::geometry::{Point, Rect};
 use crate::widget::EventCx;
 
@@ -51,11 +52,11 @@ impl DialogSheet {
         id_map: &NodeIdMap,
         order: &[NodeId],
     ) -> (Option<Option<NodeId>>, bool) {
-        if !self.open || !self.needs_initial_focus {
+        let live_sheet = id_map.resolve_live(self.id);
+        if !self.open || !self.needs_initial_focus || !is_active_modal(snap, live_sheet) {
             return (None, false);
         }
         self.needs_initial_focus = false;
-        let live_sheet = id_map.resolve_live(self.id);
         let live_heading = id_map.resolve_live(self.heading_id);
         if self.focus_heading_first && order.contains(&live_heading) {
             return (Some(Some(live_heading)), true);

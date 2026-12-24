@@ -137,6 +137,19 @@ fn is_focus_allowed(id: NodeId, snapshot: &A11ySnapshot, scope: &Option<BTreeSet
         .is_some_and(|node| node.states.contains(States::FOCUSABLE) && is_enabled_node(node))
 }
 
+/// Only the last modal can enter focus. An ineligible top still isolates the tree.
+pub(crate) fn is_active_modal(snapshot: &A11ySnapshot, id: NodeId) -> bool {
+    !snapshot.locked
+        && top_modal(&snapshot.nodes).is_some_and(|node| node.id == id && is_enabled_node(node))
+}
+
+fn top_modal(nodes: &[A11yNode]) -> Option<&A11yNode> {
+    nodes
+        .iter()
+        .rev()
+        .find(|node| node.states.contains(States::MODAL))
+}
+
 /// `modal_scope` lists the node ids inside the open modal, or gives `None` when none is open.
 pub(crate) fn modal_scope(snapshot: &A11ySnapshot) -> Option<BTreeSet<NodeId>> {
     modal_scope_of(&snapshot.nodes)
@@ -145,10 +158,7 @@ pub(crate) fn modal_scope(snapshot: &A11ySnapshot) -> Option<BTreeSet<NodeId>> {
 /// `modal_scope_of` lists the ids of `nodes` inside their open modal, the last `MODAL` node, or
 /// gives `None` when none is open.
 pub(crate) fn modal_scope_of(nodes: &[A11yNode]) -> Option<BTreeSet<NodeId>> {
-    let modal = nodes
-        .iter()
-        .rev()
-        .find(|node| node.states.contains(States::MODAL))?;
+    let modal = top_modal(nodes)?;
     let index: BTreeMap<NodeId, &A11yNode> = nodes.iter().map(|n| (n.id, n)).collect();
     Some(owned_subtree(&index, modal.id))
 }
