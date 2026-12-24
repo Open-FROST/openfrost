@@ -167,6 +167,9 @@ impl Page {
 }
 
 fn prepare(w: &mut WalletSnapshot) {
+    for coin in &mut w.coins {
+        crate::outpoint::normalize(&mut coin.outpoint);
+    }
     let host = &mut w.settings.backend.host;
     if crate::check_input(host).is_err() {
         ofw_ui::wipe_string(host);

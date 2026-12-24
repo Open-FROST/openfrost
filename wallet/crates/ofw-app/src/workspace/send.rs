@@ -2,19 +2,28 @@ mod actions;
 mod amount;
 use amount::Amount;
 mod broadcast;
+mod coin_controls;
 mod compose;
 mod details;
+mod focus;
+use focus::Part;
 mod input;
 mod marker;
 use marker::Marker;
+mod pointer;
+use pointer::{Pointer, SendButton};
 mod refresh;
 mod review;
 mod signing;
+mod warning;
 use super::*;
-use crate::send::{Draft, Payee, Plan, Problem};
+use crate::send::{Draft, ItemId, Payee, Plan, Problem};
+use input::editor;
 use ofw_ui::widgets::dialog::ScrollPane;
 use ofw_ui::{Announcement, Button, TextField, Theme, TxDiagram};
 use std::collections::{BTreeMap, BTreeSet};
+use warning::Check;
+use warning::{Answer, Warning};
 
 pub(super) const NOTICE: &str = "Demo: no signer was asked";
 const EXAMPLE: &str = "tb1pqqqqp399et2xygdj5xreqhjjvcmzhxw4aywxecjdzew6hylgvsesf3hn0c";
@@ -35,22 +44,23 @@ enum Stage {
     Done,
 }
 
-#[derive(Copy, Clone)]
+#[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum Act {
     Example,
     Max,
     Add,
-    Remove(usize),
+    Remove(ItemId),
     Coins,
     Pick(usize),
+    UnfreezeAndPick(usize),
     Unfreeze(usize),
     Auto,
     Edit,
     Review,
-    Fresh(usize),
+    Fresh(ItemId),
     Continue,
     Save,
-    Resume(usize),
+    Resume(ItemId),
     Cancel,
     Choose,
     Toggle(u16),
@@ -60,7 +70,7 @@ enum Act {
     Details,
 }
 
-#[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Copy, Clone, PartialEq, Eq)]
 enum Field {
     Address(usize),
     Amount(usize),
@@ -93,24 +103,29 @@ pub(super) struct Flow {
     draft: Draft,
     saved: Vec<Draft>,
     plan: Option<Plan>,
-    keep_landmark: bool,
+    // A command ran since the last render, so that render may move focus.
+    pressed: bool,
     picked: Option<usize>,
+    controls: Option<coin_controls::Controls>,
     choices: BTreeSet<u16>,
     signed: BTreeSet<u16>,
     checks: BTreeMap<u16, Slot>,
+    pointer: Rc<Cell<Pointer>>,
     pending: Rc<Cell<Option<Act>>>,
-    waiting: Option<(Field, Act, String)>,
-    marked: Option<(Field, TextField)>,
-    restore: Option<(Field, NodeId)>,
+    // The pressed button, if it had focus. A stop that returns to the page can
+    // be published under another ID, but the button always knows its own.
+    origin: Rc<Cell<Option<NodeId>>>,
+    asked: bool,
+    answer: Option<Answer>,
+    ids: BTreeMap<Part, NodeId>,
+    diagram: Option<TxDiagram>,
+    retained: BTreeMap<NodeId, TextField>,
     fields: BTreeMap<Field, NodeId>,
     stage: Stage,
-    error: Option<(Option<Field>, String)>,
-    own: Option<(usize, String)>,
-    previous_error: Option<(Option<Field>, String)>,
+    error: Option<Warning>,
     dirty: bool,
     next: Cell<Option<NodeId>>,
     hint: Option<NodeId>,
-    fresh_button: Option<NodeId>,
     pub(super) threshold: (u16, u16),
     pub(super) balance: Option<u64>,
     pub(super) posted: bool,
@@ -124,24 +139,36 @@ impl Flow {
             ..Self::default()
         }
     }
-    fn button(&self, name: impl Into<String>, act: Act) -> Button {
-        let pending = self.pending.clone();
-        Button::new(name).on_press(move |button, cx| {
+    fn button(&mut self, name: impl Into<String>, act: Act) -> SendButton {
+        let (pending, origin) = (self.pending.clone(), self.origin.clone());
+        let id = self.id(Part::Button(act));
+        let button = Button::new(name).with_id(id).on_press(move |button, cx| {
             pending.set(Some(act));
+            origin.set(Some(button.id()).filter(|&id| cx.is_focused(button, id)));
             cx.request_layout(button);
-        })
+        });
+        let guard = (act != Act::Cancel).then(|| self.pointer.clone());
+        SendButton::new(button, guard)
     }
 
     fn reset(&mut self) {
+        // Other saved drafts stay on the page.
+        self.ids
+            .retain(|part, _| matches!(part, Part::Button(Act::Resume(_))));
+        self.discard();
+    }
+    // Keep the button IDs. A refresh can end a signed payment while focus is
+    // on a button that the form also has.
+    fn discard(&mut self) {
+        self.asked = false;
+        self.answer = None;
         self.draft = Draft::default();
         self.edit();
     }
     fn edit(&mut self) {
-        self.waiting = None;
-        self.own = None;
-        self.previous_error = None;
-        self.marked = None;
-        self.restore = None;
+        self.retained.clear();
+        // The next review has its own heading and diagram.
+        self.ids.retain(|part, _| matches!(part, Part::Button(_)));
         self.detail = false;
         self.fields.clear();
         self.plan = None;
@@ -149,13 +176,14 @@ impl Flow {
         self.signed.clear();
         self.choices.clear();
         self.checks.clear();
+        self.controls = None;
     }
 
-    fn page(&self, title: &str) -> Column {
+    fn page(&mut self, title: &'static str) -> Column {
         Column::new()
             .gap(GAP)
             .padding(Padding::xy(MARGIN, GAP))
-            .push(heading(title))
+            .push(self.heading(title))
     }
 }
 
@@ -169,17 +197,34 @@ impl Workspace {
             ));
             return;
         }
-        self.render_send(theme, false);
+        self.render_send(theme);
     }
 
-    fn render_send(&mut self, theme: &Theme, focus: bool) {
+    fn render_send(&mut self, theme: &Theme) {
+        let old = stops(self.layer.background());
+        let held = self.receive.focused.filter(|id| old.contains(id));
+        let marked = self.flow.first_mark(self.layer.background_mut());
+        self.flow.error = self.send_warning(marked);
         let f = &mut self.flow;
-        if f.stage != Stage::Compose && f.marked.is_none() {
-            f.fields.clear();
-        }
+        f.retain_fields(self.layer.background_mut());
+        f.retain_diagram(self.layer.background_mut());
         f.hint = None;
-        f.fresh_button = None;
-        let page = match f.stage {
+        let page = self.send_page(theme);
+        let pressed = std::mem::take(&mut self.flow.pressed);
+        self.place_send(page, pressed);
+        self.flow.retained.clear();
+        self.flow.retire_ids();
+        self.flow.picked = None;
+        self.flow.dirty = false;
+        let warned = self
+            .flow
+            .link(self.layer.background_mut(), self.flow.error.as_ref());
+        self.receive.focus = self.send_focus(pressed, held, warned);
+    }
+
+    fn send_page(&mut self, theme: &Theme) -> Column {
+        let f = &mut self.flow;
+        match f.stage {
             _ if f.detail => f.details(),
             Stage::Compose => f.compose(theme),
             Stage::Coins => f.coins(&self.coins, theme),
@@ -191,56 +236,20 @@ impl Workspace {
                 .push(Label::new("Demo only. Nothing was broadcast.").style(TextStyle::Strong))
                 .push(Label::new("See the waiting payment in Transactions."))
                 .push(f.button("New payment", Act::Cancel).primary()),
-        };
-        let pane = ScrollPane::intrinsic(page)
-            .reveal_groups()
-            .overlapping_pages();
-        self.layer = MenuLayer::new(pane);
-        f.picked = None;
-        f.dirty = false;
-        if focus {
-            self.focus_send();
         }
-    }
-
-    fn focus_send(&mut self) {
-        let f = &self.flow;
-        let root = self.layer.background_mut();
-        let error = f
-            .error
-            .as_ref()
-            .and_then(|(field, _)| f.fields.get(&(*field)?))
-            .copied();
-        if let Some(id) = error {
-            if let Some(field) = crate::receive::find::<TextField>(root, id) {
-                field.set_invalid(true);
-                field.set_described_by(f.hint);
-            }
-        }
-        self.receive.focus = error
-            .or_else(|| f.next.take())
-            .or_else(|| stops(root).first().copied());
     }
 
     pub(super) fn sync_send(&mut self, theme: &Theme) {
-        if self.flow.dirty {
-            // Move the field only after its queued refusal has been delivered.
-            if let Some((key, id)) = self.flow.restore.take() {
-                let root = self.layer.background_mut();
-                if let Some(field) = crate::receive::find::<TextField>(root, id) {
-                    self.flow.marked = Some((key, std::mem::take(field)));
-                }
-            }
-            let focus = !std::mem::take(&mut self.flow.keep_landmark);
-            self.render_send(theme, focus);
+        if self.settle_send(Check::Layout) {
+            self.render_send(theme);
         }
     }
 
     pub(super) fn leave_send(&mut self) {
-        let _ = self.flow.read(self.layer.background_mut());
-        self.flow.fields.clear();
-        self.flow.error = None;
-        self.flow.own = None;
+        let read = self.flow.read(self.layer.background_mut());
+        let changed = read.map_or(true, |(changed, _)| changed);
+        // The fields go with the page, so no mark can outlive it.
+        self.flow.answer = self.flow.answer.filter(|a| !a.expired(changed, None));
         if self.flow.signed.is_empty() {
             self.flow.edit();
         } else {

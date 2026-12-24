@@ -6,7 +6,7 @@ use ofw_ui::{
 
 const STYLE: TextStyle = TextStyle::Small;
 
-pub(super) struct Line {
+pub(crate) struct Line {
     id: NodeId,
     model: Label,
     badge: Row,

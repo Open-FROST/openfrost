@@ -1,6 +1,6 @@
 use super::*;
 impl Flow {
-    pub(super) fn details(&self) -> Column {
+    pub(super) fn details(&mut self) -> Column {
         let mut page = self
             .page("Payment details")
             .push(self.button("Back to review", Act::Details));
