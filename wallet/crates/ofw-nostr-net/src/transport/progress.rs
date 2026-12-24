@@ -1,5 +1,5 @@
 //! Track record boundaries for scheduling. TLS still validates and decodes all records.
-use super::{attempt, IoTimer, Stop};
+use super::{attempt, retryable, IoTimer, Stop, MIN_SOCKET_WAIT};
 use std::{
     cell::Cell,
     io,
@@ -66,12 +66,30 @@ impl ReadProgress {
         end: Instant,
         stop: Option<&Stop>,
         timer: &impl IoTimer,
-        read: impl FnMut(Duration) -> io::Result<usize>,
+        now: impl Fn() -> Instant,
+        mut read: impl FnMut(Duration) -> io::Result<usize>,
     ) -> io::Result<usize> {
-        let idle = self.idle_deadline();
-        // A session timer can wake a partial read. Only the frame deadline
-        // may end it with a timeout visible to TLS or WebSocket framing.
-        attempt(idle.unwrap_or(end), stop, idle.is_none(), timer, read)
+        let Some(wake) = self.idle_deadline() else {
+            // Only the frame deadline can end a partial read.
+            return attempt(end, stop, true, timer, read);
+        };
+        // Give the pump another turn after one quiet wait. The wake can
+        // pass inside the timer, or a new timer slice can shorten the wait.
+        if now() < wake {
+            let slice = timer.wait()?;
+            let wait = wake.saturating_duration_since(now()).min(slice);
+            if !wait.is_zero() {
+                match read(wait.max(MIN_SOCKET_WAIT)) {
+                    Err(e) if retryable(&e) => (),
+                    result => return result,
+                }
+            }
+        }
+        // Only a nonblocking read can confirm that the relay is quiet.
+        if now() >= end {
+            return Err(io::ErrorKind::WouldBlock.into());
+        }
+        read(Duration::ZERO)
     }
 
     /// TLS returned plaintext, possibly from an earlier read.

@@ -118,7 +118,7 @@ fn a_partial_read_resumes_after_the_request_timer_fires() {
     progress.ciphertext(&RECORD[..1]);
     let timer = Timer(Cell::new(false));
     let mut first = true;
-    let result = progress.read_until(Instant::now() + FRAME, None, &timer, |wait| {
+    let result = progress.read_until(Instant::now() + FRAME, None, &timer, Instant::now, |wait| {
         if first {
             first = false;
             assert!(wait <= REQUEST, "wait was {wait:?}");
@@ -172,7 +172,7 @@ fn eof_during_a_partial_read_reports_the_earlier_count_expiry() {
         let mut progress = ReadProgress::default();
         progress.begin_poll(Instant::now());
         progress.ciphertext(&RECORD[..1]);
-        let n = progress.read_until(Instant::now() + WAIT, None, &timers, |_| {
+        let n = progress.read_until(Instant::now() + WAIT, None, &timers, Instant::now, |_| {
             time.set(WAIT);
             Ok(0)
         })?;
@@ -183,4 +183,92 @@ fn eof_during_a_partial_read_reports_the_earlier_count_expiry() {
     assert!(matches!(worker.recv_timeout(WAIT),
         Ok(Some(Update::Expired(Timeout::Count(id)))) if id == "soon"));
     assert_eq!(worker.recv_timeout(WAIT).err(), Some(Error::Closed));
+}
+
+#[test]
+fn a_terminal_socket_error_survives_a_failed_timer_check() {
+    struct Timer(Cell<usize>);
+    impl IoTimer for Timer {
+        fn wait(&self) -> io::Result<Duration> {
+            let checks = self.0.get();
+            self.0.set(checks + 1);
+            if checks == 0 {
+                Ok(Duration::MAX)
+            } else {
+                Err(io::ErrorKind::TimedOut.into())
+            }
+        }
+    }
+
+    let timer = Timer(Cell::new(0));
+    let end = Instant::now() + Duration::from_secs(2);
+    let result: io::Result<()> = attempt(end, None, false, &timer, |_| {
+        Err(io::ErrorKind::BrokenPipe.into())
+    });
+    assert_eq!(timer.0.get(), 2);
+    assert_eq!(result.unwrap_err().kind(), io::ErrorKind::BrokenPipe);
+}
+
+#[test]
+fn a_wake_during_the_timer_still_reads_ready_input() {
+    const IDLE: Duration = Duration::from_millis(10);
+    const FRAME: Duration = Duration::from_secs(2);
+    struct CrossWake(Cell<Instant>, Instant);
+    impl IoTimer for CrossWake {
+        fn wait(&self) -> io::Result<Duration> {
+            self.0.set(self.1);
+            Ok(Duration::MAX)
+        }
+    }
+
+    let progress = ReadProgress::default();
+    let start = Instant::now();
+    let timer = CrossWake(Cell::new(start), start + IDLE);
+    progress.begin_poll(timer.1);
+    let ready = progress.read_until(
+        start + FRAME,
+        None,
+        &timer,
+        || timer.0.get(),
+        |wait| {
+            assert!(
+                wait.is_zero(),
+                "ready input must be probed without blocking"
+            );
+            Ok(1)
+        },
+    );
+    assert_eq!(ready.unwrap(), 1);
+}
+
+#[test]
+fn a_short_first_byte_timeout_probes_once_before_returning_to_the_pump() {
+    const IDLE: Duration = Duration::from_millis(25);
+    const FRAME: Duration = Duration::from_secs(2);
+    struct NearlyDue;
+    impl IoTimer for NearlyDue {
+        fn wait(&self) -> io::Result<Duration> {
+            Ok(MIN_SOCKET_WAIT)
+        }
+    }
+
+    for kind in [io::ErrorKind::WouldBlock, io::ErrorKind::TimedOut] {
+        let progress = ReadProgress::default();
+        let start = Instant::now();
+        progress.begin_poll(start + IDLE);
+        let mut waits = [MIN_SOCKET_WAIT, Duration::ZERO].into_iter();
+        let result = progress.read_until(
+            start + FRAME,
+            None,
+            &NearlyDue,
+            || start,
+            |wait| {
+                assert_eq!(Some(wait), waits.next(), "retried a shortened idle wait");
+                Err(kind.into())
+            },
+        );
+        assert_eq!(result.unwrap_err().kind(), kind);
+        assert_eq!(waits.next(), None);
+        assert!(progress.finish_poll().unwrap());
+    }
 }

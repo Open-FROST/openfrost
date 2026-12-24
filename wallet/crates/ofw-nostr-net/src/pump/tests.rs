@@ -142,7 +142,8 @@ fn an_elapsed_wake_keeps_an_immediate_poll_for_a_pending_count() {
         let now = Instant::now();
         assert!(idle <= now && now < end);
         assert_eq!(timers.session.borrow().next_deadline(), Some(due));
-        let wait = timers.wait_for_space(&mut None, |_, _| panic!("unexpected CLOSE"))?;
+        let wait =
+            timers.wait_for_space(&mut None, Instant::now, |_, _| panic!("unexpected CLOSE"))?;
         assert!(wait >= CLOCK_POLL && wait <= IDLE_POLL, "{wait:?}");
         Ok(())
     })

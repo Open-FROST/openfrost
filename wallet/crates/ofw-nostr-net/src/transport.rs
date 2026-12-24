@@ -35,6 +35,7 @@ pub(crate) struct Tcp<W> {
     socket: TcpStream,
     deadline: Cell<Instant>,
     progress: ReadProgress,
+    probed: Cell<bool>,
     stop: Option<Stop>,
     closing: Cell<bool>,
 }
@@ -59,18 +60,23 @@ impl<W> Tcp<W> {
             socket,
             deadline: Cell::new(deadline),
             progress: ReadProgress::default(),
+            probed: Cell::new(false),
             stop,
             closing: Cell::new(false),
         })
     }
 
-    // Look for ready input between commands without parking the worker.
-    // Restore blocking mode before the rest of the record or a control reply.
-    fn try_read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        remaining(self.deadline.get())?;
-        self.socket.set_nonblocking(true)?;
-        let result = self.socket.read(buf);
-        self.socket.set_nonblocking(false)?;
+    fn read_socket(&self, buf: &mut [u8], wait: Duration) -> io::Result<usize> {
+        let mut socket = &self.socket;
+        if !wait.is_zero() {
+            socket.set_read_timeout(Some(wait))?;
+            return socket.read(buf);
+        }
+        // Restore blocking mode before the rest of the record or a control reply.
+        socket.set_nonblocking(true)?;
+        let result = socket.read(buf);
+        self.probed.set(true);
+        socket.set_nonblocking(false)?;
         result
     }
 }
@@ -108,8 +114,8 @@ pub(crate) fn attempt<T>(
         match op(wait.max(MIN_SOCKET_WAIT)) {
             Err(e) if retryable(&e) => continue,
             Err(error) => {
-                // A terminal failure may have consumed the last timer slice.
-                timer.wait()?;
+                // Report any expiries without masking the socket failure.
+                let _ = timer.wait();
                 return Err(error);
             }
             Ok(value) => return Ok(value),
@@ -126,21 +132,13 @@ fn retryable(error: &io::Error) -> bool {
 
 impl<W: IoTimer> Read for Tcp<W> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let idle = self.progress.idle_deadline();
-        let n = if idle.is_some_and(|end| end <= Instant::now()) {
-            self.try_read(buf)?
-        } else {
-            self.progress.read_until(
-                self.deadline.get(),
-                self.stop.as_ref(),
-                &self.timer,
-                |wait| {
-                    let mut socket = &self.socket;
-                    socket.set_read_timeout(Some(wait))?;
-                    socket.read(buf)
-                },
-            )?
-        };
+        let n = self.progress.read_until(
+            self.deadline.get(),
+            self.stop.as_ref(),
+            &self.timer,
+            Instant::now,
+            |wait| self.read_socket(buf, wait),
+        )?;
         self.progress.ciphertext(&buf[..n]);
         Ok(n)
     }
@@ -188,7 +186,10 @@ impl<W> Wire<W> {
     }
 
     pub(crate) fn finish_poll(&self) -> io::Result<bool> {
-        self.0.get_ref().progress.finish_poll()
+        let tcp = self.0.get_ref();
+        // A timeout above TCP can end a poll before any socket read.
+        let probed = tcp.probed.take();
+        Ok(tcp.progress.finish_poll()? && probed)
     }
 
     pub(crate) fn closing(&self) {

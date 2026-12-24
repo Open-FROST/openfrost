@@ -64,7 +64,7 @@ struct Pump<'a> {
     connection: Socket<&'a Timers<'a>>,
     timers: &'a Timers<'a>,
     commands: Receiver<Command>,
-    idle_tick: Option<Duration>,
+    idle_tick: Option<timers::Tick>,
     input_due: bool,
 }
 
@@ -161,7 +161,7 @@ impl Pump<'_> {
         let stalled = self
             .idle_tick
             .take()
-            .is_some_and(|tick| tick == (self.timers.clock)());
+            .is_some_and(|tick| self.timers.stalled(tick));
         if !stalled {
             return self.commands.try_recv().ok();
         }
@@ -200,8 +200,11 @@ impl Pump<'_> {
         let Some((end, wake)) = window else {
             return Ok(());
         };
-        let pending = self.timers.session.borrow().next_deadline().is_some();
-        let tick = (!idle.is_zero() && pending).then(|| (self.timers.clock)());
+        let tick = if idle.is_zero() {
+            None
+        } else {
+            self.timers.idle_tick()
+        };
         let poll = self.connection.poll(end, wake)?;
         self.input_due = false;
         if poll.empty && Instant::now() >= wake {
@@ -225,7 +228,7 @@ impl Timers<'_> {
     ) -> Result<(), Error> {
         let mut previous = None;
         self.control.deliver(self.check_failure(result), || {
-            self.check_failure(self.wait_for_space(&mut previous, &mut send))
+            self.check_failure(self.wait_for_space(&mut previous, Instant::now, &mut send))
         })
     }
 
