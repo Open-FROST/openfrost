@@ -65,29 +65,6 @@ pub(super) fn first_focus_stop(widget: &dyn Widget) -> Option<NodeId> {
     None
 }
 
-pub(crate) fn resolve_dialog_initial_focus(
-    widget: &mut dyn Widget,
-    snap: &A11ySnapshot,
-    id_map: &NodeIdMap,
-    order: &[NodeId],
-) -> (Option<Option<NodeId>>, bool) {
-    // Only the active sheet can request a reset. A covered update must leave the
-    // top sheet's wheel offset alone.
-    if let Some(dlg) = (widget as &mut dyn Any).downcast_mut::<Dialog>() {
-        let result = dlg.resolve_initial_focus(snap, id_map, order);
-        if result.1 {
-            return result;
-        }
-    }
-    for child in widget.children_mut() {
-        let result = resolve_dialog_initial_focus(child, snap, id_map, order);
-        if result.1 {
-            return result;
-        }
-    }
-    (None, false)
-}
-
 /// `scroll_dialogs_for_focus` lets every dialog keep the focus target in view, as
 /// `DialogSheet::ensure_focused_visible` decides with `reveal`. It reports whether any scrolled.
 pub(crate) fn scroll_dialogs_for_focus(

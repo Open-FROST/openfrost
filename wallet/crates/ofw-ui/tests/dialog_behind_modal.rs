@@ -59,6 +59,7 @@ fn a_dialog_under_a_popup_menu_offers_its_heading_only_once_the_menu_closes() {
         down: true,
     });
     assert_heading(&app, "Review", true, "popup closed");
+    assert_focused_heading(&app);
 }
 
 #[test]
@@ -75,6 +76,7 @@ fn a_dialog_under_a_second_dialog_offers_its_heading_only_once_that_dialog_close
             .close();
     });
     assert_heading(&app, "Lower", true, "upper closed");
+    assert_focused_heading(&app);
 }
 
 #[test]
@@ -100,4 +102,11 @@ fn opening_behind_another_dialog_defers_heading_focus_until_uncover() {
     assert_heading(&app, "Dialog", true, "upper closed");
     assert_eq!(app.focus(), Some(heading));
     assert_eq!(app.a11y_snapshot().focus, Some(heading));
+}
+
+fn assert_focused_heading(app: &App) {
+    let snap = app.a11y_snapshot();
+    let heading = snap.nodes.iter().find(|n| n.role == Role::Heading).unwrap();
+    assert_eq!(app.focus(), Some(heading.id));
+    assert_eq!(snap.focus, Some(heading.id));
 }

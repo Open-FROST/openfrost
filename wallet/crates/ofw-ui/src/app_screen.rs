@@ -50,9 +50,9 @@ impl App {
             .and_then(|index| records.get(index))
             .map_or(Point::ZERO, |record| record.origin);
         let input = ActionInput(take_action(&mut action), value);
-        let result = self.run_a11y_action(id, origin, input);
+        let (result, callbacks) = self.run_a11y_action(id, origin, input);
         // A rejected edit can still change the error and queue an announcement.
-        self.finish_a11y_action(id, action, result, origin)
+        self.finish_a11y_action(id, action, result, origin, callbacks)
     }
 }
 

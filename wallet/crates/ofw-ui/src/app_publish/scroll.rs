@@ -1,36 +1,52 @@
 use super::*;
 impl App {
+    pub(super) fn reveal_focus(
+        &mut self,
+        next: &mut A11ySnapshot,
+        order: &mut Vec<NodeId>,
+        change: &Change,
+        moved: bool,
+        prev: Option<NodeId>,
+    ) -> bool {
+        if next.locked || self.keeps_live_capture(change.started_capture, prev) {
+            return false;
+        }
+        let rebuilt = self.reveal(next, moved, change.wheel, change.scroll_target);
+        if rebuilt {
+            *order = self.build.focus_order(next);
+            self.focus.reconcile(order);
+        }
+        rebuilt
+    }
+
     /// `reveal` keeps the focus target of each dialog in view, as `reveal` decides,
     /// and rebuilds when a dialog scrolled.
     pub(super) fn reveal(
         &mut self,
-        mut next: A11ySnapshot,
+        next: &mut A11ySnapshot,
         moved: bool,
         wheel: bool,
         target: Option<NodeId>,
-    ) -> A11ySnapshot {
-        let reveal = Reveal::for_publish(moved, wheel);
+    ) -> bool {
+        let reveal = Reveal::for_publish(moved || target.is_some(), wheel);
         let focused = target.or(self.focus.current());
-        let reveal = if target.is_some() {
-            Reveal::Force
-        } else {
-            reveal
-        };
-        if scroll_focused_dialog(self.root.as_mut(), &next, &self.id_map, focused, reveal) {
+        let rebuilt =
+            scroll_focused_dialog(self.root.as_mut(), next, &self.id_map, focused, reveal);
+        if rebuilt {
             self.layout_tree();
-            next = self.build_raw_next();
+            *next = self.build_raw_next();
         }
         if target.is_some() {
             // Track keyboard focus at the new offset so a later publish keeps the requested view.
             scroll_focused_dialog(
                 self.root.as_mut(),
-                &next,
+                next,
                 &self.id_map,
                 self.focus.current(),
                 Reveal::Hold,
             );
         }
-        next
+        rebuilt
     }
 }
 pub(super) fn target(

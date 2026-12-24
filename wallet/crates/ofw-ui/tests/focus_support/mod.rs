@@ -1,6 +1,15 @@
 //! Shared focus fixtures and the publication contract for one turn.
 
-use ofw_ui::{A11yEvent, App, Button, Column, Dialog, NodeId, Widget};
+mod host;
+#[path = "../common/probe.rs"]
+mod probe;
+
+pub use host::Host;
+use ofw_ui::{
+    A11yAction, A11yBuilder, A11yEvent, A11yNode, A11yResult, A11yValue, App, Button, Column,
+    Dialog, Event, EventCx, Handled, Key, LayoutCx, MenuEntry, MenuLayer, MenuSpec, Mods,
+    MouseButton, NodeId, PaintCx, Point, Rect, Role, Size, Widget,
+};
 use std::any::Any;
 
 #[track_caller]
@@ -36,11 +45,6 @@ pub fn dialog(bg: impl Widget, sheet: NodeId, heading: NodeId, ids: &[NodeId]) -
         .heading_id(heading)
 }
 
-#[path = "../common/probe.rs"]
-mod probe;
-
-use ofw_ui::{MenuEntry, MenuLayer, MenuSpec, Point, Size};
-
 pub fn capture(id: NodeId) -> probe::PointerProbe {
     probe::PointerProbe::new(id, Size::new(80.0, 40.0), Default::default())
 }
@@ -67,11 +71,6 @@ pub struct Lock {
     id: NodeId,
     pub armed: bool,
 }
-
-use ofw_ui::{
-    A11yAction, A11yBuilder, A11yNode, A11yResult, A11yValue, Event, EventCx, Handled, LayoutCx,
-    PaintCx, Rect, Role,
-};
 
 pub fn lock() -> Lock {
     Lock {
@@ -108,4 +107,64 @@ impl Widget for Lock {
     fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
         vec![]
     }
+}
+
+pub fn ids<const N: usize>() -> [NodeId; N] {
+    std::array::from_fn(|_| NodeId::next())
+}
+
+pub fn screen(root: impl Widget) -> App {
+    App::new(Box::new(root), ofw_ui::Theme::light())
+}
+
+pub fn press(app: &mut App, key: Key) -> Handled {
+    app.handle_event(Event::Key {
+        key,
+        mods: Mods::NONE,
+        down: true,
+    })
+    .0
+}
+
+pub fn tab(app: &mut App, shift: bool) -> Handled {
+    app.handle_event(Event::Key {
+        key: Key::Tab,
+        mods: Mods {
+            shift,
+            ..Mods::NONE
+        },
+        down: true,
+    })
+    .0
+}
+
+pub fn click(app: &mut App, at: Point) -> Handled {
+    app.handle_event(Event::MouseDown {
+        at,
+        button: MouseButton::Left,
+        mods: Mods::NONE,
+        clicks: 1,
+    })
+    .0
+}
+
+pub fn named(app: &App, name: &str) -> NodeId {
+    app.a11y_snapshot()
+        .nodes
+        .iter()
+        .find(|n| n.name == name)
+        .unwrap()
+        .id
+}
+
+pub fn action(app: &mut App, id: NodeId, a: A11yAction) {
+    assert_eq!(app.perform_a11y(id, a, None).0, A11yResult::Handled);
+}
+
+pub fn closed(menu: NodeId, item: NodeId, exposed: &[NodeId], target: NodeId) -> Vec<A11yEvent> {
+    use A11yEvent::*;
+    let mut events = vec![Destroyed(menu), Destroyed(item)];
+    events.extend(exposed.iter().copied().map(StateChanged));
+    events.push(FocusChanged(target));
+    events
 }

@@ -142,6 +142,32 @@ and draw nothing.
 ## Focus
 
 `focus.rs` holds `FocusManager`, tree-order focus collection and focus-ring rendering.
+`App` chooses focus once per publish in `app_focus.rs`, after the build seals the tree, isolates
+the top modal and offers fallback headings. The same rules apply on the first build.
+
+1. A locked publish clears focus and drops that turn's requests. It preserves the last unlocked
+   order and modal stack. An overlay that stays open keeps its return target. Closing during a
+   lock spends the return. Closing on unlock can still use it.
+2. Try direct `App::set_focus` and accessibility focus first. Only the action publisher can
+   supply the latter's direct stop. Next try callbacks in reverse call order, then pre-layout
+   widget requests in reverse tree order. Unhandled Tab traversal follows. Post-layout widget
+   requests run last, also in reverse tree order. Skip an invalid target and try the next one.
+3. Walk closes above the surviving top modal, highest first. A new top blocks all old returns.
+   With no modal left, consider the full old stack. A dialog without an opener queues no return.
+   A valid return beats pending dialog entry. Only a plain screen honors a popup's named clear.
+4. Keep a surviving stop. If a focused control disappears inside the same dialog, try the next
+   surviving control in the previous order. A quiet dialog uncovered with only its heading
+   regains that heading. A deliberate clear holds inside the same modal until focus returns.
+   Drop stale focus when no rule supplies a stop. Custom modal hosts choose their own child focus.
+
+`EventCx` checks the running caller and its keyboard reach at the call. A valid callback request
+survives removal of its source during layout. `Widget::take_focus_request` still returns
+`Option<Option<NodeId>>`. The outer `None` means no request. The inner `None` requests a clear.
+Each drain checks the widget's completed placement and keyboard reach in the corresponding build.
+Pre-layout requests use the published build. Post-layout requests use the new build. A pre-turn
+clear cannot suppress entry into a different modal.
+
+### Traversal and input
 
 - `Tab` and `Shift+Tab` walk focusable widgets in tree order with wraparound, skipping disabled and
   inaccessible nodes. `Widget::focus_stops` lets one widget expose ordered stops, such as a table
@@ -154,6 +180,10 @@ and draw nothing.
   in the tree takes its keys. A widget's stops take focus only while the widget takes keys, as the
   next bullets describe, so a stop never holds focus that takes no keys. When a modal node carries
   `States::MODAL`, traversal stays inside that modal subtree and the nodes it owns.
+  Unhandled Tab steps through the order after layout. If its starting stop vanished, it scans
+  the previous order in the requested direction for a survivor. With no starting point it takes
+  the first stop forward or the last stop backward. A pending Tab never enters a new modal.
+  The top modal traps Tab even when disabled or left with no stops.
 - The widget that owns the focused node receives keyboard, text, paste, menu-command, IME and
   window-focus events first, and unhandled events bubble up its ancestor chain. Each widget receives
   the window origin of its first published node, except for popup menus and modal dialog sheets.
@@ -201,9 +231,11 @@ and draw nothing.
   while the focused node is a `SecureTextField` or the snapshot is locked. A lock and an unlock
   therefore each count, even without focus. A move between two focus stops of one widget counts too,
   and so does a focused stop that leaves the focus order. A platform layer compares the count before
-  and after a dispatch, so focus that leaves and comes back still counts.
+  and after a dispatch, so focus that leaves and comes back still counts. Replacing a modal
+  while reusing its secure focus id advances the count even when the snapshot diff is silent.
 - Composite widgets keep keyboard focus on the container and name the active child through
-  `relations.active_descendant`.
+  `relations.active_descendant`. A table refresh that preserves the active row key keeps focus
+  silent. Removing that key can emit `ActiveDescendantChanged` while the table keeps focus.
 - `paint_focus_ring` draws a 2-point outer ring and 1-point inner separation ring on top of the
   painted tree, using navy and white on light surfaces or glacier and navy on the side rail.
   `PaintCx::is_focused` agrees with `EventCx::is_focused`: the focused node's keys must go to the
@@ -550,9 +582,11 @@ scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
   lock, so no field keeps stale marked text. It carries no text, so it hands no widget anything to
   keep. Its effects pass the clipboard guard like those of any event, so a write during a lock still
   drops.
-- `App::republish` refreshes layout and the snapshot after a caught panic. It also takes the default
-  cursor as current, because the panic may have dropped a cursor change. It marks the host's cursor
-  stale, apart from any reset raised during an event. The next effects therefore always carry a
+- `App::republish` refreshes layout and the snapshot after a caught panic. If the panic
+  interrupted a queued Tab before the focus decision, recovery finishes that traversal once.
+  This lets the host reconcile secure input with the recovered focus. The app also takes the
+  default cursor as current, because the panic may have dropped a cursor change. It marks the
+  host's cursor stale, apart from any reset raised during an event. The next effects always carry a
   `SetCursor`, even when the cursor did not change. It names the cursor a widget chose during that
   event, or else `Cursor::Default`. A widget that chooses `Cursor::Default` itself still sends it.
 
@@ -965,14 +999,18 @@ chrome widgets.
   modal sheet child that publishes `States::MODAL` only while open. Every child inside the open
   sheet sits inside the modal node, so opening and closing never lock the window. Closing an already
   closed dialog is a no-op. Reopening a dialog in the turn that closed it drops the queued focus
-  return. Initial focus resolves after layout so `focus_heading_first` and layout-dependent children
-  land cleanly. The heading becomes a focus stop when the focus order holds no stop inside the open
-  sheet. `widgets/dialog/heading.rs` asks the order itself after each build, once the seal, alias
-  resolution and reach are done. So a wrapper that declares its secure field's stop, a stop the seal
-  removes, and a field rebuilt on a retired id each leave the heading to take focus. Only a dialog
-  whose heading is inside the open modal's scope offers it. A dialog that a popup menu or a second
-  dialog covers offers none. Neither does a dialog with an open dialog in its own sheet, because the
-  inner sheet is then the open modal. Modal isolation made the covered heading inaccessible, and an
+  return. A fresh opening or `set_content` on an open sheet requests entry, even on reused ids.
+  The top eligible dialog tries its heading first when configured, then its first control, then
+  its fallback heading. A covered or locked sheet waits without forcing the upper dialog to
+  scroll. A sheet with no available stop keeps its pending entry. An explicit request from
+  `on_cancel` can override the return to the opener. The heading becomes a focus stop when
+  the focus order holds no stop inside the open sheet. `widgets/dialog/heading.rs` asks the order
+  itself after each build, once the seal, alias resolution and reach are done. So a wrapper that
+  declares its secure field's stop, a stop the seal removes, and a field rebuilt on a retired id
+  each leave the heading to take focus. Only a dialog whose heading is inside the open modal's
+  scope offers it. A dialog that a popup menu or a second dialog covers offers none. Neither
+  does a dialog with an open dialog in its own sheet. The inner sheet is then the open modal.
+  Modal isolation made the covered heading inaccessible, and an
   inaccessible node exposes no action. The dialog offers its heading again once the covering modal
   closes. The entire card interior scrolls vertically and keeps focused controls visible across
   `Tab`, `Shift+Tab` and `A11yAction::Focus`. The focus target is the focused node, or the active
@@ -1027,7 +1065,12 @@ chrome widgets.
   when the opener leaves the tree and returns in the update that refreshes the popup. A reopening
   holds the old stop until the check can resolve ids, which every layout does first, whatever path
   runs it, the app's first layout included. That step then records the focus stop that a newly
-  opened popup returns to.
+  opened popup returns to. Layout still queues initial menu focus. On close, the layer passes
+  the last published return to `App` separately from widget focus requests. An implicit stop
+  must belong to the opener as its owner or publisher. A named stop needs only a valid live
+  destination in the permitted scope. A popup spanning a replacement of the review below it
+  cannot return to that review's old approval stop. A plain opening with no opener requests
+  no return. A named `None` requests a clear on a plain screen.
 
 ## Tests
 
@@ -1059,6 +1102,11 @@ chrome widgets.
   accessibility menu origin translation and toolkit disabled, inaccessible and sealed gating on
   keyboard-routed events. The rest cover composite `active_descendant`, modal focus restoration
   and pixel-exact focus rings including window edges.
+- `src/app_focus_tests.rs` and `tests/focus_rules_entry.rs` check priority, authorization,
+  locks, traversal and replacement of a review or secure prompt. `tests/focus_rules_popup.rs`
+  checks submenu cancellation and opener identity. `tests/focus_rules_restore.rs` checks
+  fallback headings, custom modals and background refreshes. `tests/focus_rules_scroll.rs`
+  and `tests/dialog_behind_modal.rs` check covered sheets and wheel offsets.
 - `tests/focus_change_stops.rs` checks the focus change count as `Tab` moves between a table's
   header and body stops. It also checks a focused body stop that leaves the focus order.
 - `tests/window_focus.rs` checks that `Event::FocusWindow` reaches the focused widget, so it learns

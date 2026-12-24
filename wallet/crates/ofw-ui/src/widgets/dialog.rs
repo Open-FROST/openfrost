@@ -14,7 +14,7 @@ mod sheet_view;
 
 pub use self::column_width::ColumnWidthDialog;
 pub(crate) use self::heading::offer_fallback_headings;
-pub(crate) use self::scroll::{resolve_dialog_initial_focus, scroll_dialogs_for_focus, Reveal};
+pub(crate) use self::scroll::{scroll_dialogs_for_focus, Reveal};
 use self::sheet::DialogSheet;
 use crate::access::{A11yAction, A11yBuilder, A11yResult, A11yValue, NodeId};
 use crate::event::{Event, Handled};
@@ -157,6 +157,7 @@ impl Dialog {
         self.sheet.content = Box::new(content);
         self.sheet.scroll_y = 0.0;
         if self.sheet.open {
+            self.sheet.overlay.begin();
             self.sheet.needs_initial_focus = true;
         }
     }
@@ -172,12 +173,36 @@ impl Dialog {
             .ensure_focused_visible(snap, id_map, focused, reveal)
     }
 
-    pub(crate) fn resolve_initial_focus(
+    pub(crate) fn overlay(
         &mut self,
+    ) -> (
+        NodeId,
+        &mut crate::app_overlay::OverlayState,
+        Option<crate::app_focus::RestoreTarget>,
+    ) {
+        let target = self.sheet.opener.map(crate::app_focus::RestoreTarget::Node);
+        (self.sheet.id, &mut self.sheet.overlay, target)
+    }
+
+    pub(crate) fn heading(&self) -> NodeId {
+        self.sheet.heading_id
+    }
+
+    #[cfg(test)]
+    pub(crate) fn needs_initial_focus(&self) -> bool {
+        self.sheet.needs_initial_focus
+    }
+
+    pub(crate) fn consume_initial_focus(&mut self) {
+        self.sheet.needs_initial_focus = false;
+    }
+
+    pub(crate) fn resolve_initial_focus(
+        &self,
         snap: &crate::access::A11ySnapshot,
         id_map: &crate::access::NodeIdMap,
         order: &[NodeId],
-    ) -> (Option<Option<NodeId>>, bool) {
+    ) -> Option<NodeId> {
         self.sheet.resolve_initial_focus(snap, id_map, order)
     }
 
