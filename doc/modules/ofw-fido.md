@@ -4,12 +4,44 @@ This page covers the security key crate in `wallet/crates/ofw-fido`. The crate i
 client that makes a security key a keyslot factor, kind `0x04` in `ofw-keyslot`'s format 1. It
 speaks only FIDO 2.1 with PIN/UV auth protocol 2, and the factor output comes from the
 `hmac-secret` extension. The wallet, Mac signer and phone signer can share the client.
-`ofw-keyslot` parses these entries but cannot yet enroll or open them.
+`KeyslotClient` implements `ofw_keyslot::SecurityKey` for enrollment and unlock.
 
-The crate does no I/O. It builds each request as bytes for the caller's transport, and it parses
+The caller supplies all I/O. The crate builds each request for the transport and parses
 each answer that the transport returns. NFC carries a request in `NFCCTAP_MSG`, and USB HID
 carries it in `CTAPHID_CBOR`. The caller handles framing (see [Later](#later)). The crate
 forbids unsafe code outside one test hook, like `ofw-keyslot`.
+
+## Connecting a keyslot
+
+Construct `KeyslotClient` with an `Authenticator`, a separate `PinPrompt` and a
+fallible `Entropy` source. Supply it in `ofw_keyslot::HardwareKeystore::security_key`.
+The caller selects a device for each creation or assertion. The transport keeps
+that connection for the whole exchange and bounds the reply before copying into
+the client's fixed 7,609-byte buffer. A selection with no supported transport
+in common with the entry fails before any command.
+
+The client chooses `openfrost:wallet` for the desktop wallet and `openfrost:signer` for both
+signers. The `mac-signer` feature, off by default, passes the same feature on to `ofw-keyslot`, so
+the client can serve the Mac signer's keyrings. It reads the PIN retry counter before it prompts, so
+a blocked key never costs the user a prompt, and it asks for explicit confirmation before the last
+attempt. Only a PIN entry's PIN comes first, because the app asks for it before the user reaches for
+the key. The user can swap the key while a prompt waits. After each prompt the client selects the
+key again, checks `getInfo` and the retry counter again, and only then starts the key agreement. It
+never retries a PIN. It wipes the PIN as soon as the key has answered the token request, before it
+builds any other request. After a wrong PIN it reads the counter again and reports
+`FidoError::WrongPin` with the tries left. After a failed built-in verification it reads
+`getUVRetries` and reports `FidoError::FailedUv`. If the counter is out of reach, the key's own
+status stays as the error. If built-in verification locks during unlock and the key can verify a
+PIN, the client prompts for it and starts a new exchange. Each exchange has its own token path,
+permission, RP id and fresh key agreement. `last_error()` preserves the protocol reason for a
+`KeyError::Unavailable`. Transport and prompt errors pass through directly.
+
+The keyslot round trip calls `create` once and `assertion` twice. Each assertion
+uses `Salt1::derive` with the full store id, slot id and factor salt. The fake
+authenticator test reproduces the security key output in the combined
+[`hardware.txt`](../../wallet/crates/ofw-keyslot/tests/vectors/hardware.txt)
+fixture and checks that the three key agreements differ. A store test creates
+the keyring on disk, parses it again and opens the slot through the client.
 
 ## Unlock
 
@@ -93,12 +125,12 @@ An `Exchange` is one key agreement and the one command it serves.
   refuses the exchange before any draw.
 - **Platform key.** The exchange draws its platform scalar under `Draw::FidoKeyAgreement` and
   refuses a scalar outside 1 to n-1. After four failed draws in total it returns
-  `FidoError::Entropy`. One guarded scalar makes both the shared secret and the platform's
-  public key, and the exchange drops the private key as soon as both exist. `SecretKey`'s `public_key`,
+  `FidoError::Entropy`. One guarded scalar makes both the shared secret and the platform's public
+  key, and the exchange drops the private key as soon as both exist. `SecretKey`'s `public_key`,
   `to_nonzero_scalar`, `to_bytes` and `as_scalar_primitive` copy or lend the scalar out of any
-  guard, so the crate's `clippy.toml` forbids all four. The guarded call in
-  `SharedSecret::agree` is the one shipping call that lifts a ban. That call and each test call
-  carry `#[expect]`, so Clippy fails if a ban stops firing.
+  guard, so the crate's `clippy.toml` forbids all four. The guarded call in `SharedSecret::agree` is
+  the one shipping call that lifts a ban. That call and each test call carry `#[expect]`, so Clippy
+  fails if a ban stops firing.
 - **Key privacy.** Clippy can't ban one `From` impl. Five impls copy the scalar out of a
   `SecretKey`: `NonZeroScalar` from `&SecretKey` and from `SecretKey`, `p256::Scalar` from
   `&SecretKey`, a `Copy` scalar that never wipes, and `ecdsa::SigningKey` from `&SecretKey` and
@@ -140,12 +172,11 @@ no token. The crate never sets the `uv` option. Before any draw, `Exchange::asse
 `Assertion::finish` checks the answer in the order below. Design 24's checks keep the design's
 order. The credential's type in step 1, and steps 2 and 4, go past the design's list.
 
-1. [CTAP 2.1 section 6.2.2](https://fidoalliance.org/specs/fido-v2.1-ps-20210615/fido-client-to-authenticator-protocol-v2.1-ps-errata-20220621.html#authenticatorGetAssertion)
-   requires `credential`. For compatibility with
-   [CTAP 2.0 section 5.2](https://fidoalliance.org/specs/fido-v2.0-ps-20190130/fido-client-to-authenticator-protocol-v2.0-ps-20190130.html#authenticatorGetAssertion),
-   the client accepts its omission because the allow list always contains one id.
-   If present, it must have type `public-key` and a byte-string id (`Malformed`). The id must
-   equal the entry's (`CredentialMismatch`). Both forms require the signature in step 6.
+1. The answer names its credential, as [CTAP 2.1 section
+   6.2.2](https://fidoalliance.org/specs/fido-v2.1-ps-20210615/fido-client-to-authenticator-protocol-v2.1-ps-errata-20220621.html#authenticatorGetAssertion)
+   requires. The descriptor must have type `public-key` and a byte-string id (`Malformed`), and the
+   id must equal the entry's (`CredentialMismatch`). CTAP 2.0 let a key omit the descriptor, but the
+   profile check refuses such keys, so the crate has no path that accepts the omission.
 2. The authenticator data has no attested credential data (`AttestedData`).
 3. The RP id hash matches (`RpIdMismatch`), UP is set (`NoUserPresence`), and UV equals the
    entry's state (`UvMismatch`).
@@ -207,8 +238,8 @@ keyring operations. A test checks that the two registries share no labels.
 | `FidoIv` | `openfrost/fido/v1/draw/iv` | 16 | the IV of one `encrypt` |
 | `FidoClientDataHash` | `openfrost/fido/v1/draw/client-data-hash` | 32 | one command's `clientDataHash` |
 
-Constant assertions tie each length in the table to the protocol's size, so a change to either
-fails the build. An `ofw_keyslot::EntropyError` stops the operation. The key makes its own credential
+Constant assertions tie each length in the table to the protocol's size, so a change to either fails
+the build. An `ofw_keyslot::EntropyError` stops the operation. The key makes its own credential
 keys, `CredRandom` values, key-agreement key, token and IVs, which design 24 accepts under
 "Randomness".
 
@@ -287,8 +318,8 @@ in whole or in any 16-byte window, nor the SHA-256 of any such secret.
 - **Framing.** NFC APDUs, extended and chained, with `61 XX` and busy polling, and CTAPHID's init
   and continuation packets, `KEEPALIVE`, `CANCEL` and the init nonce. The init nonce needs its own
   draw site. The framing vectors and their fuzz targets come with that code.
-- **Keyslot.** Connect enrollment and unlock in `ofw-keyslot` to this client through a platform
-  adapter for the phone's `IsoDep` or the desktop's HID link.
+- **Platform adapters.** Connect `Authenticator` to the phone's `IsoDep` or to USB HID
+  through IOKit on macOS. Supply secure PIN prompts in each app.
 - **Hardware.** Recorded `getInfo`, `makeCredential` and `getAssertion` exchanges from YubiKey 5
   keys and another manufacturer's key, with and without UV, become vectors. Phase 3 also confirms
   that each tested key accepts the RP ids `openfrost:signer` and `openfrost:wallet`.

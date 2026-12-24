@@ -4,6 +4,36 @@ use super::{ChangeError, CleanupIssue, FloorError, IoError, StateError};
 use crate::keychain::ItemId;
 use core::fmt;
 
+/// Why an existing `enclave-pending` record in an empty root prevented [`crate::Store::create`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PendingRecordIssue {
+    /// An earlier create wrote the record (origin `0x01`). Its keyring may have committed and gone
+    /// missing since, so no key counts as retired. Restore the keyring, or run erase, which removes
+    /// the record and leaves its keys in the Enclave.
+    FromCreate,
+    /// A change on an existing store wrote the record (origin `0x02`). Restore the keyring, or run
+    /// erase, which removes the record and leaves its keys in the Enclave.
+    FromChange,
+    /// The record is malformed, corrupt or belongs to another platform.
+    Invalid,
+}
+
+impl fmt::Display for PendingRecordIssue {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::FromCreate => {
+                f.write_str("the pending record belongs to an earlier store creation")
+            }
+            Self::FromChange => {
+                f.write_str("the pending record belongs to an existing store change")
+            }
+            Self::Invalid => f.write_str("the pending Enclave key record is invalid"),
+        }
+    }
+}
+
+impl std::error::Error for PendingRecordIssue {}
+
 /// The original change failure when a native item may need recovery.
 /// Only `Damaged` and `Cleanup` refer to the old slot. Other cases name the new deposit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -45,6 +75,18 @@ impl fmt::Display for KeychainPendingCause {
 impl std::error::Error for KeychainPendingCause {}
 
 impl ChangeError {
+    /// Returns whether rollback left Enclave keys that only `enclave-pending` still names.
+    pub const fn has_pending_enclave(&self) -> bool {
+        matches!(
+            self,
+            Self::EnclaveRollback { .. }
+                | Self::KeychainRollback {
+                    enclave_pending: true,
+                    ..
+                }
+        )
+    }
+
     /// Returns both public names when the caller needs to reconcile a native item.
     /// A name alone does not establish that deletion is safe.
     pub fn keychain_names(&self) -> Option<crate::KeychainNames> {

@@ -213,6 +213,7 @@ fn probe_desktop_step_seven(
         store.keyring().clone(),
         crate::slot_set::open_slot_set(store.keyring(), store.master_key(), None).unwrap(),
         mk,
+        store.binding_key(),
     );
     ps.set_session(store.session_id());
     probe.clear_calls();

@@ -25,6 +25,8 @@ const ERR_INVALID_SUBCOMMAND: u8 = 0x3E;
 #[derive(Default, Debug)]
 pub(crate) struct Seen {
     pub(crate) shared: Vec<[u8; 64]>,
+    /// Each platform key-agreement point that a request carried, in order.
+    pub(crate) platforms: Vec<Vec<u8>>,
     pub(crate) pin_hashes: Vec<Vec<u8>>,
     pub(crate) salts: Vec<Vec<u8>>,
     pub(crate) outputs: Vec<[u8; 32]>,
@@ -56,6 +58,8 @@ pub(crate) struct FakeKey {
     agreement: SecretKey,
     pin_hash: Option<[u8; 16]>,
     pub(crate) retries: u64,
+    pub(crate) power_cycle: Option<bool>,
+    pub(crate) uv_retries: u64,
     pub(crate) token: [u8; 32],
     grant: Option<(u64, String)>,
     credential: SigningKey,
@@ -67,6 +71,7 @@ pub(crate) struct FakeKey {
 
 const PUBLIC_KEY: &str = "public-key";
 const INITIAL_RETRIES: u64 = 8;
+const INITIAL_UV_RETRIES: u64 = 5;
 
 impl FakeKey {
     pub(crate) fn new(info: InfoSpec, pin: Option<&[u8]>) -> Self {
@@ -78,6 +83,8 @@ impl FakeKey {
             agreement: SecretKey::from_slice(&[0x61; 32]).unwrap(),
             pin_hash: pin.map(|pin| sha256(pin)[..16].try_into().unwrap()),
             retries: INITIAL_RETRIES,
+            power_cycle: None,
+            uv_retries: INITIAL_UV_RETRIES,
             token: [0x7b; 32],
             grant: None,
             credential: SigningKey::from_slice(&[0x62; 32]).unwrap(),
@@ -127,6 +134,7 @@ impl FakeKey {
         point.extend_from_slice(map.int(-2).unwrap().as_bytes().unwrap());
         point.extend_from_slice(map.int(-3).unwrap().as_bytes().unwrap());
         let platform = PublicKey::from_sec1_bytes(&point).unwrap();
+        self.seen.platforms.push(point);
         let shared = crypto::shared(&self.agreement, &platform);
         self.seen.shared.push(shared);
         shared
@@ -137,13 +145,25 @@ impl FakeKey {
         match map.int(2).and_then(Value::as_uint).unwrap() {
             0x01 => {
                 let mut enc = Encoder::bare();
-                enc.map(1).int(3).uint(self.retries);
+                enc.map(1 + usize::from(self.power_cycle.is_some()));
+                enc.int(3).uint(self.retries);
+                if let Some(needed) = self.power_cycle {
+                    enc.int(4).bool(needed);
+                }
                 ok(enc.finish())
             }
             0x02 => self.key_agreement(),
             0x09 => self.token_by_pin(map),
             0x06 if self.builtin_uv => self.grant_token(map),
-            0x06 => vec![ERR_UV_INVALID],
+            0x06 => {
+                self.uv_retries -= 1;
+                vec![ERR_UV_INVALID]
+            }
+            0x07 => {
+                let mut enc = Encoder::bare();
+                enc.map(1).int(5).uint(self.uv_retries);
+                ok(enc.finish())
+            }
             _ => vec![ERR_INVALID_SUBCOMMAND],
         }
     }

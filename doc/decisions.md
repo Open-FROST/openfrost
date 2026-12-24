@@ -812,3 +812,34 @@ with its descendants. A protected descendant keeps all of its funding. When an e
 child gave an ancestor priority, a retained rival must stay conflicted. The wallet checks
 that removing evidence cannot revive a value-excluded receipt. These checks cost extra
 work under storage pressure. They let a reload reproduce the same spend decisions.
+
+## 56. Give the Mac signer a separate, chip-bound keyring profile
+
+The Mac signer must bind even a password-only slot to the device. A desktop
+wallet uses platform 2 and has no binding key. Format 1 therefore reserves
+platform 3 for the Mac signer. The `mac-signer` feature in `ofw-keyslot`
+is off by default until signed hardware tests confirm the binding lifecycle.
+A default build refuses this platform.
+
+Each generation of the binding key uses a fresh nonzero binding id and a
+non-biometric Secure Enclave P-256 key. Each wrap uses HPKE AuthPSK with
+the same PSK id encoding as the phone. The PSK is the raw ECDH x-coordinate
+for a peer derived from `store_id || binding_id || slot_id` with RFC 9380
+`P256_XMD:SHA-256_SSWU_RO_`. The exact domain tag is
+`openfrost/keyslot/v1/bind-peer` with no trailing zero. Touch ID uses its
+own key and domain tag. A change to enrolled fingerprints should invalidate
+only the Touch ID factor.
+
+The signer accepts passwords, security keys and Touch ID. The role selects
+the CTAP RP id. Both signers use `openfrost:signer`. The wallet keeps
+`openfrost:wallet`. The Mac signer uses the version floor and the monthly
+re-key schedule. Verified retirement of the old binding key cuts off file-only
+copies. A captured binding answer can still open its old wrap with the factors.
+
+Pending Enclave keys live in a small record in the store root, on the Mac signer and on the
+desktop. The crate never lists Enclave tags. Copies of a wallet share a tag prefix, and a Mac
+signer can start from a wrong or empty root, so a sweep by prefix could delete a live key. The
+record names each key before the crate creates or retires it. Only an authenticated keyring, a
+create that never committed or the caller's erase permits a deletion. A missing keyring doesn't.
+
+See [the keyslot profile](modules/ofw-keyslot.md#mac-signer-platform-3).

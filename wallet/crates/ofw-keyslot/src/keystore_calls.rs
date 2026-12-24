@@ -24,6 +24,10 @@ pub(crate) fn answer_checked(
 ) -> Result<(), KeyError> {
     out.fill(fill);
     keystore.answer(alias, message, out)?;
+    check_answer(out)
+}
+
+pub(crate) fn check_answer(out: &[u8]) -> Result<(), KeyError> {
     // The fold reads every byte, so the time taken doesn't depend on where a nonzero byte sits.
     if out.iter().fold(0u8, |acc, b| acc | b) == 0 {
         return Err(KeyError::BlankAnswer);

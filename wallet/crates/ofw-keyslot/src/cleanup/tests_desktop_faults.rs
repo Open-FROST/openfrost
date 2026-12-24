@@ -201,6 +201,10 @@ fn run_desk_add_fault(base: &DeskBase, calls: &[&str], k: usize, replace_idx: us
         })
         .expect_err("add fault");
     world.set_fail_once_at(None);
+    if calls[k] == "root.read_pending" && k > replace_idx {
+        assert!(matches!(err, ChangeError::Cleanup(CleanupIssue::Io(_))) && store.is_locked());
+        return assert_floor_eq(&world, &store, base.keyring.header().generation + 1);
+    }
     assert_floor_eq(&world, &store, base.keyring.header().generation);
     if calls[k] == "floor.read" {
         assert!(matches!(err, ChangeError::FloorUnreadable(_)) && store.is_locked());
