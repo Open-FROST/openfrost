@@ -272,7 +272,7 @@ announcement while you type or when a warning clears.
 
 ### Send focus and identity
 
-Every Send page starts with a heading that takes focus. After a press, focus goes
+On signet, every Send page starts with a heading that takes focus. After a press, focus goes
 to the field with the warning, then to the next stop of the command, then to the
 heading beside a general warning. Otherwise it stays, or goes to the heading if the
 stop has gone. A refresh or an edit never moves focus from a stop that is still on
@@ -284,7 +284,8 @@ A button keeps its ID while it means the same action on the same recipient, save
 draft or coin. **Remove**, **Use a new address** and **Resume draft** follow their item
 when positions change. Their IDs retire with the item. **Pick** and **Unfreeze and
 pick** have separate IDs. The IDs of **Unfreeze** and **Unfreeze and pick** also change
-each time the coin freezes or unfreezes. An old press cannot unfreeze it.
+when a refresh freezes or unfreezes the coin. Only a refresh can freeze a coin while Coin
+control is open, so an old press cannot unfreeze it.
 Cancelling, saving, resuming or broadcasting a payment starts new IDs for all buttons
 except **Resume draft**.
 
