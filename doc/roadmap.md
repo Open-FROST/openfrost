@@ -124,6 +124,7 @@ and the tree schema. [design/focus.md](design/focus.md) sets out the ordered foc
   The status bar uses the same slots and opens the full backend and signer names.
   Send uses fixture coins for payment review and simulated threshold signing.
   Send updates warnings as you edit, keeps button focus and requires a new press after composition.
+  Focus follows one rule, and buttons follow their recipient, draft or coin.
   Broadcast updates the fixture only. Settings previews backend and unlock options,
   wallet exports and BIP-329 labels. It shows display preferences and bundled licenses.
   Dan's VoiceOver walkthrough still gates phase 1.

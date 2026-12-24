@@ -242,7 +242,8 @@ transport or network access take part. The VoiceOver walkthrough remains a manua
   Fixtures can supply prior destinations through `Issuance::record_payee`.
   The demo offers no replacements or child fee bumps.
 - Finish editing all marked text before pressing a Send button. Only **Cancel draft**
-  works during composition. After you commit or cancel the edit, press the button
+  works during composition. A mouse press on another button leaves the mark, its text
+  and the focus in the field. After you commit or cancel the edit, press the button
   again. A refused commit preserves the field's original text and selection.
   Leaving the page or losing a review keeps committed fields in an
   unsigned draft. A payment or refresh that invalidates an inspector closes it.
@@ -265,10 +266,27 @@ general warnings. **Payment details** hides warnings until you return.
 
 An answer takes priority. `Finish editing the field first.` stays until all
 marks end. An expired review or address exhaustion message lasts until the
-next press or committed edit. Send announces a warning on a press. A refresh
+next press or committed edit, also if you leave Send and return. Send announces a warning on a press. A refresh
 announces a new or changed validation warning once, politely. Send skips this
-announcement while you type or when a warning clears. Buttons keep their IDs
-across renders so focus survives a warning change.
+announcement while you type or when a warning clears.
+
+### Send focus and identity
+
+Every Send page starts with a heading that takes focus. After a press, focus goes
+to the field with the warning, then to the next stop of the command, then to the
+heading beside a general warning. Otherwise it stays, or goes to the heading if the
+stop has gone. A refresh or an edit never moves focus from a stop that is still on
+the page. If the stop has gone, focus goes to the heading, so Enter cannot run a
+command by accident. Such a change also keeps the scroll position and the page of
+the diagram.
+
+A button keeps its ID while it means the same action on the same recipient, saved
+draft or coin. **Remove**, **Use a new address** and **Resume draft** follow their item
+when positions change. Their IDs retire with the item. **Pick** and **Unfreeze and
+pick** have separate IDs. The IDs of **Unfreeze** and **Unfreeze and pick** also change
+each time the coin freezes or unfreezes. An old press cannot unfreeze it.
+Cancelling, saving, resuming or broadcasting a payment starts new IDs for all buttons
+except **Resume draft**.
 
 ## Signers
 
@@ -401,7 +419,8 @@ commit, accessibility, programmatic assignment and both escape formats. It check
 the last accepted value, the error, Copy, marked text, debug output and the tree.
 Send tests check that ending a mark never runs a previous command.
 They compare the reviewed amount with the field after a paste. On macOS,
-they also drive the Edit menu through the input method.
+they also drive the Edit menu through the input method and sync the native mark
+between a mouse press and its release.
 
 Run `cargo test --offline --locked -p ofw-app` from `wallet/`. The tests check fixture
 totals, keyboard and pointer commands, row identity, accessibility actions and the
