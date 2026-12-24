@@ -67,10 +67,11 @@ impl Workspace {
         let coins = self.current_coins();
         let f = &mut self.flow;
         let book = &mut self.receive.book;
-        let result = if let Act::Fresh(i) = action {
-            if f.draft.problem(book, &coins) != Some(Problem::Own(i)) {
+        let result = if let Act::Fresh(id) = action {
+            let own = |&i: &usize| f.draft.problem(book, &coins) == Some(Problem::Own(i));
+            let Some(i) = f.draft.position(id).filter(own) else {
                 return;
-            }
+            };
             f.draft.fresh(i, book, &coins)
         } else {
             f.draft.review(book, &coins, &f.saved).map(|plan| {
@@ -109,7 +110,7 @@ impl Flow {
         match action {
             Act::Example => self.first_recipient(true),
             Act::Add => self.add_recipient(),
-            Act::Remove(i) => self.remove_recipient(i),
+            Act::Remove(id) => self.remove_recipient(id),
             Act::Max => self.first_recipient(false),
             Act::Coins => self.stage = Stage::Coins,
             Act::Auto => {
@@ -120,7 +121,7 @@ impl Flow {
             Act::Continue => self.stage = Stage::Review,
             Act::Save if self.invalid_note().is_some() => self.asked = true,
             Act::Save => self.save(),
-            Act::Resume(i) => self.resume(i),
+            Act::Resume(id) => self.resume(id),
             Act::Choose => self.asked = !self.validate(signers),
             Act::Toggle(slot) => self.toggle(slot),
             Act::Start => self.start(),
@@ -139,7 +140,9 @@ impl Flow {
             return;
         };
         if example {
+            let id = payee.id;
             *payee = Payee::new(EXAMPLE, EXAMPLE_SATS);
+            payee.id = id;
         } else {
             ofw_ui::wipe_string(&mut payee.amount);
             payee.amount = "max".into();
@@ -149,7 +152,10 @@ impl Flow {
         self.saved.push(std::mem::take(&mut self.draft));
         self.reset();
     }
-    fn resume(&mut self, i: usize) {
+    fn resume(&mut self, id: ItemId) {
+        let Some(i) = self.saved.iter().position(|d| d.id == id) else {
+            return;
+        };
         let draft = self.saved.remove(i);
         if self.draft.has_content() {
             self.save();

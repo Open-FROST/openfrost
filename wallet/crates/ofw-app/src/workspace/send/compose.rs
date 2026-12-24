@@ -47,8 +47,9 @@ impl Flow {
                 .push(self.button("Add recipient", Act::Add))
                 .push(self.button("Cancel draft", Act::Cancel)),
         );
-        for i in 0..self.saved.len() {
-            page = page.push(self.button(format!("Resume draft {}", i + 1), Act::Resume(i)));
+        let saved: Vec<_> = self.saved.iter().map(|d| d.id).collect();
+        for (i, id) in saved.into_iter().enumerate() {
+            page = page.push(self.button(format!("Resume draft {}", i + 1), Act::Resume(id)));
         }
         page
     }
@@ -67,7 +68,7 @@ impl Flow {
             .push(editor(address));
         let mut page = self.hint(page, Some(Field::Address(i)), theme);
         if self.error == Some(Warning::problem(&Problem::Own(i))) {
-            page = page.push(self.button("Use a new address", Act::Fresh(i)));
+            page = page.push(self.button("Use a new address", Act::Fresh(self.draft.payees[i].id)));
         }
         self.amount(page, i, theme)
     }
@@ -81,7 +82,7 @@ impl Flow {
         let action = if self.draft.payees.len() == 1 {
             self.button("Send max", Act::Max)
         } else {
-            self.button(format!("Remove {n}"), Act::Remove(i))
+            self.button(format!("Remove {n}"), Act::Remove(self.draft.payees[i].id))
         };
         let row = Row::new()
             .gap(GAP)
@@ -229,8 +230,11 @@ impl Flow {
         self.draft.payees.push(Payee::default());
     }
 
-    pub(super) fn remove_recipient(&mut self, i: usize) {
-        if self.draft.payees.len() <= 1 || i >= self.draft.payees.len() {
+    pub(super) fn remove_recipient(&mut self, id: ItemId) {
+        let Some(i) = self.draft.position(id) else {
+            return;
+        };
+        if self.draft.payees.len() <= 1 {
             return;
         }
         self.draft.payees.remove(i);

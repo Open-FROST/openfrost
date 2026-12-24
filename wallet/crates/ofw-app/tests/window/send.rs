@@ -281,3 +281,6 @@ mod answers;
 
 #[path = "send/focus.rs"]
 mod focus;
+
+#[path = "send/identity.rs"]
+mod identity;

@@ -14,6 +14,16 @@ impl Flow {
         *self.ids.entry(part).or_insert_with(NodeId::next)
     }
 
+    // A removed recipient or draft takes the IDs of its buttons with it.
+    pub(super) fn retire_ids(&mut self) {
+        let (payees, saved) = (&self.draft.payees, &self.saved);
+        self.ids.retain(|part, _| match part {
+            Part::Button(Act::Remove(id) | Act::Fresh(id)) => payees.iter().any(|p| p.id == *id),
+            Part::Button(Act::Resume(id)) => saved.iter().any(|d| d.id == *id),
+            _ => true,
+        });
+    }
+
     pub(super) fn heading(&mut self, title: &'static str) -> Marker {
         Marker::heading(self.id(Part::Heading(title)), title)
     }

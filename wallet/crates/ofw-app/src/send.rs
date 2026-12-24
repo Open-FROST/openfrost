@@ -3,6 +3,8 @@ mod fresh;
 pub(crate) use fresh::PaymentText;
 mod fund;
 pub(crate) use fund::point;
+mod item;
+pub(crate) use item::ItemId;
 mod plan;
 use crate::{Chain, Coin, Issuance, RequestId};
 use ofw_wallet::{Bip21Uri, WalletNetwork};
@@ -16,6 +18,7 @@ pub struct Payee {
     pub address: String,
     /// Whole satoshis, blank for a URI amount, or max for a single recipient.
     pub amount: String,
+    pub(crate) id: ItemId,
     owner: Option<RequestId>,
     refused: Option<Refusal>,
 }
@@ -50,6 +53,7 @@ impl Payee {
         };
         Self {
             refused,
+            id: ItemId::default(),
             address: address.into(),
             amount: amount.into(),
             owner: None,
@@ -122,6 +126,7 @@ pub struct Draft {
     pub rate: String,
     /// Outpoints picked by hand, or automatic selection when absent.
     pub picks: Option<BTreeSet<String>>,
+    pub(crate) id: ItemId,
     change: Option<RequestId>,
     pub(crate) label: String,
     pub(crate) notes: std::collections::BTreeMap<String, String>,
@@ -134,6 +139,7 @@ impl Default for Draft {
             payees: vec![Payee::default()],
             rate: DEFAULT_RATE.into(),
             picks: None,
+            id: ItemId::default(),
             change: None,
             label: String::new(),
             notes: Default::default(),
@@ -284,16 +290,4 @@ pub enum Problem {
     Label,
     /// The fixture pool cannot provide fresh change or a new payment address.
     Exhausted,
-}
-
-impl Draft {
-    pub(crate) fn has_content(&self) -> bool {
-        self.payees
-            .iter()
-            .any(|p| !p.address.is_empty() || !p.amount.is_empty())
-            || self.change.is_some()
-            || self.picks.is_some()
-            || !self.label.is_empty()
-            || self.rate != Self::default().rate
-    }
 }

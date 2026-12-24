@@ -3,10 +3,10 @@ use super::*;
 #[test]
 fn stale_remove_cannot_delete_the_last_recipient_or_an_absent_one() {
     let mut flow = Flow::default();
-    flow.remove_recipient(0);
+    flow.remove_recipient(flow.draft.payees[0].id);
     assert_eq!(flow.draft.payees.len(), 1);
     flow.add_recipient();
-    flow.remove_recipient(9);
+    flow.remove_recipient(ItemId::default());
     assert_eq!(flow.draft.payees.len(), 2);
 }
 #[test]

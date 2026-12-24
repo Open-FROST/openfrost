@@ -17,7 +17,7 @@ mod review;
 mod signing;
 mod warning;
 use super::*;
-use crate::send::{Draft, Payee, Plan, Problem};
+use crate::send::{Draft, ItemId, Payee, Plan, Problem};
 use input::editor;
 use ofw_ui::widgets::dialog::ScrollPane;
 use ofw_ui::{Announcement, Button, TextField, Theme, TxDiagram};
@@ -49,17 +49,17 @@ enum Act {
     Example,
     Max,
     Add,
-    Remove(usize),
+    Remove(ItemId),
     Coins,
     Pick(usize),
     Unfreeze(usize),
     Auto,
     Edit,
     Review,
-    Fresh(usize),
+    Fresh(ItemId),
     Continue,
     Save,
-    Resume(usize),
+    Resume(ItemId),
     Cancel,
     Choose,
     Toggle(u16),
@@ -147,7 +147,9 @@ impl Flow {
     }
 
     fn reset(&mut self) {
-        self.ids.clear();
+        // Other saved drafts stay on the page.
+        self.ids
+            .retain(|part, _| matches!(part, Part::Button(Act::Resume(_))));
         self.discard();
     }
     // Keep the button IDs. A refresh can end a signed payment while focus is
@@ -206,6 +208,7 @@ impl Workspace {
         let pressed = std::mem::take(&mut self.flow.pressed);
         self.place_send(page, pressed);
         self.flow.retained.clear();
+        self.flow.retire_ids();
         self.flow.picked = None;
         self.flow.dirty = false;
         let warned = self
