@@ -103,7 +103,7 @@ fn changed_payment_lasts_until_a_press_or_committed_edit() {
     }
 }
 
-fn exhausted() -> WalletSnapshot {
+pub(super) fn exhausted() -> WalletSnapshot {
     use ofw_app::send::{Draft, Payee, Problem};
     let mut w = fixtures::normal();
     loop {

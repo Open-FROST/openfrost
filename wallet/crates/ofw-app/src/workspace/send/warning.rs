@@ -31,7 +31,7 @@ impl Answer {
         Warning { key, message }
     }
 
-    fn expired(self, changed: bool, marked: Option<Field>) -> bool {
+    pub(super) fn expired(self, changed: bool, marked: Option<Field>) -> bool {
         match self {
             Self::Finish => marked.is_none(),
             Self::Changed | Self::Refused(_) => changed,

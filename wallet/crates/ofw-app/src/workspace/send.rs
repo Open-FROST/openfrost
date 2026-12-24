@@ -237,8 +237,10 @@ impl Workspace {
     }
 
     pub(super) fn leave_send(&mut self) {
-        let _ = self.flow.read(self.layer.background_mut());
-        self.flow.answer = None;
+        let read = self.flow.read(self.layer.background_mut());
+        let changed = read.map_or(true, |(changed, _)| changed);
+        // The fields go with the page, so no mark can outlive it.
+        self.flow.answer = self.flow.answer.filter(|a| !a.expired(changed, None));
         if self.flow.signed.is_empty() {
             self.flow.edit();
         } else {
