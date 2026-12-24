@@ -250,8 +250,9 @@ Settling reads the record and handles each entry, binding keys first.
 Settling then writes the smaller record or deletes the file. An invalid record, or one of another
 platform or store, deletes nothing and reports `CleanupError::PendingRecord`.
 
-The live keyring is always authenticated by an open slot set, byte for byte on disk and durable.
-Settling runs at these points only.
+Outside an erase, the live keyring is authenticated by an open slot set, byte for byte on disk and
+durable. An erase has its own rule. A `keyring` that parses is enough, nothing opens it, and the
+keys that it names go too. Settling runs at these points only.
 
 - **Step 7 of every change**, after the floor and disk checks and before the floor raise.
 - **`Store::open` cleanup**, after the same checks. A failure stays in `Store::cleanup_issue()`, and
@@ -413,12 +414,13 @@ keyrings reject this kind, and phone enrollment refuses it before any draw or pl
   every older handle on the root stays superseded and the user unlocks again. Cleanup ran on the
   keyring the open proved, and an older handle must never outlive a newer session. Listing or
   deletion failures in cleanup steps 5 and 8 (`Io`, `Keystore`, `StateStillPresent`,
-  `AliasStillPresent`) still let step 9 raise the desktop floor, and `Store::open` returns the store
-  with that error kept on `Store::cleanup_issue()` so the app can warn the user while the next
-  unlock retries cleanup. A later re-key whose step 7 sweeps and verifies every leftover clears
-  `Store::cleanup_issue()`. An add sweeps no state or phone key and keeps the cleanup issue. After
-  `Store::open` returns, the caller opens `state-<state_gen>` with `Store::state_key`, which takes
-  the environment and checks the session.
+  `AliasStillPresent`) and an invalid or foreign pending record (`PendingRecord`) still let step 9
+  raise the desktop floor, and `Store::open` returns the store with that error kept on
+  `Store::cleanup_issue()` so the app can warn the user while the next unlock retries cleanup. A
+  later re-key whose step 7 sweeps and verifies every leftover clears `Store::cleanup_issue()`. An
+  add sweeps no state or phone key and keeps the cleanup issue. After `Store::open` returns, the
+  caller opens `state-<state_gen>` with `Store::state_key`, which takes the environment and checks
+  the session.
 - **Re-authentication.** `Store::reauthenticate` takes `&mut self`, opens one slot of this store's
   own keyring with fresh factors and returns only a `Fresh` proof without keeping a second unlocked
   `Store` handle or beginning a new root session. A locked store refuses immediately with
@@ -619,8 +621,8 @@ step 7).
    erase or key deletion failed. A floor error takes precedence, locks the store and makes
    `Store::open` fail with `OpenError::Cleanup(CleanupError::Floor(..))`. If the floor raise
    succeeds after a housekeeping failure in steps 5 and 8 (`Io`, `Keystore`, `StateStillPresent`,
-   `AliasStillPresent`), `Store::open` returns the store with `Store::cleanup_issue()` holding that
-   failure, and the next unlock tries again.
+   `AliasStillPresent`, `PendingRecord`), `Store::open` returns the store with
+   `Store::cleanup_issue()` holding that failure, and the next unlock tries again.
 
 ## Timer (`rekey_timer/`)
 
@@ -932,8 +934,9 @@ Later phases extend this foundation without changing format 1.
   erase followed by a create at each numbered call, with a crash, a power loss and a single fault.
   The fake Enclave and the record calls are numbered too. After each stop, every existing key must
   be named by the keyring or by the record. After recovery the Enclave holds only the keys that the
-  live keyring names, and those that an erase without a keyring left behind on purpose. No deletion
-  ever hits a key that a keyring on disk names.
+  live keyring names, and those that an erase without a keyring left behind on purpose. The
+  sweep erases only without a keyring, so none of its deletions ever hits a key that a keyring on
+  disk names.
 - `src/pending/tests_erase_proof.rs` checks that `erase_enclave_keys` deletes no key without a
   readable keyring and none of a foreign record, and that `create` can follow.
 - Crash sweeps in `src/cleanup/tests_crash.rs`, `src/cleanup/tests_desktop_crash.rs` and
