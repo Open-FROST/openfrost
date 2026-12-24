@@ -107,6 +107,65 @@ pub fn password(reopen: bool) {
     });
     let names = [NameChanged(sheet), NameChanged(heading)];
     check(&mut app, Some(pin), &names);
-    assert!(app.focus_changes() > count);
+    assert_eq!(app.focus_changes(), count + 1);
     assert_eq!(get::<Dialog>(app.root()).scroll_offset(), 0.0);
+}
+
+fn secure_modal_transition(open: bool) {
+    let field = SecureTextField::new(32);
+    let pin = field.id();
+    let mut host = Host::new(vec![Box::new(field)]);
+    let modal = host.id;
+    host.modal = (!open).then_some(false);
+    let mut app = screen(host);
+    assert!(app.set_focus(Some(pin)).0);
+    check(&mut app, Some(pin), &[FocusChanged(pin)]);
+    let before = app.focus_changes();
+    let root = app.a11y_snapshot().root;
+    update(&mut app, |h: &mut Host| h.modal = open.then_some(false));
+    let event = if open {
+        Created(modal)
+    } else {
+        Destroyed(modal)
+    };
+    check(&mut app, Some(pin), &[event, Reordered(root)]);
+    assert!(app.a11y_snapshot().is_secure_focus());
+    assert_eq!(app.focus_changes(), before + 1);
+    update(&mut app, |_: &mut Host| {});
+    check(&mut app, Some(pin), &[]);
+    assert_eq!(app.focus_changes(), before + 1);
+}
+
+#[test]
+fn opening_a_modal_around_secure_focus_counts_once() {
+    secure_modal_transition(true);
+}
+
+#[test]
+fn closing_a_modal_around_secure_focus_counts_once() {
+    secure_modal_transition(false);
+}
+
+#[test]
+fn moving_focus_into_and_out_of_a_secure_prompt_counts_once_each() {
+    let [op, sheet, heading, pin] = ids();
+    let d = Dialog::new(buttons(&[op]), SecureTextField::new(32).with_id(pin))
+        .sheet_id(sheet)
+        .heading_id(heading);
+    let mut app = screen(d);
+    assert!(app.set_focus(Some(op)).0);
+    check(&mut app, Some(op), &[FocusChanged(op)]);
+    let before = app.focus_changes();
+    update(&mut app, |d: &mut Dialog| {
+        let _ = d.open_from(Some(op));
+    });
+    check(&mut app, Some(pin), &opening(sheet, heading, pin, op, pin));
+    let opened = app.focus_changes();
+    update(&mut app, |d: &mut Dialog| {
+        let _ = d.close();
+    });
+    let mut events = vec![Destroyed(sheet), Destroyed(heading), Destroyed(pin)];
+    events.extend([StateChanged(op), FocusChanged(op)]);
+    check(&mut app, Some(op), &events);
+    assert_eq!([opened, app.focus_changes()], [before + 1, before + 2]);
 }

@@ -54,8 +54,11 @@ impl App {
         effects
     }
 
-    pub(super) fn count_secure_turn(&mut self, next: &A11ySnapshot) {
-        if self.snapshot.is_secure_focus() != next.is_secure_focus() {
+    /// FocusManager already counted any move or clear. Only a stable id needs this check.
+    pub(super) fn count_secure_turn(&mut self, next: &A11ySnapshot, modal_changed: bool) {
+        let secure = next.is_secure_focus();
+        let reused = modal_changed && secure && next.focus.is_some();
+        if reused || self.snapshot.is_secure_focus() != secure {
             self.focus.count_change();
         }
     }
@@ -106,7 +109,7 @@ impl App {
     }
 
     /// `focus_changes` counts focus moves, clears, lock transitions and changes in secure
-    /// focus. A new modal opening counts even if its secure field reuses the focused id.
+    /// focus. A change of active modal counts even if the secure focus id stays the same.
     pub fn focus_changes(&self) -> u64 {
         self.focus.changes()
     }

@@ -276,10 +276,10 @@ impl FocusHistory {
         let consumed = active.filter(|&m| result.consumed(m, turn));
         let overlays = result.overlays;
         overlays.commit(root, turn, consumed);
-        let replaced = self
-            .prev_modal
-            .zip(active)
-            .is_some_and(|(a, b)| !same_modal_instance(a, b, turn.ids));
+        let modal_changed = match (self.prev_modal, active) {
+            (Some(old), Some(new)) => !same_modal_instance(old, new, turn.ids),
+            (old, new) => old != new,
+        };
         self.prev_modal = active;
         self.explicit_clear = consumed.is_some() && result.decision.clear;
         if !turn.snapshot.locked {
@@ -287,7 +287,7 @@ impl FocusHistory {
             self.prev_order.clear();
             self.prev_order.extend_from_slice(turn.order);
         }
-        replaced
+        modal_changed
     }
 }
 

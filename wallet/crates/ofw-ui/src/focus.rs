@@ -32,10 +32,8 @@ impl FocusManager {
         self.current
     }
 
-    /// `changes` counts focus changes. The count grows each time focus moves or clears, each time
-    /// `App` publishes the focused node with a role that turns the node secure or plain, and each
-    /// time the window locks or unlocks. A new modal opening that reuses the same secure
-    /// focus id also counts.
+    /// `changes` counts focus moves and clears. With focus unchanged, `App` also counts a lock,
+    /// an unlock, a change in secure focus or a change of active modal on the same secure id.
     pub const fn changes(&self) -> u64 {
         self.changes
     }

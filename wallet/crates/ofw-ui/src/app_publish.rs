@@ -185,15 +185,16 @@ impl App {
         mut order: Vec<NodeId>,
         mut change: Change,
     ) -> Published {
-        let prev = self.focus.current();
+        let prev = self.focus.clone();
         let queued = change.intents.tab.is_some();
         let turn = Turn::new(&next, &self.id_map, &self.build, &order);
         let intents = std::mem::take(&mut change.intents);
         let result = self
             .history
             .apply(self.root.as_mut(), &mut self.focus, &turn, intents);
-        let moved =
-            prev != self.focus.current() || change.scroll_focus || result.decision.modal_reset;
+        let moved = prev.current() != self.focus.current()
+            || change.scroll_focus
+            || result.decision.modal_reset;
         let rebuilt = self.reveal_focus(&mut next, &mut order, &change, moved, prev);
         apply_focus_to_snapshot(&mut next, self.focus.current());
         self.commit_focus(next, &order, change, result, rebuilt, queued)
@@ -210,31 +211,26 @@ impl App {
     ) -> Published {
         let traversed = result.decision.traversed && self.snapshot.focus != next.focus;
         let turn = Turn::new(&next, &self.id_map, &self.build, order);
-        let replaced = self
+        let modal_changed = self
             .history
             .commit(self.root.as_mut(), &turn, result, rebuilt);
         let tab_handled =
             queued && (traversed || !next.locked && !self.history.prev_modals.is_empty());
-        let changed = self.finish_snapshot(next, change, replaced);
+        let changed = self.finish_snapshot(next, change, modal_changed);
         Published {
             changed,
             tab_handled,
         }
     }
 
-    fn finish_snapshot(&mut self, next: A11ySnapshot, change: Change, replaced: bool) -> bool {
+    fn finish_snapshot(&mut self, next: A11ySnapshot, change: Change, modal_changed: bool) -> bool {
         let prev = self.snapshot.focus;
         let mut explicit = crate::app_queues::clean_explicit_events(change.explicit, &self.id_map);
         if prev != next.focus {
             self.root.root_focus_changed(next.focus);
-        } else if replaced
-            && next.focus.is_some()
-            && next.is_secure_focus()
-            && self.snapshot.is_secure_focus()
-        {
-            self.focus.count_change();
+        } else {
+            self.count_secure_turn(&next, modal_changed);
         }
-        self.count_secure_turn(&next);
         self.collect_live_speech(&next, &mut explicit);
         let diff = diff_snapshots(&self.snapshot, &next, explicit, change.ime_commit);
         let tree_changed = diff.changed;

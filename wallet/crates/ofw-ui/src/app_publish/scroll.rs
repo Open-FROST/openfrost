@@ -6,15 +6,19 @@ impl App {
         order: &mut Vec<NodeId>,
         change: &Change,
         moved: bool,
-        prev: Option<NodeId>,
+        prev: crate::FocusManager,
     ) -> bool {
-        if next.locked || self.keeps_live_capture(change.started_capture, prev) {
+        if next.locked || self.keeps_live_capture(change.started_capture, prev.current()) {
             return false;
         }
         let rebuilt = self.reveal(next, moved, change.wheel, change.scroll_target);
         if rebuilt {
             *order = self.build.focus_order(next);
-            self.focus.reconcile(order);
+            if self.focus.current().is_some_and(|id| !order.contains(&id)) {
+                // The rebuild invalidated the move. Count only the published clear.
+                self.focus = prev;
+                self.focus.set(None, order);
+            }
         }
         rebuilt
     }

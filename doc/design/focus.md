@@ -249,8 +249,9 @@ commits `published_modal` and `published_restore`.
      `Reveal::for_publish(moved, change.wheel)`. If a dialog or pane scrolled, rerun `layout_tree()`
      and `build_raw_next()` without replaying intents, recheck lock and reconcile focus.
 8. Run `apply_focus_to_snapshot`. If published focus changed, call `root.root_focus_changed` so
-   landmark focus memory (`F6`) stays current. Update `focus_changes` on secure turns. Count a new
-   modal opening that reuses the secure focus id even when the accessibility diff stays silent.
+   landmark focus memory (`F6`) stays current. Count a change in secure focus or a change of
+   active modal on the same secure focus id, including entry from and return to a plain screen.
+   Count coincident changes once, including a focus move or clear on unlock or lock.
    Collect `LiveSpeech`, diff and commit `next`. Record `prev_modals`, `prev_order` and open overlay
    anchors only when unlocked. Update `prev_modal` every time. Consume pending entry only on the
    same active opening with final focus or a deliberate clear. Clear closed anchors and

@@ -227,13 +227,14 @@ clear cannot suppress entry into a different modal.
 - A widget that queues work through `take_effects`, `take_a11y_events` or `take_focus_request`
   stays reachable through `children_mut` until `App` drains its queues. A closed dialog that
   queues the focus return to its opener therefore stays among its host's children.
-- `App::focus_changes` counts focus changes. The count grows each time focus moves or clears, and
-  each time a published snapshot turns secure focus on or off. `A11ySnapshot::is_secure_focus` holds
-  while the focused node is a `SecureTextField` or the snapshot is locked. A lock and an unlock
-  therefore each count, even without focus. A move between two focus stops of one widget counts too,
-  and so does a focused stop that leaves the focus order. A platform layer compares the count before
-  and after a dispatch, so focus that leaves and comes back still counts. Replacing a modal
-  while reusing its secure focus id advances the count even when the snapshot diff is silent.
+- `App::focus_changes` counts focus moves and clears, including moves between two stops of one
+  widget and the loss of a stop that leaves the focus order. `A11ySnapshot::is_secure_focus` holds
+  while the focused node is a `SecureTextField` or the snapshot is locked. A change in secure
+  focus counts even when the focused id stays the same. Opening, closing or replacing the active
+  modal on the same secure focus id counts even without a focus event. A lock and an unlock
+  each count, even without focus. Changes that coincide in one publish count once. A platform
+  layer compares the count before and after a dispatch, so focus that leaves and comes back
+  across publishes still counts.
 - Composite widgets keep keyboard focus on the container and name the active child through
   `relations.active_descendant`. A table refresh that preserves the active row key keeps focus
   silent. Removing that key can emit `ActiveDescendantChanged` while the table keeps focus.

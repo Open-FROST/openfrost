@@ -131,3 +131,60 @@ fn popup_reopened_under_lock_has_no_return_on_unlock() {
     });
     unlocked(&mut app, false);
 }
+
+fn lock_and_refocus(control: impl Widget) {
+    let id = control.id();
+    let mut d = Dialog::new(lock(), control);
+    let _ = d.open_from(None);
+    let mut app = screen(d);
+    check(&mut app, Some(id), &[]);
+    let old = app.a11y_snapshot();
+    let before = app.focus_changes();
+    update(&mut app, |d: &mut Dialog| {
+        cast::<Lock>(d.background_mut()).armed = true;
+    });
+    locked(&mut app, &old, false);
+    let after_lock = app.focus_changes();
+    update(&mut app, |d: &mut Dialog| {
+        cast::<Lock>(d.background_mut()).armed = false;
+        let _ = d.open_from(None);
+    });
+    let snap = app.a11y_snapshot();
+    let mut events: Vec<_> = snap.nodes.iter().skip(1).map(|n| Created(n.id)).collect();
+    let role = old.node(id).unwrap().role;
+    let focused = snap.nodes.iter().find(|n| n.role == role).unwrap().id;
+    events.push(FocusChanged(focused));
+    check(&mut app, Some(focused), &events);
+    assert_eq!([after_lock, app.focus_changes()], [before + 1, before + 2]);
+}
+
+#[test]
+fn lock_and_unlock_each_count_once_with_secure_modal_focus() {
+    lock_and_refocus(SecureTextField::new(32));
+}
+
+#[test]
+fn lock_and_unlock_each_count_once_with_plain_modal_focus() {
+    lock_and_refocus(Button::new("Continue"));
+}
+
+#[test]
+fn lock_during_focus_reveal_counts_only_the_published_clear() {
+    const ROWS: usize = 8;
+    let rows: [_; ROWS] = ids();
+    let [sheet, heading] = ids();
+    let armed = std::rc::Rc::new(std::cell::Cell::new(false));
+    let trigger = armed.clone();
+    let mut bg = Host::new(vec![Box::new(lock())]);
+    bg.layout = Some(Box::new(move |h| h.child::<Lock>(0).armed = trigger.get()));
+    let mut d = dialog(bg, sheet, heading, &rows);
+    let _ = d.open_from(None);
+    let mut app = screen(d);
+    app.resize(Size::new(400.0, 220.0), 1.0);
+    let old = app.a11y_snapshot();
+    let before = app.focus_changes();
+    armed.set(true);
+    let _ = app.set_focus(rows.last().copied());
+    locked(&mut app, &old, false);
+    assert_eq!(app.focus_changes(), before + 1);
+}
