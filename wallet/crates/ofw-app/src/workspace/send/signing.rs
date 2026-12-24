@@ -39,7 +39,7 @@ impl Flow {
             return Column::new();
         };
         let mut page = self.page("Review and sign");
-        page = page.push(TxDiagram::new(model));
+        page = page.push(self.diagram(model));
         page = self.fees(page);
         page = page.push(Label::new(format!("Label · {}", self.draft.label)).preview());
         page = page.push(self.button("Payment details", Act::Details));

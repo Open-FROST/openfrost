@@ -5,7 +5,8 @@ impl Flow {
         let example = self.button("Fill example", Act::Example);
         // A page warning can scroll out of view when a later recipient has focus.
         if self.error.as_ref().is_some_and(|w| w.key.is_none()) && self.next.get().is_none() {
-            self.next.set(self.buttons.get(&Act::Example).copied());
+            self.next
+                .set(self.ids.get(&Part::Button(Act::Example)).copied());
         }
         let top = Row::new()
             .align(CrossAlign::Center)

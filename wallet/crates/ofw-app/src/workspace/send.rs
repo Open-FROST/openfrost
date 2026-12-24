@@ -5,6 +5,8 @@ mod broadcast;
 mod coin_controls;
 mod compose;
 mod details;
+mod focus;
+use focus::Part;
 mod input;
 mod marker;
 use marker::Marker;
@@ -110,7 +112,8 @@ pub(super) struct Flow {
     pending: Rc<Cell<Option<Act>>>,
     asked: bool,
     answer: Option<Answer>,
-    buttons: BTreeMap<Act, NodeId>,
+    ids: BTreeMap<Part, NodeId>,
+    diagram: Option<TxDiagram>,
     retained: BTreeMap<NodeId, TextField>,
     fields: BTreeMap<Field, NodeId>,
     stage: Stage,
@@ -133,7 +136,7 @@ impl Flow {
     }
     fn button(&mut self, name: impl Into<String>, act: Act) -> SendButton {
         let pending = self.pending.clone();
-        let id = *self.buttons.entry(act).or_insert_with(NodeId::next);
+        let id = self.id(Part::Button(act));
         let button = Button::new(name).with_id(id).on_press(move |button, cx| {
             pending.set(Some(act));
             cx.request_layout(button);
@@ -143,7 +146,7 @@ impl Flow {
     }
 
     fn reset(&mut self) {
-        self.buttons.clear();
+        self.ids.clear();
         self.asked = false;
         self.answer = None;
         self.draft = Draft::default();
@@ -151,6 +154,8 @@ impl Flow {
     }
     fn edit(&mut self) {
         self.retained.clear();
+        // The next review has its own heading and diagram.
+        self.ids.retain(|part, _| matches!(part, Part::Button(_)));
         self.detail = false;
         self.fields.clear();
         self.plan = None;
@@ -187,12 +192,10 @@ impl Workspace {
         self.flow.error = self.send_warning(marked);
         let f = &mut self.flow;
         f.retain_fields(self.layer.background_mut());
+        f.retain_diagram(self.layer.background_mut());
         f.hint = None;
         let page = self.send_page(theme);
-        let pane = ScrollPane::intrinsic(page)
-            .reveal_groups()
-            .overlapping_pages();
-        self.layer = MenuLayer::new(pane);
+        self.place_send(page, focus);
         self.flow.retained.clear();
         self.flow.picked = None;
         self.flow.dirty = false;

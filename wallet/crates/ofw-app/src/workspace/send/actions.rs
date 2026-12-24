@@ -126,7 +126,8 @@ impl Flow {
             Act::Start => self.start(),
             Act::Details => {
                 self.detail = !self.detail;
-                self.next.set(self.buttons.get(&action).copied());
+                let toggle = self.id(Part::Button(action));
+                self.next.set(Some(toggle));
             }
             Act::Sign(slot) => self.sign(slot),
             _ => {}
