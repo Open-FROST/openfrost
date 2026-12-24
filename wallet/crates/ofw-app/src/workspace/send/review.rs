@@ -24,10 +24,7 @@ impl Flow {
         };
         let model = plan.diagram().clone();
         let diagram = self.diagram.take().unwrap_or_else(|| self.diagram(model));
-        let mut page = Column::new()
-            .gap(GAP)
-            .padding(Padding::xy(MARGIN, GAP))
-            .push(self.heading("Review payment"));
+        let mut page = self.page("Review payment");
         page = self
             .hint(page, None, theme)
             .push(self.button("Payment details", Act::Details))

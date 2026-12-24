@@ -55,4 +55,27 @@ impl Workspace {
             .overlapping_pages();
         self.layer = MenuLayer::new(pane);
     }
+
+    // The one rule for focus. Every page starts with its heading.
+    // Return None to leave focus where it is.
+    pub(super) fn send_focus(
+        &self,
+        pressed: bool,
+        held: Option<NodeId>,
+        warned: Option<NodeId>,
+    ) -> Option<NodeId> {
+        let stops = stops(self.layer.background());
+        let heading = stops.first().copied();
+        let kept = held.filter(|id| stops.contains(id));
+        if !pressed {
+            // A lost stop must not hand the next Enter to a command.
+            return heading.filter(|_| held.is_some() && kept.is_none());
+        }
+        let general = self.flow.error.as_ref().is_some_and(|w| w.key.is_none());
+        // A press that worked names its next stop, even beside a warning.
+        warned
+            .or(self.flow.next.take())
+            .or(kept.filter(|_| !general))
+            .or(heading)
+    }
 }

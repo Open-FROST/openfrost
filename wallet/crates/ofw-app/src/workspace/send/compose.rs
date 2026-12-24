@@ -3,14 +3,9 @@ use super::*;
 impl Flow {
     pub(super) fn compose(&mut self, theme: &Theme) -> Column {
         let example = self.button("Fill example", Act::Example);
-        // A page warning can scroll out of view when a later recipient has focus.
-        if self.error.as_ref().is_some_and(|w| w.key.is_none()) && self.next.get().is_none() {
-            self.next
-                .set(self.ids.get(&Part::Button(Act::Example)).copied());
-        }
         let top = Row::new()
             .align(CrossAlign::Center)
-            .push_flex(1., heading("Send"))
+            .push_flex(1., self.heading("Send"))
             .push(example);
         let mut page = Column::new()
             .gap(GAP)

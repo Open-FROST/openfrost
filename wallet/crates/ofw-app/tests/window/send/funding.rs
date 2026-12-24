@@ -10,10 +10,7 @@ fn two_payees(scale: f32, amount: &str) -> App {
     app
 }
 fn check_general_error(app: &App, message: &str) {
-    assert_eq!(
-        app.focus(),
-        Some(node(app, Role::Button, "Fill example").id)
-    );
+    assert_eq!(app.focus(), Some(node(app, Role::Heading, "Send").id));
     visible_error(app, message);
 }
 #[test]

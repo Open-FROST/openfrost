@@ -8,7 +8,7 @@ impl Workspace {
         let f = &mut self.flow;
         f.answer = None;
         f.dirty = true;
-        f.preserve_focus = false;
+        f.pressed = true;
         f.next.set(None);
         let mut marked = None;
         if matches!(action, Act::Cancel) {

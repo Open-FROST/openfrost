@@ -102,7 +102,8 @@ pub(super) struct Flow {
     draft: Draft,
     saved: Vec<Draft>,
     plan: Option<Plan>,
-    preserve_focus: bool,
+    // A command ran since the last render, so that render may move focus.
+    pressed: bool,
     picked: Option<usize>,
     controls: Option<coin_controls::Controls>,
     choices: BTreeSet<u16>,
@@ -147,6 +148,11 @@ impl Flow {
 
     fn reset(&mut self) {
         self.ids.clear();
+        self.discard();
+    }
+    // Keep the button IDs. A refresh can end a signed payment while focus is
+    // on a button that the form also has.
+    fn discard(&mut self) {
         self.asked = false;
         self.answer = None;
         self.draft = Draft::default();
@@ -166,11 +172,11 @@ impl Flow {
         self.controls = None;
     }
 
-    fn page(&self, title: &str) -> Column {
+    fn page(&mut self, title: &'static str) -> Column {
         Column::new()
             .gap(GAP)
             .padding(Padding::xy(MARGIN, GAP))
-            .push(heading(title))
+            .push(self.heading(title))
     }
 }
 
@@ -184,10 +190,12 @@ impl Workspace {
             ));
             return;
         }
-        self.render_send(theme, false);
+        self.render_send(theme);
     }
 
-    fn render_send(&mut self, theme: &Theme, focus: bool) {
+    fn render_send(&mut self, theme: &Theme) {
+        let old = stops(self.layer.background());
+        let held = self.receive.focused.filter(|id| old.contains(id));
         let marked = self.flow.first_mark(self.layer.background_mut());
         self.flow.error = self.send_warning(marked);
         let f = &mut self.flow;
@@ -195,11 +203,15 @@ impl Workspace {
         f.retain_diagram(self.layer.background_mut());
         f.hint = None;
         let page = self.send_page(theme);
-        self.place_send(page, focus);
+        let pressed = std::mem::take(&mut self.flow.pressed);
+        self.place_send(page, pressed);
         self.flow.retained.clear();
         self.flow.picked = None;
         self.flow.dirty = false;
-        self.link_send_warning(focus);
+        let warned = self
+            .flow
+            .link(self.layer.background_mut(), self.flow.error.as_ref());
+        self.receive.focus = self.send_focus(pressed, held, warned);
     }
 
     fn send_page(&mut self, theme: &Theme) -> Column {
@@ -219,23 +231,9 @@ impl Workspace {
         }
     }
 
-    fn link_send_warning(&mut self, focus: bool) {
-        let f = &self.flow;
-        let root = self.layer.background_mut();
-        let error = f.link(root, f.error.as_ref());
-        if focus {
-            let stops = stops(root);
-            self.receive.focus = error
-                .or(f.next.take())
-                .or_else(|| self.receive.focused.filter(|id| stops.contains(id)))
-                .or_else(|| stops.first().copied());
-        }
-    }
-
     pub(super) fn sync_send(&mut self, theme: &Theme) {
         if self.settle_send(Check::Layout) {
-            let focus = !std::mem::take(&mut self.flow.preserve_focus);
-            self.render_send(theme, focus);
+            self.render_send(theme);
         }
     }
 

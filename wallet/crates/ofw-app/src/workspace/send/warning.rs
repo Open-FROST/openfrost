@@ -124,7 +124,7 @@ impl Workspace {
 
     pub(in crate::workspace) fn settle_send(&mut self, check: Check) -> bool {
         // A press has already read these widgets and may have replaced their values.
-        if self.flow.dirty && !self.flow.preserve_focus {
+        if self.flow.pressed {
             return true;
         }
         let f = &mut self.flow;
@@ -143,7 +143,6 @@ impl Workspace {
             if matches!(check, Check::Refresh) && f.answer.is_none() {
                 self.receive.announcement = warning.map(|w| Announcement::polite(w.message));
             }
-            f.preserve_focus = true;
             f.dirty = true;
         }
         f.dirty

@@ -14,7 +14,6 @@ impl Workspace {
         self.settle_send(Check::Refresh);
         if self.flow.stage == Stage::Coins && self.current_coins() != old.current_coins() {
             self.flow.dirty = true;
-            self.keep_focus_outside();
             return self.flow.refresh_coins(&old.coins, &self.coins, focus);
         } else if !participants
             && matches!(self.flow.stage, Stage::Pick | Stage::Signing | Stage::Ready)
@@ -42,20 +41,12 @@ impl Workspace {
             })
     }
 
-    fn keep_focus_outside(&mut self) {
-        self.flow.preserve_focus = self
-            .receive
-            .focused
-            .is_some_and(|id| !stops(self.layer.background()).contains(&id));
-    }
-
     pub(super) fn invalidate_review(&mut self) {
-        self.keep_focus_outside();
         let _ = self.flow.read(self.layer.background_mut());
         if self.flow.signed.is_empty() {
             self.flow.edit();
         } else {
-            self.flow.reset();
+            self.flow.discard();
         }
         self.flow.dirty = true;
         self.flow.answer = Some(Answer::Changed);
