@@ -23,6 +23,7 @@ impl Draft {
             || self.change.is_some()
             || self.picks.is_some()
             || !self.label.is_empty()
+            || self.notes.values().any(|note| !note.is_empty())
             || self.rate != Self::default().rate
     }
 }
