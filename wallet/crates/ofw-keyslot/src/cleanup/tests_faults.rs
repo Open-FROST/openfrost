@@ -1,6 +1,7 @@
 use crate::change::{ChangeError, NewFactor, NewSlot};
 use crate::fakes::{FakeWorld, ScriptedEntropy};
 use crate::format::{Keyring, Platform};
+use crate::hardware::binding::BindingKey;
 use crate::open::{Inputs, OpenError};
 use crate::platform::{binding_alias, state_dir_name, BIND_ALIAS_PREFIX};
 use crate::store::Store;
@@ -256,7 +257,8 @@ fn assert_phone_byte_flips_fail(world: &FakeWorld, raw: &[u8], idx: usize) {
         let mutated_slot = parsed.slots()[0].id;
         let err = world
             .with_env(false, |env| {
-                Store::open_without_floor(env, &parsed, mutated_slot, &Inputs::default())
+                let unpinned = BindingKey::unpinned(parsed.header().binding_id);
+                Store::open_without_floor(env, &parsed, mutated_slot, &Inputs::default(), unpinned)
             })
             .expect_err("bit flip must never open");
         assert!(!matches!(
@@ -281,7 +283,13 @@ fn phone_keyring_single_bit_flip_in_every_byte_never_opens() {
     let slot_id = store.slot_ids()[0];
     assert!(world
         .with_env(false, |env| {
-            Store::open_without_floor(env, store.keyring(), slot_id, &Inputs::default())
+            Store::open_without_floor(
+                env,
+                store.keyring(),
+                slot_id,
+                &Inputs::default(),
+                store.binding_key(),
+            )
         })
         .is_ok());
     let raw = store.keyring().to_bytes();

@@ -2,12 +2,15 @@
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_pending;
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 use crate::format::MAX_KEYRING_LEN;
+use crate::pending::MAX_PENDING_LEN;
 use crate::platform::{IoError, Root, STATE_DIR_PREFIX};
 
 /// Filename of the live keyring inside the root directory.
@@ -15,6 +18,12 @@ const KEYRING_FILE: &str = "keyring";
 
 /// Filename of the temporary keyring staged before atomic rename.
 const KEYRING_TEMP_FILE: &str = "keyring.tmp";
+
+/// Filename of the durable pending Enclave key record inside the root directory.
+const PENDING_FILE: &str = "enclave-pending";
+
+/// Filename of the temporary pending Enclave key record staged before atomic rename.
+const PENDING_TEMP_FILE: &str = "enclave-pending.tmp";
 
 /// This type implements [`Root`] over a single directory using `std::fs`.
 ///
@@ -126,8 +135,8 @@ fn remove_temp_if_present(path: &Path, op: &'static str) -> Result<(), IoError> 
     }
 }
 
-fn create_temp_file(path: &Path) -> Result<File, IoError> {
-    remove_temp_if_present(path, "write_temp")?;
+fn create_temp_file(path: &Path, op: &'static str) -> Result<File, IoError> {
+    remove_temp_if_present(path, op)?;
     let mut opts = OpenOptions::new();
     opts.write(true).create_new(true);
     #[cfg(unix)]
@@ -135,7 +144,7 @@ fn create_temp_file(path: &Path) -> Result<File, IoError> {
         use std::os::unix::fs::OpenOptionsExt;
         opts.mode(0o600);
     }
-    opts.open(path).map_err(|e| map_io("write_temp", e))
+    opts.open(path).map_err(|e| map_io(op, e))
 }
 
 impl Root for DirRoot {
@@ -154,7 +163,7 @@ impl Root for DirRoot {
     }
 
     fn write_temp(&mut self, bytes: &[u8]) -> Result<(), IoError> {
-        let mut file = create_temp_file(&self.path.join(KEYRING_TEMP_FILE))?;
+        let mut file = create_temp_file(&self.path.join(KEYRING_TEMP_FILE), "write_temp")?;
         file.write_all(bytes).map_err(|e| map_io("write_temp", e))?;
         file.sync_all().map_err(|e| map_io("write_temp", e))
     }
@@ -223,5 +232,37 @@ impl Root for DirRoot {
 
     fn session(&self) -> u64 {
         self.session
+    }
+
+    fn read_pending(&mut self) -> Result<Option<Vec<u8>>, IoError> {
+        let path = self.path.join(PENDING_FILE);
+        if !require_regular_file(&path, "read_pending")? {
+            return Ok(None);
+        }
+        let file = File::open(&path).map_err(|err| map_io("read_pending", err))?;
+        let cap = (MAX_PENDING_LEN + 1) as u64;
+        let mut buf = Vec::new();
+        file.take(cap)
+            .read_to_end(&mut buf)
+            .map_err(|err| map_io("read_pending", err))?;
+        Ok(Some(buf))
+    }
+
+    fn write_pending(&mut self, bytes: &[u8]) -> Result<(), IoError> {
+        let tmp = self.path.join(PENDING_TEMP_FILE);
+        let mut file = create_temp_file(&tmp, "write_pending")?;
+        file.write_all(bytes)
+            .map_err(|e| map_io("write_pending", e))?;
+        file.sync_all().map_err(|e| map_io("write_pending", e))?;
+        fs::rename(&tmp, self.path.join(PENDING_FILE)).map_err(|e| map_io("write_pending", e))?;
+        self.lock.sync_all().map_err(|e| map_io("write_pending", e))
+    }
+
+    fn delete_pending(&mut self) -> Result<(), IoError> {
+        remove_temp_if_present(&self.path.join(PENDING_FILE), "delete_pending")?;
+        remove_temp_if_present(&self.path.join(PENDING_TEMP_FILE), "delete_pending")?;
+        self.lock
+            .sync_all()
+            .map_err(|e| map_io("delete_pending", e))
     }
 }

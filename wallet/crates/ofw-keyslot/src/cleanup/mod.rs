@@ -19,6 +19,8 @@ mod tests_desktop_helpers;
 mod tests_faults;
 #[cfg(test)]
 mod tests_floor_raise;
+#[cfg(all(test, feature = "mac-signer"))]
+mod tests_mac_floor;
 #[cfg(test)]
 mod tests_open_crash;
 
@@ -28,6 +30,7 @@ pub(crate) use plan::CleanupPlan;
 
 use crate::format::{Keyring, Platform};
 use crate::keystore_calls::delete_alias_if_present;
+use crate::pending::{settle, Proof};
 use crate::platform::{Env, FloorError, IoError, KeyError};
 use crate::store::{FloorCheckError, Store};
 
@@ -55,6 +58,8 @@ pub enum CleanupError {
     AliasStillPresent,
     /// Reading or raising the desktop version floor failed, and the store session locked.
     Floor(FloorError),
+    /// The `enclave-pending` record is malformed, corrupt or belongs to another store or platform.
+    PendingRecord,
 }
 
 impl fmt::Display for CleanupError {
@@ -77,6 +82,7 @@ impl fmt::Display for CleanupError {
                 f.write_str("an obsolete factor item or hardware alias remained after cleanup")
             }
             CleanupError::Floor(err) => err.fmt(f),
+            CleanupError::PendingRecord => f.write_str("the pending Enclave key record is invalid"),
         }
     }
 }
@@ -106,7 +112,7 @@ impl Store {
         self.require_disk_for_cleanup(env)?;
         env.root.sync_keyring().map_err(CleanupError::Sync)?;
         env.root.sync_root().map_err(CleanupError::Sync)?;
-        let delete_err = match run_cleanup_deletions(self, env, &mut None) {
+        let delete_err = match run_cleanup_deletions(self, env, &mut Default::default()) {
             PlanStep::Abort(err) => {
                 self.lock();
                 return Err(err);
@@ -149,15 +155,11 @@ impl Store {
     }
 
     fn raise_desktop_floor(&mut self, env: &mut Env<'_>) -> Result<(), CleanupError> {
-        if self.platform() == Platform::Desktop {
-            if let Some(floor) = env.floor.as_deref_mut() {
-                if let Err(err) = floor.raise(&self.store_id(), self.generation()) {
-                    self.lock();
-                    return Err(CleanupError::Floor(err));
-                }
-            }
-        }
-        Ok(())
+        env.raise_floor(self.platform(), &self.store_id(), self.generation())
+            .map_err(|err| {
+                self.lock();
+                CleanupError::Floor(err)
+            })
     }
 }
 
@@ -182,31 +184,41 @@ pub(crate) fn list_cleanup_plan(
 pub(crate) fn run_cleanup_deletions(
     store: &Store,
     env: &mut Env<'_>,
-    retired: &mut Option<crate::keychain::ItemId>,
+    retired: &mut crate::hardware::Retired,
 ) -> PlanStep {
-    // The authenticated old slot identifies the retired item even if listing states fails.
+    // The authenticated old slot and pending record identify keys even if listing states fails.
     let plan = list_cleanup_plan(store.keyring(), env);
-    if let (Err(err), None) = (&plan, *retired) {
-        return PlanStep::Done(Some(*err));
-    }
-    match store.check_desktop_floor(env) {
-        Ok(()) => {}
-        Err(FloorCheckError::Unreadable(err)) => return PlanStep::Abort(CleanupError::Floor(err)),
-        Err(FloorCheckError::BelowFloor) => return PlanStep::Abort(CleanupError::BelowFloor),
-    }
-    match store.matches_disk(env) {
-        Ok(true) => {}
-        Ok(false) => return PlanStep::Abort(CleanupError::KeyringChanged),
-        Err(err) => return PlanStep::Abort(CleanupError::Io(err)),
-    }
-    let mut issue = plan.map_or_else(Some, |plan| apply_and_verify_plan(env, &plan));
-    if let Some((id, slot, salt)) = *retired {
-        match crate::keychain_names(id, slot, salt).delete_verified(env.keystore) {
-            Ok(()) => *retired = None,
-            Err(err) => record_err(&mut issue, err),
+    if let Err(err) = &plan {
+        if retired.is_empty() && store.platform() == Platform::Phone {
+            return PlanStep::Done(Some(*err));
         }
     }
+    if let Err(err) = recheck_floor_and_disk(store, env) {
+        return PlanStep::Abort(err);
+    }
+    let mut issue = plan.map_or_else(Some, |plan| apply_and_verify_plan(env, &plan));
+    if store.platform() != Platform::Phone {
+        if let Err(err) = settle(env, Proof::Keyring(store.keyring())) {
+            record_err(&mut issue, err);
+        }
+    }
+    if let Err(err) = retired.delete_keychain(env.keystore) {
+        record_err(&mut issue, err);
+    }
     PlanStep::Done(issue)
+}
+
+pub(crate) fn recheck_floor_and_disk(store: &Store, env: &mut Env<'_>) -> Result<(), CleanupError> {
+    match store.check_desktop_floor(env) {
+        Ok(()) => {}
+        Err(FloorCheckError::Unreadable(err)) => return Err(CleanupError::Floor(err)),
+        Err(FloorCheckError::BelowFloor) => return Err(CleanupError::BelowFloor),
+    }
+    match store.matches_disk(env) {
+        Ok(true) => Ok(()),
+        Ok(false) => Err(CleanupError::KeyringChanged),
+        Err(err) => Err(CleanupError::Io(err)),
+    }
 }
 
 /// Applies `plan` in design 24's order (states, root sync, binding keys, factor keys) and verifies.

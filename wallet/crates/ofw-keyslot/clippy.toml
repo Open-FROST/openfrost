@@ -13,3 +13,18 @@ reason = "the default hasher seeds itself from the OS"
 [[disallowed-types]]
 path = "std::hash::RandomState"
 reason = "the default hasher seeds itself from the OS"
+# Each SecretKey method below copies or lends the secret scalar out of any guard. Shipping code in
+# this crate holds no SecretKey, because the Enclave keeps its keys. Only the tests' fake Enclave
+# does, and each of its guarded calls carries #[expect], so Clippy fails if a ban stops firing.
+[[disallowed-methods]]
+path = "elliptic_curve::secret_key::SecretKey::public_key"
+reason = "it copies the secret scalar out of any guard, so derive the point from a Wiped scalar"
+[[disallowed-methods]]
+path = "elliptic_curve::secret_key::SecretKey::to_nonzero_scalar"
+reason = "it copies the secret scalar out of any guard, so put the copy straight into a Wiped guard"
+[[disallowed-methods]]
+path = "elliptic_curve::secret_key::SecretKey::to_bytes"
+reason = "it copies the secret scalar into bytes that nothing wipes"
+[[disallowed-methods]]
+path = "elliptic_curve::secret_key::SecretKey::as_scalar_primitive"
+reason = "it lends the secret scalar as a type that is Copy and Debug"

@@ -6,6 +6,9 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+mac-signer = []
+
 [dependencies]
 argon2 = { version = "0.5.3", default-features = false, features = ["zeroize"] }
 chacha20poly1305 = { version = "0.10.1", default-features = false }
@@ -13,6 +16,7 @@ hkdf = { version = "0.12.4", default-features = false }
 hpke = { version = "0.13.0", default-features = false, features = ["p256"] }
 ofw-codec = { path = "../ofw-codec" }
 ofw-secret = { path = "../ofw-secret" }
+p256 = { version = "0.13.2", default-features = false, features = ["hash2curve"] }
 # chacha20poly1305 leaves Poly1305's optional zeroize dependency off. This entry turns it on, so
 # the Poly1305 key and state that HPKE and the slot set use wipe on drop.
 poly1305 = { version = "0.8.0", default-features = false, features = ["zeroize"] }

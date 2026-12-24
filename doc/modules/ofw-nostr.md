@@ -135,6 +135,17 @@ as one frame. Call `tick` before delivering frames at the same instant.
 Forward each timeout to the matching read or publication. Send the CLOSE
 frame that comes with a subscription timeout.
 
+For a worker queue, use `Prepared::new` to own the frame and its correlation key.
+Pass it to `Session::send_prepared` with a limit on pending work.
+Live subscriptions count toward the limit. Replacements and closes still work at capacity.
+Conflicts give `Unexpected` even at capacity. Only a new valid request can give `Limit` here.
+If a request expired in the queue, use `unsent_timeout` to report it
+without sending the request or its CLOSE. An unsent replacement leaves
+the previous subscription open. Use fresh ids to avoid this ambiguity.
+Skip a queued CLOSE when `redundant_close` returns true. A timeout or CLOSED can retire a subscription while CLOSE waits.
+Use `next_deadline` to bound the wait for a reply.
+The [relay driver](ofw-nostr-net.md) handles these steps.
+
 `receive` accepts one relay frame. It verifies event signatures and checks
 the request id. EOSE ends the wait for stored events. The subscription
 stays open for live events until CLOSE or CLOSED. A new REQ under the same
@@ -183,21 +194,21 @@ processing other messages.
    replay gate even if the read is incomplete. Lobby messages and held Finish
    lookups wait for this gate.
 
+If a batch is lost, call `Replay::lost` or `Lookup::lost` with the active
+round and current time. It counts as one incomplete attempt. A duplicate
+report or a late batch cannot change the schedule. Pass any available
+partial batch through the normal path to keep its events.
+
 Each relay starts with 500 events, newest first. A short page can reflect
 a relay's own cap. The cursor includes the oldest second again and tracks
 every distinct matching id in it, including undecryptable events. If the
 page stays in that second, the reader doubles the limit up to 10,001.
-Reaching an earlier second closes the boundary. A short larger probe
-must repeat every known id once and add none. It must return fewer than
-500 events and fewer than the largest page of distinct events the relay
-has shown. Otherwise a cap between probe sizes could hide events.
-
-For a lone event with no larger reply, the reader asks for two events
-and checks for the same single id. After either short result it checks
-that older history is empty. An older event contradicts the probe and
-leaves the read incomplete. Ambiguous ties need an exact COUNT for that
-second. A relay that always returns just one event and hides all older
-history is indistinguishable from one with only that event.
+Reaching an earlier second closes the boundary. A larger probe that
+adds no new ids in the same second needs an exact COUNT. The same
+check applies at the maximum probe size. A relay may lower its cap
+between requests, even to one event. A short repeat cannot prove that
+the reader saw every event. If COUNT is unavailable, approximate or
+inconsistent, that boundary stays unchecked and the read is incomplete.
 
 The batch holds up to 10,000 distinct accepted envelopes and 32 MiB of
 canonical event JSON across all relays. The reader also bounds each relay
@@ -215,10 +226,15 @@ A later CLOSED fails the read. A refused COUNT leaves a second unchecked.
 
 Give `Lookup::observe` local and live envelopes. Signing creators supply
 a wallet with exact assignments. When `start` succeeds, run a read and
-pass the batch to `finish`. Keep the first verified creation even on a
-partial read. A complete absence allows publication. Otherwise the delays
-are 2, 4, 8, 16 and 32 seconds. The sixth inconclusive result allows
-publication before the 60-second backoff cap would apply.
+pass the batch to `finish`. An unchecked boundary can still contain a
+valid creation. An out-of-order event still enters the partial batch
+if it matches the filter, decrypts and fits the limits. The lookup keeps
+the earliest verified candidate in replay order across attempts.
+It retries incomplete reads
+after 2, 4, 8, 16 and 32 seconds. A complete read or the sixth attempt
+selects the candidate. Only a search with no candidate allows publication.
+A local or live creation settles the search immediately and preserves
+any candidate already found.
 
 Pass a locally sealed event to `Publication::new`. It checks the inner
 payload and rejects receive-only outcomes. A creation requires
@@ -293,13 +309,13 @@ Drain `take_effect` at construction and after each change.
 | 1. Overview | Covered | The four channel scopes select keys, lifetimes and inner kinds. |
 | 2. Channels | Covered | Random and derived secrets, host binding, application polynomial and access structure id. |
 | 3. Links | Covered | Exact prefixes, validated hosts, creation pins and lower-case emission. |
-| 4. Transport | Covered | Filters, signed envelopes, expiration, NIP-44 v2 and relay frames. The network driver remains. |
+| 4. Transport | Covered | Filters, signed envelopes, expiration, NIP-44 v2 and relay frames. [The network driver](ofw-nostr-net.md) handles WSS connections. |
 | 5. Inner events | Covered | Verification, dispatch, tags, payloads, extensions, profiles and creation checks. The caller applies replay and publication effects. |
 | 6. Keygen | Stage 2 | The wire types and encrypted invites are covered. Lobby selection, devices and DKG rounds remain. |
 | 7. Signing | Stage 2 | The wire types, creation checks, chat and addresses are covered. Task authorization, nonce storage, blinding, session ids and signing rounds remain. |
 | 8. Recovery | Stage 2 | Metadata, posts and references are covered. The pool, search and newest Finish rule remain. |
 | 9. Other manufacturers | Covered | Optional labels on Register and Share. The signer announcement supplies the fields in stage 2. |
-| 10. History | Stage 2a | Sessions, paged reads, outer deduplication, replay timing, creation lookups and send outcomes. Storage and live delivery remain. |
+| 10. History | Stage 2b | Sessions, timed page caps, outer deduplication, replay and lookup retries after lost batches, creation candidates and send outcomes. The driver handles relay I/O. Storage and live delivery to the wallet remain. |
 | 11. Security | Stage 2 | Input bounds, signature checks and secret redaction are covered. Sealed storage, signer checks and protocol guarantees remain. |
 | 12. Compatibility | Stage 2 | The draft's stricter checks are covered. Live Frostsnap interoperability remains. |
 | 13. Open questions | Not planned | No speculative wire changes. Secret redaction and the receiver checks apply now. |

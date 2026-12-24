@@ -516,22 +516,26 @@ recommendation. [modules/ofw-storage-protocol.md](modules/ofw-storage-protocol.m
 resulting rules step by step.
 
 Review rounds 5 to 7 then found 14, 14 and 9 Important issues, so the fix loop didn't converge.
-Most issues came from three rule sets: the folder registry, create on a found folder, and mode
-repairs. On 2026-12-14 Dan accepted the smaller rules of decision section 10, option 1. Erase
+Most issues concerned the folder registry, create on a found folder and mode repairs. On
+2026-12-14 Dan accepted the smaller rules of decision section 10, option 1. Erase
 became plain, create takes only an absent or empty folder, create refuses a narrowing umask, and
 storage no longer repairs owner bits. Each smaller rule removes a class of findings with its code.
 
+A desktop open reads the keyring under the lock. It skips the shared startup cleanup.
+A missing keyring beside generation folders or `keyring.tmp` can mean an incomplete restore.
+Probe and open report `NeedsRecovery` and preserve those entries. Only a recorded rollback or
+erase may wipe such a folder. Ordinary open also preserves other generations when a slot opens.
+A valid slot alone says nothing about whether the matching state survived.
+
 Create takes only an absent or empty folder. A regular `erase.tmp` from a crashed record write
 passes too. Create checks the entries, fixes the mode and sets the Time Machine exclusion. It then
-writes the erase record, and it deletes the record as its last step. Before the record's `rename`,
-no record exists: a crash leaves the folder empty (or with `erase.tmp`), and a failure after the
-lock only removes a made folder. From the record's `rename` through its `unlink`, failures roll the
-new wallet back under the record, except that a failed record write followed by a failed record
-read skips rollback and returns `ErasePending`, leaving the folder (possibly without a record,
-holding at most `erase.tmp`) for the probe to pick the next call. A crash between the record's
-`rename` and its `unlink` leaves the record, and the next erase removes the new wallet, which held
-nothing yet. Create hands out the
-wallet only after the record's removal is durable. Otherwise a power loss could bring the record
+writes the erase record and deletes it last. Before rename, a crash can leave `erase.tmp`.
+Until the directory sync after rename, power loss can leave either name. No enrollment starts
+until that sync succeeds. Once create publishes the record, failures attempt rollback under it.
+If both the record write and follow-up read fail, create leaves the folder for probe and returns
+`ErasePending`. Cleanup attempts to remove a newly made directory. A failed removal can leave
+the directory behind. Create hands out the wallet only after the record's removal is durable.
+Otherwise a power loss could bring the record
 back over a wallet that the user had filled. A failed sync after the removal returns
 `CreateNotDurable` and writes nothing more. The folder then holds the record or the whole wallet,
 and the probe tells the two apart. An earlier fix wrote the record back, and each failure order of
@@ -541,16 +545,23 @@ outcomes that the app had to tell apart. A failed create that rolls back now kee
 empty, at `0700` and, once the exclusion succeeded, out of backups. Of the reported failures, only
 `CreateNotDurable` leaves the whole wallet.
 
-The protocol page states the ten-rule durability model that governs every step table: atomic
-renames, file-byte `fsync`, arbitrary partial persistence by sector before `fsync`, directory
-`fsync` for entries and metadata (`fchmod` and `fsetxattr`), cross-object ordering barriers,
-unknown state after a failed sync and keychain durability on return. Under that model, the keyring
-wipe zeroes and syncs its 4-byte `OFKR` magic before overwriting the remaining bytes so partial
-sector persistence cannot strand a resumed erase; `adopt_state` always syncs the active state
-directory so reopening after a poisoned live write makes the renamed state durable;
-`repair_wallet_permissions` syncs the wallet directory after `fchmod`; and the crash harness
-declares every step's required syncs independently from the durability model rather than deriving
-them from the implementation's trace.
+The protocol assumes atomic renames. Writes can tear before a file sync. Directory syncs
+persist entries, modes and extended attributes. Changes to different objects need ordering
+barriers. A failed sync leaves persistence unknown. Create verifies the live
+secret on promotion and again just before removing the record. These reads establish visibility.
+Power-loss safety still depends on the backend persisting writes and deletions on return.
+The macOS adapter cannot verify that assumption. Under these rules, the keyring
+wipe zeroes and syncs its four-byte magic before overwriting the rest. Under an erase record,
+a torn wipe must have at least one zero and each other byte must match its position in `OFKR`.
+An intact magic still requires a parseable keyring. `adopt_state` always syncs the descriptor that
+supplied the active `state` file and then the active state directory so opening a restored folder
+or reopening after a poisoned live write makes both the state bytes and the renamed entry durable
+before handing out the wallet.
+`repair_wallet_permissions` syncs the wallet directory after `fchmod`. The crash harness
+checks the device and inode of each synced descriptor against expected paths. It derives the
+baseline wipe targets from the starting fixture. It checks the trace through each fault and
+checks later syncs against the operations that ran during cleanup. The sweeps include ordinary
+open, repair and live writes.
 
 Create, slot changes and state writes refuse a umask that clears an owner bit of a new entry,
 with `RestrictiveUmask`. An owner guard's error, such as `BelowFloor`, wins over that report. New
@@ -560,17 +571,31 @@ mode fixes ran after each new entry, so a crash before a fix left an entry that 
 couldn't read. Two crash sweeps under a restrictive umask tested those fixes, and both sweeps
 are gone.
 
-Erase is plain. It deletes the store's `pwslot` items once a live item opens the keyring at or
-above the floor. It always deletes the folder's own staging item, and never another folder's
-staging item. Erase keeps no registry of folders. Every copy of a store shares the store's
-items, so erasing one copy costs every other copy its keychain unlock. A copy without a fallback
-password then no longer opens. `WalletProbe::erase_warning` names this loss, and the app shows the
-warning before the erase. Open never promotes a leftover `staging` item (and probe never counts it
-as keychain unlock), because create always writes and verifies the live `pwslot` item under its
-erase record before removing the record. Erasing one copy therefore keeps keychain unlock gone on
-every other copy even when staging deletion failed at create. The registry that kept the items for
-other copies had two races, and a moved folder defeated the registry. Plain erase removes the
-registry with both residuals.
+Erase deletes the store's `pwslot` items once a live item opens the keyring at or
+above the floor. The macOS delete query requests every exact match across the search list.
+Erase syncs the descriptor that supplied the `keyring` bytes before it writes or syncs its record.
+A resumed erase does this for a half-wiped keyring too. Without that barrier, a power loss on a
+copied or restored folder could persist a torn keyring. It could be a damaged body under an intact
+`OFKR` magic, or fewer than four bytes of a half-wiped file. If it no longer parses, it blocks every
+retry. If it still parses, erase finishes but leaves the store's keychain items. A fresh erase then writes the record and syncs the directory after publishing it. Until then,
+power loss can leave a locked wallet without a record. A resumed erase instead syncs the validated
+record file and then the directory, because a copied record can still have unsynced bytes. All of
+these syncs come before ownership proof, keychain deletions and file wipes.
+Erase and rollback check each deletion by name
+before the final file wipe. They retain the record if a match remains or the check fails. Erase
+deletes only its own folder's staging item.
+Erase and rollback sync the folder after wiping wallet entries. The last sync after record
+removal is best effort. Power loss can restore the record in an otherwise empty folder.
+
+Every copy shares the store's items. Erasing one copy can cost every other copy its keychain
+unlock. A copy without a fallback password can become inaccessible. The app shows
+`WalletProbe::erase_warning` before asking for consent. Every pending record gets the warning.
+A snapshot taken after promotion can revoke the original wallet's only credential on resume.
+
+Current readers never promote a leftover staging item. Create verifies the live item under
+the record and probe ignores staging. An older reader that promotes staging can recreate
+a deleted live item from the original folder. Revocation depends on all readers following
+the current rule. The earlier folder registry had two races and lost track of moved folders.
 
 Erase keeps `floor.<store>`, so a restored archive of an erased store can't open below its last
 generation. A rolled-back create keeps its floor item too, and the item holds no secret. Each
@@ -602,8 +627,8 @@ Design 24 still describes the older keychain schema. A proposed amendment brings
 cleanup and erase rules to this schema. Dan reviews the amendment and commits the amendment in the
 studio repository, because the phone-signer machine shares that design.
 
-A moved folder's staging item survives an erase of the moved folder. Open never promotes a staging
-item, so the surviving item can never unlock the store, even from its old path.
+A moved folder can leave a staging item at the old path. It still contains a slot password.
+Treat it as a secret even though current readers ignore it during unlock.
 
 ## 50. Focus moves by one ordered rule set
 
@@ -787,6 +812,37 @@ with its descendants. A protected descendant keeps all of its funding. When an e
 child gave an ancestor priority, a retained rival must stay conflicted. The wallet checks
 that removing evidence cannot revive a value-excluded receipt. These checks cost extra
 work under storage pressure. They let a reload reproduce the same spend decisions.
+
+## 56. Give the Mac signer a separate, chip-bound keyring profile
+
+The Mac signer must bind even a password-only slot to the device. A desktop
+wallet uses platform 2 and has no binding key. Format 1 therefore reserves
+platform 3 for the Mac signer. The `mac-signer` feature in `ofw-keyslot`
+is off by default until signed hardware tests confirm the binding lifecycle.
+A default build refuses this platform.
+
+Each generation of the binding key uses a fresh nonzero binding id and a
+non-biometric Secure Enclave P-256 key. Each wrap uses HPKE AuthPSK with
+the same PSK id encoding as the phone. The PSK is the raw ECDH x-coordinate
+for a peer derived from `store_id || binding_id || slot_id` with RFC 9380
+`P256_XMD:SHA-256_SSWU_RO_`. The exact domain tag is
+`openfrost/keyslot/v1/bind-peer` with no trailing zero. Touch ID uses its
+own key and domain tag. A change to enrolled fingerprints should invalidate
+only the Touch ID factor.
+
+The signer accepts passwords, security keys and Touch ID. The role selects
+the CTAP RP id. Both signers use `openfrost:signer`. The wallet keeps
+`openfrost:wallet`. The Mac signer uses the version floor and the monthly
+re-key schedule. Verified retirement of the old binding key cuts off file-only
+copies. A captured binding answer can still open its old wrap with the factors.
+
+Pending Enclave keys live in a small record in the store root, on the Mac signer and on the
+desktop. The crate never lists Enclave tags. Copies of a wallet share a tag prefix, and a Mac
+signer can start from a wrong or empty root, so a sweep by prefix could delete a live key. The
+record names each key before the crate creates or retires it. Only an authenticated keyring, a
+create that never committed or the caller's erase permits a deletion. A missing keyring doesn't.
+
+See [the keyslot profile](modules/ofw-keyslot.md#mac-signer-platform-3).
 
 ## 60. The Send form computes its warnings and remembers no command
 

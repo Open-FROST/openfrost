@@ -1,104 +1,14 @@
 //! This module defines error types for store changes and enrollment.
 
+mod cause;
 mod pending;
-pub use pending::KeychainPendingCause;
+
+pub use cause::{ChangeCause, SlotConfigError};
+pub use pending::{KeychainPendingCause, PendingRecordIssue};
 
 use core::fmt;
 
-use crate::entropy::EntropyError;
-use crate::password::PasswordError;
 use crate::platform::{FloorError, IoError, KeyError, StateError};
-
-/// This enum names why validating a [`super::NewSlot`] failed before creating any artifact.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SlotConfigError {
-    /// The factor count is zero or exceeds the 7-factor limit.
-    BadFactorCount,
-    /// A factor kind is not allowed on the store's platform.
-    DisallowedFactor,
-    /// Two factors in the slot have the same single-use kind.
-    DuplicateFactorKind,
-    /// A password factor failed validation before enrollment started.
-    Password(PasswordError),
-}
-
-impl fmt::Display for SlotConfigError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            SlotConfigError::BadFactorCount => {
-                f.write_str("the slot factor count is outside the allowed range")
-            }
-            SlotConfigError::DisallowedFactor => {
-                f.write_str("the slot contains a factor not allowed on this platform")
-            }
-            SlotConfigError::DuplicateFactorKind => f.write_str("the slot repeats a factor kind"),
-            SlotConfigError::Password(err) => err.fmt(f),
-        }
-    }
-}
-
-impl std::error::Error for SlotConfigError {}
-
-/// The cause of a failed change before commit, including a failed creation floor check.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ChangeCause {
-    /// A desktop floor record already exists for the new store id.
-    FloorExists,
-    /// The final desktop floor read failed during creation.
-    FloorUnreadable(FloorError),
-    /// Drawing randomness from [`crate::Entropy`] failed.
-    Entropy(EntropyError),
-    /// A platform factor or hardware key operation failed.
-    Keystore(KeyError),
-    /// A root filesystem operation failed before the rename.
-    Io(IoError),
-    /// Writing or checking the new state directory failed before the rename.
-    State(StateError),
-    /// Password derivation failed during enrollment.
-    Password(PasswordError),
-    /// The drawn slot identifier collided with an existing slot identifier.
-    SlotIdCollision,
-    /// The drawn binding identifier collided with the current binding key.
-    BindingIdCollision,
-    /// Two queries to the phone binding key returned different answers while sealing.
-    BindingAnswerMismatch,
-    /// Sealing an HPKE wrap failed.
-    WrapSealFailed,
-    /// Re-parsing or validating the staged keyring bytes failed.
-    ValidationFailed,
-    /// Enrollment's second factor pass did not reproduce the target master key.
-    EnrollmentFailed,
-}
-
-impl fmt::Display for ChangeCause {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            ChangeCause::FloorExists => f.write_str("the new store already has a floor record"),
-            ChangeCause::FloorUnreadable(err) => err.fmt(f),
-            ChangeCause::Entropy(err) => err.fmt(f),
-            ChangeCause::Keystore(err) => err.fmt(f),
-            ChangeCause::Io(err) => err.fmt(f),
-            ChangeCause::State(err) => err.fmt(f),
-            ChangeCause::Password(err) => err.fmt(f),
-            ChangeCause::SlotIdCollision => {
-                f.write_str("the drawn slot identifier collided with an existing slot")
-            }
-            ChangeCause::BindingIdCollision => {
-                f.write_str("the drawn binding identifier collided with the current binding key")
-            }
-            ChangeCause::BindingAnswerMismatch => {
-                f.write_str("the phone binding key returned two different answers")
-            }
-            ChangeCause::WrapSealFailed => f.write_str("sealing a slot wrap failed"),
-            ChangeCause::ValidationFailed => f.write_str("validating the staged keyring failed"),
-            ChangeCause::EnrollmentFailed => {
-                f.write_str("enrollment verification failed on the second factor check")
-            }
-        }
-    }
-}
-
-impl std::error::Error for ChangeCause {}
 
 /// This enum names the cause of a [`ChangeError::Cleanup`] failure during step 7 after commit.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -121,27 +31,30 @@ pub enum CleanupIssue {
     AliasStillPresent,
     /// Reading or raising the desktop version floor failed, and the store session locked.
     Floor(FloorError),
+    /// The `enclave-pending` record is invalid or does not match this store.
+    PendingRecord,
 }
 
 impl fmt::Display for CleanupIssue {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            CleanupIssue::Locked => f.write_str("the store session is locked"),
-            CleanupIssue::KeyringChanged => {
+            Self::Locked => f.write_str("the store session is locked"),
+            Self::KeyringChanged => {
                 f.write_str("the keyring on disk differs from the keyring this session committed")
             }
-            CleanupIssue::BelowFloor => {
+            Self::BelowFloor => {
                 f.write_str("the keyring generation is below the recorded version floor")
             }
-            CleanupIssue::Io(err) => err.fmt(f),
-            CleanupIssue::Keystore(err) => err.fmt(f),
-            CleanupIssue::StateStillPresent => {
+            Self::Io(err) => err.fmt(f),
+            Self::Keystore(err) => err.fmt(f),
+            Self::StateStillPresent => {
                 f.write_str("the old state directory remained after deletion")
             }
-            CleanupIssue::AliasStillPresent => {
+            Self::AliasStillPresent => {
                 f.write_str("an obsolete factor item or hardware alias remained after deletion")
             }
-            CleanupIssue::Floor(err) => err.fmt(f),
+            Self::Floor(err) => err.fmt(f),
+            Self::PendingRecord => f.write_str("the pending Enclave key record is invalid"),
         }
     }
 }
@@ -182,6 +95,18 @@ pub enum ChangeError {
     /// The change failed before `replace_keyring`, leaving the old store intact while rolling back
     /// created artifacts.
     NotCommitted(ChangeCause),
+    /// An existing `enclave-pending` record in an empty root prevented [`crate::Store::create`].
+    /// Without a keyring, [`crate::erase_enclave_keys`] removes only the record. The keys it names
+    /// can then stay in the Enclave without use, and the app must tell the user so.
+    PendingRecord(PendingRecordIssue),
+    /// Nothing committed. Guarded rollback could not verify Enclave key deletion.
+    /// Every unverified Enclave key remains recorded in `enclave-pending`.
+    EnclaveRollback {
+        /// Why rollback could not confirm Enclave deletion or settle the pending record.
+        issue: crate::CleanupError,
+        /// The staging, creation floor or write failure. Only panic recovery has no cause.
+        cause: Option<ChangeCause>,
+    },
     /// Nothing committed. Guarded rollback could not confirm deletion of a new item.
     /// Reconstruct its public names with [`crate::keychain_names`] for recovery.
     KeychainRollback {
@@ -192,9 +117,11 @@ pub enum ChangeError {
         /// The factor salt for that slot.
         salt: crate::Salt,
         /// Why rollback could not confirm deletion.
-        issue: crate::CleanupError,
+        issue: crate::DeletionIssue,
         /// The staging, creation floor or write failure. Only panic recovery has no cause.
         cause: Option<ChangeCause>,
+        /// Whether Enclave keys also remained unverified. `enclave-pending` still names them.
+        enclave_pending: bool,
     },
     /// A guard refused deletion, the commit is uncertain or the old item may remain.
     /// Use [`ChangeError::keychain_names`] for recovery. Resolve ownership and commit
@@ -210,9 +137,7 @@ pub enum ChangeError {
         cause: KeychainPendingCause,
     },
     /// Reading `keyring` failed before the commit, or in the rollback after a failed
-    /// `replace_keyring` whose read-back still showed the old keyring. The change couldn't check
-    /// that this session still owns the store, so it left all artifacts in place and locked
-    /// the store session.
+    /// `replace_keyring` whose read-back still showed the old keyring.
     KeyringUnreadable(IoError),
     /// The change failed at `replace_keyring` or `sync_root`, or reading `keyring` back after a
     /// failed `replace_keyring` failed. It deleted nothing and locked the store session.
@@ -221,41 +146,70 @@ pub enum ChangeError {
     /// session locked.
     Damaged(StateError),
     /// The new keyring committed and switched in memory, while step 7 cleanup or raising the floor
-    /// failed and the session locked. The next unlock retries state, phone keys and floor.
-    /// An unconfirmed native retirement gives [`ChangeError::KeychainPending`] instead.
+    /// failed and the session locked.
     Cleanup(CleanupIssue),
 }
 
+/// The most bytes a [`ChangeError`] may take. A caller's error that wraps it can add a tag word
+/// and still stay below the 128 bytes that Clippy's `result_large_err` allows.
+const MAX_CHANGE_ERROR_LEN: usize = 112;
+const _: () = assert!(size_of::<ChangeError>() <= MAX_CHANGE_ERROR_LEN);
+
 impl fmt::Display for ChangeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let message = match self {
-            Self::Locked => "the store session is locked",
-            Self::StaleFresh => "the change requires a fresh unlock of the current generation",
-            Self::StoreExists => "the root already holds a keyring",
-            Self::StaleStore => "a newer session opened or the keyring on disk changed",
-            Self::BelowFloor => "the keyring generation is below the recorded version floor",
-            Self::TooManySlots => "the store already holds the maximum slot count",
-            Self::SlotNotFound => "the target slot does not exist",
-            Self::LastSlot => "the last slot cannot be removed",
-            Self::NoCheckedSlotRemaining => "removing this slot leaves no checked slot",
-            Self::GenerationMax => "the keyring generation reached its maximum value",
-            Self::FloorUnreadable(err) => return err.fmt(f),
-            Self::InvalidSlot(err) => return err.fmt(f),
-            Self::NotCommitted(cause) => return write!(f, "change did not commit, {cause}"),
-            Self::KeychainRollback { issue, .. } => {
-                return write!(f, "no commit, keychain rollback failed, {issue}")
+        match self {
+            Self::FloorUnreadable(err) => err.fmt(f),
+            Self::InvalidSlot(err) => err.fmt(f),
+            Self::NotCommitted(cause) => write!(f, "change did not commit, {cause}"),
+            Self::PendingRecord(issue) => {
+                write!(f, "cannot create over pending Enclave record, {issue}")
             }
-            Self::KeychainPending { cause, .. } => {
-                return write!(f, "keychain item pending, {cause}")
+            Self::EnclaveRollback { issue, .. } => {
+                write!(f, "no commit, Enclave rollback failed, {issue}")
             }
-            Self::KeyringUnreadable(err) => {
-                return write!(f, "the keyring on disk can't be read, {err}")
-            }
-            Self::Uncertain(err) => return write!(f, "commit state is uncertain, {err}"),
-            Self::Damaged(err) => return write!(f, "committed store failed to adopt state, {err}"),
-            Self::Cleanup(issue) => return write!(f, "post-commit cleanup failed, {issue}"),
-        };
-        f.write_str(message)
+            Self::KeychainRollback {
+                issue,
+                enclave_pending,
+                ..
+            } => fmt_keychain_rollback(f, *issue, *enclave_pending),
+            Self::KeychainPending { cause, .. } => write!(f, "keychain item pending, {cause}"),
+            Self::KeyringUnreadable(err) => write!(f, "the keyring on disk can't be read, {err}"),
+            Self::Uncertain(err) => write!(f, "commit state is uncertain, {err}"),
+            Self::Damaged(err) => write!(f, "committed store failed to adopt state, {err}"),
+            Self::Cleanup(issue) => write!(f, "post-commit cleanup failed, {issue}"),
+            other => f.write_str(unit_error_text(*other)),
+        }
+    }
+}
+
+fn fmt_keychain_rollback(
+    f: &mut fmt::Formatter<'_>,
+    issue: crate::DeletionIssue,
+    enclave_pending: bool,
+) -> fmt::Result {
+    if enclave_pending {
+        write!(
+            f,
+            "no commit, keychain rollback failed, {issue}; Enclave keys also pending"
+        )
+    } else {
+        write!(f, "no commit, keychain rollback failed, {issue}")
+    }
+}
+
+fn unit_error_text(err: ChangeError) -> &'static str {
+    match err {
+        ChangeError::Locked => "the store session is locked",
+        ChangeError::StaleFresh => "the change requires a fresh unlock of the current generation",
+        ChangeError::StoreExists => "the root already holds a keyring",
+        ChangeError::StaleStore => "a newer session opened or the keyring on disk changed",
+        ChangeError::BelowFloor => "the keyring generation is below the recorded version floor",
+        ChangeError::TooManySlots => "the store already holds the maximum slot count",
+        ChangeError::SlotNotFound => "the target slot does not exist",
+        ChangeError::LastSlot => "the last slot cannot be removed",
+        ChangeError::NoCheckedSlotRemaining => "removing this slot leaves no checked slot",
+        ChangeError::GenerationMax => "the keyring generation reached its maximum value",
+        _ => "store change failed",
     }
 }
 

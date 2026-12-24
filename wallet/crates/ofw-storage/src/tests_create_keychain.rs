@@ -149,3 +149,26 @@ fn a_create_whose_first_adoption_fails_rolls_back() {
     assert!(!wdir.exists());
     assert!(accounts(&kc, KeychainDomain::UnlockSecret).is_empty());
 }
+
+/// The first read succeeds but the item changes before the record can go.
+#[test]
+fn enrollment_rechecks_the_live_secret_at_the_commit_boundary() {
+    let pass = pw("readback-after-fallback");
+    let fallback = CreateAuth::KeychainWithPasswordFallback {
+        typed: &pass,
+        retyped: &pass,
+    };
+    for (auth, reads) in [(CreateAuth::Keychain, 2), (fallback, 3)] {
+        let dir = TestDir::new("final-read");
+        let live = |op, _, account: &str| op == Op::Get && account.starts_with("pwslot.");
+        let hook = on_nth(reads, live, || Fault::Value(Vec::new()));
+        let mut kc = FaultyKeychain::new(MemoryKeychain::new(), hook);
+        let result = create_wallet(&dir.wallet(), auth, &mut kc, T0).map(drop);
+        assert_eq!(
+            result,
+            Err(StorageError::Keychain(KeychainError::InvalidData))
+        );
+        assert!(!dir.wallet().exists());
+        assert!(accounts(&kc.inner, KeychainDomain::UnlockSecret).is_empty());
+    }
+}

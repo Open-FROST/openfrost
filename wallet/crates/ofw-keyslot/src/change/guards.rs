@@ -10,7 +10,14 @@ use crate::store::{FloorCheckError, Fresh, Store};
 /// Staging error separating ordinary rollbacks from disk or floor aborts that delete nothing.
 pub(super) enum StageError {
     Rollback(ChangeCause),
-    Abort(ChangeError),
+    /// Boxed, because a rollback error carries a whole keychain item id.
+    Abort(Box<ChangeError>),
+}
+
+impl From<ChangeError> for StageError {
+    fn from(err: ChangeError) -> Self {
+        Self::Abort(Box::new(err))
+    }
 }
 
 impl From<ChangeCause> for StageError {
@@ -27,7 +34,7 @@ pub(super) fn fail_rolling_back<T>(
 ) -> Result<T, ChangeError> {
     match res {
         Ok(val) => Ok(val),
-        Err(StageError::Abort(err)) => Err(err),
+        Err(StageError::Abort(err)) => Err(*err),
         Err(StageError::Rollback(cause)) => {
             created.rollback(env, owner, Some(cause))?;
             Err(ChangeError::NotCommitted(cause))
@@ -68,10 +75,8 @@ pub(super) fn check_create_floor(
     platform: Platform,
     store_id: StoreId,
 ) -> Result<(), FloorCheckError> {
-    if platform != Platform::Desktop {
-        return Ok(());
-    }
-    let Some(floor) = env.floor.as_deref_mut() else {
+    let backend = env.floor_for(platform);
+    let Some(floor) = backend.map_err(FloorCheckError::Unreadable)? else {
         return Ok(());
     };
     match floor.read(&store_id).map_err(FloorCheckError::Unreadable)? {
@@ -81,7 +86,7 @@ pub(super) fn check_create_floor(
 }
 
 impl Store {
-    pub(super) fn require_live_session(&mut self, env: &Env<'_>) -> Result<(), ChangeError> {
+    pub(crate) fn require_live_session(&mut self, env: &Env<'_>) -> Result<(), ChangeError> {
         if self.is_locked() {
             return Err(ChangeError::Locked);
         }
@@ -92,7 +97,7 @@ impl Store {
         Ok(())
     }
 
-    pub(super) fn require_fresh(&self, fresh: &Fresh) -> Result<(), ChangeError> {
+    pub(crate) fn require_fresh(&self, fresh: &Fresh) -> Result<(), ChangeError> {
         if !fresh.matches(self) {
             return Err(ChangeError::StaleFresh);
         }
@@ -106,7 +111,7 @@ impl Store {
         })
     }
 
-    pub(super) fn require_on_disk(&mut self, env: &mut Env<'_>) -> Result<(), ChangeError> {
+    pub(crate) fn require_on_disk(&mut self, env: &mut Env<'_>) -> Result<(), ChangeError> {
         self.require_floor_current(env)?;
         match self.matches_disk(env) {
             Ok(true) => Ok(()),

@@ -145,6 +145,8 @@ test harnesses. The Frostsnap app from the pinned fork still serves the parked l
       - `hpke` seals the keyslots, on RustCrypto's `p256`, `hkdf`, `sha2` and
         `chacha20poly1305`. `hpke` isn't a RustCrypto crate, so
         [decision 27's amendment](../decisions.md#amendment-hpke-for-keyslots) names the crate.
+      - The same vendored `p256` supplies RFC 9380 through its `hash2curve` feature.
+        It derives the public peer for each Secure Enclave agreement.
 
       OpenFROST adds each crate by name, with default features off. OpenFROST vendors and audits
       each crate like the rest.
@@ -211,12 +213,19 @@ module with its own tests. A module that parses untrusted input also has its own
   fees, PSBT construction, RBF and CPFP, labels with BIP-329, CSV, and the wallet card.
 - **Storage.** Each wallet is one sealed append-only log, the same design as `signer-core`'s
   ([decision 2](../decisions.md#2-one-sealed-log-file-rewritten-whole)). ChaCha20-Poly1305 comes
-  from the closure. The key lives in the OS keychain. The wallet reaches the keychain through
+  from the closure. A keychain item can unlock a slot that wraps the master key.
+  The wallet reaches the keychain through
   handwritten FFI to Security.framework on macOS and through a small D-Bus client for the Secret
   Service on Linux. Without a keychain, the user sets a password.
   - **Password.** Argon2id derives the password key, through RustCrypto's `argon2`, at RFC 9106's
     second recommended setting (64 MiB, 3 passes and 4 lanes). The wallet stores the parameters
     with the salt, so the parameters can rise later.
+  - **Hardware factors.** [Keyslots](../modules/ofw-keyslot.md) can combine CTAP 2.1
+    security keys and Touch ID with other factors. The wallet uses platform 2 and
+    the `openfrost:wallet` RP id. A signed Security.framework adapter for the Enclave
+    and IOKit USB HID for [CTAP](../modules/ofw-fido.md) still need hardware tests
+    and app integration. The Mac signer has a separate, disabled-by-default
+    [chip-bound profile](../decisions.md#56-give-the-mac-signer-a-separate-chip-bound-keyring-profile).
 - **Nostr.** The wallet signs NIP-01 events with `schnorr_fun` and encrypts with NIP-44. For
   NIP-44, ChaCha20 comes from the closure, and HMAC and HKDF come from RustCrypto. The wallet
   reaches relays through its own WebSocket client. It implements frostsnap's coordination protocol

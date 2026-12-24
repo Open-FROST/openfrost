@@ -34,6 +34,7 @@
 mod assertion;
 mod auth_data;
 mod cbor;
+mod client;
 mod cose;
 mod credential;
 mod ctap;
@@ -58,6 +59,7 @@ mod wipe;
 
 pub use assertion::Assertion;
 pub use cbor::CborError;
+pub use client::{Authenticator, KeyslotClient, PinPrompt};
 pub use credential::{Creation, UvSetting};
 pub use ctap::{Permission, Request, RpId, DEFAULT_MAX_MSG_SIZE, MAX_RESPONSE_LEN};
 pub use entropy::{Draw, Entropy};
@@ -66,3 +68,6 @@ pub use exchange::Exchange;
 pub use info::{Info, PinRetries, UvPath, AAGUID_LEN};
 pub use pin::{FidoPin, PinError, MAX_PIN_BYTE, MAX_PIN_LEN, MIN_PIN_BYTE, MIN_PIN_LEN};
 pub use salt::{Salt1, SALT1_LEN};
+
+#[cfg(test)]
+mod tests_client;

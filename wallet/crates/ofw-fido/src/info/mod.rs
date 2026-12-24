@@ -8,6 +8,7 @@ mod retries;
 mod tests;
 
 pub(crate) use limits::Limits;
+pub(crate) use retries::uv_tries;
 pub use retries::PinRetries;
 
 use ofw_keyslot::{FidoUv, SecurityKeyParams, MIN_FIDO_CRED_ID_LEN};
@@ -27,6 +28,7 @@ const PIN_KEY_PROTOCOL: i64 = 0x01;
 const PIN_KEY_SUBCOMMAND: i64 = 0x02;
 const SUB_GET_PIN_RETRIES: u64 = 0x01;
 const SUB_GET_KEY_AGREEMENT: u64 = 0x02;
+const SUB_GET_UV_RETRIES: u64 = 0x07;
 
 /// Bytes of an AAGUID.
 pub const AAGUID_LEN: usize = 16;
@@ -235,6 +237,11 @@ impl Info {
     /// Returns the `getPINRetries` request.
     pub fn pin_retries_request(&self) -> Result<Request, FidoError> {
         client_pin_request(SUB_GET_PIN_RETRIES).within(self.max_msg_size())
+    }
+
+    /// Returns the `getUVRetries` request.
+    pub(crate) fn uv_retries_request(&self) -> Result<Request, FidoError> {
+        client_pin_request(SUB_GET_UV_RETRIES).within(self.max_msg_size())
     }
 
     /// Returns the `getKeyAgreement` request that starts an exchange.

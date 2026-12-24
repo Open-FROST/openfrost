@@ -7,7 +7,7 @@ use ofw_secret::Secret;
 
 use crate::entropy::UNLOCK_SECRET_LEN;
 use crate::floor_settle::{settle_floor, Unsettled};
-use crate::keychain::{pwslot_account, KeychainBackend, KeychainDomain};
+use crate::keychain::{delete_unlock_verified, pwslot_account, KeychainBackend, KeychainDomain};
 use crate::root::HardenedRoot;
 use crate::states::WalletStates;
 use crate::unlock::{
@@ -132,8 +132,8 @@ pub(crate) fn try_live_pwslots(
 /// Opens a keyring via live `pwslot.*` items and deletes any leftover staging item on miss.
 ///
 /// Create promotes and verifies the live `pwslot` item before removing its erase record, so a
-/// folder without an erase record never holds an unfinished enrollment. Never promoting a staging
-/// item ensures that erasing a copy permanently removes keychain unlock.
+/// folder without an erase record never holds an unfinished enrollment. Older readers can still
+/// promote leftover staging items and recreate a deleted live item.
 pub(crate) fn open_via_keychain(
     root: &mut HardenedRoot,
     states: &mut WalletStates,
@@ -146,14 +146,14 @@ pub(crate) fn open_via_keychain(
         return Err(StorageError::Keychain(KeychainError::Unavailable));
     }
     if password_slot_ids(keyring).is_empty() {
-        let _ = kc.delete(KeychainDomain::UnlockSecret, staging_acct);
+        let _ = delete_unlock_verified(kc, staging_acct);
         return Err(StorageError::UnsupportedFactor);
     }
     let mut saw_mismatch = false;
     if let Some(store) = try_live_pwslots(root, states, keyring, kc, missing, &mut saw_mismatch)? {
         return Ok(store);
     }
-    let _ = kc.delete(KeychainDomain::UnlockSecret, staging_acct);
+    let _ = delete_unlock_verified(kc, staging_acct);
     Err(if saw_mismatch {
         StorageError::WrongCredentials
     } else {

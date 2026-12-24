@@ -18,7 +18,7 @@ pub enum KeyError {
     /// This crate raises this code after the adapter returns, and an adapter never returns this
     /// code.
     BlankAnswer,
-    /// The desktop keychain returned a secret whose length is not 32 bytes.
+    /// A platform adapter returned a secret whose length is not 32 bytes.
     InvalidSecretLength,
 }
 
@@ -30,7 +30,7 @@ impl fmt::Display for KeyError {
             KeyError::NotFound => "the requested key was not found",
             KeyError::DeviceLocked => "the device is locked",
             KeyError::Unavailable => "the key store is unavailable",
-            KeyError::InvalidSecretLength => "the keychain secret has the wrong length",
+            KeyError::InvalidSecretLength => "the platform secret has the wrong length",
             KeyError::BlankAnswer => "the hardware key gave a blank answer",
         })
     }

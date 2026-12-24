@@ -55,6 +55,8 @@ cargo +nightly fuzz run --fuzz-dir . nostr_link -- -max_total_time=60
 cargo +nightly fuzz run --fuzz-dir . nostr_outer -- -max_total_time=60
 cargo +nightly fuzz run --fuzz-dir . nostr_message -- -max_total_time=60
 cargo +nightly fuzz run --fuzz-dir . nostr_relay -- -max_total_time=60
+cargo +nightly fuzz run --fuzz-dir . nostr_url -- -max_total_time=60
+cargo +nightly fuzz run --fuzz-dir . nostr_progress -- -max_total_time=60
 ```
 
 `cargo-fuzz` writes its build files, corpora and crash artifacts into `target/`, `corpus/` and
@@ -71,10 +73,15 @@ the largest input in the corpus, so this seed lets mutated inputs grow to 64 KiB
 slowly. `seeds/nostr_outer/signing-creation` selects a signing creation
 with no tags, followed by the `ChannelInitData` vector. At startup, the target
 checks that both the pinned link and the trusted wallet read this seed as a
-signing creation. Copy a target's seeds into its corpus before a run.
+signing creation. The `nostr_url` seeds cover a query without a path, an explicit
+IPv6 port and a percent escape. The `nostr_progress` seeds split a header over three reads,
+combine empty and nonempty records and start a record of maximum length.
+Copy a target's seeds into its corpus before a run.
 
 ```sh
-mkdir -p corpus/ws_handshake corpus/ws_frames corpus/nostr_outer
+mkdir -p corpus/ws_handshake corpus/ws_frames corpus/nostr_outer corpus/nostr_url corpus/nostr_progress
+cp seeds/nostr_progress/* corpus/nostr_progress/
+cp seeds/nostr_url/* corpus/nostr_url/
 cp seeds/nostr_outer/* corpus/nostr_outer/
 cp seeds/ws_handshake/* corpus/ws_handshake/
 cp seeds/ws_frames/* corpus/ws_frames/
@@ -109,6 +116,7 @@ cargo +nightly fuzz check --fuzz-dir .
 | [`qr_scan`](fuzz_targets/qr_scan.rs) | `ofw-qr` | The target selects one of three modes from the first byte. Mode 0 builds grayscale frames up to `MAX_FRAME_SIDE` (4,096) pixels a side. Most raw inputs derive valid strides to reach QR-sized frames and downsampling. One eighth pass raw dimensions and stride so `Frame::new` refusals stay reachable. Mode 0 calls `scan::read` and checks payload count and 1-to-7,089-byte bounds. Mode 1 encodes fuzz bytes as a `QrCode` and renders at scale 2. It checks no read for empty input and an exact round-trip for non-empty input. Mode 2 encodes fuzz bytes, flips up to 64 modules, renders at scale 2 and checks payload count and 1-to-7,089-byte bounds. When zero modules flip, mode 2 checks no read for empty input and an exact round-trip for non-empty input. |
 | [`fido_responses`](fuzz_targets/fido_responses.rs) | `ofw-fido` | The first byte selects a reply for `getInfo`, PIN retries, key agreement, a token, an assertion or credential creation. Fixed earlier replies let the target exercise CBOR, COSE keys and authenticator data. |
 | [`keyring_parse`](fuzz_targets/keyring_parse.rs) | `ofw-keyslot` | The target feeds arbitrary bytes to `Keyring::parse` for the phone and the desktop. It checks that parsing never panics, that an accepted keyring fits the size cap, and that it serializes back to the same bytes and parses again to the same keyring. |
+| [`pending_parse`](fuzz_targets/pending_parse.rs) | `ofw-keyslot` | The target feeds arbitrary bytes to `PendingRecord::parse`, as given and with a corrected digest. It checks that parsing never panics, that an accepted record fits the size and entry caps, and that it serializes back to the same bytes. |
 | [`descriptor_parse`](fuzz_targets/descriptor_parse.rs) | `ofw-wallet` | The target feeds arbitrary UTF-8 to `WalletDescriptor::parse` across networks. It checks that parsing never panics, that every accepted descriptor round-trips canonically, and that `Debug` stays redacted. |
 | [`psbt_import`](fuzz_targets/psbt_import.rs) | `ofw-psbt` | Feeds arbitrary binary and UTF-8 clipboard data to a BIP-86 wallet. Checks size limits and round trips of accepted packets through both transports. |
 | [`raw_tx_verify`](fuzz_targets/raw_tx_verify.rs) | `ofw-wallet` | The target feeds arbitrary bytes to `verify_raw_tx`. It checks that decoding never panics and that accepted transactions obey CVE-2017-12842, base-size, weight and txid bounds. It also checks that each accepted transaction re-encodes to its exact input bytes. |
@@ -126,3 +134,5 @@ cargo +nightly fuzz check --fuzz-dir .
 | [`nostr_outer`](fuzz_targets/nostr_outer.rs) | `ofw-nostr` | It tries arbitrary JSON, raw and Base64 NIP-44 payloads, and signed events with arbitrary ciphertext. It checks an authenticated round trip and signs inner drafts with varied scopes, kinds, references and content. It reads signing creations with a pin, a trusted wallet and neither. |
 | [`nostr_message`](fuzz_targets/nostr_message.rs) | `ofw-nostr` | It decodes profiles, creation data, lobby messages, DKG payloads, signing tasks and addresses. It checks the consumed prefix byte for byte and rechecks the normalized encoding. A shortened registration must keep its base bytes and at least one valid label. |
 | [`nostr_relay`](fuzz_targets/nostr_relay.rs) | `ofw-nostr` | It parses arbitrary frames, signs a test event for verified EVENT round trips and exercises REQ, COUNT and CLOSE with varied ids and filter bounds. |
+| [`nostr_url`](fuzz_targets/nostr_url.rs) | `ofw-nostr-net` | It parses complete relay URLs, authorities and paths. It checks the normalized HTTP target, TLS name, port and IP address matching without opening a socket. |
+| [`nostr_progress`](fuzz_targets/nostr_progress.rs) | `ofw-nostr-net` | It checks split TLS headers, record lengths and poll boundaries against offsets in the full byte stream. |
