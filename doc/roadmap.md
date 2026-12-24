@@ -53,6 +53,8 @@ in place.
 5. **The Mac signer.** Build an offline signer app for Macs with a Secure Enclave: Apple silicon,
    or Intel Macs with a T2 chip. It runs the shared Rust signer core and the wallet's own toolkit,
    `ofw-ui`. It reads the wallet's QR codes with the webcam, and the Secure Enclave seals its share.
+   [Platform 3](modules/ofw-keyslot.md#mac-signer-platform-3) is available behind the
+   `mac-signer` feature, off by default pending signed hardware tests.
 6. **OpenFROST Signer OS.** Bring the laptop signer back as a small, reproducible Linux image that
    turns a PC laptop into a dedicated signer from a USB stick. The [Signer OS plan](#signer-os)
    gives the boot, storage and signature requirements.
@@ -172,9 +174,10 @@ and the tree schema. [design/focus.md](design/focus.md) sets out the ordered foc
 - **Storage follow-ups.** `ofw-keyslot` supports design 24's native keychain factor (`0x06`).
   The desktop wallet still needs OS adapters, recovery and erase for native items, and a switch
   from password slots to the native factor. Probe can then distinguish a fallback password again
-  (ADR 49). [`ofw-fido`](modules/ofw-fido.md) implements the CTAP 2.1 client for design 24's
-  security key factor (`0x04`). NFC and USB HID transports, hardware tests and the connection
-  to keyslot enrollment and unlock remain.
+  (ADR 49). [`ofw-keyslot`](modules/ofw-keyslot.md) enrolls and opens security keys
+  (`0x04`) through [`ofw-fido`](modules/ofw-fido.md) and Touch ID (`0x05`) through a
+  Secure Enclave adapter. Real devices still need NFC, IOKit USB HID, a signed
+  Security.framework adapter and hardware tests.
 
 ## Limitations
 

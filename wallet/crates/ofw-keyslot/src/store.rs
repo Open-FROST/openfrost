@@ -3,11 +3,12 @@
 use core::fmt;
 use core::sync::atomic::{AtomicU64, Ordering};
 
-pub use crate::start::{start, Start, StartError};
+pub use crate::start::{start, PendingRecordState, Start, StartError};
 
 use crate::cleanup::CleanupError;
 use crate::derive::derive_state_key;
 use crate::format::{Keyring, Platform};
+use crate::hardware::binding::BindingKey;
 use crate::keys::{BindingId, MasterKey, SlotId, StateKey, StoreId};
 use crate::platform::{Env, FloorError, IoError};
 use crate::slot_set::OpenedSlotSet;
@@ -64,6 +65,7 @@ struct StoreSecrets {
 /// This handle holds an unlocked store's verified keyring, slot set and master key.
 pub struct Store {
     keyring: Keyring,
+    binding: BindingKey,
     secrets: Option<StoreSecrets>,
     cleanup_issue: Option<CleanupError>,
     session: u64,
@@ -80,9 +82,11 @@ impl Store {
         keyring: Keyring,
         slot_set: OpenedSlotSet,
         master_key: MasterKey,
+        binding: BindingKey,
     ) -> Self {
         Self {
             keyring,
+            binding,
             secrets: Some(StoreSecrets {
                 slot_set,
                 master_key,
@@ -117,7 +121,7 @@ impl Store {
     ///
     /// A listing or deletion failure in cleanup doesn't deny the store, and the
     /// next unlock retries cleanup. A later re-key whose step 7 sweeps and verifies every leftover
-    /// clears the failure. An add deletes nothing, so the failure stays after an add.
+    /// clears the failure. An add sweeps no state or phone key, so the failure stays after an add.
     pub fn cleanup_issue(&self) -> Option<CleanupError> {
         self.cleanup_issue
     }
@@ -184,6 +188,11 @@ impl Store {
         self.keyring.header().binding_id
     }
 
+    /// The binding key that made or opened this keyring.
+    pub(crate) fn binding_key(&self) -> BindingKey {
+        self.binding
+    }
+
     /// Returns the slot identifiers in canonical keyring order.
     pub fn slot_ids(&self) -> Vec<SlotId> {
         self.keyring.slots().iter().map(|slot| slot.id).collect()
@@ -212,13 +221,11 @@ impl Store {
         Ok(on_disk.is_some_and(|bytes| bytes == self.keyring.to_bytes()))
     }
 
-    /// Reads the desktop version floor when `env.floor` is `Some`, refusing an unreadable floor
-    /// or one above this store's generation.
+    /// Reads the desktop or Mac signer version floor, refusing an unreadable floor, one above this
+    /// store's generation, or a Mac signer without a floor backend.
     pub(crate) fn check_desktop_floor(&self, env: &mut Env<'_>) -> Result<(), FloorCheckError> {
-        if self.platform() != Platform::Desktop {
-            return Ok(());
-        }
-        let Some(floor) = env.floor.as_deref_mut() else {
+        let backend = env.floor_for(self.platform());
+        let Some(floor) = backend.map_err(FloorCheckError::Unreadable)? else {
             return Ok(());
         };
         match floor
@@ -234,13 +241,17 @@ impl Store {
         &mut self,
         keyring: Keyring,
         slot_set: OpenedSlotSet,
-        master_key: Option<MasterKey>,
+        rekeyed: Option<(MasterKey, BindingKey)>,
     ) {
         self.keyring = keyring;
-        let prev_mk = self.secrets.take().expect("unlocked store").master_key;
+        let mut master_key = self.secrets.take().expect("unlocked store").master_key;
+        if let Some((new_key, binding)) = rekeyed {
+            master_key = new_key;
+            self.binding = binding;
+        }
         self.secrets = Some(StoreSecrets {
             slot_set,
-            master_key: master_key.unwrap_or(prev_mk),
+            master_key,
         });
         #[cfg(test)]
         crate::change::tests_post_commit::observe(self);

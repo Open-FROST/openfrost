@@ -57,13 +57,13 @@ fn assertion_answer(
 }
 
 #[test]
-fn an_assertion_needs_authdata_a_signature_and_an_id_in_any_descriptor() {
+fn an_assertion_needs_a_descriptor_with_an_id_authdata_and_a_signature() {
     let auth = [0u8; 37];
     let (_, entry, pending) = pending_assertion();
-    let answer = assertion_answer(&entry, false, None, true);
+    let answer = assertion_answer(&entry, false, Some(&auth), true);
     assert_eq!(
         pending.finish(&answer).unwrap_err(),
-        FidoError::Malformed("authData")
+        FidoError::Malformed("credential")
     );
     let (_, entry, pending) = pending_assertion();
     let answer = assertion_answer(&entry, true, None, true);

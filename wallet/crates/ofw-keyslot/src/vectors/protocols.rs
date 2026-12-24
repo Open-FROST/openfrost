@@ -94,7 +94,7 @@ fn parse_wrap_binding(case: &Case) -> Option<(BindingAnswer, BindingId, SlotId)>
 
 fn wrap_mode(binding_opt: &Option<(BindingAnswer, BindingId, SlotId)>) -> WrapMode<'_> {
     match binding_opt {
-        Some((binding, binding_id, slot_id)) => WrapMode::Phone {
+        Some((binding, binding_id, slot_id)) => WrapMode::Bound {
             binding,
             binding_id: *binding_id,
             slot_id: *slot_id,

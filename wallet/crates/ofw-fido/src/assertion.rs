@@ -143,10 +143,7 @@ impl Assertion {
     pub fn finish(self, response: &[u8]) -> Result<FactorOutput, FidoError> {
         let body = ctap::response_map(response)?;
         let answer = read_answer(ctap::top(&body))?;
-        if answer
-            .credential_id
-            .is_some_and(|id| id != self.credential_id.as_slice())
-        {
+        if answer.credential_id != self.credential_id.as_slice() {
             return Err(FidoError::CredentialMismatch);
         }
         let output = self.check(&AuthData::parse(answer.auth_data)?)?;
@@ -190,17 +187,17 @@ impl Assertion {
 
 /// The parts of an assertion answer that the checks read.
 struct Answer<'a> {
-    credential_id: Option<&'a [u8]>,
+    credential_id: &'a [u8],
     auth_data: &'a [u8],
     signature: &'a [u8],
 }
 
-/// CTAP 2.1 section 6.2.2 requires the descriptor. For compatibility with CTAP 2.0
-/// section 5.2, accept its omission when our allow list contains just one id.
-fn response_id<'a>(map: Map<'_, 'a>) -> Result<Option<&'a [u8]>, FidoError> {
-    let Some(value) = map.int(RESPONSE_CREDENTIAL) else {
-        return Ok(None);
-    };
+/// Reads the credential id from the descriptor, which CTAP 2.1 section 6.2.2 requires.
+///
+/// CTAP 2.0 section 5.2 lets a key omit the descriptor after a request with one credential. The
+/// profile check refuses such a key, so an omission here is an error.
+fn response_id<'a>(map: Map<'_, 'a>) -> Result<&'a [u8], FidoError> {
+    let value = ctap::field(map, RESPONSE_CREDENTIAL, "credential")?;
     let credential = ctap::map(value, "credential")?;
     if credential.text("type").and_then(|v| v.as_text()) != Some(PUBLIC_KEY) {
         return Err(FidoError::Malformed("credential"));
@@ -208,7 +205,7 @@ fn response_id<'a>(map: Map<'_, 'a>) -> Result<Option<&'a [u8]>, FidoError> {
     let id = credential
         .text("id")
         .ok_or(FidoError::Malformed("credential"))?;
-    ctap::bytes(id, "credential").map(Some)
+    ctap::bytes(id, "credential")
 }
 
 fn read_answer<'a>(map: Map<'_, 'a>) -> Result<Answer<'a>, FidoError> {

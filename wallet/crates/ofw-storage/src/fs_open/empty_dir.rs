@@ -14,7 +14,7 @@ use crate::StorageError;
 /// `erase.tmp` passes. A crash in create's record write leaves the file, and the next record
 /// write replaces the file.
 pub(crate) fn ensure_dir_empty(canon: &Path) -> Result<(), StorageError> {
-    if read_erase_record(canon)? {
+    if read_erase_record(canon)?.is_some() {
         return Err(StorageError::ErasePending);
     }
     if fs::symlink_metadata(canon.join(KEYRING_FILE)).is_ok() {

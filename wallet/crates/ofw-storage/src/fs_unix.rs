@@ -123,6 +123,11 @@ pub(crate) fn open_file_write_at(dir_fd: &File, name: &str) -> io::Result<Option
     Ok(Some((wr, wmeta.len())))
 }
 
+/// A dangling link also counts as a surviving entry during restore.
+pub(crate) fn entry_exists_at(dir_fd: &File, name: &str) -> io::Result<bool> {
+    Ok(stat_at(dir_fd, &c_component(name)?)?.is_some())
+}
+
 /// Reads the status of `name` under `dir_fd` without following a symlink. Returns `None` when
 /// the entry is absent. The status decides how a wipe treats the entry, so the read is numbered.
 #[cfg(unix)]
@@ -149,7 +154,7 @@ fn stat_at(dir_fd: &File, name: &CString) -> io::Result<Option<libc::stat>> {
 #[cfg(unix)]
 pub(crate) fn unlink_at(dir_fd: &File, name: &str, remove_dir: bool) -> io::Result<()> {
     let cname = c_component(name)?;
-    crate::fault::point_on(if remove_dir { "rmdir" } else { "unlink" }, name)?;
+    crate::fault::point_on(if remove_dir { "rmdir" } else { "unlink" }, dir_fd, name)?;
     let flags = if remove_dir { libc::AT_REMOVEDIR } else { 0 };
     // SAFETY: `dir_fd` is a valid open directory FD and `cname` is a NUL-terminated component.
     if unsafe { libc::unlinkat(dir_fd.as_raw_fd(), cname.as_ptr(), flags) } == 0 {

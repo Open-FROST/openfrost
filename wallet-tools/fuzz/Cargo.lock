@@ -548,6 +548,7 @@ dependencies = [
  "hpke",
  "ofw-codec",
  "ofw-secret",
+ "p256",
  "poly1305",
  "rand_core 0.9.5",
  "sha2",

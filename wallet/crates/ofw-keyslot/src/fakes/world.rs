@@ -5,7 +5,8 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
-use super::impls::{FakeFloor, FakeKeystore, FakeRoot, FakeStates};
+use super::impls::{FakeFloor, FakeKeystore, FakeStates};
+use super::root::FakeRoot;
 use crate::keys::{StateKey, StoreId};
 use crate::platform::{Env, FloorError, KeyError, KeyRole};
 
@@ -32,6 +33,8 @@ pub(crate) struct WorldInner {
     pub(crate) volatile_keyring: Option<Vec<u8>>,
     pub(crate) durable_temp: Option<Vec<u8>>,
     pub(crate) volatile_temp: Option<Vec<u8>>,
+    pub(crate) durable_pending: Option<Vec<u8>>,
+    pub(crate) volatile_pending: Option<Vec<u8>>,
     pub(crate) states: BTreeMap<String, StateDirRecord>,
     /// State directories erased since the last root sync, which a power loss brings back.
     pub(crate) erased_unsynced: BTreeMap<String, StateDirRecord>,
@@ -84,7 +87,7 @@ pub(crate) struct WorldInner {
 }
 
 impl WorldInner {
-    pub(super) fn next_call(&mut self, op: &'static str) -> Result<(), usize> {
+    pub(crate) fn next_call(&mut self, op: &'static str) -> Result<(), usize> {
         let idx = self.calls.len();
         self.calls.push(op);
         if self.swap_at.as_ref().is_some_and(|swap| swap.at == idx) {
@@ -177,6 +180,7 @@ impl FakeWorld {
         let mut w = self.0.borrow_mut();
         w.volatile_keyring = w.durable_keyring.clone();
         w.volatile_temp = w.durable_temp.clone();
+        w.volatile_pending = w.durable_pending.clone();
         let erased = std::mem::take(&mut w.erased_unsynced);
         w.states.extend(erased);
         w.adopted = None;

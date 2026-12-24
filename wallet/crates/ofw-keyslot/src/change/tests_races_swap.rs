@@ -228,6 +228,7 @@ fn probe_desktop_commit_floor(world: &FakeWorld, store: &Store, rng: &ScriptedEn
         store.keyring().clone(),
         crate::slot_set::open_slot_set(store.keyring(), store.master_key(), None).unwrap(),
         mk,
+        store.binding_key(),
     );
     ps.set_session(store.session_id());
     probe.clear_calls();

@@ -27,6 +27,13 @@ pub enum NewFactor<'a> {
     PhonePin,
     /// This variant enrolls a Class 3 biometric StrongBox key and is allowed only on the phone.
     Fingerprint,
+    /// Make a CTAP 2.1 credential and confirm it with two independent assertions.
+    SecurityKey {
+        /// Require user verification unless the user explicitly opted out.
+        require_uv: bool,
+    },
+    /// Make a Secure Enclave key bound to the current biometric set.
+    TouchId,
     /// Draw a native desktop factor and deposit it through [`crate::DesktopKeystore`].
     Keychain,
     /// This variant enrolls an app or wallet password from two separate user entries.
@@ -42,6 +49,8 @@ pub enum NewFactor<'a> {
 impl fmt::Debug for NewFactor<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            NewFactor::SecurityKey { .. } => f.write_str("NewFactor::SecurityKey(..)"),
+            NewFactor::TouchId => f.write_str("NewFactor::TouchId"),
             NewFactor::Keychain => f.write_str("NewFactor::Keychain"),
             NewFactor::PhonePin => f.write_str("NewFactor::PhonePin"),
             NewFactor::Fingerprint => f.write_str("NewFactor::Fingerprint"),
@@ -52,7 +61,7 @@ impl fmt::Debug for NewFactor<'_> {
 
 /// This struct specifies a new slot to enroll in a store.
 pub struct NewSlot<'a> {
-    /// This slice lists 1 to 7 unique factor kinds that must all be provided to open this slot.
+    /// This slice lists 1 to 7 factors (up to four security keys) that must all be provided to open this slot.
     pub factors: &'a [NewFactor<'a>],
 }
 

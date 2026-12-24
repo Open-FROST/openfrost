@@ -46,7 +46,7 @@ pub(crate) enum Erase {
     /// The wallet lost its keychain item, so nothing proves ownership. The orphaned item stays.
     NotOwned,
     /// Create stopped before the promotion, and then the folder moved. The staging item of the old
-    /// path opens the keyring, and the item and the orphaned item stay.
+    /// path and the orphaned item must both stay.
     Moved,
     /// The floor passed the keyring's generation. The live item opens only an older copy, which
     /// proves nothing, so the items stay.
@@ -92,6 +92,9 @@ pub(crate) fn start_wallet(start: Erase) -> Case {
     if matches!(start, Erase::InterruptedCreateTemps) {
         return interrupted_create_temps();
     }
+    if matches!(start, Erase::Moved) {
+        return moved_create();
+    }
     let (mut case, store, live) = wallet_case();
     let (floor, orphan) = (floor_account(store), orphan_of(&live));
     case.opens_with_keychain = matches!(
@@ -104,10 +107,9 @@ pub(crate) fn start_wallet(start: Erase) -> Case {
             case.kc.inner.delete(UNLOCK, &live).unwrap();
             case.keep(UNLOCK, &orphan);
         }
-        Erase::Moved => move_unpromoted(&mut case, &live, &orphan),
         Erase::BelowFloor => raise_floor_past(&mut case, &floor, [&live, &orphan]),
         Erase::ResumedWithTemps => plant_record_and_temps(&case),
-        Erase::Fresh | Erase::ResumedAt(_) | Erase::InterruptedCreateTemps => {}
+        Erase::Fresh | Erase::ResumedAt(_) | Erase::InterruptedCreateTemps | Erase::Moved => {}
     }
     case
 }
@@ -121,15 +123,56 @@ fn no_floor(case: &mut Case, floor: &str) {
     case.floor.as_mut().unwrap().missing_until_open = true;
 }
 
-/// Moves the live item's secret to another folder's staging item.
-fn move_unpromoted(case: &mut Case, live: &str, orphan: &str) {
-    let staging = format!("staging.{}", "cd".repeat(32));
-    let kc = &mut case.kc.inner;
-    let secret = kc.get(UNLOCK, live).unwrap().unwrap();
-    kc.set(UNLOCK, &staging, secret.as_bytes()).unwrap();
-    kc.delete(UNLOCK, live).unwrap();
-    case.keep(UNLOCK, &staging);
-    case.keep(UNLOCK, orphan);
+fn promotion_index() -> usize {
+    use crate::tests_crash_scenario::{create, Create};
+    use crate::tests_crash_support::planned;
+
+    static POSITION: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *POSITION.get_or_init(|| {
+        let mut twin = Case::new("promotion", false);
+        let (result, calls) = planned(None, &mut twin, |c| create(c, Create::Keychain));
+        result.unwrap();
+        calls.iter().position(|c| c.op == "kc.set.pwslot").unwrap()
+    })
+}
+
+/// Stop before promotion, while the real record, keyring, floor and staging item coexist.
+fn moved_create() -> Case {
+    use crate::fault::plan::Mode;
+    use crate::tests_crash_scenario::{create, Create};
+    use crate::tests_crash_support::planned;
+
+    let mut case = Case::new("move-create", false);
+    let at = promotion_index();
+    let (result, calls) = planned(Some((at, Mode::Crash)), &mut case, |c| {
+        create(c, Create::Keychain)
+    });
+    assert_eq!(calls[at].op, "kc.set.pwslot");
+    assert_eq!(result, Err(crate::StorageError::ErasePending));
+    case.mark_found();
+    case.keep(UNLOCK, &case.staging());
+    keep_orphan(&mut case);
+    let moved = case.dir.with_file_name("moved");
+    std::fs::rename(&case.dir, &moved).unwrap();
+    case.dir = moved;
+    let probe = crate::probe_wallet(&case.dir, &case.kc);
+    assert_eq!(probe, Ok(crate::WalletProbe::ErasePending));
+    case
+}
+
+fn keep_orphan(case: &mut Case) {
+    use ofw_keyslot::{Keyring, Platform};
+
+    let data = std::fs::read(case.dir.join(crate::layout::KEYRING_FILE)).unwrap();
+    let keyring = Keyring::parse(&data, Platform::Desktop).unwrap();
+    let slot = crate::unlock::password_slot_ids(&keyring)[0];
+    let live = pwslot_account(keyring.header().store_id, slot);
+    assert!(!case.kc.inner.contains(UNLOCK, &live).unwrap());
+    let orphan = orphan_of(&live);
+    case.kc.inner.set(UNLOCK, &orphan, &[0x66; 32]).unwrap();
+    case.keep(UNLOCK, &orphan);
+    crate::tests_crash_recover::expect_committed_floor(case, "moved");
+    assert!(case.floor.is_some());
 }
 
 /// Raises the floor past the keyring's generation.
