@@ -146,8 +146,9 @@ and draw nothing.
 the top modal and offers fallback headings. The same rules apply on the first build.
 
 1. A locked publish clears focus and drops that turn's requests. It preserves the last unlocked
-   order and modal stack. An overlay that stays open keeps its return target. Closing during a
-   lock spends the return. Closing on unlock can still use it.
+   order and modal stack. An overlay that stays open keeps its return target, even when a dialog
+   replaces its content. Closing during a lock spends the return. Closing on unlock can still use
+   it. After a close and reopen, a new return requires an unlocked publish.
 2. Try direct `App::set_focus` and accessibility focus first. Only the action publisher can
    supply the latter's direct stop. Next try callbacks in reverse call order, then pre-layout
    widget requests in reverse tree order. Unhandled Tab traversal follows. Post-layout widget

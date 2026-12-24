@@ -164,9 +164,10 @@ stop exists. When `order` is empty, Rule 4 keeps `needs_initial_focus = true` an
 ### Return focus and missing targets
 
 Step 8 records `published_modal` and `published_restore` for each open overlay on unlocked
-publishes. A lock preserves those anchors while the overlay stays open. Closing spends the
-published return once and clears both anchors at commit. Opening and closing an unpublished
-replacement in one turn cannot invent a new return.
+publishes. A lock preserves those anchors while the overlay stays open. Replacing content on an
+open sheet changes its generation but keeps its published return. Closing spends the return once
+and clears both anchors at commit. Reopening drops both anchors and the queued return immediately,
+even under lock. Closing again before an unlocked publish cannot restore either opener.
 
 Rule 3 compares the structural `top_modal` with `prev_modals` via `same_modal_instance`. A new top
 discards every return. A surviving top at index `k` admits only closes above `k`. With no top,

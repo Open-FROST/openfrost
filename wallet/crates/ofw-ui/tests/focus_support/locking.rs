@@ -89,3 +89,45 @@ fn unlock_dialog(app: &mut App, close_early: bool) {
     });
     unlocked(app, !close_early);
 }
+
+#[test]
+fn dialog_reopened_under_lock_has_no_return_on_unlock() {
+    let [op, a, b, sheet, heading, ok] = ids();
+    let mut d = dialog(buttons(&[op, a, b]).push(lock()), sheet, heading, &[ok]);
+    let _ = d.open_from(Some(a));
+    let mut app = screen(d);
+    check(&mut app, Some(ok), &[]);
+    let old = app.a11y_snapshot();
+    update(&mut app, |d: &mut Dialog| {
+        arm(d.background_mut(), true);
+        let _ = d.close();
+        let _ = d.open_from(Some(b));
+    });
+    locked(&mut app, &old, false);
+    update(&mut app, |d: &mut Dialog| {
+        arm(d.background_mut(), false);
+        let _ = d.close();
+    });
+    unlocked(&mut app, false);
+}
+
+#[test]
+fn popup_reopened_under_lock_has_no_return_on_unlock() {
+    let [op, a, b] = ids();
+    let p = popup(buttons(&[op, a, b]).push(lock()), Some(op), Some(a));
+    let menu = p.menu().id();
+    let mut app = screen(p);
+    check(&mut app, Some(menu), &[]);
+    let old = app.a11y_snapshot();
+    update(&mut app, |p: &mut MenuLayer| {
+        arm(p.background_mut(), true);
+        let _ = p.close();
+        let _ = p.open_at("Ctx", command(), Point::ZERO, Some(b));
+    });
+    locked(&mut app, &old, false);
+    update(&mut app, |p: &mut MenuLayer| {
+        arm(p.background_mut(), false);
+        let _ = p.close();
+    });
+    unlocked(&mut app, false);
+}

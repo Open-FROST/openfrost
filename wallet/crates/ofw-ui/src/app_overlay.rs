@@ -19,8 +19,13 @@ pub(crate) struct OverlayState {
 
 impl OverlayState {
     pub(crate) fn begin(&mut self) {
+        *self = Self::default();
+        self.renew_generation();
+    }
+
+    /// An open sheet can replace its review without losing its published return.
+    pub(crate) fn renew_generation(&mut self) {
         self.open_gen = NEXT_OPENING.fetch_add(1, Ordering::Relaxed);
-        self.pending_close_restore = None;
     }
 
     pub(crate) fn close(&mut self) {

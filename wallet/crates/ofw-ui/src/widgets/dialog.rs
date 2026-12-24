@@ -157,7 +157,7 @@ impl Dialog {
         self.sheet.content = Box::new(content);
         self.sheet.scroll_y = 0.0;
         if self.sheet.open {
-            self.sheet.overlay.begin();
+            self.sheet.overlay.renew_generation();
             self.sheet.needs_initial_focus = true;
         }
     }

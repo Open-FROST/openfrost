@@ -6,6 +6,44 @@ use ofw_ui::A11yEvent::*;
 use ofw_ui::*;
 
 #[test]
+fn unpublished_dialog_cannot_restore_the_previous_opener() {
+    let [a, b, sheet, heading, ok] = ids();
+    let mut d = dialog(buttons(&[a, b]), sheet, heading, &[ok]);
+    let _ = d.open_from(Some(a));
+    let mut app = screen(d);
+    check(&mut app, Some(ok), &[]);
+    update(&mut app, |d: &mut Dialog| {
+        let _ = d.close();
+        let _ = d.open_from(Some(b));
+        let _ = d.close();
+    });
+    let mut events = vec![Destroyed(sheet), Destroyed(heading), Destroyed(ok)];
+    events.extend([
+        StateChanged(a),
+        StateChanged(b),
+        FocusChanged(app.a11y_snapshot().root),
+    ]);
+    check(&mut app, None, &events);
+}
+
+#[test]
+fn unpublished_popup_cannot_restore_the_previous_opener() {
+    let [a, b] = ids();
+    let p = popup(buttons(&[a, b]), Some(a), Some(a));
+    let menu = p.menu().id();
+    let mut app = screen(p);
+    let item = named(&app, "Run");
+    check(&mut app, Some(menu), &[]);
+    update(&mut app, |p: &mut MenuLayer| {
+        let _ = p.close();
+        let _ = p.open_at("Ctx", command(), Point::ZERO, Some(b));
+        let _ = p.close();
+    });
+    let events = closed(menu, item, &[a, b], app.a11y_snapshot().root);
+    check(&mut app, None, &events);
+}
+
+#[test]
 fn quiet_dialog_recovers_its_heading_after_a_plain_popup() {
     let [sheet, heading] = ids();
     let text = Label::new("No changes");
