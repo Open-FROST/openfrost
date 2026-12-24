@@ -11,7 +11,7 @@ use crate::app_reach::Reach;
 use crate::geometry::Rect;
 use crate::theme::{FocusRingStyle, Theme, FOCUS_RING_WIDTH, FOCUS_SEPARATION_WIDTH};
 
-/// `FocusManager` tracks the single keyboard-focused widget and advances focus in tree order.
+/// `FocusManager` tracks the focused keyboard stop and counts focus changes.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FocusManager {
     current: Option<NodeId>,
@@ -56,23 +56,6 @@ impl FocusManager {
             self.count_change();
         }
         changed
-    }
-
-    /// `advance` moves focus forward or backward through `order` with wraparound.
-    pub fn advance(&mut self, order: &[NodeId], backwards: bool) -> bool {
-        if order.is_empty() {
-            return self.set(None, order);
-        }
-        let next = match self
-            .current
-            .and_then(|id| order.iter().position(|x| *x == id))
-        {
-            Some(index) if backwards => order[(index + order.len() - 1) % order.len()],
-            Some(index) => order[(index + 1) % order.len()],
-            None if backwards => order[order.len() - 1],
-            None => order[0],
-        };
-        self.set(Some(next), order)
     }
 
     /// `reconcile` clears focus if the current node vanished from `order`.
