@@ -1,6 +1,8 @@
 //! These tests verify that one callback's event batch stays on its initial node and that a
 //! handled `Key` suppresses its trailing `Text`.
 
+#[path = "../examples/window/mark.rs"]
+mod mark;
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -11,7 +13,7 @@ use ofw_mac::text_input::{
 };
 use ofw_ui::{
     A11yAction, A11yBuilder, A11yNode, A11yResult, A11yValue, App, Column, Event, EventCx, Handled,
-    Key, LayoutCx, Mods, NodeId, PaintCx, Role, Size, States, TextInfo, Theme, Widget,
+    Key, LayoutCx, Mods, NodeId, PaintCx, Role, Size, States, Theme, Widget,
 };
 
 #[derive(Clone, Copy)]
@@ -29,7 +31,7 @@ struct BatchField {
     action: Action,
     events: Rc<RefCell<Vec<Event>>>,
     text: String,
-    preedit: String,
+    mark: mark::Mark,
 }
 
 impl BatchField {
@@ -41,29 +43,24 @@ impl BatchField {
             action,
             events: events.clone(),
             text: "e".into(),
-            preedit: String::new(),
+            mark: mark::Mark::default(),
         };
         (field, events)
     }
 
     fn apply_edit(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
-        match ev {
-            Event::Text(s) | Event::ImeCommit(s) => {
-                self.text.push_str(s);
-                if let Action::FocusOnText(next) = self.action {
-                    cx.request_focus(self, Some(next));
-                }
-            }
-            Event::ImePreedit { text, .. } => self.preedit = text.clone(),
-            Event::ImeReplace { range, text } => {
-                let pre: String = self.text.chars().take(range.0).collect();
-                let suf: String = self.text.chars().skip(range.1).collect();
-                self.text = format!("{pre}{text}{suf}");
-                if let Action::FocusOnReplace(next) = self.action {
-                    cx.request_focus(self, Some(next));
-                }
-            }
-            _ => return Handled::No,
+        if let Event::Text(s) = ev {
+            self.text.push_str(s);
+        } else if !self.mark.edit(&mut self.text, ev) {
+            return Handled::No;
+        }
+        match (ev, self.action) {
+            (Event::Text(_) | Event::ImeCommit(_), Action::FocusOnText(next))
+            | (
+                Event::ImePreeditRange { .. } | Event::ImeReplace { .. },
+                Action::FocusOnReplace(next),
+            ) => cx.request_focus(self, Some(next)),
+            _ => {}
         }
         Handled::Yes
     }
@@ -107,11 +104,7 @@ impl Widget for BatchField {
             b.bounds(Size::new(160.0, 32.0)),
         );
         node.states = States::FOCUSABLE | States::EDITABLE;
-        node.text = Some(TextInfo {
-            value: self.text.clone(),
-            caret: self.text.chars().count(),
-            ..TextInfo::default()
-        });
+        node.text = Some(self.mark.document(&self.text));
         Some(b.add_leaf(node))
     }
     fn perform_a11y(&mut self, _id: NodeId, _a: A11yAction, _v: Option<A11yValue>) -> A11yResult {
@@ -186,7 +179,7 @@ fn handling_key_char_a_suppresses_text_a() {
 }
 
 #[test]
-fn ime_replace_moving_focus_drops_trailing_preedit() {
+fn ranged_preedit_moving_focus_cancels_the_mark() {
     let (id_a, id_b) = (NodeId::next(), NodeId::next());
     let (field_a, seen_a) = BatchField::new(id_a, Role::TextField, Action::FocusOnReplace(id_b));
     let (field_b, seen_b) = BatchField::new(id_b, Role::TextField, Action::None);
@@ -205,7 +198,7 @@ fn ime_replace_moving_focus_drops_trailing_preedit() {
         Utf16Range::new(0, 1),
     );
     assert_eq!(app.focus(), Some(id_b));
-    assert!(matches!(seen_a.borrow()[0], Event::ImeReplace { .. }));
+    assert!(matches!(seen_a.borrow()[0], Event::ImePreeditRange { .. }));
     assert!(seen_b.borrow().is_empty());
     assert!(!ime.has_marked_text(), "the left composition ends");
     let cancel = Event::ImePreedit {

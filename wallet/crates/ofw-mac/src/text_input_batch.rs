@@ -110,6 +110,11 @@ pub trait TextInputHost {
     ) -> bool {
         false
     }
+    /// Read the ordinary field's actual text. Custom widgets that publish
+    /// their document unchanged in the snapshot can use the default.
+    fn ime_text(&self) -> Option<ofw_ui::ImeText> {
+        None
+    }
     /// `snapshot` returns the latest published accessibility snapshot.
     fn snapshot(&self) -> A11ySnapshot;
     /// `focus` returns the currently focused node identifier.
@@ -146,6 +151,10 @@ impl TextInputHost for App {
         App::refuse_ime_edit(self, text, range, marked)
             .map(WipeEffects)
             .is_some()
+    }
+
+    fn ime_text(&self) -> Option<ofw_ui::ImeText> {
+        App::ime_text(self)
     }
 
     fn snapshot(&self) -> A11ySnapshot {

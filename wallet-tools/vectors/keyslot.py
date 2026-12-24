@@ -3,7 +3,8 @@
 
 The vectors come from Python's `cryptography` package (version 44 or later, for Argon2id). HPKE
 (RFC 9180) is written out here from its spec, over `cryptography`'s P-256, HMAC and
-ChaCha20-Poly1305, and checked against the HPKE test-vector set before it makes any vector.
+ChaCha20-Poly1305, and checked against the HPKE test-vector set before it makes any vector. The
+hash to P-256 (RFC 9380) is written out too, and checked against every vector of appendix J.1.1.
 
 Usage: keyslot.py <hpke test-vectors.json> <output directory>
 
@@ -16,6 +17,7 @@ import json
 import sys
 from pathlib import Path
 
+from hash_to_curve import RFC_DST, check_rfc_vectors
 from hpke_rfc9180 import (
     KEM_P256, MODE_AUTH, MODE_AUTH_PSK, RFC9106_TAG, argon2id, check_hpke_vectors,
     derive_key_pair,
@@ -25,6 +27,7 @@ from keyslot_format import (
     factor_message, fixed, header_bytes, keychain_names, psk_id, slot_outputs, slot_seed, slot_set_key, state_key,
     transcript, wrap,
 )
+from keyslot_hardware import hardware_cases, pending_cases
 from keyslot_negative import format_cases, open_cases
 from keyslot_stores import (
     add_slot, desktop_store, make_store, native_store, phone_keys_store, phone_store, rekeyed,
@@ -228,11 +231,35 @@ def write_negative(out):
     w.save()
 
 
+def write_hash_to_curve(out, passed):
+    w = Writer(out / "hash_to_curve.txt", "RFC 9380 appendix J.1.1, P256_XMD:SHA-256_SSWU_RO_.")
+    for n, (msg, point) in enumerate(passed):
+        w.case(f"rfc9380-{n}", [("dst", RFC_DST), ("msg", msg), ("point", point)])
+    w.save()
+
+
+def write_hardware(out):
+    w = Writer(out / "hardware.txt", "Stores with a security key and a Touch ID key. The peer points come from\n"
+               "hash_to_curve.py. In chosen-peer a writer who knows the Touch ID public key\n"
+               "sealed the slot for its own peer point, so the store must not open.")
+    for name, fields in hardware_cases():
+        w.case(name, fields)
+    w.save()
+
+
+def write_pending(out):
+    w = Writer(out / "pending.txt", "Fixed-byte OFWPEND1 pending Enclave key records (platforms 2 and 3).")
+    for name, fields in pending_cases():
+        w.case(name, fields)
+    w.save()
+
+
 def main():
     entries = json.loads(Path(sys.argv[1]).read_text())
     out = Path(sys.argv[2])
     out.mkdir(parents=True, exist_ok=True)
     passed = check_hpke_vectors(entries)
+    curve_points = check_rfc_vectors()
     write_messages(out)
     write_argon2id(out)
     write_hpke(out, passed)
@@ -243,6 +270,9 @@ def main():
     write_keyrings(out)
     write_rekey(out)
     write_negative(out)
+    write_hash_to_curve(out, curve_points)
+    write_hardware(out)
+    write_pending(out)
 
 
 if __name__ == "__main__":

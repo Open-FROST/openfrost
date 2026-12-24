@@ -191,3 +191,107 @@ fn stale_batch_cannot_advance_another_creation_attempt() {
     assert!(lookup.start(DEADLINE, 2));
     assert_eq!(lookup.finish(&batch, DEADLINE), Err(Error::Unexpected));
 }
+
+fn complete(c: &Channel, epoch: Option<&Event>) -> Batch {
+    let mut s = Script::new(c);
+    s.read = Read::new(c, [0], 2, START);
+    s.connect(0);
+    if let Some(event) = epoch {
+        for _ in 0..3 {
+            s.event(0, event);
+            s.end(0);
+        }
+        s.count(0, 1, false);
+    } else {
+        s.end(0);
+    }
+    s.finish()
+}
+
+#[test]
+fn unchecked_candidate_survives_a_complete_empty_retry() {
+    let c = lobby();
+    let mut s = Script::new(&c);
+    s.connect(0);
+    let head = outer(&c, &signed(1, 3, ""), 3);
+    let boundary = outer(&c, &signed(1, 2, ""), 2);
+    s.event(0, &head);
+    s.end(0);
+    s.event(0, &head);
+    for _ in 0..3 {
+        s.event(0, &boundary);
+        s.end(0);
+    }
+    s.count(0, 1, false);
+    s.request(0);
+    let creation = signed(40, 1, "old");
+    s.event(0, &outer(&c, &creation, 1));
+    s.reply(0, &format!(r#"["EOSE","{}",["auth"]]"#, s.id(0)));
+    assert_eq!(s.read.status(0), Some(Status::Failed(Fault::Unchecked)));
+    s.read.tick(DEADLINE);
+    let batch = s.finish();
+    assert!(!batch.complete());
+    let mut lookup = Lookup::new(&c, None).unwrap();
+    assert!(lookup.start(START, 1));
+    lookup.finish(&batch, START).unwrap();
+    assert!(lookup.start(DEADLINE, 2));
+    lookup.finish(&complete(&c, None), DEADLINE).unwrap();
+    assert_eq!(lookup.decision(), Decision::Use(creation.id()));
+    assert_eq!(batch.events().count(), 3);
+}
+
+#[test]
+fn partial_candidate_yields_to_older_evidence_on_a_complete_read() {
+    let c = lobby();
+    let mut lookup = Lookup::new(&c, None).unwrap();
+    let newer = outer(&c, &signed(40, 2, "new"), 2);
+    let older = signed(40, 1, "old");
+    assert!(lookup.start(START, 1));
+    lookup.finish(&partial(&c, &[&newer]), START).unwrap();
+    assert!(lookup.start(DEADLINE, 2));
+    let batch = complete(&c, Some(&outer(&c, &older, 0)));
+    assert!(batch.complete());
+    lookup.finish(&batch, DEADLINE).unwrap();
+    assert_eq!(lookup.decision(), Decision::Use(older.id()));
+}
+
+#[test]
+fn partial_candidate_blocks_publication_after_six_incomplete_reads() {
+    let c = lobby();
+    let mut lookup = Lookup::new(&c, None).unwrap();
+    let first = signed(40, 1, "old");
+    assert!(lookup.start(START, 1));
+    lookup
+        .finish(&partial(&c, &[&outer(&c, &first, 1)]), START)
+        .unwrap();
+    for round in 2..=6 {
+        assert!(lookup.start(Duration::MAX, round));
+        let batch = Read::new(&c, [], round, START).finish().unwrap();
+        lookup.finish(&batch, Duration::MAX).unwrap();
+    }
+    assert_eq!(lookup.decision(), Decision::Use(first.id()));
+}
+
+#[test]
+fn lost_batch_retries_lookup_without_forgetting_the_candidate() {
+    let c = lobby();
+    let mut lookup = Lookup::new(&c, None).unwrap();
+    let inner = signed(40, 1, "old");
+    let batch = partial(&c, &[&outer(&c, &inner, 1)]);
+    assert!(lookup.start(START, 1));
+    lookup.finish(&batch, START).unwrap();
+    assert!(lookup.start(DEADLINE, 2));
+    assert_eq!(lookup.lost(1, DEADLINE), Err(Error::Unexpected));
+    lookup.lost(2, DEADLINE).unwrap();
+    let retry = DEADLINE + Duration::from_secs(4);
+    assert_eq!(lookup.decision(), Decision::Ready(retry));
+    assert!(!lookup.start(retry, 2));
+    for round in 3..=6 {
+        assert!(lookup.start(Duration::MAX, round));
+        assert_eq!(lookup.finish(&batch, DEADLINE), Err(Error::Unexpected));
+        lookup.lost(round, Duration::MAX).unwrap();
+    }
+    assert_eq!(lookup.decision(), Decision::Use(inner.id()));
+}
+
+mod order;

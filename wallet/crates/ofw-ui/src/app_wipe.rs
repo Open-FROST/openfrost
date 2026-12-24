@@ -35,6 +35,7 @@ impl Drop for EventWipeGuard<'_> {
                 Event::Text(_)
                     | Event::Paste(_)
                     | Event::ImeCommit(_)
+                    | Event::ImePreeditRange { .. }
                     | Event::ImeReplace { .. }
                     | Event::ImePreedit { .. }
             )

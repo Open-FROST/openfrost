@@ -6,6 +6,7 @@ use crate::format::{
     FactorEntry, FactorKind, FactorParams, FidoUv, FormatError, Keyring, PasswordParams, Platform,
     SecurityKeyParams, TRANSPORT_USB,
 };
+use crate::hardware::binding::BindingKey;
 use crate::keys::{FactorOutput, Salt};
 use crate::password::{derive_password_output, Password};
 use crate::platform::{factor_alias, state_dir_name, KeyError, KeyRole};
@@ -156,7 +157,7 @@ fn replace_single_factor(kr: &Keyring, kind: FactorKind, params: FactorParams) -
     Keyring::parse(&bytes, Platform::Desktop).expect("parses")
 }
 
-fn unsupported_factor_cases(pk: [u8; 65]) -> [(FactorKind, FactorParams); 2] {
+fn hardware_factor_cases(pk: [u8; 65]) -> [(FactorKind, FactorParams); 2] {
     let fido = SecurityKeyParams {
         uv: FidoUv::Off,
         transports: TRANSPORT_USB,
@@ -174,15 +175,16 @@ fn unsupported_factor_cases(pk: [u8; 65]) -> [(FactorKind, FactorParams); 2] {
 }
 
 #[test]
-fn desktop_unsupported_factor_kinds_fail() {
+fn desktop_hardware_requires_adapter() {
     let world = FakeWorld::new();
     let mut rng = ScriptedEntropy::new();
     let pwd = Password::from_bytes(b"desktop-pass-1").unwrap();
     let (kr, slot_id, _) = build_desktop_keyring(&mut rng, &pwd, 3);
     world.0.borrow_mut().floor.insert(kr.header().store_id, 3);
     let (_, pk) = derive_sender_keypair(&mut rng).unwrap();
-    for (kind, params) in unsupported_factor_cases(pk) {
+    for (kind, params) in hardware_factor_cases(pk) {
         let parsed = replace_single_factor(&kr, kind, params);
+        world.0.borrow_mut().volatile_keyring = Some(parsed.to_bytes());
         let err = world
             .with_env(true, |e| {
                 Store::open(
@@ -194,7 +196,7 @@ fn desktop_unsupported_factor_kinds_fail() {
                 )
             })
             .unwrap_err();
-        assert_eq!(err, OpenError::UnsupportedFactor(kind));
+        assert_eq!(err, OpenError::FactorKey(KeyError::Unavailable));
     }
 }
 
@@ -270,8 +272,7 @@ fn missing_password_refuses_before_any_keystore_prompt() {
 
 #[test]
 fn open_drops_factor_outputs_after_seed_and_binding_before_slot_set() {
-    let world = FakeWorld::new();
-    let mut rng = ScriptedEntropy::new();
+    let (world, mut rng) = (FakeWorld::new(), ScriptedEntropy::new());
     let pwd = Password::from_bytes(b"drop-order-pw-1").unwrap();
     let (kr, slot_id, _) = build_phone_keyring(&world, &mut rng, &pwd);
     crate::wipe::test_hooks::clear();
@@ -280,7 +281,8 @@ fn open_drops_factor_outputs_after_seed_and_binding_before_slot_set() {
     };
     world
         .with_env(false, |e| {
-            Store::open_without_floor(e, &kr, slot_id, &inputs)
+            let unpinned = BindingKey::unpinned(kr.header().binding_id);
+            Store::open_without_floor(e, &kr, slot_id, &inputs, unpinned)
         })
         .expect("phone open");
     let kinds: Vec<&str> = crate::wipe::test_hooks::take()

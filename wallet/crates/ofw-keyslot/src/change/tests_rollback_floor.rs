@@ -32,7 +32,8 @@ fn probe_rekey_index(world: &FakeWorld, store: &Store, rng: &ScriptedEntropy, op
     let mut mk = crate::MasterKey::alloc_zeroed();
     mk.bytes_mut().copy_from_slice(store.master_key().bytes());
     let slot_set = crate::slot_set::open_slot_set(store.keyring(), store.master_key(), None);
-    let mut copy = Store::from_opened(store.keyring().clone(), slot_set.unwrap(), mk);
+    let binding = store.binding_key();
+    let mut copy = Store::from_opened(store.keyring().clone(), slot_set.unwrap(), mk, binding);
     copy.set_session(store.session_id());
     probe.clear_calls();
     probe

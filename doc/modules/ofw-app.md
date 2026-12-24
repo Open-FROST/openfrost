@@ -26,9 +26,9 @@ The input limit allows four bytes per scalar in the largest field, including its
 overflow sentinel. Larger edits get `Text too long.` Each form still enforces its
 own limits. Public request, payment and review methods check their own arguments
 because callers can bypass the window. An oversized argument produces the relevant
-label, address, amount or fee rate error. Review rechecks all destinations,
-amounts and the rate because a caller can edit them after construction. A
-detected key in any bounded field takes priority over another field’s length
+label, address, amount or fee rate error. Review and `Draft::fresh` recheck all
+destinations, amounts and the rate because a caller can edit them after construction.
+A detected key in any bounded field takes priority over another field’s length
 or format error. The window also screens the backend host before
 the snapshot can supply it to either the form or the pin viewer.
 
@@ -41,7 +41,10 @@ The remaining distinct entries stay available for inspection. Card IDs follow de
 across slot changes. Transaction times are fixed-width UTC strings.
 
 The header checks the confirmed and unconfirmed amounts separately against the coins.
-A mismatch, overflow or total above the supply cap makes the balance invalid.
+Every outpoint must parse under the same rules used for funding. A repeated
+outpoint makes the balance invalid, even if the two rows have
+different confirmation counts or use different hex case. So does a mismatch,
+overflow or total above the supply cap.
 The simulation checks the resulting coins against the expected debit. A balance that
 was invalid stays invalid after a debit.
 The header shows a network badge on test networks. The status bar reports the backend, height
@@ -147,7 +150,8 @@ A snapshot refresh keeps focus and the active section. It preserves edits and ma
 text in unchanged forms. Changing an endpoint resets that form. Changing the network
 discards a pending label preview. A changed export source closes the old inspector
 or warning. When that removes the opener, the window can focus its replacement.
-A signer's presence alone leaves the public card unchanged.
+A signer's presence alone leaves the public card unchanged. When an inspector
+stays open, the header and status bar keep using its action queue.
 
 ### Preview labels
 
@@ -179,8 +183,10 @@ Each recipient takes this label. Change takes `Change: <label>`. A missing input
 gets an optional field. Leave it empty or give it a visible label of up to 80 characters
 before saving or choosing signers. A newer coin label takes precedence over a saved note.
 
-Press **Choose signers**. Up and Down move by slot. Use Space to select two cards. The cards use
-the slots from Signers. A held key cannot toggle a check box repeatedly.
+Press **Choose signers**. Up and Down move by slot. Use Space to select two cards.
+The picker shows the slot, device manufacturer, model and check status so even
+identical nicknames are distinct. Holding Space while leaving a field cannot
+select a signer. Each toggle needs a fresh press.
 **Start demo** needs exactly the wallet threshold. If you picked Desk and Phone,
 choose **Sign as 1**, then Tab to **Sign as 3**. Each response is announced.
 Focus stays on the signed slot. Tab to the next action, including **Broadcast**.
@@ -205,9 +211,14 @@ transport or network access take part. The VoiceOver walkthrough remains a manua
   a link amount. The rate is whole satoshis per virtual byte.
 - [Coin selection](ofw-select.md) calculates the fee and change. Automatic selection
   uses confirmed, unfrozen coins. **Coin control** also permits unconfirmed inputs.
+  On refresh, focus follows the outpoint and action even if the rows move.
+  Uppercase and lowercase hex digits identify the same transaction.
+  The window normalizes valid outpoints when a snapshot arrives. Two spellings
+  in a manual selection pick one coin. Duplicate coin rows block funding.
+  An open inspection stays while the outpoint and inspected value still match.
   **Unfreeze and pick** explicitly unfreezes a coin. **Automatic** drops manual picks.
   If a picked input freezes again, choose **Unfreeze** to keep the pick or **Remove**
-  to drop it. A funding shortfall appears beside **Fill example** and is announced.
+  to drop the pick. Send and Coin control both show a funding shortfall at the top.
 - Review reserves change once for the draft. A refresh checks the existing reservation
   without allocating change. After a conflict, the next explicit review can reserve a
   replacement. **Save draft** keeps the unsigned payment
@@ -215,27 +226,68 @@ transport or network access take part. The VoiceOver walkthrough remains a manua
   **Cancel draft** burns its reservations. Leaving Send after a simulated signature
   discards that signed draft. An unsigned draft returns to editing.
 - A wallet address outside the draft's own reservations cannot be a recipient.
-  **Use a new address** reserves a fresh receive index in the unsigned draft.
-  If that address receives a payment, the review expires. An external address paid
+  **Use a new address** passes the current coins to `Draft::fresh(index, book, coins)`.
+  The draft tries the replacement on a copy of the address book. It checks
+  the new script's dust limit, the original link amount and the full payment
+  plan, including coin selection, fees and change availability. Only the
+  address being replaced may have an ownership conflict. A refusal consumes
+  no address. On success only the new receive reservation takes effect.
+  Unchanged fields keep their draft buffers. Replacing or dropping a recipient
+  wipes its old address or payment link and amount. Send checks the current
+  destination again when you press **Use a new address**.
+  If the new address receives a payment, the review expires. An external address paid
   before, repeated in the outputs or present in another open draft triggers a warning.
   Choose **Edit payment** or **Continue**. The window remembers paid destinations
   by output script. It cannot infer payees from historical net amounts alone.
   Fixtures can supply prior destinations through `Issuance::record_payee`.
   The demo offers no replacements or child fee bumps.
-- A command during text composition waits for the edit to commit. Cancelling composition
-  cancels the command. A refused commit restores the earlier warning and
-  recovery action alongside the field’s refusal. Committing identical text,
-  including an explicit replacement, still runs a waiting command.
-  A queued **Use a new address** applies only to the original refused recipient.
+- Finish editing all marked text before pressing a Send button. Only **Cancel draft**
+  works during composition. A mouse press on another button leaves the mark, its text
+  and the focus in the field. After you commit or cancel the edit, press the button
+  again. A refused commit preserves the field's original text and selection.
   Leaving the page or losing a review keeps committed fields in an
   unsigned draft. A payment or refresh that invalidates an inspector closes it.
 - An ordinary refresh on Send preserves the active field, composing text, inspection
   and signer progress. A changed review or a change of signing participants invalidates
-  the approval. A presence change alone leaves the simulation intact. An incoming
-  snapshot supplies the transaction and coin lists again. The window retains issued
-  indexes and paid destinations even when that snapshot predates the simulation.
+  the approval. Changes to presence or health check dates keep partial signatures
+  intact. An incoming snapshot supplies the transaction and coin lists again.
+  The window retains issued indexes and paid destinations even when that snapshot
+  predates the simulation.
   Synthetic transaction IDs keep moving down across refreshes and skip retained IDs
   and outpoints, including those in saved drafts.
+
+### Send warnings
+
+After a failed check, Send shows the first problem with the committed draft,
+coins, picks, fee rate or signers. `Draft::problem` checks funding without
+reserving change. Corrections reveal the next problem. A successful check,
+reset, save or resume ends these warnings. **Coin control** shows only
+general warnings. **Payment details** hides warnings until you return.
+
+An answer takes priority. `Finish editing the field first.` stays until all
+marks end. An expired review or address exhaustion message lasts until the
+next press or committed edit, also if you leave Send and return. Send announces a warning on a press. A refresh
+announces a new or changed validation warning once, politely. Send skips this
+announcement while you type or when a warning clears.
+
+### Send focus and identity
+
+On signet, every Send page starts with a heading that takes focus. After a press, focus goes
+to the field with the warning, then to the next stop of the command, then to the
+heading beside a general warning. Otherwise it stays, or goes to the heading if the
+stop has gone. A refresh or an edit never moves focus from a stop that is still on
+the page. If the stop has gone, focus goes to the heading, so Enter cannot run a
+command by accident. Such a change also keeps the scroll position and the page of
+the diagram.
+
+A button keeps its ID while it means the same action on the same recipient, saved
+draft or coin. **Remove**, **Use a new address** and **Resume draft** follow their item
+when positions change. Their IDs retire with the item. **Pick** and **Unfreeze and
+pick** have separate IDs. The IDs of **Unfreeze** and **Unfreeze and pick** also change
+when a refresh freezes or unfreezes the coin. Only a refresh can freeze a coin while Coin
+control is open, so an old press cannot unfreeze it.
+Cancelling, saving, resuming or broadcasting a payment starts new IDs for all buttons
+except **Resume draft**.
 
 ## Signers
 
@@ -366,7 +418,10 @@ only paints whole. Page Up and Page Down scroll when a child leaves the key unus
 `tests/window/private/edits.rs` exercises split edits, paste, IME replacement and
 commit, accessibility, programmatic assignment and both escape formats. It checks
 the last accepted value, the error, Copy, marked text, debug output and the tree.
-A refused commit also cancels a Send command waiting for composition to end.
+Send tests check that ending a mark never runs a previous command.
+They compare the reviewed amount with the field after a paste. On macOS,
+they also drive the Edit menu through the input method and sync the native mark
+between a mouse press and its release.
 
 Run `cargo test --offline --locked -p ofw-app` from `wallet/`. The tests check fixture
 totals, keyboard and pointer commands, row identity, accessibility actions and the

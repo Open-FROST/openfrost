@@ -6,6 +6,7 @@
 
 #![forbid(unsafe_code)]
 
+use std::fs::File;
 use std::io;
 
 /// Runs before one numbered call. A release build always lets the call run.
@@ -18,34 +19,39 @@ pub(crate) fn point(_op: &'static str) -> io::Result<()> {
 /// Runs before one numbered call. The thread's plan can make the call fail.
 #[cfg(test)]
 pub(crate) fn point(op: &'static str) -> io::Result<()> {
-    plan::hit(op, false)
+    plan::hit(op, false, None)
 }
 
-/// Runs before one numbered call that removes the entry `name`. A release build always lets the
-/// call run.
+/// Record the file a write changes, or the directory an unlink changes, independently
+/// of the descriptor passed to the next sync.
 #[cfg(not(test))]
 #[inline(always)]
-pub(crate) fn point_on(op: &'static str, _name: &str) -> io::Result<()> {
+pub(crate) fn change(op: &'static str, _file: &File, _temp: bool) -> io::Result<()> {
     point(op)
 }
 
-/// Runs before one numbered call that removes the entry `name`. The plan notes whether `name` is
-/// a temporary file that the protocol lets a run remove outside an erase record.
 #[cfg(test)]
-pub(crate) fn point_on(op: &'static str, name: &str) -> io::Result<()> {
+pub(crate) fn change(op: &'static str, file: &File, temp: bool) -> io::Result<()> {
+    plan::hit(op, temp, Some(file))
+}
+
+/// A temporary file may be removed even outside an erase record.
+pub(crate) fn point_on(op: &'static str, dir: &File, name: &str) -> io::Result<()> {
     use crate::layout::{ERASE_TEMP_FILE, KEYRING_TEMP_FILE, STATE_TEMP_FILE};
-    plan::hit(
-        op,
-        [ERASE_TEMP_FILE, KEYRING_TEMP_FILE, STATE_TEMP_FILE].contains(&name),
-    )
+    let temp = [ERASE_TEMP_FILE, KEYRING_TEMP_FILE, STATE_TEMP_FILE].contains(&name);
+    change(op, dir, temp)
 }
 
 /// The test-only plan that numbers the calls and picks the ones that fail.
 #[cfg(test)]
 pub(crate) mod plan {
     use std::cell::RefCell;
+    use std::fs::{self, File};
     use std::io;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
+
+    use crate::fs_open::metadata_dev_ino;
+    use crate::layout::{is_hex_state_dir, STATE_FILE, STATE_TEMP_FILE};
 
     /// How a plan treats the numbered call that it targets.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -58,12 +64,16 @@ pub(crate) mod plan {
 
     /// Records one numbered call, and whether the watched directory held an erase record and a
     /// keyring before the call. `temp` marks the removal of a temporary file.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    #[derive(Clone, Debug, PartialEq, Eq)]
     pub(crate) struct Call {
         pub(crate) op: &'static str,
         pub(crate) recorded: bool,
         pub(crate) committed: bool,
         pub(crate) temp: bool,
+        /// Path relative to the watched wallet, matched to the descriptor at the barrier.
+        pub(crate) synced: Option<PathBuf>,
+        /// Descriptor at the write, wipe or removal, before the sync.
+        pub(crate) changed: Option<PathBuf>,
     }
 
     #[derive(Default)]
@@ -73,20 +83,36 @@ pub(crate) mod plan {
         watch: Option<PathBuf>,
     }
 
+    impl Plan {
+        fn holds(&self, name: &str) -> bool {
+            self.watch
+                .as_ref()
+                .is_some_and(|dir| dir.join(name).exists())
+        }
+    }
+
     thread_local! {
         static PLAN: RefCell<Plan> = RefCell::new(Plan::default());
     }
 
     /// Numbers one call and reports whether the plan fails the call.
-    pub(crate) fn hit(op: &'static str, temp: bool) -> io::Result<()> {
+    pub(crate) fn hit(op: &'static str, temp: bool, file: Option<&File>) -> io::Result<()> {
         PLAN.with(|plan| {
             let mut plan = plan.borrow_mut();
             let index = plan.calls.len();
-            let holds =
-                |name: &str| (plan.watch.as_ref()).is_some_and(|dir| dir.join(name).exists());
-            let recorded = holds(crate::layout::ERASE_FILE);
-            let committed = holds(crate::layout::KEYRING_FILE);
+            let recorded = plan.holds(crate::layout::ERASE_FILE);
+            let committed = plan.holds(crate::layout::KEYRING_FILE);
+            let object = file
+                .zip(plan.watch.as_deref())
+                .and_then(|(fd, dir)| identify(fd, dir));
+            let (synced, changed) = if op == "sync" {
+                (object, None)
+            } else {
+                (None, object)
+            };
             plan.calls.push(Call {
+                synced,
+                changed,
                 op,
                 recorded,
                 committed,
@@ -98,6 +124,36 @@ pub(crate) mod plan {
                 _ => Ok(()),
             }
         })
+    }
+
+    /// Match the actual descriptor, even if the caller accidentally passed another directory.
+    /// An unrecognized descriptor stays unknown and fails the target comparison.
+    fn identify(file: &File, dir: &Path) -> Option<PathBuf> {
+        let id = metadata_dev_ino(&file.metadata().ok()?);
+        let matches = |path: &Path| {
+            fs::symlink_metadata(path).is_ok_and(|meta| metadata_dev_ino(&meta) == id)
+        };
+        if matches(dir.parent()?) {
+            return Some("..".into());
+        }
+        if matches(dir) {
+            return Some(".".into());
+        }
+        for entry in fs::read_dir(dir).ok()? {
+            let entry = entry.ok()?;
+            let name = entry.file_name();
+            if matches(&entry.path()) {
+                return Some(name.into());
+            }
+            if name.to_str().is_some_and(is_hex_state_dir) && entry.file_type().ok()?.is_dir() {
+                for leaf in [STATE_FILE, STATE_TEMP_FILE] {
+                    if matches(&entry.path().join(leaf)) {
+                        return Some(Path::new(&name).join(leaf));
+                    }
+                }
+            }
+        }
+        None
     }
 
     /// Starts numbering from zero and arms `target`, or numbers without faults for `None`.

@@ -53,6 +53,8 @@ in place.
 5. **The Mac signer.** Build an offline signer app for Macs with a Secure Enclave: Apple silicon,
    or Intel Macs with a T2 chip. It runs the shared Rust signer core and the wallet's own toolkit,
    `ofw-ui`. It reads the wallet's QR codes with the webcam, and the Secure Enclave seals its share.
+   [Platform 3](modules/ofw-keyslot.md#mac-signer-platform-3) is available behind the
+   `mac-signer` feature, off by default pending signed hardware tests.
 6. **OpenFROST Signer OS.** Bring the laptop signer back as a small, reproducible Linux image that
    turns a PC laptop into a dedicated signer from a USB stick. The [Signer OS plan](#signer-os)
    gives the boot, storage and signature requirements.
@@ -123,6 +125,8 @@ and the tree schema. [design/focus.md](design/focus.md) sets out the ordered foc
   It distinguishes a missing report from a possible backup rollback.
   The status bar uses the same slots and opens the full backend and signer names.
   Send uses fixture coins for payment review and simulated threshold signing.
+  Send updates warnings as you edit, keeps button focus and requires a new press after composition.
+  Focus follows one rule, and buttons follow their recipient, draft or coin.
   Broadcast updates the fixture only. Settings previews backend and unlock options,
   wallet exports and BIP-329 labels. It shows display preferences and bundled licenses.
   Dan's VoiceOver walkthrough still gates phase 1.
@@ -159,17 +163,20 @@ and the tree schema. [design/focus.md](design/focus.md) sets out the ordered foc
   signers, if phase 3 leaves any of that work. Signatures use PSBTs, and setup and recovery use the
   offline envelope. [`ofw-nostr`](modules/ofw-nostr.md) implements the Draft 0.1 wire format for
   remote wallets. Stage 2a adds relay sessions, history reads, replay timing, creation lookups
-  and publication tracking. Relay connections, storage, keygen, signing, recovery and live
-  Frostsnap interoperability tests remain.
+  and publication tracking. [Stage 2b](modules/ofw-nostr-net.md) adds verified WSS connections,
+  bounded relay workers and a pool that reconnects with jitter. It checks stalled history
+  pages with COUNT, keeps creation candidates across retries and recovers from lost batches.
+  Storage, keygen, signing, recovery and live Frostsnap interoperability tests remain.
 - **6, Linux.** Phase 6 brings the wallet to Linux.
 - **7, sign-off.** Phase 7 signs off accessibility with VoiceOver and Orca, and adds dark mode,
   search and CSV export. Windows support comes after phase 7.
 - **Storage follow-ups.** `ofw-keyslot` supports design 24's native keychain factor (`0x06`).
   The desktop wallet still needs OS adapters, recovery and erase for native items, and a switch
   from password slots to the native factor. Probe can then distinguish a fallback password again
-  (ADR 49). [`ofw-fido`](modules/ofw-fido.md) implements the CTAP 2.1 client for design 24's
-  security key factor (`0x04`). NFC and USB HID transports, hardware tests and the connection
-  to keyslot enrollment and unlock remain.
+  (ADR 49). [`ofw-keyslot`](modules/ofw-keyslot.md) enrolls and opens security keys
+  (`0x04`) through [`ofw-fido`](modules/ofw-fido.md) and Touch ID (`0x05`) through a
+  Secure Enclave adapter. Real devices still need NFC, IOKit USB HID, a signed
+  Security.framework adapter and hardware tests.
 
 ## Limitations
 

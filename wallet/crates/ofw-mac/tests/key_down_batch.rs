@@ -1,8 +1,8 @@
 //! These tests verify that one `keyDown:` is one focus-pinned batch across callbacks,
 //! `sync_focus_state`, role transitions to `SecureTextField` and `finish_key_down`.
 
-use std::cell::RefCell;
-use std::rc::Rc;
+mod common;
+use common::probe::{Act, On, Probe, ProbeHandle};
 
 use ofw_mac::effects::is_secure_focus;
 use ofw_mac::secure::SecureInputState;
@@ -11,10 +11,7 @@ use ofw_mac::text_input::{
     drive_ime_set_marked_text, sync_focus_state, ImeDriverHost, ImeState, TextInputHost,
     Utf16Range,
 };
-use ofw_ui::{
-    A11yAction, A11yBuilder, A11yNode, A11yResult, A11yValue, App, Column, Event, EventCx, Handled,
-    Key, LayoutCx, Mods, NodeId, PaintCx, Role, Size, States, TextInfo, Theme, Widget,
-};
+use ofw_ui::{App, Column, Event, Handled, Key, Mods, NodeId, Role, Theme};
 
 #[derive(Clone, Copy)]
 enum Trigger {
@@ -24,101 +21,15 @@ enum Trigger {
     TurnSecureOnReplace,
 }
 
-#[derive(Clone)]
-struct ProbeHandle {
-    id: NodeId,
-    role: Rc<RefCell<Role>>,
-    text: Rc<RefCell<String>>,
-    preedit: Rc<RefCell<String>>,
-    events: Rc<RefCell<Vec<Event>>>,
-}
-
-struct KeyProbe {
-    handle: ProbeHandle,
-    trigger: Trigger,
-}
-
-impl KeyProbe {
-    fn new(role: Role, initial: &str, trigger: Trigger) -> (KeyProbe, ProbeHandle) {
-        let handle = ProbeHandle {
-            id: NodeId::next(),
-            role: Rc::new(RefCell::new(role)),
-            text: Rc::new(RefCell::new(initial.into())),
-            preedit: Rc::new(RefCell::new(String::new())),
-            events: Rc::new(RefCell::new(Vec::new())),
-        };
-        (
-            KeyProbe {
-                handle: handle.clone(),
-                trigger,
-            },
-            handle,
-        )
+fn key_probe(role: Role, initial: &str, trigger: Trigger) -> (Probe, ProbeHandle) {
+    let (probe, handle) = Probe::new(role, initial);
+    match trigger {
+        Trigger::FocusOnReplace(id) => handle.on(On::Replace, Act::Focus(id)),
+        Trigger::FocusOnCommit(id) => handle.on(On::Commit, Act::Focus(id)),
+        Trigger::TurnSecureOnReplace => handle.on(On::Replace, Act::TurnSecure),
+        Trigger::None => {}
     }
-
-    fn apply_replace(&mut self, cx: &mut EventCx, range: (usize, usize), text: &str) {
-        let cur = self.handle.text.borrow().clone();
-        let pre: String = cur.chars().take(range.0).collect();
-        let suf: String = cur.chars().skip(range.1).collect();
-        *self.handle.text.borrow_mut() = format!("{pre}{text}{suf}");
-        match self.trigger {
-            Trigger::FocusOnReplace(next) => cx.request_focus(self, Some(next)),
-            Trigger::TurnSecureOnReplace => *self.handle.role.borrow_mut() = Role::SecureTextField,
-            _ => {}
-        }
-    }
-}
-
-impl Widget for KeyProbe {
-    fn id(&self) -> NodeId {
-        self.handle.id
-    }
-    fn layout(&mut self, _cx: &mut LayoutCx, _max: Size) -> Size {
-        Size::new(160.0, 32.0)
-    }
-    fn paint(&self, _cx: &mut PaintCx) {}
-    fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
-        self.handle.events.borrow_mut().push(ev.clone());
-        match ev {
-            Event::Text(s) => self.handle.text.borrow_mut().push_str(s),
-            Event::ImePreedit { text, .. } => *self.handle.preedit.borrow_mut() = text.clone(),
-            Event::ImeCommit(s) => {
-                self.handle.preedit.borrow_mut().clear();
-                self.handle.text.borrow_mut().push_str(s);
-                if let Trigger::FocusOnCommit(next) = self.trigger {
-                    cx.request_focus(self, Some(next));
-                }
-            }
-            Event::ImeReplace { range, text } => self.apply_replace(cx, *range, text),
-            _ => return Handled::No,
-        }
-        cx.request_redraw(self);
-        Handled::Yes
-    }
-    fn focusable(&self) -> bool {
-        true
-    }
-    fn build_a11y(&self, b: &mut A11yBuilder) -> Option<NodeId> {
-        let role = *self.handle.role.borrow();
-        let mut node = A11yNode::new(self.handle.id, role, "F", b.bounds(Size::new(160.0, 32.0)));
-        node.states = States::FOCUSABLE | States::EDITABLE;
-        let text = self.handle.text.borrow().clone();
-        node.text = Some(TextInfo {
-            caret: text.chars().count(),
-            value: text,
-            ..TextInfo::default()
-        });
-        Some(b.add_leaf(node))
-    }
-    fn perform_a11y(&mut self, _id: NodeId, _a: A11yAction, _v: Option<A11yValue>) -> A11yResult {
-        A11yResult::Unsupported
-    }
-    fn children(&self) -> Vec<&dyn Widget> {
-        Vec::new()
-    }
-    fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
-        Vec::new()
-    }
+    (probe, handle)
 }
 
 struct KeyHost {
@@ -129,7 +40,7 @@ struct KeyHost {
 }
 
 impl KeyHost {
-    fn new(a: KeyProbe, b: Option<KeyProbe>, focus: NodeId) -> KeyHost {
+    fn new(a: Probe, b: Option<Probe>, focus: NodeId) -> KeyHost {
         let col = b.into_iter().fold(Column::new().push(a), Column::push);
         let mut app = App::new(Box::new(col), Theme::light());
         assert!(app.set_focus(Some(focus)).0);
@@ -200,8 +111,8 @@ fn mark_step(host: &mut KeyHost, text: &str, caret: usize, rep: Utf16Range) {
 #[test]
 fn trigger_a_set_marked_text_moving_focus_never_leaks_key_on_finish_key_down() {
     for b_role in [Role::TextField, Role::SecureTextField] {
-        let (b_widget, b) = KeyProbe::new(b_role, "", Trigger::None);
-        let (a_widget, a) = KeyProbe::new(Role::TextField, "e", Trigger::FocusOnReplace(b.id));
+        let (b_widget, b) = key_probe(b_role, "", Trigger::None);
+        let (a_widget, a) = key_probe(Role::TextField, "e", Trigger::FocusOnReplace(b.id));
         let mut host = KeyHost::new(a_widget, Some(b_widget), a.id);
 
         drive_ime_begin_key_down(&mut host);
@@ -215,8 +126,8 @@ fn trigger_a_set_marked_text_moving_focus_never_leaks_key_on_finish_key_down() {
 #[test]
 fn trigger_b_second_callback_in_key_down_after_focus_move_drops_text_and_ime() {
     for b_role in [Role::TextField, Role::SecureTextField] {
-        let (b_widget, b) = KeyProbe::new(b_role, "", Trigger::None);
-        let (a_widget, a) = KeyProbe::new(Role::TextField, "", Trigger::FocusOnCommit(b.id));
+        let (b_widget, b) = key_probe(b_role, "", Trigger::None);
+        let (a_widget, a) = key_probe(Role::TextField, "", Trigger::FocusOnCommit(b.id));
         let mut host = KeyHost::new(a_widget, Some(b_widget), a.id);
         drive_ime_begin_key_down(&mut host);
         mark_step(&mut host, "ni", 2, Utf16Range::NOT_FOUND);
@@ -233,8 +144,8 @@ fn trigger_b_second_callback_in_key_down_after_focus_move_drops_text_and_ime() {
 }
 
 fn assert_marked_then_insert_drops_for(b_role: Role) {
-    let (b_w, b) = KeyProbe::new(b_role, "", Trigger::None);
-    let (a_w, a) = KeyProbe::new(Role::TextField, "e", Trigger::FocusOnReplace(b.id));
+    let (b_w, b) = key_probe(b_role, "", Trigger::None);
+    let (a_w, a) = key_probe(Role::TextField, "e", Trigger::FocusOnReplace(b.id));
     let mut host = KeyHost::new(a_w, Some(b_w), a.id);
     drive_ime_begin_key_down(&mut host);
     mark_step(&mut host, "é", 1, Utf16Range::new(0, 1));
@@ -245,7 +156,7 @@ fn assert_marked_then_insert_drops_for(b_role: Role) {
 
 #[test]
 fn trigger_c_same_node_turning_secure_mid_batch_drops_trailing_preedit_and_key() {
-    let (a_widget, a) = KeyProbe::new(Role::TextField, "e", Trigger::TurnSecureOnReplace);
+    let (a_widget, a) = key_probe(Role::TextField, "e", Trigger::TurnSecureOnReplace);
     let mut host = KeyHost::new(a_widget, None, a.id);
 
     drive_ime_begin_key_down(&mut host);
@@ -265,8 +176,8 @@ fn trigger_c_same_node_turning_secure_mid_batch_drops_trailing_preedit_and_key()
 fn qwen_f2_insert_replacement_moving_focus_drops_second_insert_and_replacement() {
     for b_role in [Role::TextField, Role::SecureTextField] {
         for second_range in [Utf16Range::NOT_FOUND, Utf16Range::new(0, 1)] {
-            let (b_widget, b) = KeyProbe::new(b_role, "z", Trigger::None);
-            let (a_widget, a) = KeyProbe::new(Role::TextField, "e", Trigger::FocusOnReplace(b.id));
+            let (b_widget, b) = key_probe(b_role, "z", Trigger::None);
+            let (a_widget, a) = key_probe(Role::TextField, "e", Trigger::FocusOnReplace(b.id));
             let mut host = KeyHost::new(a_widget, Some(b_widget), a.id);
 
             drive_ime_begin_key_down(&mut host);
@@ -281,15 +192,15 @@ fn qwen_f2_insert_replacement_moving_focus_drops_second_insert_and_replacement()
 
 #[test]
 fn secure_focus_insert_text_and_aborted_plain_key_down_emit_nothing() {
-    let (sec_widget, sec) = KeyProbe::new(Role::SecureTextField, "pw", Trigger::None);
+    let (sec_widget, sec) = key_probe(Role::SecureTextField, "pw", Trigger::None);
     let sec_snap = KeyHost::new(sec_widget, None, sec.id).snapshot();
     let mut ime = ImeState::new();
     for rep in [Utf16Range::NOT_FOUND, Utf16Range::new(0, 1)] {
         assert!(ime.insert_text(&sec_snap, "x".into(), rep).is_empty());
     }
 
-    let (b_widget, b) = KeyProbe::new(Role::TextField, "", Trigger::None);
-    let (a_widget, a) = KeyProbe::new(Role::TextField, "", Trigger::None);
+    let (b_widget, b) = key_probe(Role::TextField, "", Trigger::None);
+    let (a_widget, a) = key_probe(Role::TextField, "", Trigger::None);
     let mut host = KeyHost::new(a_widget, Some(b_widget), a.id);
     drive_ime_begin_key_down(&mut host);
     drive_ime_insert_text(&mut host, "a".into(), Utf16Range::NOT_FOUND);
@@ -297,4 +208,18 @@ fn secure_focus_insert_text_and_aborted_plain_key_down_emit_nothing() {
     host.sync_step(Vec::new());
     drive_ime_finish_key_down(&mut host, Some(press(Key::Char('a'))));
     assert!(b.events.borrow().is_empty());
+}
+
+#[test]
+fn key_probe_keeps_the_replacement_provisional() {
+    let (widget, a) = key_probe(Role::TextField, "abc", Trigger::None);
+    let mut host = KeyHost::new(widget, None, a.id);
+    mark_step(&mut host, "X", 1, Utf16Range::new(1, 1));
+    assert_eq!(*a.preedit.borrow(), "X");
+    assert_eq!(*a.text.borrow(), "abc");
+    ofw_mac::text_input::drive_ime_discard(&mut host);
+    assert_eq!(*a.text.borrow(), "abc");
+    mark_step(&mut host, "X", 1, Utf16Range::new(1, 1));
+    ofw_mac::text_input::drive_ime_unmark_text(&mut host);
+    assert_eq!(*a.text.borrow(), "aXc");
 }

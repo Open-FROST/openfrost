@@ -27,6 +27,9 @@ pub enum FormatError {
     StateGenAboveGeneration,
     /// The `binding_id` field is nonzero in a desktop keyring.
     NonZeroDesktopBindingId,
+    /// Mac signer stores require a nonzero binding id.
+    #[cfg(feature = "mac-signer")]
+    ZeroMacBindingId,
     /// The `slot_count` field is outside `1..=16`.
     BadSlotCount,
     /// Input ended before a slot record finished.
@@ -89,43 +92,48 @@ impl fmt::Display for FormatError {
                 "the state_gen field exceeds the generation field"
             }
             FormatError::NonZeroDesktopBindingId => "the binding_id field must be zero on desktop",
+            #[cfg(feature = "mac-signer")]
+            FormatError::ZeroMacBindingId => "the Mac binding_id field must be nonzero",
             FormatError::BadSlotCount => "the slot_count field is outside the allowed range",
             FormatError::TruncatedSlot => "a slot record is truncated",
             FormatError::SlotOrder => "the slot_id field is out of order or repeated",
-            FormatError::BadFactorCount => "the factor_count field is outside the allowed range",
-            FormatError::TruncatedFactor => "a factor entry is truncated",
-            FormatError::UnknownFactorKind => "the factor kind field is unknown",
-            FormatError::DisallowedFactorForPlatform => {
-                "the factor kind field is not allowed on this platform"
-            }
-            FormatError::DuplicateFactorKind => {
-                "the factor entries repeat a single-use factor kind"
-            }
-            FormatError::TooManySecurityKeys => "the factor entries exceed the security key limit",
-            FormatError::FactorOrder => "the factor entries are out of canonical order",
-            FormatError::BadParamsLength => "the params_len field does not match the factor kind",
-            FormatError::UnsupportedPasswordAlgorithm => {
-                "the password algorithm field is not supported"
-            }
-            FormatError::UnsupportedPasswordParams => {
-                "the password cost fields are outside the allowed table"
-            }
-            FormatError::InvalidFidoUv => "the security key uv field is invalid",
-            FormatError::InvalidFidoTransports => "the security key transports field is invalid",
-            FormatError::InvalidFidoCredentialKey => {
-                "the security key credential_pk field is not a valid curve point"
-            }
-            FormatError::BadFidoCredentialIdLength => {
-                "the security key credential_id_len field is outside the allowed range"
-            }
-            FormatError::InvalidTouchIdKey => {
-                "the touch id enclave_pk field is not a valid curve point"
-            }
             FormatError::InvalidEncappedKey => "the slot enc field is not a valid curve point",
             FormatError::TruncatedSlotSet => "the sealed slot set is truncated",
             FormatError::BadSlotSetLength => "the slot_set_len field does not match the slot count",
             FormatError::TrailingBytes => "the keyring contains trailing bytes",
+            factor => factor.factor_message(),
         })
+    }
+}
+
+impl FormatError {
+    fn factor_message(&self) -> &'static str {
+        match self {
+            Self::BadFactorCount => "the factor_count field is outside the allowed range",
+            Self::TruncatedFactor => "a factor entry is truncated",
+            Self::UnknownFactorKind => "the factor kind field is unknown",
+            Self::DisallowedFactorForPlatform => {
+                "the factor kind field is not allowed on this platform"
+            }
+            Self::DuplicateFactorKind => "the factor entries repeat a single-use factor kind",
+            Self::TooManySecurityKeys => "the factor entries exceed the security key limit",
+            Self::FactorOrder => "the factor entries are out of canonical order",
+            Self::BadParamsLength => "the params_len field does not match the factor kind",
+            Self::UnsupportedPasswordAlgorithm => "the password algorithm field is not supported",
+            Self::UnsupportedPasswordParams => {
+                "the password cost fields are outside the allowed table"
+            }
+            Self::InvalidFidoUv => "the security key uv field is invalid",
+            Self::InvalidFidoTransports => "the security key transports field is invalid",
+            Self::InvalidFidoCredentialKey => {
+                "the security key credential_pk field is not a valid curve point"
+            }
+            Self::BadFidoCredentialIdLength => {
+                "the security key credential_id_len field is outside the allowed range"
+            }
+            Self::InvalidTouchIdKey => "the touch id enclave_pk field is not a valid curve point",
+            _ => unreachable!("header and record errors handled by Display"),
+        }
     }
 }
 

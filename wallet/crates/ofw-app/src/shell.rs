@@ -210,15 +210,16 @@ impl Shell {
         let rail = child::<ofw_ui::SideRail>(root)?.id();
         let mut names = Names::new(&w, Some(&self.names));
         let chrome = opener.is_some_and(|id| names.retain_dialog(&self.names, id));
+        // The header and status callbacks must capture the retained queue.
+        if let Some(id) = opener {
+            names.retain_reader(&self.names, id);
+        }
         let signers = crate::signers::Directory::new(std::mem::take(&mut w.signers));
         let mut row =
             crate::window::content(w, &names, signers, rail, crate::window::Page::Settings);
         let previous = child::<Workspace>(root)?;
         let (keep, replacement) =
             child::<Workspace>(&mut row)?.adopt_settings(previous, opener.or(focus));
-        if let Some(id) = opener.filter(|_| keep) {
-            names.retain_reader(&self.names, id);
-        }
         Workspace::install(root, row)?;
         self.names = names;
         if opener.is_some() && !chrome && !keep {

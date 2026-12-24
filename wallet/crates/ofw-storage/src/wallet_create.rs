@@ -1,13 +1,10 @@
 //! Wallet creation flows (`CreateAuth::{Keychain, Password, KeychainWithPasswordFallback}`).
 //!
 //! Create writes its erase record after checking the directory, tightening its mode and setting
-//! the backup exclusion, and deletes the record as its last step. Before the record's `rename`, a
-//! failure leaves no record and removes a made directory after the lock. From the record's `rename`
-//! through its `unlink`, failures roll back under the record, except that a failed record write
-//! followed by a failed record read skips rollback, leaves the folder (possibly without a record,
-//! holding at most `erase.tmp`) and returns `ErasePending` for `probe_wallet` to pick the next
-//! call. A failed sync after the record's `unlink` returns `CreateNotDurable` and leaves the whole
-//! new wallet to the probe.
+//! the backup exclusion. A failed create tries to remove only a directory it made and locked.
+//! From the record's rename through unlink, failures trigger rollback. If the record write and
+//! the follow-up read both fail, create leaves the directory for probe and returns `ErasePending`.
+//! A failed sync after unlink returns `CreateNotDurable` and leaves the whole wallet to the probe.
 
 #![forbid(unsafe_code)]
 
@@ -15,8 +12,8 @@ use std::path::Path;
 
 use ofw_keyslot::Password;
 
-use crate::keychain::{pwslot_account, KeychainBackend, KeychainDomain};
-use crate::keychain_enroll::{promote_verified, stage_unlock_secret};
+use crate::keychain::{delete_unlock_verified, pwslot_account, KeychainBackend};
+use crate::keychain_enroll::{promote_verified, stage_unlock_secret, verify_live};
 use crate::new_wallet::{Draft, NewWallet};
 use crate::unlock::{CreateAuth, Reauth};
 use crate::wallet_session::OpenedWallet;
@@ -36,12 +33,14 @@ pub fn create_wallet(
     now_unix: u64,
 ) -> Result<OpenedWallet, StorageError> {
     match auth {
-        CreateAuth::Keychain => create_keychain_draft(dir, keychain, now_unix)?.finish(keychain),
+        CreateAuth::Keychain => create_keychain(dir, None, keychain, now_unix),
         CreateAuth::Password { typed, retyped } => {
             create_password_only(dir, typed, retyped, keychain, now_unix)
         }
         CreateAuth::KeychainWithPasswordFallback { typed, retyped } => {
-            create_keychain_with_fallback(dir, typed, retyped, keychain, now_unix)
+            typed.validate()?;
+            retyped.validate()?;
+            create_keychain(dir, Some((typed, retyped)), keychain, now_unix)
         }
     }
 }
@@ -78,7 +77,7 @@ fn clear_stale_staging(staging: &str, keychain: &mut dyn KeychainBackend) -> Opt
     if !keychain.supports_floor() {
         return None;
     }
-    keychain.delete(KeychainDomain::UnlockSecret, staging).err()
+    delete_unlock_verified(keychain, staging).err()
 }
 
 /// Creates a keychain wallet and promotes its secret, and leaves the erase record for the caller's
@@ -87,7 +86,7 @@ fn create_keychain_draft(
     dir: &Path,
     kc: &mut dyn KeychainBackend,
     now_unix: u64,
-) -> Result<Draft, StorageError> {
+) -> Result<(Draft, String, ofw_secret::Secret), StorageError> {
     require_keychain_backend(kc)?;
     let mut new = NewWallet::lock(dir, kc, now_unix)?;
     let staged = match stage_unlock_secret(new.staging().to_owned(), kc) {
@@ -105,24 +104,28 @@ fn create_keychain_draft(
         Ok(issue) => draft.wallet.keychain_issue = issue,
         Err(err) => return Err(draft.fail(StorageError::Keychain(err), kc)),
     }
-    Ok(draft)
+    Ok((draft, promoted, staged.secret))
 }
 
-fn create_keychain_with_fallback(
+/// Recheck the live item after staging cleanup and any fallback enrollment. This is the
+/// last point where a mismatch can still roll back under the record.
+fn create_keychain(
     dir: &Path,
-    typed: &Password,
-    retyped: &Password,
-    keychain: &mut dyn KeychainBackend,
+    fallback: Option<(&Password, &Password)>,
+    kc: &mut dyn KeychainBackend,
     now_unix: u64,
 ) -> Result<OpenedWallet, StorageError> {
-    typed.validate()?;
-    retyped.validate()?;
-    let mut draft = create_keychain_draft(dir, keychain, now_unix)?;
-    match draft
-        .wallet
-        .add_password_slot(Reauth::Keychain, typed, retyped, keychain)
-    {
-        Ok(_) => draft.finish(keychain),
-        Err(err) => Err(draft.fail(err, keychain)),
+    let (mut draft, account, secret) = create_keychain_draft(dir, kc, now_unix)?;
+    if let Some((typed, retyped)) = fallback {
+        if let Err(err) = draft
+            .wallet
+            .add_password_slot(Reauth::Keychain, typed, retyped, kc)
+        {
+            return Err(draft.fail(err, kc));
+        }
     }
+    if let Err(err) = verify_live(kc, &account, &secret) {
+        return Err(draft.fail(StorageError::Keychain(err), kc));
+    }
+    draft.finish(kc)
 }

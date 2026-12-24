@@ -190,9 +190,13 @@ impl TextField {
 
     /// `end_composition` counts the end of a composition as an edit, whatever path ended it and
     /// whether or not the committed text changed, so state tied to the composition clears. It
-    /// returns whether it cleared the invalid state.
+    /// returns whether a composition ended.
     fn end_composition(&mut self, was_composing: bool, before: u64) -> bool {
-        was_composing && !self.has_preedit() && self.edit_epoch == before && self.bump_edit()
+        let ended = was_composing && !self.has_preedit();
+        if ended && self.edit_epoch == before {
+            self.bump_edit();
+        }
+        ended
     }
 
     pub(super) fn notify_change(&mut self) -> bool {
@@ -245,7 +249,8 @@ impl Widget for TextField {
         let composing = self.has_preedit();
         let before = self.edit_epoch;
         let handled = self.handle_event(cx, ev);
-        // The form can replace an error with a longer privacy hint before paint.
+        // A form rebuilds its drafts and hints from its fields in layout, so the end of a mark needs
+        // one even when no text changed. It can also replace an error with a longer privacy hint.
         if self.end_composition(composing, before) || (self.invalid && self.edit_epoch != before) {
             cx.request_layout(self);
         }

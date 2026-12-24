@@ -9,6 +9,7 @@ from hpke_rfc9180 import MODE_AUTH, MODE_AUTH_PSK, derive_key_pair, hkdf, seal_a
 
 PHONE = 1
 DESKTOP = 2
+MAC_SIGNER = 3
 
 PIN, FINGERPRINT, PASSWORD, SECURITY_KEY, TOUCH_ID, KEYCHAIN = 1, 2, 3, 4, 5, 6
 ARGON2_SET = (65536, 3, 4)
@@ -116,7 +117,7 @@ def slot_outputs(slot):
 
 def wrap(store, slot, header, t_i, pk_i):
     info, aad = L_WRAP + b"\0", header + t_i
-    if store["platform"] == PHONE:
+    if store["platform"] in (PHONE, MAC_SIGNER):
         return seal_auth(
             MODE_AUTH_PSK, pk_i, store["sender_sk"], slot["ikm_e"], info, aad,
             store["master_key"], slot["binding"], psk_id(store["binding_id"], slot["id"]),

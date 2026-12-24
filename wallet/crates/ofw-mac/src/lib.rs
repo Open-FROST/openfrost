@@ -26,7 +26,6 @@ mod text_input_pair;
 mod text_input_query;
 mod text_input_sync;
 mod text_input_utf16;
-mod text_input_widths;
 mod wipe;
 
 #[cfg(target_os = "macos")]
