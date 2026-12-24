@@ -110,3 +110,29 @@ pub fn cleared() {
         check(&mut app, Some(target), &[FocusChanged(target)]);
     }
 }
+
+#[test]
+fn queued_tab_does_not_traverse_a_dialog_uncovered_during_layout() {
+    for shift in [false, true] {
+        let [sheet, heading, first, opener, last, cover, title, stop] = ids();
+        let mut lower = dialog(Button::new("Open"), sheet, heading, &[first, opener, last]);
+        let _ = lower.open_from(None);
+        let flag = Rc::new(Cell::new(false));
+        let close = flag.clone();
+        let trigger = on_tab(stop, move |_, _| close.set(true));
+        let mut upper = Dialog::new(lower, trigger)
+            .sheet_id(cover)
+            .heading_id(title);
+        let _ = upper.open_from(Some(opener));
+        let mut app = screen(change_on_layout(upper, flag, |h| {
+            let _ = h.child::<Dialog>(0).close();
+        }));
+        check(&mut app, Some(stop), &[]);
+        assert_eq!(tab(&mut app, shift), Handled::Yes);
+        // Traversal would pick the first or last stop. The cover returns to the middle.
+        let mut events = vec![Destroyed(cover), Destroyed(title), Destroyed(stop)];
+        events.extend([sheet, heading, first, opener, last].map(StateChanged));
+        events.push(FocusChanged(opener));
+        check(&mut app, Some(opener), &events);
+    }
+}

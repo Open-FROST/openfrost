@@ -183,8 +183,9 @@ clear cannot suppress entry into a different modal.
   `States::MODAL`, traversal stays inside that modal subtree and the nodes it owns.
   Unhandled Tab steps through the order after layout. If its starting stop vanished, it scans
   the previous order in the requested direction for a survivor. With no starting point it takes
-  the first stop forward or the last stop backward. A pending Tab never enters a new modal.
-  The top modal traps Tab even when disabled or left with no stops.
+  the first stop forward or the last stop backward. A pending Tab never enters a different
+  top modal, even one uncovered during layout. The top modal traps Tab even when disabled
+  or left with no stops.
 - The widget that owns the focused node receives keyboard, text, paste, menu-command, IME and
   window-focus events first, and unhandled events bubble up its ancestor chain. Each widget receives
   the window origin of its first published node, except for popup menus and modal dialog sheets.
