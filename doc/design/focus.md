@@ -129,7 +129,7 @@ Tiers 2 and 4.
   the new order. A valid stop clears both flags. Rejected requests and an empty traversal leave
   both flags untouched and fall through.
 - **Close restore (`CloseRestore`).** A separate internal walk drains the published opening,
-  its `RestoreTarget` and the opening immediately below it when it acquired the return target.
+  its `RestoreTarget` and the first opening published directly beneath it for that target.
   `DialogSheet::cancel_in_event` and `cancel_from_a11y` arm `pending_close_restore` instead of
   calling `EventCx::request_focus`, so an `on_cancel` focus request beats restoration.
   - `RestoreTarget::Node(NodeId)` restores a dialog opener or a named popup stop from
@@ -171,9 +171,11 @@ even under lock. Closing again before an unlocked publish cannot restore either 
 
 Rule 3 compares the structural `top_modal` with `prev_modals` via `same_modal_instance`. A new top
 discards every return. A surviving top at index `k` admits only closes above `k`. With no top,
-consider the whole previous stack. Walk the admitted closes from top to bottom. A popup that
-survives replacement of the review beneath it must remember the original opening. Reject its
-return if the same sheet now has a different generation, even if the approval stop still exists.
+consider the whole previous stack. Walk the admitted closes from top to bottom. A popup can
+open before the first review. While `below` is empty, record the first opening that appears
+directly beneath it. Keep that opening as long as the popup and its return target stay the same.
+Reject the return if the same sheet now has a different generation, even if the approval stop
+still exists.
 
 Resolve each stop to a live id and require membership in `order`. For `OpenerOwned`, match
 `opener_widget` against the raw id of either the stop owner or its publisher via `same_widget`.

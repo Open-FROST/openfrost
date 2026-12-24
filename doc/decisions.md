@@ -853,7 +853,8 @@ can choose automatic entry or recover focus. Custom hosts keep their own entry p
 
 A Tab or clear queued before a different modal takes over cannot skip that modal's entry
 policy. A popup that spans two reviews on the same sheet cannot return to the new review's
-approval button by reusing an old id. Bind that return to the opening that supplied it.
+approval button by reusing an old id. Bind each return to the first opening directly
+below the popup, even if that opening appears after the popup.
 For an implicit popup return, accept the stop's owner or its publisher. A container may
 declare a button's stop while the button itself opened the menu.
 

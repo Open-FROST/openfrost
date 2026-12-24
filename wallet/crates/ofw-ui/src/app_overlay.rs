@@ -39,15 +39,17 @@ impl OverlayState {
             return;
         };
         let modal = stack[index];
-        // A popup may outlive a change of review below it. Refreshing the popup's
-        // geometry must never transfer a return to the next review's approval button.
+        // A popup can precede the first review and outlive it. Bind the return
+        // to the first opening below it, even if that opening appears later.
         let retained = self
             .published_modal
             .is_some_and(|old| same_modal_instance(old, modal, ids));
         let previous = self
             .published_restore
             .filter(|r| retained && Some(r.target) == target);
-        let below = previous.map_or_else(|| stack[..index].last().copied(), |r| r.below);
+        let below = previous
+            .and_then(|r| r.below)
+            .or_else(|| stack[..index].last().copied());
         self.published_modal = Some(modal);
         self.published_restore = target.map(|target| CloseRestore {
             modal,

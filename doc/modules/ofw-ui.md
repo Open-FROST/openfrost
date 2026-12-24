@@ -1070,9 +1070,10 @@ chrome widgets.
   opened popup returns to. Layout still queues initial menu focus. On close, the layer passes
   the last published return to `App` separately from widget focus requests. An implicit stop
   must belong to the opener as its owner or publisher. A named stop needs only a valid live
-  destination in the permitted scope. A popup spanning a replacement of the review below it
-  cannot return to that review's old approval stop. A plain opening with no opener requests
-  no return. A named `None` requests a clear on a plain screen.
+  destination in the permitted scope. A popup remembers the first opening directly below it
+  for that target, even when the popup opened first. Replacing the review on the same sheet
+  prevents a return to an approval stop with the old id. A plain opening with no opener
+  requests no return. A named `None` requests a clear on a plain screen.
 
 ## Tests
 

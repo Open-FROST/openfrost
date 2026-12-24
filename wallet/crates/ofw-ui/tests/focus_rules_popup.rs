@@ -4,6 +4,34 @@ use focus_support::*;
 use ofw_ui::A11yEvent::*;
 use ofw_ui::*;
 
+#[test]
+fn popup_return_stays_with_the_first_review_opened_beneath_it() {
+    for replace in [false, true] {
+        let [op, sheet, heading, approve] = ids();
+        let d = dialog(buttons(&[op]), sheet, heading, &[approve]).focus_heading_first(true);
+        let p = popup(d, Some(op), Some(approve));
+        let menu = p.menu().id();
+        let mut app = screen(p);
+        let item = named(&app, "Run");
+        check(&mut app, Some(menu), &[]);
+        update(&mut app, |p: &mut MenuLayer| {
+            let _ = cast::<Dialog>(p.background_mut()).open_from(Some(op));
+        });
+        let review = [sheet, heading, approve];
+        check(&mut app, Some(menu), &review.map(Created));
+        if replace {
+            update(&mut app, |p: &mut MenuLayer| {
+                cast::<Dialog>(p.background_mut()).set_content(buttons(&[approve]));
+            });
+            check(&mut app, Some(menu), &[]);
+        }
+        let target = if replace { heading } else { approve };
+        assert_eq!(press(&mut app, Key::Escape), Handled::Yes);
+        let events = closed(menu, item, &review, target);
+        check(&mut app, Some(target), &events);
+    }
+}
+
 fn expand_and_collapse(app: &mut App, menu: NodeId, more: NodeId, escape: bool) {
     action(app, more, A11yAction::Press);
     let child = named(app, "Child");
