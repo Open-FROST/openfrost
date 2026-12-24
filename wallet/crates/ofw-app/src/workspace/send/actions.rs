@@ -6,6 +6,7 @@ impl Workspace {
             return;
         };
         let f = &mut self.flow;
+        self.receive.focused = f.origin.take().or(self.receive.focused);
         f.answer = None;
         f.dirty = true;
         f.pressed = true;

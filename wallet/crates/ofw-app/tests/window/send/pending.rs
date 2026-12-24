@@ -232,3 +232,17 @@ fn refusal_keeps_another_fields_edit_and_selection() {
     assert_eq!(addr.text.unwrap().value, DEST);
     assert!(!present(&app, "Choose signers"));
 }
+
+#[test]
+fn a_press_after_coin_control_keeps_focus_on_the_pressed_button() {
+    let mut app = start(1.);
+    open(&mut app, "Coin control");
+    // The bridge has not yet released the elements of the first form.
+    open(&mut app, "Use coins");
+    let id = node(&app, Role::Button, "Send max").id;
+    act(&mut app, id, A11yAction::Focus);
+    press(&mut app, Key::Space);
+    assert!(text(&app, "max"));
+    assert_eq!(node(&app, Role::Button, "Send max").id, id);
+    assert_eq!(app.focus(), Some(id));
+}

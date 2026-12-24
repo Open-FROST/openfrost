@@ -112,6 +112,9 @@ pub(super) struct Flow {
     checks: BTreeMap<u16, Slot>,
     pointer: Rc<Cell<Pointer>>,
     pending: Rc<Cell<Option<Act>>>,
+    // The pressed button, if it had focus. A stop that returns to the page can
+    // be published under another ID, but the button always knows its own.
+    origin: Rc<Cell<Option<NodeId>>>,
     asked: bool,
     answer: Option<Answer>,
     ids: BTreeMap<Part, NodeId>,
@@ -137,10 +140,11 @@ impl Flow {
         }
     }
     fn button(&mut self, name: impl Into<String>, act: Act) -> SendButton {
-        let pending = self.pending.clone();
+        let (pending, origin) = (self.pending.clone(), self.origin.clone());
         let id = self.id(Part::Button(act));
         let button = Button::new(name).with_id(id).on_press(move |button, cx| {
             pending.set(Some(act));
+            origin.set(Some(button.id()).filter(|&id| cx.is_focused(button, id)));
             cx.request_layout(button);
         });
         let guard = (act != Act::Cancel).then(|| self.pointer.clone());
