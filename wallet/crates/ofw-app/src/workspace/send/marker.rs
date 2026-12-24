@@ -9,10 +9,9 @@ pub(super) struct Marker {
     size: Size,
 }
 impl Marker {
-    pub fn heading() -> Self {
-        let name = "Review payment";
+    pub fn heading(id: NodeId, name: &str) -> Self {
         Self {
-            label: Label::new(name).style(TextStyle::Big),
+            label: Label::new(name).style(TextStyle::Big).with_id(id),
             role: Role::Heading,
             name: name.into(),
             size: Size::ZERO,

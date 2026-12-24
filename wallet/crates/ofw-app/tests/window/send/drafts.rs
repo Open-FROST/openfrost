@@ -149,7 +149,7 @@ fn keep_committed_edits_after_composition_on_leave_and_invalidation() {
     assert!(text(&app, "Lunch") && text(&app, "Old"));
 }
 #[test]
-fn review_waits_for_commit_once_and_links_the_composition_error() {
+fn review_links_the_composition_error_and_needs_a_new_press() {
     let mut app = start(2.);
     fill(&mut app, "Address 1", DEST);
     fill(&mut app, "Amount 1 in sats", "500");
@@ -163,10 +163,10 @@ fn review_waits_for_commit_once_and_links_the_composition_error() {
     visible_error(&app, "Finish editing the field first.");
     app.handle(Event::ImeCommit("0".into()));
     check(&app);
-    assert!(present(&app, "Choose signers"));
+    assert!(!present(&app, "Choose signers"));
 }
 #[test]
-fn cancelling_a_composition_cancels_its_queued_command() {
+fn cancelling_a_composition_does_not_add_a_recipient() {
     let mut app = start(2.);
     compose(&mut app, "Address 1", "x");
     open(&mut app, "Add recipient");
@@ -217,12 +217,8 @@ pub(super) fn visible_error(app: &App, message: &str) {
 
 fn refused_payment() -> App {
     let mut app = start(2.);
-    let old = fixtures::normal()
-        .issuance
-        .open_requests()
-        .next()
-        .unwrap()
-        .address;
+    let w = fixtures::normal();
+    let old = w.issuance.open_requests().next().unwrap().address;
     fill(&mut app, "Address 1", old);
     fill(&mut app, "Amount 1 in sats", "5000");
     open(&mut app, "Review");
@@ -252,7 +248,7 @@ fn cancellation_restores_the_existing_refusal_and_its_action() {
     assert!(!present(&app, "Use a new address"));
 }
 #[test]
-fn committing_identical_text_still_runs_the_queued_review() {
+fn committing_identical_text_needs_a_new_review_press() {
     let mut app = start(2.);
     fill(&mut app, "Address 1", DEST);
     fill(&mut app, "Amount 1 in sats", "5000");
@@ -261,7 +257,7 @@ fn committing_identical_text_still_runs_the_queued_review() {
     compose(&mut app, "Amount 1 in sats", "5000");
     open(&mut app, "Review");
     app.handle(Event::ImeCommit("5000".into()));
-    assert!(present(&app, "Choose signers"));
+    assert!(!present(&app, "Choose signers"));
 }
 
 #[test]
@@ -283,7 +279,7 @@ fn validator_cancellation_restores_warning_and_recovery() {
 }
 
 #[test]
-fn identical_replacement_runs_the_queued_command() {
+fn identical_replacement_needs_a_new_review_press() {
     let mut app = start(2.);
     open(&mut app, "Fill example");
     let id = node(&app, Role::TextField, "Address 1").id;
@@ -294,5 +290,5 @@ fn identical_replacement_runs_the_queued_command() {
         range: (0, DEST.len()),
         text: DEST.into(),
     });
-    assert!(present(&app, "Choose signers"));
+    assert!(!present(&app, "Choose signers"));
 }

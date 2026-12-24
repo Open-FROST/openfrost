@@ -2,42 +2,46 @@ use super::*;
 
 impl Workspace {
     pub(in crate::workspace) fn send_command(&mut self) {
-        self.clear_send_error();
-        let Some(action) = self.flow.submission(self.layer.background_mut()) else {
-            self.announce_send_error();
+        let Some(action) = self.flow.pending.take() else {
             return;
         };
-        self.flow.error = None;
-        let own = self.flow.own.take();
-        self.flow.dirty = true;
-        self.flow.next.set(None);
-        match action {
-            Act::Review => self.fund(),
-            Act::Pick(index) => self.pick(index),
-            Act::Unfreeze(index) => self.unfreeze(index),
-            Act::Fresh(i) => {
-                if !own.is_some_and(|(index, old)| {
-                    index == i && self.flow.draft.still_refused(i, &old, &self.receive.book)
-                }) {
-                    return;
-                }
-                if let Err(problem) = self.flow.draft.fresh(i, &mut self.receive.book) {
-                    self.flow.refuse(problem);
-                }
+        let f = &mut self.flow;
+        self.receive.focused = f.origin.take().or(self.receive.focused);
+        f.answer = None;
+        f.dirty = true;
+        f.pressed = true;
+        f.next.set(None);
+        let mut marked = None;
+        if matches!(action, Act::Cancel) {
+            f.reset();
+        } else {
+            let Ok((_, first)) = f.read(self.layer.background_mut()) else {
+                return;
+            };
+            marked = first;
+            if first.is_some() {
+                f.answer = Some(Answer::Finish);
+            } else {
+                self.run_send(action);
             }
+        }
+        self.receive.announcement = self
+            .send_warning(marked)
+            .map(|w| Announcement::assertive(w.message))
+            .or_else(|| self.flow.speech(action));
+    }
+
+    fn run_send(&mut self, action: Act) {
+        match action {
+            Act::Review | Act::Fresh(_) => self.fund(action),
+            Act::Pick(index) => self.pick(index, false),
+            Act::UnfreezeAndPick(index) => self.pick(index, true),
+            Act::Unfreeze(index) => self.unfreeze(index),
             Act::Broadcast => self.post(),
             other => self.flow.apply(other, self.signers.participants()),
         }
-        self.receive.announcement = self.flow.speech(action);
     }
 
-    fn announce_send_error(&mut self) {
-        if self.flow.dirty && self.flow.restore.is_none() {
-            if let Some((_, message)) = &self.flow.error {
-                self.receive.announcement = Some(Announcement::assertive(message.clone()));
-            }
-        }
-    }
     fn unfreeze(&mut self, i: usize) {
         if let Some(row) = self
             .coins
@@ -49,10 +53,15 @@ impl Workspace {
             self.flow.picked = Some(i);
         }
     }
-    fn pick(&mut self, i: usize) {
+    // Only the button that says so may unfreeze a coin.
+    fn pick(&mut self, i: usize, unfreeze: bool) {
         let Some(coin) = self.coins.rows.get(i) else {
             return;
         };
+        let selected = self.flow.selected(&coin.coin);
+        if unfreeze != (coin.frozen.get() && !selected) {
+            return;
+        }
         let picks = self.flow.draft.picks.get_or_insert_with(BTreeSet::new);
         if !picks.remove(&coin.coin.outpoint) {
             coin.frozen.set(false);
@@ -61,19 +70,33 @@ impl Workspace {
         self.flow.picked = Some(i);
     }
 
-    fn fund(&mut self) {
+    fn fund(&mut self, action: Act) {
         let coins = self.current_coins();
         let f = &mut self.flow;
-        match f.draft.review(&mut self.receive.book, &coins, &f.saved) {
-            Ok(plan) => {
+        let book = &mut self.receive.book;
+        let result = if let Act::Fresh(id) = action {
+            let own = |&i: &usize| f.draft.problem(book, &coins) == Some(Problem::Own(i));
+            let Some(i) = f.draft.position(id).filter(own) else {
+                return;
+            };
+            f.draft.fresh(i, book, &coins)
+        } else {
+            f.draft.review(book, &coins, &f.saved).map(|plan| {
                 f.stage = if plan.reuse() {
                     Stage::Warning
                 } else {
                     Stage::Review
                 };
                 f.plan = Some(plan);
+            })
+        };
+        f.asked = result.is_err();
+        if let Err(problem) = result {
+            if f.derived(book, &coins, self.signers.participants())
+                .is_none()
+            {
+                f.answer = Some(Answer::Refused(Warning::problem(&problem).message));
             }
-            Err(problem) => f.refuse(problem),
         }
     }
 
@@ -94,7 +117,7 @@ impl Flow {
         match action {
             Act::Example => self.first_recipient(true),
             Act::Add => self.add_recipient(),
-            Act::Remove(i) => self.remove_recipient(i),
+            Act::Remove(id) => self.remove_recipient(id),
             Act::Max => self.first_recipient(false),
             Act::Coins => self.stage = Stage::Coins,
             Act::Auto => {
@@ -102,14 +125,18 @@ impl Flow {
                 self.edit();
             }
             Act::Edit => self.edit(),
-            Act::Cancel => self.reset(),
             Act::Continue => self.stage = Stage::Review,
+            Act::Save if self.invalid_note().is_some() => self.asked = true,
             Act::Save => self.save(),
-            Act::Resume(i) => self.resume(i),
-            Act::Choose => self.validate(signers),
+            Act::Resume(id) => self.resume(id),
+            Act::Choose => self.asked = !self.validate(signers),
             Act::Toggle(slot) => self.toggle(slot),
             Act::Start => self.start(),
-            Act::Details => self.detail = !self.detail,
+            Act::Details => {
+                self.detail = !self.detail;
+                let toggle = self.id(Part::Button(action));
+                self.next.set(Some(toggle));
+            }
             Act::Sign(slot) => self.sign(slot),
             _ => {}
         }
@@ -120,8 +147,11 @@ impl Flow {
             return;
         };
         if example {
+            let id = payee.id;
             *payee = Payee::new(EXAMPLE, EXAMPLE_SATS);
+            payee.id = id;
         } else {
+            ofw_ui::wipe_string(&mut payee.amount);
             payee.amount = "max".into();
         }
     }
@@ -129,7 +159,10 @@ impl Flow {
         self.saved.push(std::mem::take(&mut self.draft));
         self.reset();
     }
-    fn resume(&mut self, i: usize) {
+    fn resume(&mut self, id: ItemId) {
+        let Some(i) = self.saved.iter().position(|d| d.id == id) else {
+            return;
+        };
         let draft = self.saved.remove(i);
         if self.draft.has_content() {
             self.save();
@@ -139,9 +172,6 @@ impl Flow {
         self.draft = draft;
     }
     fn speech(&self, action: Act) -> Option<Announcement> {
-        if let Some((_, message)) = &self.error {
-            return Some(Announcement::assertive(message));
-        }
         let text = match action {
             Act::Sign(slot) if self.stage == Stage::Ready => {
                 format!("Signer {slot} signed in the demo. Ready to broadcast.")
@@ -152,22 +182,19 @@ impl Flow {
             Act::Review if self.stage == Stage::Warning => {
                 return Some(Announcement::assertive("Recipient address reused."))
             }
-            Act::Fresh(_) => "New address reserved.".into(),
+            Act::Fresh(_) if !self.asked => "New address reserved.".into(),
             _ => return None,
         };
         Some(Announcement::polite(text))
     }
 
-    pub(super) fn refuse(&mut self, p: Problem) {
+    pub(super) fn describe_problem(p: &Problem) -> (Option<Field>, &'static str) {
         use ofw_select::Error;
-        let (key, message) = match p {
-            Problem::Own(i) => {
-                self.own = self.draft.payees.get(i).map(|p| (i, p.address.clone()));
-                (
-                    Some(Field::Address(i)),
-                    "This wallet address is unavailable.",
-                )
-            }
+        match *p {
+            Problem::Own(i) => (
+                Some(Field::Address(i)),
+                "This wallet address is unavailable.",
+            ),
             Problem::Amount(i) => (Some(Field::Amount(i)), "Check the amount and payment link."),
             Problem::Address(i) => (
                 Some(Field::Address(i)),
@@ -183,12 +210,11 @@ impl Flow {
             Problem::Select(Error::Dust { index, .. }) => {
                 (Some(Field::Amount(index)), "Amount below the dust limit.")
             }
-            Problem::Select(e) => (None, reason(e)),
-        };
-        self.error = Some((key, message.into()));
+            Problem::Select(ref e) => (None, reason(e)),
+        }
     }
 }
-fn reason(error: ofw_select::Error) -> &'static str {
+fn reason(error: &ofw_select::Error) -> &'static str {
     use ofw_select::Error::*;
     match error {
         Insufficient { .. } => "Not enough funds including the fee.",

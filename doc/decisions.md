@@ -860,3 +860,43 @@ declare a button's stop while the button itself opened the menu.
 
 This refines [decision 50](#50-focus-moves-by-one-ordered-rule-set). See the
 [focus rules](design/focus.md#rules).
+
+## 60. The Send form computes its warnings and remembers no command
+
+An input method can commit text just before a paste. A waiting command
+could review the earlier amount and lose the paste. Send refuses the press
+while any field has marked text. Only **Cancel draft** can proceed.
+The user must press again after editing. A mouse press moves focus to the
+button, and the host then cancels the mark and restores the old text before
+the release. Send therefore refuses the whole press on the way down. The
+mark, its text and the focus stay.
+
+A button keeps its ID while it means the same action on the same item. Every
+recipient and saved draft has its own identity, and a press looks up the
+position. A removed item takes its button IDs with it. **Pick** and
+**Unfreeze and pick** are two actions. A refresh that freezes or unfreezes a
+coin renews the IDs of the buttons that unfreeze it, so an old press can never
+unfreeze a coin that froze again. One review keeps one ID for its heading and one for its diagram.
+A press that empties the form starts new button IDs, except for saved drafts.
+
+One rule moves focus. After a press, focus goes to the warned field, else to
+the stop that the command names, else to the heading if a general warning
+shows, else it stays on a stop that is still there, else to the heading. A
+render without a press leaves focus alone. If the focused stop has gone, focus
+goes to the heading and never to a command. Every page of the form starts with
+a heading that can take focus.
+
+Rules that clear a stored warning on a coin change can hide a real shortfall.
+Send checks the committed draft, fee rate, picks, coins and signers again.
+A new form stays quiet until a failed check sets `asked`.
+Successful validation, reset, save or resume clears the flag.
+An answer takes priority. `Finish` lasts until all marks end.
+An expired review gives `Changed`. A failure outside the draft checks gives
+`Refused`. Both last until the next press or committed text change. They
+survive leaving Send. `Finish` goes with the fields of the page.
+
+A valid field can handle an edit with only a redraw. Its focus owner forwards
+the event and requests layout on a committed change. `Workspace::event` also
+checks edits after child dispatch. The effect drain cannot request layout.
+`sync_send` checks during layout because accessibility edits bypass event dispatch.
+`adopt_send` checks each wallet refresh and announces a new or changed warning once.
