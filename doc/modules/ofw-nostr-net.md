@@ -54,7 +54,9 @@ new commands and reads. It still checks timers and sends required CLOSE messages
 An ordered queue holds up to 65 extra updates. It has room for every pending
 request to expire and one reply or expired unsent command. The worker drains
 these updates before taking more work. Timer checks and CLOSE messages pause
-only while another update waits to enter the full ordered queue.
+while another update waits to enter the full ordered queue. They end when an operation
+fails. The worker then only delivers what it holds, so a request that comes due
+after the failure gets no expiry update.
 Read each expiry by its request ID.
 A deadline alone cannot tell you whether an OK is waiting for delivery.
 
