@@ -1,4 +1,24 @@
 use super::*;
+
+// Fields sort as the page shows them, one recipient after another.
+impl Ord for Field {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        let place = |field: &Self| match *field {
+            Self::Address(i) => (0, i, 0),
+            Self::Amount(i) => (0, i, 1),
+            Self::Rate => (1, 0, 0),
+            Self::Label => (2, 0, 0),
+            Self::Note(i) => (3, i, 0),
+        };
+        place(self).cmp(&place(other))
+    }
+}
+impl PartialOrd for Field {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
 impl Flow {
     pub(super) fn retain_fields(&mut self, root: &mut dyn Widget) {
         if self.detail || !matches!(self.stage, Stage::Compose | Stage::Review) {

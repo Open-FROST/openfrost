@@ -69,7 +69,7 @@ enum Act {
     Details,
 }
 
-#[derive(Copy, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Copy, Clone, PartialEq, Eq)]
 enum Field {
     Address(usize),
     Amount(usize),

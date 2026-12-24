@@ -216,3 +216,15 @@ fn a_wallet_refresh_away_from_send_keeps_the_drafts_validation_state() {
     open(&mut app, "Send");
     warned(&app, ADDRESS, BAD_ADDRESS);
 }
+
+#[test]
+fn finish_names_the_first_marked_field_in_page_order() {
+    let mut app = start(1.);
+    open(&mut app, "Add recipient");
+    super::composition::mark(&mut app, "Address 2");
+    super::composition::mark(&mut app, AMOUNT);
+    open(&mut app, "Review");
+    warned(&app, AMOUNT, "Finish editing the field first.");
+    let amount = node(&app, Role::TextField, AMOUNT).id;
+    assert_eq!(app.focus(), Some(amount));
+}
