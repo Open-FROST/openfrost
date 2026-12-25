@@ -5,6 +5,9 @@ use std::collections::{BTreeMap, VecDeque};
 
 #[derive(Clone)]
 pub(super) struct FaultCoreClient {
+    pub imports: VecDeque<Import>,
+    pub ranges: Vec<Option<(u32, u32)>>,
+    pub starts: Vec<u64>,
     pub info: ChainInfo,
     pub hashes: BTreeMap<u64, BlockHash>,
     pub descriptors: Vec<ListedDescriptor>,
@@ -18,6 +21,9 @@ pub(super) struct FaultCoreClient {
 impl FaultCoreClient {
     pub fn new(height: u64, best: BlockHash) -> Self {
         Self {
+            imports: VecDeque::new(),
+            ranges: vec![],
+            starts: vec![],
             info: ChainInfo {
                 chain: ChainNetwork::Regtest,
                 blocks: height,
@@ -85,28 +91,20 @@ impl CoreBackend for FaultCoreClient {
         chain: &ChainInfo,
     ) -> Result<ScanStart, CoreRpcError> {
         self.call("rpc.import_descriptors_and_rescan", |c| {
-            c.descriptors = descs
-                .iter()
-                .map(|d| ListedDescriptor {
-                    desc: d.desc.clone(),
-                    active: d.active,
-                    internal: d.internal,
-                    range: d.range,
-                    next_index: d.range.map(|_| 0),
-                    timestamp: 0,
-                })
-                .collect();
-            let start = birthday.max(chain.prune_height.unwrap_or_default());
-            Ok(ScanStart {
-                start_height: start,
-                stop_height: chain.blocks,
-                clamped_from: (start > birthday).then_some(birthday),
-            })
+            c.import(descs, birthday, chain)
         })
     }
 
-    fn rescan_blockchain_to_tip(&mut self, _: &str, _: u64, tip: u64) -> Result<u64, CoreRpcError> {
-        self.call("rpc.rescanblockchain", |_| Ok(tip))
+    fn rescan_blockchain_to_tip(
+        &mut self,
+        _: &str,
+        start: u64,
+        tip: u64,
+    ) -> Result<u64, CoreRpcError> {
+        self.call("rpc.rescanblockchain", |c| {
+            c.starts.push(start);
+            Ok(tip)
+        })
     }
 
     fn list_since_block(
@@ -154,4 +152,69 @@ fn rpc_sweep_injects_on_each_side_of_the_call() {
         },
     );
     assert_eq!(runs, 2);
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Import {
+    Partial,
+    Rpc,
+    RescanFailed,
+}
+
+impl FaultCoreClient {
+    fn import(
+        &mut self,
+        descs: &[ImportDescriptor],
+        birthday: u64,
+        chain: &ChainInfo,
+    ) -> Result<ScanStart, CoreRpcError> {
+        let start = birthday.max(chain.prune_height.unwrap_or_default());
+        self.ranges.push(descs[0].range);
+        let plan = self.imports.pop_front();
+        if matches!(plan, Some(Import::Rpc)) {
+            return Err(CoreRpcError::rpc(-8, "range"));
+        }
+        self.descriptors = descs
+            .iter()
+            .map(|d| ListedDescriptor {
+                desc: d.desc.clone(),
+                active: d.active,
+                internal: d.internal,
+                range: d.range,
+                next_index: d.range.map(|_| 0),
+                timestamp: 0,
+            })
+            .collect();
+        self.import_result(plan, start, birthday, chain)
+    }
+
+    fn import_result(
+        &mut self,
+        plan: Option<Import>,
+        start: u64,
+        birthday: u64,
+        chain: &ChainInfo,
+    ) -> Result<ScanStart, CoreRpcError> {
+        match plan {
+            Some(Import::Partial) => {
+                self.descriptors[0].range = Some((0, 1000));
+                self.descriptors[1].range = Some((0, 1001));
+                Err(CoreRpcError::PartialImport {
+                    imported: 1,
+                    failed_index: 1,
+                    cause: Box::new(CoreRpcError::rpc(-8, "range")),
+                })
+            }
+            Some(Import::RescanFailed) => Err(CoreRpcError::RescanFailedAfterImport {
+                start_height: start,
+                min_stop: chain.blocks,
+                cause: Box::new(CoreRpcError::BlockPruned),
+            }),
+            _ => Ok(ScanStart {
+                start_height: start,
+                stop_height: chain.blocks,
+                clamped_from: (start > birthday).then_some(birthday),
+            }),
+        }
+    }
 }

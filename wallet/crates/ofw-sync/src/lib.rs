@@ -7,6 +7,7 @@ mod backend;
 mod convert;
 mod error;
 mod limits;
+mod prepare;
 #[cfg(test)]
 mod tests;
 
@@ -21,6 +22,11 @@ use ofw_wallet::{SyncReport, WalletNetwork, WalletState, WalletStore};
 /// Ephemeral progress for exactly one network, canonical descriptor and birthday.
 #[derive(Default)]
 pub struct CoreSession {
+    wallet_ready: bool,
+    imported_range_end: Option<u32>,
+    pending_rescan_from: Option<u64>,
+    pending_clamped_from: Option<u64>,
+    pruned_horizon: Option<u64>,
     bound_wallet: Option<(WalletNetwork, String, u64)>,
 }
 
@@ -32,7 +38,10 @@ impl CoreSession {
             w.birthday_height(),
         );
         if self.bound_wallet.as_ref() != Some(&key) {
-            self.bound_wallet = Some(key);
+            *self = Self {
+                bound_wallet: Some(key),
+                ..Self::default()
+            };
         }
     }
 }
@@ -60,11 +69,10 @@ impl<B: CoreBackend> CoreSync<B> {
         limits: &CoreLimits,
     ) -> Result<SyncReport, SyncError> {
         self.session.bind(wallet);
-        let mut calls = Calls {
-            backend: &mut self.backend,
-            left: *limits,
-        };
-        calls.precheck(wallet)?;
+        let mut calls = Calls::new(&mut self.backend, wallet, *limits);
+        let chain = calls.precheck(wallet)?;
+        let end = prepare::required_end(wallet, [])?;
+        calls.prepare(&mut self.session, wallet, &chain, end)?;
         Err(SyncError::SyncIncomplete)
     }
 }
@@ -72,9 +80,25 @@ impl<B: CoreBackend> CoreSync<B> {
 struct Calls<'a, B> {
     backend: &'a mut B,
     left: CoreLimits,
+    name: String,
 }
 
-impl<B: CoreBackend> Calls<'_, B> {
+impl<'a, B: CoreBackend> Calls<'a, B> {
+    fn new(backend: &'a mut B, w: &WalletState, left: CoreLimits) -> Self {
+        use bitcoin::hashes::{sha256, Hash};
+        let key = format!(
+            "{}:{}:{}",
+            w.network(),
+            w.birthday_height(),
+            w.derivation().descriptor().to_canonical_string()
+        );
+        let name = sha256::Hash::hash(key.as_bytes()).to_string();
+        Self {
+            backend,
+            left,
+            name,
+        }
+    }
     fn call<T>(
         &mut self,
         f: impl FnOnce(&mut B) -> Result<T, CoreRpcError>,
