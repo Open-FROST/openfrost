@@ -57,6 +57,7 @@ pub struct StoredTx {
 
 impl StoredTx {
     /// Records a pending transaction. Trust also requires active, trusted wallet inputs.
+    /// Set `source_trusted` only for a report from the user's own Core node.
     pub fn pending(verified: VerifiedTx, active_mempool: bool, source_trusted: bool) -> Self {
         Self {
             verified,

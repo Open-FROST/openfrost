@@ -56,7 +56,8 @@ impl SyncUpdate {
         }
     }
 
-    /// Stages a complete header chain and the verified history at its tip.
+    /// Stages a complete header chain and the verified history at its tip. Such a batch
+    /// proves blocks, not its source, so a transaction with `source_trusted` fails the update.
     pub fn headers(chain: HeaderChain, max_reorg_depth: u64, txs: Vec<StoredTx>) -> Self {
         let tip = chain.tip();
         Self {

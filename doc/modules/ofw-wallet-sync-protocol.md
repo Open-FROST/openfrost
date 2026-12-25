@@ -90,6 +90,9 @@ Every invariant below holds after every sync, poll, drain, or error call.
     A pending chain has no length limit.
   - History gives a reason for every non-canonical record. Active mempool status, source
     trust and trusted wallet inputs are all necessary for local trust in pending change.
+    Only the user's own Core node can give source trust. A header batch that contains a
+    transaction with this flag fails with `UntrustedSource`. A header batch that leaves out
+    a transaction keeps the trust that Core gave it.
     Confirmed totals above `MAX_MONEY` fail sync and restore, even if a pending spend hides
     the excess. If the canonical total is too high, order the positive untrusted
     canonical gains (wallet inflow less wallet inputs) by descending amount and txid.

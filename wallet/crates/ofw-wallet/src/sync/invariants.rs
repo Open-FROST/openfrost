@@ -155,19 +155,21 @@ fn i7_trust_requires_active_mempool_and_reorg_marks_missing_transactions() {
     let headers = chain(2, 1);
     let parent = received(1);
     let child = payment(&[first(&parent)], 80, own(), 0);
-    let txs = vec![
-        proved(parent.clone(), &headers, 2),
-        StoredTx::pending(child.clone(), false, true),
-    ];
+    let proof = vec![proved(parent.clone(), &headers, 2)];
     state
-        .apply_sync_update(SyncUpdate::headers(headers.clone(), 2, txs))
+        .apply_sync_update(SyncUpdate::headers(headers.clone(), 2, proof))
         .unwrap();
-    assert_eq!(state.balance().trusted_pending_sats, 0);
-    let txs = vec![StoredTx::pending(child.clone(), true, true)];
+    for (active, trusted_sats) in [(false, 0), (true, 80)] {
+        let txs = vec![StoredTx::pending(child.clone(), active, true)];
+        state
+            .apply_sync_update(SyncUpdate::core(headers.tip(), txs))
+            .unwrap();
+        assert_eq!(state.balance().trusted_pending_sats, trusted_sats);
+    }
+    // Core resets the header suffix, and the fork has to compete with it.
     state
-        .apply_sync_update(SyncUpdate::headers(headers, 2, txs))
+        .apply_sync_update(SyncUpdate::headers(headers, 2, vec![]))
         .unwrap();
-    assert_eq!(state.balance().trusted_pending_sats, 80);
     let fork = chain(3, 2);
     state
         .apply_sync_update(SyncUpdate::headers(fork, 2, vec![]))

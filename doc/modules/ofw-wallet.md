@@ -160,9 +160,11 @@ a missing active confirmation in a server response before building this batch.
 - `state/apply.rs` stages changes on a clone. A header update must start at the same checkpoint.
   A fork must have strictly greater work and stay within the depth limit. A Core update can
   extend the tip past the verified headers. Stage 1 refuses any Core rollback. The adapter will
-  need to establish a same-backend reorg before allowing one. On reconfirmation at the same
-  block, an SPV anchor keeps its transaction index. A later report without an anchor keeps the
-  first stored bytes, because a txid does not commit to the witness.
+  need to establish a same-backend reorg before allowing one. A header update that marks any
+  transaction as `source_trusted` fails with `UntrustedSource`, because only the user's own Core
+  node can vouch for a transaction. On reconfirmation at the same block, an SPV anchor keeps
+  its transaction index. A later report without an anchor keeps the first stored bytes,
+  because a txid does not commit to the witness.
 - `state/index.rs` checks anchors and parent amounts before filtering unrelated transactions.
   It matches heights and hashes in both directions across the tip, headers and anchors.
   It follows newly derived scripts until no further output extends either branch. A disconnected
