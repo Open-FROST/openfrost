@@ -68,6 +68,12 @@ impl Table {
         self.columns.iter().map(|c| c.width).sum()
     }
 
+    pub(crate) fn reveal_header(&mut self) -> bool {
+        let before = self.horizontal.offset;
+        self.reveal_column(self.active_header);
+        before != self.horizontal.offset
+    }
+
     pub(super) fn reveal_column(&mut self, col: usize) {
         if !self.horizontal.enabled || col >= self.columns.len() {
             return;

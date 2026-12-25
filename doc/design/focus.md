@@ -274,17 +274,8 @@ clears `turn_closed` and commits `published_modal` and `published_restore`.
    Drain the overlay `CloseRestore` entries in the same walk that identifies the openings.
    Drain even when locked so Rule 1 can discard a close in that publish.
 6. Execute Rules 1 to 7 in strict order to compute `next_focus` and `modal_reset`.
-7. Run focus scroll reveal when `!next.locked`. If `keeps_live_capture` holds and focus moved or
-   `modal_reset` is true, skip scroll and set `pending_post_capture_reveal = true` (cancelled by
-   wheel scroll or focus clear). Otherwise fold `pending_post_capture_reveal` into `moved` and run
-   two ordered reveals.
-   - Reveal the active item or row on composite focus entry in `Menu`, `SideRail` or `Table` body
-     (`table.id`, never `header_row_id`). If a composite scrolled, rerun `layout_tree()` and
-     `build_raw_next()` without replaying intents, recheck lock (Rule 1) and reconcile focus.
-   - Run `App::reveal` (`app_publish/scroll.rs`) across `Dialog` and `ScrollPane`, honoring
-     `change.scroll_target` (`A11yAction::ScrollTo` and `ScrollToRow`) and
-     `Reveal::for_publish(moved, change.wheel)`. If a dialog or pane scrolled, rerun `layout_tree()`
-     and `build_raw_next()` without replaying intents, recheck lock and reconcile focus.
+7. [Reveal the focus target](#scroll-reveal) on an unlocked build. After each scroll rebuild,
+   check the decision against the new tree.
 8. Run `apply_focus_to_snapshot`. If published focus changed, call `root.root_focus_changed` so
    landmark focus memory (`F6`) stays current. Count a change in secure focus or a change of
    active modal on the same secure focus id, including entry from and return to a plain screen.
@@ -293,6 +284,43 @@ clears `turn_closed` and commits `published_modal` and `published_restore`.
    anchors only when unlocked. Update `prev_modal` every time. Consume pending entry only on the
    same active opening with final focus or a deliberate clear. Clear closed anchors and
    `turn_closed`, sync capture and forget unheld retired secure ids.
+
+## Scroll reveal
+
+A focus move or an overlay entry starts a reveal. The first publish uses the same two passes as
+later publishes. Each pass gets one layout and snapshot rebuild if it scrolled anything.
+
+1. Find the focused stop's publisher along the build path. A wrapper can own its keys.
+   A `Menu` reveals the active row in each open panel. It reduces the padding if the row
+   barely fits. A `SideRail` reveals the active destination. A `Table` header reveals its
+   active column horizontally and leaves the vertical offset alone. Body entry also keeps the
+   vertical offset. If the user wheeled the active row away, the focus mark spans the body.
+2. Use the new bounds to reveal the focused stop or active descendant in `ScrollPane` and
+   `Dialog`. Work from the inside out. Apply each inner scroll displacement to its descendants
+   when measuring the next container. The viewport and any hints outside it stay in place.
+   A successful `ScrollTo` or `ScrollToRow` takes priority for this pass. Remember the keyboard
+   target's new bounds so a quiet publish preserves the requested position.
+
+A rail starts at its current destination. When text size or viewport height changes, a menu
+or rail keeps a fully visible active item visible. If a wheel has moved the item out of view,
+layout keeps the offset within the new scroll range. Focus entry reveals the item again.
+
+In dialogs and panes, a focus move or overlay entry uses `Reveal::Force`. Tab, accessibility
+focus, resize, theme change, root replacement and `republish` also force a reveal. They can
+reveal the same stop without a new focus event or another composite entry. A wheel
+without a focus move uses `Reveal::Hold`. Other updates use `Reveal::Track` for new targets
+and reflow of a visible target.
+
+While `keeps_live_capture` holds, track the bounds and leave both passes for later. A focus
+move or entry sets `pending_post_capture_reveal`. The first publish after capture runs the
+two passes once. A wheel, focus clear or lock cancels the pending reveal. An accessibility
+scroll request lasts only for its own publish.
+
+After each rebuild, `Resolution::recheck` collects the stack and order again. A lock clears
+focus. Keep a winning decision only in the same top opening and check the target again,
+including the owner or publisher of a learned return. If the opening changed or the target
+failed, run the automatic rules on the new tree. Never replay explicit intents or traversal.
+Only the final tree supplies the focus change count, events, history and published returns.
 
 ## Rules
 
@@ -314,7 +342,7 @@ Accessibility diff events and macOS bridge notifications follow
 | 9 | Dialog and pane scroll reveal | Set `modal_reset = true` only from Rule 4 or Rule 6 Case 6b on `active_modal`, keep `ScrollPane` and `scroll_target` reveals and defer reveal under live pointer capture | F2 |
 | 10 | Popup settlement timing | Sync `Menu.close_requested` first in `sync_restore`, settle before drains, before layout and after layout across closed dialogs and hidden header actions, drop focus writes from `MenuLayer::layout` | F5 |
 | 11 | Popup opener continuity | Replay `LayerState` transitions FIFO with `&NodeIdMap`, keep `turn_closed` until Step 8, anchor restores to `published_restore` and require an unbroken `same_widget` chain | F6 |
-| 12 | Composite focus entry | On focus entry to `Menu`, `SideRail` or `Table` body (`table.id`), reveal the active item or row, rerun layout and snapshot build before `App::reveal` and preserve wheel scroll in `SideRail::layout` | F8 |
+| 12 | Composite focus entry | Reveal active menu items, rail destinations and table header columns. Keep the table body's vertical offset. Rebuild changed geometry before revealing outer containers. | F8 |
 
 ## Tests
 
@@ -337,7 +365,8 @@ The tests check `app.focus()`, `app.a11y_snapshot().focus`, exact `A11yEvent` se
   It checks returns through sibling popups, hidden dialogs and replaced reviews.
 - **`tests/focus_rules_scroll.rs` (Rules 9 and 12, F2, F8).** This suite tests covered-dialog wheel
   preservation, deferred post-capture reveal, `ScrollPane` and `scroll_target` compatibility,
-  composite focus-entry geometry rebuilds, `Table` body-only reveal and `SideRail` wheel retention.
+  nested panes, composite bounds after scrolling, horizontal header entry and rail wheel retention.
+  It also checks a new modal, lock or change of return owner during a rebuild.
 - **Updated regressions.** `tests/dialog_behind_modal.rs` asserts uncovered heading focus (F2, F4).
   `tests/focus_rules_popup.rs` and its fixtures cover header-action layout settlement (F5)
   and opener switches (F6). `tests/menu_named_restore.rs` keeps the named-stop regressions.

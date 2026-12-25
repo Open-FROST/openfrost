@@ -171,7 +171,19 @@ pub(crate) fn initial_focus_and_snapshot(
     reserve_widget_ids(root, id_map);
     let mut layout_cx = LayoutCx::new(theme, fonts, DEFAULT_SCALE);
     initial_layout(root, id_map, size, &mut layout_cx);
-    initial_focus(root, id_map, size, &mut layout_cx)
+    let intents = Intents::after_layout(drain_focus_requests(root));
+    let (snapshot, build) = reserve_and_build(root, id_map, size);
+    let mut first = Initial {
+        focus: FocusManager::new(),
+        history: FocusHistory::default(),
+        snapshot,
+        build,
+    };
+    first.resolve(root, id_map, intents, |root, ids| {
+        initial_layout(root, ids, size, &mut layout_cx);
+        reserve_and_build(root, ids, size)
+    });
+    first
 }
 
 fn initial_layout(root: &mut dyn Widget, ids: &NodeIdMap, size: Size, cx: &mut LayoutCx) {
@@ -180,33 +192,34 @@ fn initial_layout(root: &mut dyn Widget, ids: &NodeIdMap, size: Size, cx: &mut L
     settle_overlays(root, None, ids);
 }
 
-fn initial_focus(
-    root: &mut dyn Widget,
-    id_map: &mut NodeIdMap,
-    size: Size,
-    layout_cx: &mut LayoutCx,
-) -> Initial {
-    let intents = Intents::after_layout(drain_focus_requests(root));
-    let (mut snapshot, mut build) = reserve_and_build(root, id_map, size);
-    let mut focus = FocusManager::new();
-    let mut history = FocusHistory::default();
-    let mut order = build.focus_order(&snapshot);
-    let turn = Turn::new(&snapshot, id_map, &build, &order);
-    let result = history.apply(root, &mut focus, &turn, intents);
-    let rebuilt = scroll_focused_dialog(root, &snapshot, id_map, focus.current(), Reveal::Force);
-    if rebuilt {
-        initial_layout(root, id_map, size, layout_cx);
-        (snapshot, build) = reserve_and_build(root, id_map, size);
-        order = build.focus_order(&snapshot);
-        focus.reconcile(&order);
-    }
-    apply_focus_to_snapshot(&mut snapshot, focus.current());
-    let turn = Turn::new(&snapshot, id_map, &build, &order);
-    history.commit(root, &turn, result, rebuilt);
-    Initial {
-        focus,
-        history,
-        snapshot,
-        build,
+impl Initial {
+    fn resolve(
+        &mut self,
+        root: &mut dyn Widget,
+        ids: &mut NodeIdMap,
+        intents: Intents,
+        mut rebuild: impl FnMut(&mut dyn Widget, &mut NodeIdMap) -> (A11ySnapshot, BuildRecord),
+    ) {
+        let mut order = self.build.focus_order(&self.snapshot);
+        let turn = Turn::new(&self.snapshot, ids, &self.build, &order);
+        let mut result = self.history.apply(root, &mut self.focus, &turn, intents);
+        let composite = turn.reveal_composite(root, self.focus.current());
+        let original = FocusManager::new();
+        let mut refresh = |first: &mut Self, root: &mut dyn Widget, ids: &mut NodeIdMap| {
+            (first.snapshot, first.build) = rebuild(root, ids);
+            order = first.build.focus_order(&first.snapshot);
+            let turn = Turn::new(&first.snapshot, ids, &first.build, &order);
+            result.recheck(root, &turn, &first.history, &mut first.focus, &original);
+        };
+        if composite {
+            refresh(self, root, ids);
+        }
+        let stop = self.focus.current();
+        if scroll_focused_dialog(root, &self.snapshot, ids, stop, Reveal::Force) {
+            refresh(self, root, ids);
+        }
+        apply_focus_to_snapshot(&mut self.snapshot, self.focus.current());
+        let turn = Turn::new(&self.snapshot, ids, &self.build, &order);
+        self.history.commit(root, &turn, result, false);
     }
 }

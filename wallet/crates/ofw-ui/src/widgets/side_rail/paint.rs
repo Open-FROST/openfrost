@@ -33,6 +33,27 @@ impl SideRail {
         (total - self.size.h).max(0.0)
     }
 
+    pub(super) fn active_visible(&self) -> bool {
+        let row = self.item_rect(self.active);
+        row.y >= 0.0 && row.bottom() <= self.size.h
+    }
+
+    pub(super) fn finish_layout(&mut self, size: crate::Size, keep_visible: bool) {
+        self.size = size;
+        self.scroll_y = self.scroll_y.min(self.max_scroll());
+        if keep_visible && !self.active_visible() {
+            self.ensure_active_visible();
+        }
+    }
+
+    pub(crate) fn reveal_entry(&mut self) -> bool {
+        let before = self.scroll_y;
+        if !self.active_visible() {
+            self.ensure_active_visible();
+        }
+        before != self.scroll_y
+    }
+
     pub(super) fn ensure_active_visible(&mut self) {
         if self.items.is_empty() || self.size.h <= 0.0 {
             self.scroll_y = 0.0;

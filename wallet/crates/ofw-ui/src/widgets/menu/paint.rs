@@ -25,6 +25,17 @@ pub(super) struct PanelLayout {
     pub(super) content_h: f32,
 }
 
+impl PanelLayout {
+    fn keep_visible(&self, index: Option<&usize>, height: f32, item_height: f32) -> bool {
+        let Some(row) = index.and_then(|&i| self.row_rects.get(i)) else {
+            return false;
+        };
+        (height != self.rect.h || item_height != row.h)
+            && row.y >= self.rect.y
+            && row.bottom() <= self.rect.bottom()
+    }
+}
+
 impl Menu {
     pub(super) fn layout_menu(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
         self.last_theme = *cx.theme();
@@ -33,19 +44,19 @@ impl Menu {
         self.item_height = (non_neg(cx.line_height(TextStyle::Body)) + 10.0)
             .ceil()
             .max(MIN_TARGET_SIZE);
-        self.panels.clear();
+        let old = std::mem::take(&mut self.panels);
         if self.hidden.get() || max_w <= 0.0 || max_h <= 0.0 {
             self.size = Size::ZERO;
             return self.size;
         }
-        self.sync_layout_reflow(Size::new(max_w, max_h));
+        let size = Size::new(max_w, max_h);
         let open_depth = self.active_path.len().max(1);
         self.scroll_ys.resize(open_depth, 0.0);
         for depth in 0..open_depth {
             let Some(spec) = spec_at(&self.spec, &self.active_path[..depth]) else {
                 break;
             };
-            let (panel, next_scroll) = self.place_panel(cx, spec, depth, Size::new(max_w, max_h));
+            let (panel, next_scroll) = self.place_panel(cx, spec, depth, size, old.get(depth));
             self.scroll_ys[depth] = next_scroll;
             self.panels.push(panel);
         }
@@ -55,14 +66,18 @@ impl Menu {
         self.size
     }
 
-    fn sync_layout_reflow(&mut self, next_max: Size) {
-        if self.last_layout_max != next_max
-            || self.last_item_h.to_bits() != self.item_height.to_bits()
-        {
-            self.scroll_to_active = true;
-            self.last_layout_max = next_max;
-            self.last_item_h = self.item_height;
+    pub(crate) fn reveal_entry(&mut self) -> bool {
+        let mut moved = false;
+        let levels = self.active_path.len().min(self.scroll_ys.len());
+        for (depth, panel) in self.panels.iter().take(levels).enumerate() {
+            let Some(spec) = spec_at(&self.spec, &self.active_path[..depth]) else {
+                break;
+            };
+            let next = self.resolve_panel_scroll(depth, spec, panel.rect.h, panel.content_h, true);
+            moved |= next != self.scroll_ys[depth];
+            self.scroll_ys[depth] = next;
         }
+        moved
     }
 
     fn place_panel(
@@ -71,9 +86,9 @@ impl Menu {
         spec: &MenuSpec,
         depth: usize,
         max: Size,
+        old: Option<&PanelLayout>,
     ) -> (PanelLayout, f32) {
         let (pw, content_h) = self.measure_panel(cx, spec, max);
-        // A tall sheet can place a short popup far below the panel height limit.
         let limit = if cx.is_dialog_content() && self.modal_popup.get() {
             max.h.min(MAX_DIALOG_PANEL_HEIGHT)
         } else {
@@ -82,7 +97,9 @@ impl Menu {
         let ph = content_h.min(limit);
         let (x, y) = self.panel_origin(depth, pw, ph, max);
         let rect = Rect::new(x, y, pw, ph);
-        let scroll_y = self.resolve_panel_scroll(depth, spec, ph, content_h);
+        let keep =
+            old.is_some_and(|p| p.keep_visible(self.active_path.get(depth), ph, self.item_height));
+        let scroll_y = self.resolve_panel_scroll(depth, spec, ph, content_h, keep);
         let row_rects = build_row_rects(rect, spec, self.item_height, scroll_y);
         (
             PanelLayout {
@@ -116,16 +133,24 @@ impl Menu {
         (px, py)
     }
 
-    fn resolve_panel_scroll(&self, depth: usize, spec: &MenuSpec, ph: f32, content_h: f32) -> f32 {
+    fn resolve_panel_scroll(
+        &self,
+        depth: usize,
+        spec: &MenuSpec,
+        ph: f32,
+        content_h: f32,
+        keep: bool,
+    ) -> f32 {
         let max_scroll = (content_h - ph).max(0.0);
         let mut sy = self.scroll_ys[depth].clamp(0.0, max_scroll);
-        if self.scroll_to_active {
+        if self.scroll_to_active || keep {
             if let Some(&idx) = self.active_path.get(depth) {
                 let (top, bot) = row_span(spec, idx, self.item_height);
-                if top < sy + PANEL_PAD_Y {
-                    sy = (top - PANEL_PAD_Y).max(0.0);
-                } else if bot > sy + ph - PANEL_PAD_Y {
-                    sy = (bot - ph + PANEL_PAD_Y).max(0.0);
+                let pad = PANEL_PAD_Y.min(((ph - self.item_height) * 0.5).max(0.0));
+                if top < sy + pad || self.item_height >= ph {
+                    sy = top - pad;
+                } else if bot > sy + ph - pad {
+                    sy = bot - ph + pad;
                 }
                 sy = sy.clamp(0.0, max_scroll);
             }
