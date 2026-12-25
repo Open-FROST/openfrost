@@ -823,8 +823,9 @@ child with the same effect.
 
 A confirmed child implies confirmation of its stored parents. The wallet derives the latest
 height each could have used. Every confirmed coinbase needs its own block at position zero.
-Anchors reserve their blocks first. The wallet checks that the remaining rewards fit by
-their maturity deadlines without recording any inferred positions.
+Anchors reserve their blocks first, and genesis can hold no wallet reward. The wallet checks
+that the remaining rewards fit by their maturity deadlines without recording any inferred
+positions.
 
 A confirmation overrides a conflicting server report for as long as the proof survives.
 The wallet keeps the report so it can apply again on a fork.

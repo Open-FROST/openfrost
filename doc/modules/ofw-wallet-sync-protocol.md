@@ -38,9 +38,10 @@ Every invariant below holds after every sync, poll, drain, or error call.
   stored bytes of an unanchored record when a later report has no anchor. The first report
   with an anchor replaces them once. Every confirmed coinbase reserves position zero.
   Anchored rewards take their blocks first. Visit implied rewards by increasing latest
-  possible height and take the earliest free block for each. Reject if any misses its
-  deadline on sync or reload. A spend of an implied reward matures no earlier than one
-  maturity interval after the first height without an anchored coinbase. The spend's own
+  possible height and take the earliest free block for each, from height one up. The
+  genesis block can hold no wallet reward. Reject if any misses its deadline on sync or
+  reload. A spend of an implied reward matures no earlier than one maturity interval after
+  the first height from one up that has no anchored coinbase. The spend's own
   position check treats each implied reward alone. It does not see that two of them
   compete for one height. These placements never become anchors or change the
   confirmation bounds. Every non-coinbase transaction needs a distinct slot at or above one. Each same-block

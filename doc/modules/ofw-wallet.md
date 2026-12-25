@@ -173,8 +173,8 @@ a missing active confirmation in a server response before building this batch.
 - `state/positions.rs` checks that every proved position leaves enough distinct slots for
   its same-block ancestors. It starts with the earliest proved position and works back through
   any Core confirmations. It checks that each implied coinbase can take position zero
-  in a distinct block before maturity, skipping blocks with anchored rewards. A spend of an
-  implied reward counts maturity from the first such block. These temporary positions never
+  in a distinct block before maturity, skipping genesis and blocks with anchored rewards.
+  A spend of an implied reward counts maturity from the first such block. These temporary positions never
   enter the snapshot.
 - `state/relations.rs` indexes parents, children and input contenders. It filters only
   incoming components disconnected from both the wallet and stored records. Foreign
