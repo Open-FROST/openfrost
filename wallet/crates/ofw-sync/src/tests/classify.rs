@@ -228,3 +228,28 @@ fn c4_bounds_conflict_lists_across_replies() {
         Err(SyncError::SyncIncomplete)
     ));
 }
+
+#[test]
+fn c4_confirmed_rival_beats_pending_trust() {
+    let (mut r, a, b) = spend();
+    let rival = payment(&[first(&a)], 80, own(), 0);
+    let winner = r.sync.backend.add(&rival, Some((3, hash(3))));
+    let losing = crate::convert::rpc_id(b.txid());
+    let raw = r.sync.backend.raw.get_mut(&losing).unwrap();
+    raw.trusted = Some(true);
+    raw.wallet_conflicts.push(winner);
+    apply(&mut r).unwrap();
+    assert!(r.live.txs()[&b.txid()].server_conflicted());
+    assert_eq!(r.live.balance().spendable_sats, 80);
+}
+
+#[test]
+fn c4_refuses_confirmed_spend_of_reported_unspent_output() {
+    let (mut r, a, b) = spend();
+    r.sync.backend.entries.pop();
+    r.sync.backend.add(&b, Some((3, hash(3))));
+    r.sync.backend.unspent(&a);
+    let before = r.store.0.clone();
+    assert!(matches!(r.sync(), Err(SyncError::BackendFailed(_))));
+    r.unchanged(&before);
+}

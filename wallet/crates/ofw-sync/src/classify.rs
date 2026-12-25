@@ -8,7 +8,7 @@ use crate::{
 use bitcoin::{OutPoint, Txid};
 use ofw_core_rpc::{TxCategory, WalletTxEntry, WalletTxRaw};
 use ofw_wallet::{StoredTx, SyncUpdate, WalletState};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) struct Status {
     trusted: bool,
@@ -56,45 +56,70 @@ impl Status {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Evidence {
+    Pending,
+    Live,
+    Trusted,
+    Confirmed,
+}
+
 impl Observed {
-    fn conflicts(&self, unspent: &BTreeSet<OutPoint>) -> bool {
-        self.status.conflicted
-            || self
-                .verified
-                .transaction()
-                .input
-                .iter()
-                .any(|i| unspent.contains(&i.previous_output))
+    fn spends_unspent(&self, unspent: &BTreeSet<OutPoint>) -> bool {
+        self.verified
+            .transaction()
+            .input
+            .iter()
+            .any(|i| unspent.contains(&i.previous_output))
     }
 
-    fn record(self, unspent: &BTreeSet<OutPoint>, winners: &BTreeSet<Txid>) -> StoredTx {
+    fn record(self, evidence: &BTreeMap<Txid, Evidence>) -> StoredTx {
         if let Some((height, hash)) = self.anchor {
             return StoredTx::core_confirmed(self.verified, height, hash);
         }
-        let active = winners.contains(&self.verified.txid());
-        if self.conflicts(unspent)
-            || (!active && self.status.rivals.iter().any(|id| winners.contains(id)))
+        let Some(&rank) = evidence.get(&self.verified.txid()) else {
+            return StoredTx::conflicted(self.verified);
+        };
+        if self
+            .status
+            .rivals
+            .iter()
+            .filter_map(|id| evidence.get(id))
+            .any(|&e| e > rank)
         {
             return StoredTx::conflicted(self.verified);
         }
-        StoredTx::pending(self.verified, active, self.status.trusted)
+        StoredTx::pending(self.verified, rank >= Evidence::Live, self.status.trusted)
     }
 }
 
 impl Round {
-    fn winners(&self) -> BTreeSet<Txid> {
+    fn evidence(&self) -> Result<BTreeMap<Txid, Evidence>, SyncError> {
         let funding: BTreeSet<_> = self.unspent.iter().map(|op| op.txid).collect();
-        self.transactions
-            .iter()
-            .filter_map(|(&id, t)| {
-                let live = t.status.trusted || funding.contains(&id);
-                (t.anchor.is_some() || (live && !t.conflicts(&self.unspent))).then_some(id)
-            })
-            .collect()
+        let mut evidence = BTreeMap::new();
+        for (&id, t) in &self.transactions {
+            let spends_unspent = t.spends_unspent(&self.unspent);
+            let rank = if t.anchor.is_some() {
+                if spends_unspent {
+                    return Err(inconsistent());
+                }
+                Evidence::Confirmed
+            } else if spends_unspent || t.status.conflicted {
+                continue;
+            } else if t.status.trusted {
+                Evidence::Trusted
+            } else if funding.contains(&id) {
+                Evidence::Live
+            } else {
+                Evidence::Pending
+            };
+            evidence.insert(id, rank);
+        }
+        Ok(evidence)
     }
 
     pub(crate) fn classify(self, w: &WalletState) -> Result<SyncUpdate, SyncError> {
-        let winners = self.winners();
+        let evidence = self.evidence()?;
         let mut changes = Vec::new();
         for (id, old) in w.txs() {
             if self.transactions.contains_key(id) {
@@ -105,7 +130,7 @@ impl Round {
             }
         }
         for tx in self.transactions.into_values() {
-            changes.push(tx.record(&self.unspent, &winners));
+            changes.push(tx.record(&evidence));
         }
         Ok(SyncUpdate::core(self.tip, changes))
     }
