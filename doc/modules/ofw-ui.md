@@ -1076,14 +1076,15 @@ chrome widgets.
   before learning the focused stop from the previous publish. It settles before widget drains
   and on both sides of layout, including the first layout. Only the active popup takes initial
   focus, after explicit requests and returns. A covered or locked popup waits. On close, the
-  layer passes the last published return to `App` separately from widget focus requests. Refreshing a popup
-  for B and closing before the next unlocked publish still returns to A if the popup was last
-  published for A. Closing first and reopening starts a fresh opening. The raw stop preview
-  from `close()` can differ from the return the window accepts. An implicit stop
-  must belong to the opener as its owner or publisher. A named stop needs only a valid live
-  destination in the permitted scope. A popup remembers the first opening directly below it
-  for that target, even when the popup opened first. If opening the popup and replacing the
-  review happen together, the last unlocked stack supplies the old review, even across a lock.
+  layer passes the last published return to `App` separately from widget focus requests.
+  Refreshing a popup for B and closing before the next unlocked publish still returns to A
+  if the popup was last published for A. Closing first and reopening starts a fresh opening.
+  The raw stop preview from `close()` can differ from the return the window accepts. An
+  implicit stop must belong to the opener as its owner or publisher. A named stop needs only
+  a valid live destination in the permitted scope. A popup remembers the first opening directly
+  below it for that target, even when the popup opened first. If opening the popup and replacing
+  the review happen together, the last unlocked stack supplies the old review, even across a
+  lock. Replacing the hosted menu or naming the same stop through an alias keeps that binding.
   Replacing the review on the same sheet prevents a return to an approval stop with the old id.
   A plain opening with no opener requests no return. A named `None` requests a clear on a plain
   screen.
@@ -1120,9 +1121,10 @@ chrome widgets.
   and pixel-exact focus rings including window edges.
 - `src/app_focus_tests.rs` and `tests/focus_rules_entry.rs` check priority, authorization,
   locks, traversal and replacement of a review or secure prompt. `tests/focus_rules_popup.rs`
-  checks submenu cancellation, opener identity, nested closes and header reflow. `tests/focus_rules_restore.rs` checks
-  fallback headings, custom modals and background refreshes. `tests/focus_rules_scroll.rs`
-  and `tests/dialog_behind_modal.rs` check covered sheets and wheel offsets.
+  checks submenu cancellation, opener changes, nested closes, header reflow and replacement
+  of a menu or review. `tests/focus_rules_restore.rs` checks fallback headings, custom modals
+  and background refreshes. `tests/focus_rules_scroll.rs` and `tests/dialog_behind_modal.rs`
+  check covered sheets and wheel offsets.
 - `tests/focus_change_stops.rs` checks the focus change count as `Tab` moves between a table's
   header and body stops. It also checks a focused body stop that leaves the focus order.
 - `tests/window_focus.rs` checks that `Event::FocusWindow` reaches the focused widget, so it learns

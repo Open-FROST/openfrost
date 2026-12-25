@@ -3,9 +3,7 @@
 use std::any::Any;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::app_focus::{
-    same_modal_instance, same_widget, CloseRestore, ModalInstance, RestoreTarget, Turn,
-};
+use crate::app_focus::{same_widget, CloseRestore, ModalInstance, RestoreTarget, Turn};
 use crate::{Dialog, Header, MenuLayer, NodeId, NodeIdMap, States, Widget};
 
 /// A local counter would restart when a screen rebuilds a dialog on the same ids.
@@ -51,15 +49,12 @@ impl OverlayState {
             return;
         };
         let modal = stack[index];
-        // A popup can precede the first review and outlive it. Bind the return
-        // to the first opening below it, even if that opening appears later.
-        let retained = self
-            .published_modal
-            .is_some_and(|old| same_modal_instance(old, modal, ids));
-        let previous = self
+        // Replacing the hosted menu changes its node id within one opening.
+        // Only a new opening or a different target can change the binding.
+        let below = self
             .published_restore
-            .filter(|r| retained && Some(r.target) == target);
-        let below = previous
+            .filter(|r| r.modal.gen == modal.gen)
+            .filter(|r| target.is_some_and(|t| r.target.same_target(t, ids)))
             .and_then(|r| r.below)
             .or_else(|| first_below(&stack[..index], previous_stack, ids));
         self.published_modal = Some(modal);

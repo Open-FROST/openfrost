@@ -185,9 +185,11 @@ Bind a popup return to the review the user saw when the popup opened. If the she
 below the popup was in the last unlocked stack, use its opening from that stack. The same update
 may have already replaced the review. This also covers an opening during a locked publish,
 since the lock preserves `prev_modals`. If the popup precedes the first review, record the first
-opening that appears directly beneath it. Keep that binding while the popup and target persist.
-Reject the return if the same sheet now has a different generation, even if the approval stop
-still exists.
+opening that appears directly beneath it. Keep that binding for the same popup opening number
+and return target. Replacing the hosted menu through `menu_mut` can change the menu's id without
+starting a new opening. Compare target ids and implicit opener ids with `same_widget` so a live
+alias keeps the binding. A different target gets its own binding. Reject the return if the same
+sheet now has a different generation, even if the approval stop still exists.
 
 Resolve each stop to a live id and require membership in `order`. For `OpenerOwned`, match
 `opener_widget` against the raw id of either the stop owner or its publisher via `same_widget`.

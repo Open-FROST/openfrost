@@ -2,6 +2,27 @@
 
 use super::*;
 
+impl RestoreTarget {
+    pub(crate) fn same_target(self, other: Self, ids: &NodeIdMap) -> bool {
+        let same = |a, b| same_widget(a, b, Some(ids));
+        match (self, other) {
+            (Self::Node(a), Self::Node(b)) => same(a, b),
+            (
+                Self::OpenerOwned {
+                    opener_widget: a,
+                    stop: x,
+                },
+                Self::OpenerOwned {
+                    opener_widget: b,
+                    stop: y,
+                },
+            ) => same(a, b) && same(x, y),
+            (Self::ExplicitClear, Self::ExplicitClear) => true,
+            _ => false,
+        }
+    }
+}
+
 impl Turn<'_> {
     pub(super) fn restore(&self, target: RestoreTarget) -> Option<NodeId> {
         match target {

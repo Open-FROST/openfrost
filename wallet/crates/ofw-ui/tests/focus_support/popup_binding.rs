@@ -80,3 +80,61 @@ fn popup_opened_under_lock_keeps_the_pre_lock_review() {
         dismiss(&mut app, true);
     }
 }
+
+#[test]
+fn replacing_the_hosted_menu_preserves_the_review_binding() {
+    for replaced in [false, true] {
+        let (mut app, approve) = review();
+        update(&mut app, |p| open(p, approve));
+        let old = named(&app, "Ctx");
+        let item = named(&app, "Run");
+        let _ = app.take_a11y_events();
+        if replaced {
+            update(&mut app, |p| replace(p, approve));
+        }
+        check(&mut app, Some(old), &[]);
+        update(&mut app, |p: &mut MenuLayer| {
+            *p.menu_mut() = Menu::new("New", command());
+        });
+        let menu = named(&app, "New");
+        assert_ne!(menu, old);
+        let new = named(&app, "Run");
+        let mut events = vec![Destroyed(old), Destroyed(item), Created(menu), Created(new)];
+        events.push(FocusChanged(menu));
+        events.push(ActiveDescendantChanged {
+            container: menu,
+            active: Some(new),
+        });
+        check(&mut app, Some(menu), &events);
+        dismiss(&mut app, replaced);
+    }
+}
+
+#[test]
+fn renaming_the_same_return_through_a_live_alias_keeps_the_first_review() {
+    let (mut app, approve) = review();
+    update(&mut app, |p| open(p, approve));
+    update(&mut app, |p| replace(p, approve));
+    update(&mut app, |p| set_lock(p, true));
+    assert!(app.is_locked());
+    update(&mut app, |p| set_lock(p, false));
+    let live = named(&app, "Choice 0");
+    assert_ne!(approve, live);
+    update(&mut app, |p| open(p, live));
+    let _ = app.take_a11y_events();
+    dismiss(&mut app, true);
+}
+
+#[test]
+fn naming_a_different_stop_binds_to_the_current_review() {
+    let (mut app, approve) = review();
+    update(&mut app, |p| open(p, approve));
+    let [other] = ids();
+    update(&mut app, |p| replace(p, other));
+    update(&mut app, |p: &mut MenuLayer| {
+        *p.menu_mut() = Menu::new("New", command());
+        open(p, other);
+    });
+    let _ = app.take_a11y_events();
+    dismiss(&mut app, false);
+}
