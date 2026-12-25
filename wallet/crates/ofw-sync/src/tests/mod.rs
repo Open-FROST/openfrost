@@ -11,3 +11,4 @@ mod scan;
 mod session;
 mod sweep;
 mod transactions;
+mod warning;

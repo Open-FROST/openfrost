@@ -20,7 +20,7 @@ pub use limits::*;
 
 use error::inconsistent;
 use ofw_core_rpc::CoreRpcError;
-use ofw_wallet::{SyncReport, SyncUpdate, WalletNetwork, WalletState, WalletStore};
+use ofw_wallet::{SyncReport, SyncUpdate, SyncWarning, WalletNetwork, WalletState, WalletStore};
 
 /// Ephemeral progress for exactly one network, canonical descriptor and birthday.
 #[derive(Default)]
@@ -140,9 +140,14 @@ impl CoreSession {
         update: SyncUpdate,
     ) -> Result<SyncReport, SyncError> {
         let mut candidate = wallet.clone();
-        let report = point("apply_sync_update", SyncError::SyncIncomplete, || {
+        let mut report = point("apply_sync_update", SyncError::SyncIncomplete, || {
             candidate.apply_sync_update(update).map_err(SyncError::from)
         })?;
+        if let Some(birthday_height) = self.pending_clamped_from {
+            report
+                .warnings
+                .push(SyncWarning::ClampedFromBirthday { birthday_height });
+        }
         // Cache only evidence that survived wallet filtering and eviction.
         let cache = candidate
             .txs()
@@ -154,6 +159,7 @@ impl CoreSession {
             store.save(&candidate).map_err(|_| SyncError::SaveFailed)?;
             // Publication after durable save must neither allocate nor fail.
             (*wallet, self.last_tip, self.raw_cache) = (candidate, Some(tip), cache);
+            self.pending_clamped_from = None;
             Ok(report)
         })
     }

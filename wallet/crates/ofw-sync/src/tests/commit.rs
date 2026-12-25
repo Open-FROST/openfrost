@@ -142,7 +142,11 @@ fn c2_c5_post_rescan_fault_keeps_birthday_pending() {
     assert_eq!(r.sync.session.pending_clamped_from, Some(1));
     r.unchanged(&before);
     r.sync.backend.entries.clear();
-    r.sync().unwrap();
+    assert_eq!(
+        r.sync().unwrap().warnings,
+        [SyncWarning::ClampedFromBirthday { birthday_height: 1 }]
+    );
+    assert!(r.sync().unwrap().warnings.is_empty());
 }
 
 #[test]
