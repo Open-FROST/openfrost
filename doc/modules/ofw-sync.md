@@ -55,6 +55,8 @@ importing with a rescan are compound operations. Each counts as one backend call
 when the client makes several requests. `SyncIncomplete` covers exhausted call, byte,
 conflict or tip budgets. A history that exceeds a fixed budget on every attempt needs
 a higher limit. Exhausted import retries return the import error.
+Pending payments count against the byte budget even if the wallet would evict them.
+[Residual 8](ofw-wallet-sync-protocol.md#3-failure-points-and-recovery) describes the effect.
 
 ## Forks and restarts
 

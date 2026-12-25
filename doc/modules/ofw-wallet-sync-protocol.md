@@ -214,8 +214,8 @@ A confirmed child still implies confirmation under `I7`.
 A coinbase without a surviving anchor or a confirmed descendant can't be pending (`I1`).
 Core can still list a payment that descends from it, because Core never knew the foreign
 coinbase or has not dropped the payment. Leave the coinbase conflicted and send each listed
-descendant as conflicted, whether the wallet already stores it or not. The value stays out of the balance.
-Once Core confirms a descendant, it implies the coinbase and both leave the conflict.
+descendant as conflicted, whether the wallet already stores it or not. The value stays out of
+the balance. Once Core confirms a descendant, it implies the coinbase and both leave the conflict.
 
 ### Electrum polling commit rule (`E1` to `E5`)
 
@@ -302,6 +302,14 @@ Plain sync never starts this recovery on its own.
      blocks and the current mempool and so shouldn't find replaced payments again. A pruned node
      can't list payments below its prune height again. The saved wallet keeps those it already has.
      A sender can repeat the attack.
+8. **Raw bytes of evictable payments.** The adapter counts each raw transaction against 64 MiB
+   per sync before `I8` can evict it. Pending and replaced payments that the wallet would drop
+   count on every read. The budget allows four reads of 16 MiB. A wallet near the snapshot cap
+   that also has such payments can exceed it when discovery and a tip change need all four
+   reads. A later sync that needs fewer reads can succeed. About 64 MiB of such payments
+   exceed it in a single read. Every sync then returns `SyncIncomplete`, and the user sees the
+   last saved balance and tip. This can last, because Core's wallet also keeps payments that
+   left its mempool. A caller can raise `max_tx_bytes_per_sync`.
 
 ## 4. Fault-test plan
 
