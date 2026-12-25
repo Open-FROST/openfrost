@@ -1,13 +1,31 @@
+use ofw_wallet::MAX_SNAPSHOT_BYTES;
+
 /// Default aggregate wallet conflict references held across transaction replies.
 pub const DEFAULT_MAX_CONFLICT_IDS_PER_SYNC: usize = 262_144;
-/// Default aggregate transaction bytes returned by gettransaction (32 MiB).
-pub const DEFAULT_MAX_TX_BYTES_PER_SYNC: usize = 32 * 1024 * 1024;
-/// Default number of typed backend operations across all rounds.
-pub const DEFAULT_MAX_RPC_CALLS_PER_SYNC: usize = 65_536;
 /// Default retries after Core extends a range during import.
 pub const DEFAULT_MAX_WIDENING_RETRIES: usize = 3;
 /// Default attempts to observe a stable chain tip.
 pub const DEFAULT_MAX_SCAN_ATTEMPTS: usize = 2;
+
+// Allow one full read and another after gap discovery at each of two tips.
+const READS_PER_ATTEMPT: usize = 2;
+/// Four reads of up to 16 MiB of raw transactions, including cache hits.
+pub const DEFAULT_MAX_TX_BYTES_PER_SYNC: usize =
+    MAX_SNAPSHOT_BYTES * READS_PER_ATTEMPT * DEFAULT_MAX_SCAN_ATTEMPTS;
+
+// A retained header costs 80 bytes. Even the smallest record costs at least
+// 60 raw bytes, 32 for its txid, four for length and one for status.
+const ITEMS_PER_SNAPSHOT: usize = MAX_SNAPSHOT_BYTES / bitcoin::block::Header::SIZE;
+// Each attempt reads chain status twice, checks the checkpoint and old tip,
+// ensures the wallet and looks up at most one hash per old header or anchor.
+const ATTEMPT_CALLS: usize = 5 + ITEMS_PER_SNAPSHOT;
+// Each read lists descriptors, imports or rescans, lists history and unspent
+// outputs, then fetches at most one transaction and block hash per record.
+const READ_CALLS: usize = 4 + 2 * ITEMS_PER_SNAPSHOT;
+/// Includes two extra operations (list and import) per widening retry.
+pub const DEFAULT_MAX_RPC_CALLS_PER_SYNC: usize = DEFAULT_MAX_SCAN_ATTEMPTS
+    * (ATTEMPT_CALLS + READS_PER_ATTEMPT * READ_CALLS)
+    + 2 * DEFAULT_MAX_WIDENING_RETRIES;
 
 /// Shared limits for one call, including retries.
 #[derive(Clone, Copy, Debug)]

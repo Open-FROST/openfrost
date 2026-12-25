@@ -269,6 +269,15 @@ Plain sync never starts this recovery on its own.
    same commit, unless a label, a broadcast or local trust protects it. The report counts it in
    `EvictedUntrusted`. This applies to header forks and Core forks. Core reads the full wallet
    history on each sync and can recover the payment when the node confirms it again.
+6. **Core history in one reply.** Each `listsinceblock` and `listunspent` reply must fit
+   64 MiB and 2,097,152 JSON values. In `ofw-core-rpc/tests/history_limits.rs`, a compact
+   receive entry takes 744 bytes and 21 values. The reply fits 90,078 such entries. An
+   unspent output takes 599 bytes and 14 values, so 111,848 fit. These examples include
+   the reply envelope and separators in the totals. Longer labels, descriptors, conflict
+   lists and stricter caller limits reduce capacity. One payment can produce several entries.
+   An oversized reply returns `SyncError::BackendFailed` with an HTTP body or JSON size
+   error. The user sees the last saved balance and tip. New payments stay missing and
+   retrying the same reply fails again, even if the snapshot would fit.
 
 ## 4. Fault-test plan
 

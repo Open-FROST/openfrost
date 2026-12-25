@@ -28,13 +28,23 @@ the limits. A fresh call starts a fresh budget.
 
 | Field | Default | Counts |
 | --- | --- | --- |
-| `max_tx_bytes_per_sync` | 32 MiB | Every raw transaction reply, including cache hits |
-| `max_rpc_calls_per_sync` | 65,536 | Typed backend calls, including failures |
+| `max_tx_bytes_per_sync` | 64 MiB | Every raw transaction reply, including cache hits |
+| `max_rpc_calls_per_sync` | 2,097,182 | Typed backend calls, including failures |
 | `max_conflict_ids_per_sync` | 262,144 | Wallet conflict IDs across history and transaction replies |
 | `max_widening_retries` | 3 | Additional import attempts after range errors or partial imports |
 | `max_scan_attempts` | 2 | Attempts to find a stable tip |
 
-The [RPC client](ofw-core-rpc.md) bounds individual responses. Loading a wallet and
+The defaults allow two reads per tip for discovery and one change of tip. Each read
+allows a full 16 MiB snapshot of raw bytes. A snapshot holds at most 209,715 headers
+or transaction records at a lower bound of 80 bytes each. Each attempt allows one hash
+lookup per old item. Each read allows a transaction and a hash lookup per fresh item.
+Add five calls per attempt, four per read and two per widening retry.
+
+The [RPC client](ofw-core-rpc.md) bounds individual responses. Only `listsinceblock`
+and `listunspent` can use 64 MiB and 2,097,152 JSON values each. Pass lower fields in
+`RpcLimits` to the client to set stricter ceilings. An oversized list returns
+`BackendFailed`. The [protocol](ofw-wallet-sync-protocol.md#3-failure-points-and-recovery)
+gives measured entry counts. Loading a wallet and
 importing with a rescan are compound operations. Each counts as one backend call even
 when the client makes several requests. `SyncIncomplete` covers exhausted call, byte,
 conflict or tip budgets. A history that exceeds a fixed budget on every attempt needs

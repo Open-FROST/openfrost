@@ -80,7 +80,7 @@ impl<C: Connector> CoreRpcClient<C> {
             Value::Bool(include_removed),
             Value::Bool(include_change),
         ];
-        let limits = self.limits();
+        let limits = self.history_limits();
         let value = self.call(&wallet_path, "listsinceblock", params, limits)?;
         parse_since_block(&value, include_removed)
     }
@@ -108,7 +108,7 @@ impl<C: Connector> CoreRpcClient<C> {
             Value::Number(Number::from(u64::from(min_conf))),
             Value::Number(Number::from(u64::from(max_conf))),
         ];
-        let limits = self.limits();
+        let limits = self.history_limits();
         let value = self.call(&wallet_path, "listunspent", params, limits)?;
         parse_utxos(&value, min_conf, max_conf)
     }

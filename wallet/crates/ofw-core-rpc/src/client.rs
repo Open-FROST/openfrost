@@ -40,7 +40,7 @@ impl<C> fmt::Debug for CoreRpcClient<C> {
 
 impl<C: Connector> CoreRpcClient<C> {
     /// `new` creates a Bitcoin Core client for `host` with the given authentication source and
-    /// limits.
+    /// limits. Each field caps all methods. Use [`RpcLimits::DEFAULT`] for the method defaults.
     ///
     /// # Errors
     ///
@@ -146,9 +146,13 @@ impl<C: Connector> CoreRpcClient<C> {
         }
     }
 
-    /// This returns the configured client limits for helper modules.
+    /// Ordinary calls retain their smaller budget even with the default client ceiling.
     pub(crate) fn limits(&self) -> RpcLimits {
-        self.limits
+        self.limits.cap(RpcLimits::STANDARD)
+    }
+
+    pub(crate) fn history_limits(&self) -> RpcLimits {
+        self.limits.cap(RpcLimits::HISTORY)
     }
 
     /// This runs one JSON-RPC call and reloads a `.cookie` file at most once on HTTP 401.
