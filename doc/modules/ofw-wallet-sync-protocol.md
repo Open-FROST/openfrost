@@ -162,8 +162,9 @@ work on this path, so the adapter must prove each point before the call.
    retained header and each stored anchor, as far as its chain reaches. `common_height` is the
    highest of these heights with an equal hash. The checkpoint always matches, or the sync stops.
    No wallet block above `common_height` may be active.
-3. **Same backend.** A tip at or below `wallet.tip().0` needs proof that this backend set the
-   wallet tip. A higher tip doesn't need this proof.
+3. **Same backend.** A fork at or below `wallet.tip().0` requires the current Core session's
+   `last_tip` to equal `wallet.tip()`. After a restart such a fork returns
+   `InsufficientChainWork` until the node's chain is higher. A higher tip needs no such proof.
 4. **Complete batch.** `txs` holds every wallet transaction that the node confirms above
    `common_height` or still has in its mempool. A disconnected transaction that
    is missing becomes conflicted, and its value leaves the balance.
@@ -195,9 +196,9 @@ resets as in `C5`. There is no depth limit. The checkpoint is the limit.
 
 | Step | Rule | Calls and checks |
 | --- | --- | --- |
-| `C1` Pre-check | Bind `CoreSession` (`I6`) and enforce tip floor (`I2`). | Call `getblockchaininfo` and `getblockhash(cp.height)`. Reject `IBD`, `blocks == u64::MAX`, bad checkpoint hash, or cross-backend rollback. Find the common height if a known block is no longer active. |
+| `C1` Pre-check | Bind `CoreSession` (`I6`) and enforce tip floor (`I2`). | Call `getblockchaininfo` and `getblockhash` once per reachable known height, including the checkpoint. Reject `IBD`, `blocks == u64::MAX`, a bad checkpoint hash or cross-backend rollback. Find the highest match and reject a mismatch below it. |
 | `C2` Prepare | Cover Core `TopUp` ranges and pending rescans. | Call `ensure_watch_wallet`, `listdescriptors` (or up to three widening retries across `Rpc` and `PartialImport`), and `rescanblockchain` to tip (re-clamping `prune_height`, `I9`). Probe gap across stored and fresh transactions. Keep `pending_clamped_from` until `C5`. It means that the node pruned blocks after the birthday. |
-| `C3` Scan | Fetch one change-inclusive round at a single tip. | Call change-inclusive `listsinceblock` (`include_change`) unioned with `listunspent` outpoints, plus `gettransaction` reusing immutable `raw_cache` under one per-sync byte cap. Verify `confirmations == blocks - height + 1`, per-round `height -> hash`, retained `headers.hash_at`, and unchanged `getblockchaininfo` (max two attempts). |
+| `C3` Scan | Fetch one change-inclusive round at a single tip. | Combine change-inclusive `listsinceblock` (`include_change`) and `listunspent` outpoints. Read `gettransaction` under one per-sync byte cap, reusing immutable `raw_cache`. Verify `confirmations == blocks - height + 1` and the active hash at each confirmation height. Reuse `C1` hashes. Check for unchanged `getblockchaininfo` (max two attempts). |
 | `C4` Classify | Apply Core conflict and orphan rules before filtering. | Mark `abandoned` items, `orphan` coinbases, `replaced_by_txid`, `mempool_conflicts`, beaten `wallet_conflicts`, and unconfirmed spends of `listunspent` outpoints conflicted. Run `I7` conservation before relevance filtering. Protect vanished anchors below `max(birthday, pruned_horizon)`. |
 | `C5` Commit | Run strict mutation steps 1 to 5 (`I1`, `I3` to `I5`). | Use `core_reorg` if a known block is no longer active, and `core` otherwise. Reject anchor changes at or below `cp.height`. Keep `tx_index` on unchanged `(height, hash)` and `prior_times` on header reset. Swap `WalletState`, and update `last_tip`. Add `SyncWarning::ClampedFromBirthday` to the report if `pending_clamped_from` is set, then clear it. The wallet never creates this warning. |
 
@@ -257,7 +258,8 @@ Plain sync never starts this recovery on its own.
 5. **Disconnected history under storage pressure.** A fork removes the anchor that protects a
    transaction. If the unprotected records then exceed the raw byte budget, `I8` can evict it in the
    same commit, unless a label, a broadcast or local trust protects it. The report counts it in
-   `EvictedUntrusted`. This applies to header forks and Core forks.
+   `EvictedUntrusted`. This applies to header forks and Core forks. Core reads the full wallet
+   history on each sync and can recover the payment when the node confirms it again.
 
 ## 4. Fault-test plan
 
@@ -306,15 +308,16 @@ new wallet that only receives the final reports, and reloads the wallet.
 ### Core coverage in stage 2
 
 The Core sweep in `ofw-sync` covers initial sync with `TopUp` widening and a pruned
-rescan, retry of a pending rescan, a longer branch above the last retained anchor and
-sync after header compaction. It checks both sides of the save and publication boundary.
-Separate tests cover wallet changes, the tip floor, gap discovery, scan consistency,
-conflicts, SPV position retention, snapshot pressure and retry after a prune advance.
+rescan, a pending rescan, a compacted checkpoint and forks with and without disconnected
+payments. It checks both sides of the save and publication boundary and reloads at every
+fault point.
 
-Two Core cases still need wallet support. The engine must accept a verified Core fork
-to clear disconnected anchors. The report needs a field for the clamped birthday before
-the adapter can deliver and clear that warning. The adapter currently refuses changes
-to old anchors and retains the pending birthday.
+Longer, level and lower forks each cover a payment confirmed again, one back in the
+mempool, one replaced and one missing. Tests also cover a restart, a second fork during
+the scan, SPV anchors on both sides of the common height, a disconnected coinbase and
+its child, and recovery after eviction. Other cases check wallet changes, gap discovery,
+active hashes and call limits, conflicts, snapshot pressure, advancing pruning and
+one-time delivery of the birthday warning after a failed save.
 
 ### Pending in stage 2
 
@@ -350,9 +353,9 @@ convergence checks remain pending.
   history alone exceeds the cap.
 - **I9, E1, E2.** Run multi-pass forward headers, tiny-budget fork download, and `max_gap_rounds = 1`
   gap discovery, plus advancing Core `prune_height`. Assert bounded convergence on retry.
-- **C2.** Model asymmetric Core `TopUp` (`[0, 1000]` external, `[0, 1001]` internal) returning
-  `PartialImport` and a post-rescan RPC error. Assert widening succeeds and `clamped_from_birthday`
-  delivers on commit.
+- **C2, C5.** Model asymmetric Core `TopUp` (`[0, 1000]` external, `[0, 1001]` internal) returning
+  `PartialImport` and a post-rescan RPC error. Check that widening succeeds and that
+  `SyncWarning::ClampedFromBirthday` arrives once on commit, including after a failed save.
 - **C3, C4.** Test spent change-only consolidation (`A -> B -> C`), an `abandoned` or evicted spend,
   and an `orphan` coinbase after fresh restore. Assert exact UTXOs and balances.
 - **N1, N2, N3.** Push tips `< cp.height`, `< wallet.tip().0`, lower-work orphans, and deep orphans

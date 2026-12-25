@@ -10,7 +10,7 @@ do not provide Merkle proofs.
 Construct `CoreSync::new(backend)` with a `CoreRpcClient<C>` or another implementation
 of `CoreBackend`. Call `sync(&mut wallet, &mut store, &limits)`. The store must atomically
 save the candidate and leave the old snapshot intact on error. The caller authenticates
-stored bytes before restoring a wallet. A successful call returns the engine's `SyncReport`.
+stored bytes before restoring a wallet. A successful call returns a `SyncReport`.
 `session().last_tip()` gives the last tip this session published.
 
 `CoreSession` binds progress to the network, canonical descriptor and birthday height.
@@ -40,9 +40,29 @@ when the client makes several requests. `SyncIncomplete` covers exhausted call, 
 conflict or tip budgets. A history that exceeds a fixed budget on every attempt needs
 a higher limit. Exhausted import retries return the import error.
 
+## Forks and restarts
+
+Keep a `CoreSync` bound to one trusted node. Start a new session if the node changes.
+Core supplies no proof of work here. For a fork at or below the wallet's height, the
+session's `last_tip()` must match both the height and hash of the wallet tip. Only a
+successful commit sets it. After an app restart or a wallet switch, such a fork returns
+`InsufficientChainWork` until the node's chain is higher. A longer fork can proceed in a
+fresh session. A refresh at the unchanged tip needs no fork.
+
+For each attempt the adapter asks for one active hash per distinct wallet height the
+node reaches. It checks the checkpoint, retained headers, stored anchors and wallet tip.
+It skips gaps between known heights. A binary search would assume all the blocks link
+to one another. Sparse anchors have no such links, so a mismatch could hide a higher
+match. Checking every known height finds the highest match and rules out any change
+at or below it. A mismatch at or below the checkpoint returns `ReorgBelowCheckpoint`.
+
+Each new confirmation height also costs at most one hash lookup. The adapter reuses the
+answers across transactions and gap discovery at this tip. A change of tip discards
+the observations and starts another attempt within the same call and byte limits.
+
 ## Checks and commit
 
-1. **C1.** Check the network, initial download, height, wallet tip and checkpoint hash
+1. **C1.** Check the network, initial download, height and known blocks
    before sending descriptors. `convert.rs` keeps hashes in internal byte order.
 2. **C2.** Check that Core loaded a watch-only descriptor wallet. Compare canonical descriptors and
    both installed ranges, including Core's automatic extensions. Recheck them after
@@ -53,27 +73,37 @@ a higher limit. Exhausted import retries return the import error.
 3. **C3.** Request full change-inclusive history and unspent outputs down to zero
    confirmations. Fetch every distinct transaction once per round. Reuse a verified
    transaction only for identical bytes. Always recheck current metadata, depths,
-   outpoints, amounts, scripts, retained hashes and the final chain status.
+   outpoints, amounts and scripts. Check confirmations against the active hashes and
+   read the chain status again before committing.
 4. **C4.** Combine the change and transaction reports for abandonment, orphaned rewards,
    replacement and conflict evidence. A pending spend of a reported unspent output loses.
    For a reported wallet conflict, a confirmation outweighs pending trust. Trust
    outweighs an unspent output alone. Confirmed spends of reported unspent outputs
-   fail the round. The engine checks wallet funding before granting local trust. Pass the whole graph to the engine
-   for conservation checks before relevance filtering. Check the block hash of each
-   missing confirmation older than the scan floor. Refuse other missing confirmations.
-5. **C5.** Call `apply_sync_update` once on a private clone with `SyncUpdate::core`.
+   fail the round. The engine checks wallet funding before granting local trust.
+   Pass the whole graph to the engine for conservation checks before relevance filtering.
+   Keep missing active confirmations below the scan floor. Refuse omissions of active
+   confirmations within the scan.
+5. **C5.** Call `apply_sync_update` once on a private clone. Use `SyncUpdate::core` when
+   every known block remains active. Otherwise pass the highest match to
+   `SyncUpdate::core_reorg`. The wallet disconnects all higher anchors before applying
+   the new reports. An absent payment becomes conflicted. A payment confirmed in
+   another block becomes `CoreConfirmed` and loses its old SPV position.
    The engine keeps unchanged SPV positions and checkpoint timestamps, resets the suffix,
    resolves conflicts, evicts eligible records and checks the 16 MiB cap. Build the cache
    from surviving records. Save once, then publish the wallet, tip and cache together.
    No fallible operation follows a successful save.
 
-## Current limits
+## Warnings
 
-The wallet engine refuses Core changes to an existing anchor, a lower tip or a different
-block at the same tip height. A longer replacement branch above the last retained anchor
-can commit. Disconnecting anchored records needs a verified Core fork update in the engine.
-The session retains a pruned birthday through failures. The wallet report currently has
-only an eviction warning, so delivery and clearing of the prune warning remain pending.
+When pruning pushes a rescan past the wallet birthday, the session keeps the original
+birthday through failures, including a failed save. The next successful commit reports
+`SyncWarning::ClampedFromBirthday { birthday_height }` once and clears the pending warning.
+Tell the user that older payments may be missing from history and balance. Another sync
+with this node cannot find them. Use a node with all blocks since the birthday.
+
+A disconnected payment loses the protection of its confirmation. The storage limit can
+evict it in that same commit. `EvictedUntrusted` counts the removal. Each sync reads the
+full wallet history again, so a later confirmation can restore the payment.
 
 ## Tests
 
@@ -81,4 +111,6 @@ only an eviction warning, so delivery and clearing of the prune warning remain p
 candidate preparation, publication and the nested save. `tests/sweep.rs` injects an error
 before and a crash after every point. A crash just after saving leaves the old wallet and
 cache in memory and the new snapshot in the store. A restart loads that snapshot into a
-fresh session. Each healthy replay must finish within 32 backend calls.
+fresh session. Each healthy replay must finish within 32 backend calls. The sweep
+includes a fork with disconnected payments. Separate tests cover longer, level and
+lower forks, a mid-scan fork, retained SPV evidence, eviction and warning delivery.
