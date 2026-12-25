@@ -2,7 +2,7 @@
 
 use super::{inconsistent, Calls, CoreBackend, CoreSession, SyncError};
 use ofw_core_rpc::{ChainInfo, CoreRpcError, ImportDescriptor, ImportTimestamp, ListedDescriptor};
-use ofw_wallet::{KeychainKind, VerifiedTx, WalletState};
+use ofw_wallet::{KeychainKind, VerifiedTx, WalletDescriptor, WalletState};
 use std::collections::BTreeSet;
 
 const BRANCHES: [KeychainKind; 2] = [KeychainKind::External, KeychainKind::Internal];
@@ -130,8 +130,7 @@ impl<B: CoreBackend> Calls<'_, B> {
         let mut end = need.max(s.imported_range_end.unwrap_or_default());
         loop {
             let mut entries = descriptors(w, end);
-            let name = self.name.clone();
-            let listed = self.call(|b| b.list_descriptors(&name))?;
+            let listed = self.installed(w)?;
             if s.covers(need, &entries, &listed) {
                 return Ok(());
             }
@@ -147,6 +146,18 @@ impl<B: CoreBackend> Calls<'_, B> {
         s.imported_range_end = Some(end);
         s.pending_rescan_from = None;
         Ok(())
+    }
+
+    fn installed(&mut self, w: &WalletState) -> Result<Vec<ListedDescriptor>, SyncError> {
+        let name = self.name.clone();
+        let mut listed = self.call(|b| b.list_descriptors(&name))?;
+        // Core can spell hardened origins with h while the wallet emits apostrophes.
+        for d in &mut listed {
+            if let Ok(desc) = WalletDescriptor::parse(&d.desc, w.network()) {
+                d.desc = desc.to_canonical_string();
+            }
+        }
+        Ok(listed)
     }
 
     fn ensure(&mut self, s: &mut CoreSession) -> Result<(), SyncError> {

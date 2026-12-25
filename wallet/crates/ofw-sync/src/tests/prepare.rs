@@ -90,3 +90,29 @@ fn c2_gap_follows_fresh_then_preserved_outputs() {
     assert_eq!(w.derivation().derived_count(KeychainKind::External), 1);
     assert_eq!(crate::prepare::required_end(&w, [&first]).unwrap(), 2);
 }
+
+#[test]
+fn c2_recognizes_equivalent_hardened_origin_spelling() {
+    let text = ranged().derivation().descriptor().to_canonical_string();
+    let body = text
+        .split_once('#')
+        .unwrap()
+        .0
+        .replacen("tr(", "tr([deadbeef/86'/1'/0']", 1);
+    let desc = WalletDescriptor::parse(&body, NET).unwrap();
+    let w = WalletState::new(
+        DerivationState::new(desc, 1).unwrap(),
+        1,
+        Checkpoint::genesis(NET),
+    )
+    .unwrap();
+    let mut r = Run::new(w, client(9));
+    r.sync().unwrap();
+    for d in &mut r.sync.backend.descriptors {
+        let body = d.desc.split_once('#').unwrap().0.replace('\'', "h");
+        d.desc = ofw_wallet::attach_descriptor_checksum(&body).unwrap();
+        d.range = Some((0, 1000));
+    }
+    r.sync().unwrap();
+    assert_eq!(r.sync.backend.ranges.len(), 1);
+}
