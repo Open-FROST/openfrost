@@ -809,9 +809,17 @@ temporary deletion.
 
 A child can outrank a transaction competing with its parent. Sorting by both parent order and
 spend priority can then create a cycle. Breaking that cycle can change the winner on another
-input. The wallet uses the same model as BDK's canonicalization. It visits transactions in
-rank order and admits each with all the stored ancestors it still needs. Each pass decides
+input. The wallet uses a model close to BDK's canonicalization. It visits transactions in
+rank order and settles the stored ancestors each one still needs before it. Each pass decides
 each record once. No priority edges can form cycles.
+
+A transaction can lose because its own ancestry spends an input twice. An earlier version then
+left the ancestors undecided. Many such children made the wallet read the inputs of a wide
+parent again and again, and a limit of 128 transactions per package did not bound that. Now the
+visit settles the ancestors anyway, so the wallet reads each record's inputs a fixed number of
+times and needs no limit. The cost is that an impossible child still lends its rank to its
+ancestors. No honest backend reports such a child, and a hostile one could report a possible
+child with the same effect.
 
 A confirmed child implies confirmation of its stored parents. The wallet derives the latest
 height each could have used. Every confirmed coinbase needs its own block at position zero.

@@ -181,10 +181,10 @@ a missing active confirmation in a server response before building this batch.
   including the maturity delay for coinbases. A confirmation count for an implied parent
   is a lower bound. The wallet never fills in a missing anchor.
   The resolver visits records in descending order of confirmation, active mempool status,
-  source trust and txid. A candidate and its undecided ancestors enter together if they
-  can claim every input. A losing candidate takes its descendants out of contention.
-  A strong child can thus give a weaker parent priority. An unconfirmed package stops at
-  128 undecided transactions, which bounds repeated failed walks.
+  source trust and txid. It settles the undecided ancestors of a candidate first, the
+  stronger of two parents before the weaker. A losing record takes its descendants out of
+  contention. A strong child thus gives a weaker parent priority, even if the child itself
+  loses. A walk decides every record it reads, so no later walk repeats that work.
 - `state/history.rs` rebuilds balances and UTXOs from canonical records. The
   `TxSummary::reason` field is empty for a canonical transaction. Otherwise
   `NonCanonicalReason` identifies a competing spend, disproof, value exclusion,

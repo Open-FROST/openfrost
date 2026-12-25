@@ -74,14 +74,20 @@ Every invariant below holds after every sync, poll, drain, or error call.
     value-excluded records and their descendants outside the canonical set. If several of these
     reasons apply to a record, history shows the first in this order. Visit undecided
     transactions in descending order of confirmation, active mempool status, source trust and txid.
-    Consider each with its undecided stored ancestors as a package. If a required ancestor
-    lost or two package members spend one input, reject the candidate and its descendants.
-    Otherwise accept the whole package and reject all other spenders of its inputs and their
-    descendants. Each decision is final for the pass.
-  - Reject an unconfirmed candidate whose package holds more than 128 undecided transactions
-    (`MAX_UNCONFIRMED_PACKAGE`), itself included. A failed walk decides only its candidate, so
-    many children of one long chain could repeat it. Bitcoin Core relays much shorter chains
-    by default. A confirmed candidate has no limit, because its failure rejects the batch.
+    Settle the undecided stored ancestors of each candidate before the candidate, and take
+    rival parents in the same descending order. Accept a record once all its stored parents
+    are canonical, then reject all other spenders of its inputs and their descendants. A
+    record that lost never becomes canonical. Each decision is final for the pass.
+  - A candidate can lose while the pass settles its ancestors, because two of them, or the
+    candidate and one of them, spend one input. The pass still settles the rest of its
+    ancestors, with the priority of the candidate, and history shows a conflict for the
+    candidate. Such a candidate can never confirm, so only a hostile report contains one. The
+    reporter gains nothing, because a possible child gives the same priority.
+  - One pass takes each record's input list at most once to find its parents, once to claim
+    its inputs and once to check maturity. It follows each spender and child entry at most
+    once. The work of a selection therefore grows with the stored inputs, up to the cost of
+    ordered lookups and sorting, and never with the product of children and parent inputs.
+    A pending chain has no length limit.
   - History gives a reason for every non-canonical record. Active mempool status, source
     trust and trusted wallet inputs are all necessary for local trust in pending change.
     Confirmed totals above `MAX_MONEY` fail sync and restore, even if a pending spend hides
@@ -208,8 +214,6 @@ Plain sync never starts this recovery on its own.
 4. **Competing implied rewards.** Two unanchored coinbases can need the same free height. The slot
    check rejects them if any deadline fails, but the position check of a spend looks at one
    reward at a time. It can accept a spend that a full schedule would rule out.
-5. **Wide packages.** `MAX_UNCONFIRMED_PACKAGE` counts transactions, not inputs. Many children that
-   each fail against one pending parent with thousands of inputs still repeat its input list.
 
 ## 4. Fault-test plan
 
@@ -235,17 +239,18 @@ fails call `k` with a recoverable error. A second run crashes right after point 
 
 The seeded test compares 2,000 stores with up to 40 transactions over up to 12 input
 outpoints. It shuffles and splits updates, compares the selected set to an independent
-package check and verifies input uniqueness and canonical ancestry. It repeats disproved
+reference resolver and verifies input uniqueness and canonical ancestry. It repeats disproved
 claims, evicts both winning and losing branches and reloads snapshots. It checks every
-retained report and compares each new decision with the independent package check after
+retained report and compares each new decision with the reference resolver after
 each pressure step. A second seeded test replaces the header suffix, changes reports and
 evicts records. It rebuilds a fresh wallet from the surviving reports after each fork and
 compares stored evidence, history and balances with the live and reloaded wallets.
 
-The bound tests count each transaction visited by a package walk and each record the snapshot
-encoder writes. They cover repeated updates, oversized competing spends, growing batches and
-protected exclusions with many supporting receipts. They check the snapshot cap on
-each update.
+The bound tests count each transaction visited by an ancestry walk, each input read and each
+record the snapshot encoder writes. They cover children that fail against wide, dense or
+rival ancestors, on sync and on restore. They also cover repeated updates, oversized
+competing spends, growing batches and protected exclusions with many supporting receipts.
+They check the snapshot cap on each update.
 
 ### Pending in stage 2
 
