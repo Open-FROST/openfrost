@@ -30,7 +30,7 @@ the limits. A fresh call starts a fresh budget.
 | --- | --- | --- |
 | `max_tx_bytes_per_sync` | 64 MiB | Every raw transaction reply, including cache hits |
 | `max_rpc_calls_per_sync` | 2,097,182 | Typed backend calls, including failures |
-| `max_conflict_ids_per_sync` | 262,144 | Wallet conflict IDs across history and transaction replies |
+| `max_conflict_ids_per_sync` | 4,067,200 | Distinct wallet conflict IDs of each transaction, once per read |
 | `max_widening_retries` | 3 | Additional import attempts after range errors or partial imports |
 | `max_scan_attempts` | 2 | Attempts to find a stable tip |
 
@@ -39,6 +39,12 @@ allows a full 16 MiB snapshot of raw bytes. A snapshot holds at most 209,715 hea
 or transaction records at a lower bound of 80 bytes each. Each attempt allows one hash
 lookup per old item. Each read allows a transaction and a hash lookup per fresh item.
 Add five calls per attempt, four per read and two per widening retry.
+
+Core repeats a transaction's conflict list in each history entry and in the transaction
+reply. The adapter keeps and counts each ID once per transaction. An ID takes at least 66 bytes in a
+64 MiB history reply, so one read holds at most 1,016,800 listed IDs, or 31 MiB of txids. The
+default allows four such reads. The reply limit therefore always comes first. The whole
+budget is 124 MiB of txids, which bounds a node that adds other IDs to its transaction replies.
 
 The [RPC client](ofw-core-rpc.md) bounds individual responses. Only `listsinceblock`
 and `listunspent` can use 64 MiB and 2,097,152 JSON values each. Pass lower fields in

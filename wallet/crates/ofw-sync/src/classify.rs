@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(crate) struct Status {
     trusted: bool,
     pub conflicted: bool,
-    rivals: Vec<Txid>,
+    rivals: BTreeSet<Txid>,
 }
 
 impl Status {
@@ -36,14 +36,16 @@ impl Status {
         entries: &[WalletTxEntry],
         remaining: &mut usize,
     ) -> Result<Self, SyncError> {
-        let mut rivals = Vec::new();
+        let mut rivals = BTreeSet::new();
         let ids = raw
             .wallet_conflicts
             .iter()
             .chain(entries.iter().flat_map(|e| &e.wallet_conflicts));
         for &id in ids {
-            *remaining = remaining.checked_sub(1).ok_or(SyncError::SyncIncomplete)?;
-            rivals.push(convert::id(id));
+            // Core repeats the same list in every entry and in the transaction reply.
+            if rivals.insert(convert::id(id)) {
+                *remaining = remaining.checked_sub(1).ok_or(SyncError::SyncIncomplete)?;
+            }
         }
         let conflicted = Self::reported_conflict(raw, entries);
         let trusted =

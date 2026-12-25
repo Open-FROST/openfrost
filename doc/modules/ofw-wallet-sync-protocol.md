@@ -284,6 +284,24 @@ Plain sync never starts this recovery on its own.
    An oversized reply returns `SyncError::BackendFailed` with an HTTP body or JSON size
    error. The user sees the last saved balance and tip. New payments stay missing and
    retrying the same reply fails again, even if the snapshot would fit.
+7. **Many replacements of one payment.** Core keeps replaced transactions in its wallet and
+   lists every rival in each of their entries, so the reply grows with the square of their
+   number. About 1,000 replacements of one payment fill the 64 MiB `listsinceblock` reply. The
+   calculated limit is 995 for a compact entry of 705 bytes, 67 bytes per rival and one mempool conflict.
+   A sender can do this on purpose for the price of the replacement fees.
+   The user sees the same result as in residual 6, `BackendFailed` with the last saved balance
+   and tip. A confirmation doesn't end it, because Core still lists the replaced payments.
+   - *Recovery.* A new watch-only wallet in Core should end it. The adapter derives the wallet name
+     from the network, birthday and descriptor, so unload the old wallet and move its directory
+     away first. The next sync then creates a blank wallet with the same name, imports the
+     descriptors and rescans from the birthday. The saved OpenFROST wallet and its labels stay.
+   - *Verified.* `load_or_create_watch_wallet` creates a wallet when `loadwallet` returns `-18`, and
+     `prepare` imports and rescans when the descriptors are missing. A test checks that sync
+     recovers once the replaced payments are gone from the reply.
+   - *Not verified.* No test here ran a live node. The recovery relies on Core's rescan, which reads
+     blocks and the current mempool and so shouldn't find replaced payments again. A pruned node
+     can't list payments below its prune height again. The saved wallet keeps those it already has.
+     A sender can repeat the attack.
 
 ## 4. Fault-test plan
 

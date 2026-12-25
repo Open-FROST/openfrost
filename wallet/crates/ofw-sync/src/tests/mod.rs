@@ -10,6 +10,7 @@ mod forks;
 mod mock;
 mod precheck;
 mod prepare;
+mod replacements;
 mod scan;
 mod session;
 mod sweep;
