@@ -3,30 +3,23 @@
 use super::*;
 
 impl RestoreTarget {
-    fn was_in(self, order: &[NodeId], ids: &NodeIdMap) -> bool {
-        let stop = match self {
-            Self::Node(stop) | Self::OpenerOwned { stop, .. } => stop,
-            Self::ExplicitClear => return false,
-        };
-        order.iter().any(|&id| same_widget(id, stop, Some(ids)))
+    const fn stop(self) -> Option<NodeId> {
+        match self {
+            Self::Node(stop) | Self::OpenerOwned { stop, .. } => Some(stop),
+            Self::ExplicitClear => None,
+        }
     }
 
+    fn was_in(self, order: &[NodeId], ids: &NodeIdMap) -> bool {
+        self.stop()
+            .is_some_and(|stop| order.iter().any(|&id| same_widget(id, stop, Some(ids))))
+    }
+
+    /// Naming the stop that a popup already returns to is no new target.
     pub(crate) fn same_target(self, other: Self, ids: &NodeIdMap) -> bool {
-        let same = |a, b| same_widget(a, b, Some(ids));
-        match (self, other) {
-            (Self::Node(a), Self::Node(b)) => same(a, b),
-            (
-                Self::OpenerOwned {
-                    opener_widget: a,
-                    stop: x,
-                },
-                Self::OpenerOwned {
-                    opener_widget: b,
-                    stop: y,
-                },
-            ) => same(a, b) && same(x, y),
-            (Self::ExplicitClear, Self::ExplicitClear) => true,
-            _ => false,
+        match (self.stop(), other.stop()) {
+            (Some(a), Some(b)) => same_widget(a, b, Some(ids)),
+            (a, b) => a == b,
         }
     }
 }

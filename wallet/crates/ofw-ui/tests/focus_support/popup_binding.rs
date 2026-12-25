@@ -126,6 +126,22 @@ fn renaming_the_same_return_through_a_live_alias_keeps_the_first_review() {
 }
 
 #[test]
+fn naming_the_implicit_stop_keeps_the_first_review() {
+    for replaced in [false, true] {
+        let (mut app, approve) = review();
+        update(&mut app, |p: &mut MenuLayer| {
+            let _ = p.open_at("Ctx", command(), Point::ZERO, Some(approve));
+        });
+        if replaced {
+            update(&mut app, |p| replace(p, approve));
+        }
+        update(&mut app, |p| open(p, approve));
+        let _ = app.take_a11y_events();
+        dismiss(&mut app, replaced);
+    }
+}
+
+#[test]
 fn naming_a_different_stop_binds_to_the_current_review() {
     let (mut app, approve) = review();
     update(&mut app, |p| open(p, approve));

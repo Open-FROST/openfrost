@@ -192,8 +192,9 @@ and those whose record lacks the top opening. If no return qualifies, the top mo
 entry policy applies. A named stop can still take focus through several closing overlays.
 On a plain screen the stop needs no modal binding.
 
-Only a close and reopen or a different target starts a new binding. Compare target ids and
-implicit opener ids with `same_widget` so a live alias keeps the binding. Replacing the hosted
+Only a close and reopen or a different stop starts a new binding. Compare the stops with
+`same_widget`, so a live alias keeps the binding. So does naming the stop that an implicit
+return already had. Replacing the hosted
 menu through `menu_mut` or hiding an open dialog keeps it too. `Dialog::set_content` changes
 the sheet's generation, so returns from above cannot skip the new review's heading by reusing
 an approval id. The sheet's own return keeps its original binding.
