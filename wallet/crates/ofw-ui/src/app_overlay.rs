@@ -3,8 +3,8 @@
 use std::any::Any;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::app_focus::{same_modal_instance, CloseRestore, ModalInstance, RestoreTarget, Turn};
-use crate::{Dialog, MenuLayer, NodeId, NodeIdMap, States, Widget};
+use crate::app_focus::{CloseRestore, FocusHistory, ModalInstance, RestoreTarget, Turn};
+use crate::{Dialog, Header, MenuLayer, NodeId, NodeIdMap, States, Widget};
 
 /// A local counter would restart when a screen rebuilds a dialog on the same ids.
 static NEXT_OPENING: AtomicU64 = AtomicU64::new(1);
@@ -29,32 +29,36 @@ impl OverlayState {
     }
 
     pub(crate) fn close(&mut self) {
-        self.pending_close_restore = self.published_restore;
+        self.pending_close_restore = self.published_restore.take();
     }
 
-    fn publish(&mut self, stack: &[ModalInstance], target: Option<RestoreTarget>, ids: &NodeIdMap) {
+    fn clear_published(&mut self) {
+        self.published_modal = None;
+        self.published_restore = None;
+    }
+
+    fn publish(
+        &mut self,
+        stack: &[ModalInstance],
+        target: Option<RestoreTarget>,
+        ids: &NodeIdMap,
+        history: &FocusHistory,
+    ) {
         let Some(index) = stack.iter().position(|m| m.gen == self.open_gen) else {
-            self.published_modal = None;
-            self.published_restore = None;
+            // Hidden dialogs keep their anchors until they close.
             return;
         };
         let modal = stack[index];
-        // A popup can precede the first review and outlive it. Bind the return
-        // to the first opening below it, even if that opening appears later.
-        let retained = self
-            .published_modal
-            .is_some_and(|old| same_modal_instance(old, modal, ids));
-        let previous = self
-            .published_restore
-            .filter(|r| retained && Some(r.target) == target);
-        let below = previous
-            .and_then(|r| r.below)
-            .or_else(|| stack[..index].last().copied());
         self.published_modal = Some(modal);
+        // begin() clears the binding on reopen. Content and menu changes keep it.
+        let retained = self.published_restore.take();
         self.published_restore = target.map(|target| CloseRestore {
             modal,
             target,
-            below,
+            origins: retained
+                .filter(|r| r.target.same_target(target, ids))
+                .and_then(|r| r.origins)
+                .or_else(|| history.return_origins(target, &stack[..index], ids)),
         });
     }
 }
@@ -77,17 +81,22 @@ impl Overlays {
                 .filter(|n| n.states.contains(States::MODAL))
                 .map(|n| ModalInstance { id: n.id, gen: 0 }),
         );
-        walk(root, &mut |overlay| overlays.collect_one(overlay, turn));
+        walk_overlays(root, false, &mut |overlay, hidden| {
+            if hidden {
+                overlay.dismiss_hidden_popup(turn.ids);
+            }
+            overlays.collect_one(overlay, hidden, turn);
+        });
         overlays
     }
 
-    fn collect_one(&mut self, overlay: &mut Overlay<'_>, turn: &Turn<'_>) {
+    fn collect_one(&mut self, overlay: &mut Overlay<'_>, hidden: bool, turn: &Turn<'_>) {
         let open = overlay.open();
         let (raw, state, _) = overlay.parts();
         if let Some(close) = state.pending_close_restore.take() {
             self.closing.push(close);
         }
-        if !open {
+        if !open || hidden {
             return;
         }
         let live = turn.ids.resolve_live(raw);
@@ -99,10 +108,20 @@ impl Overlays {
             return;
         };
         m.gen = state.open_gen;
-        if let Overlay::Dialog(d) = overlay {
-            if crate::focus::is_active_modal(turn.snapshot, live) {
+        if crate::focus::is_active_modal(turn.snapshot, live) {
+            self.choose_entry(overlay, live, turn);
+        }
+    }
+
+    fn choose_entry(&mut self, overlay: &Overlay<'_>, live: NodeId, turn: &Turn<'_>) {
+        match overlay {
+            Overlay::Dialog(d) => {
                 self.heading = Some(turn.ids.resolve_live(d.heading()));
                 self.entry = d.resolve_initial_focus(turn.snapshot, turn.ids, turn.order);
+            }
+            Overlay::Popup(p) => {
+                self.entry =
+                    (p.needs_initial_focus() && turn.order.contains(&live)).then_some(live);
             }
         }
     }
@@ -116,20 +135,21 @@ impl Overlays {
         root: &mut dyn Widget,
         turn: &Turn<'_>,
         consumed: Option<ModalInstance>,
+        history: &FocusHistory,
     ) {
-        walk(root, &mut |overlay| {
+        walk_overlays(root, false, &mut |overlay, _| {
             let closed = !overlay.open();
             let (_, state, target) = overlay.parts();
             if closed {
-                state.published_modal = None;
-                state.published_restore = None;
+                state.clear_published();
             } else if !turn.snapshot.locked {
-                state.publish(&self.stack, target, turn.ids);
+                state.publish(&self.stack, target, turn.ids, history);
             }
-            if !closed && consumed.is_some_and(|m| m.gen == state.open_gen) {
-                if let Overlay::Dialog(d) = overlay {
-                    d.consume_initial_focus();
-                }
+            let entered = !closed && consumed.is_some_and(|m| m.gen == state.open_gen);
+            match overlay {
+                Overlay::Dialog(d) if entered => d.consume_initial_focus(),
+                Overlay::Dialog(_) => {}
+                Overlay::Popup(p) => p.finish_turn(entered),
             }
         });
     }
@@ -141,6 +161,17 @@ enum Overlay<'a> {
 }
 
 impl Overlay<'_> {
+    // A newly prepared popup may still be waiting for its host to appear.
+    // Only dismiss one the screen has already shown.
+    fn dismiss_hidden_popup(&mut self, ids: &NodeIdMap) {
+        if let Self::Popup(p) = self {
+            if p.is_open() && p.overlay().1.published_modal.is_some() {
+                let _ = p.close();
+                p.sync_restore(None, ids);
+            }
+        }
+    }
+
     fn open(&self) -> bool {
         match self {
             Self::Dialog(d) => d.is_open(),
@@ -156,13 +187,42 @@ impl Overlay<'_> {
     }
 }
 
-fn walk(widget: &mut dyn Widget, visit: &mut impl FnMut(&mut Overlay<'_>)) {
+pub(crate) fn settle_overlays(
+    root: &mut dyn Widget,
+    focus: Option<(NodeId, NodeId)>,
+    ids: &NodeIdMap,
+) {
+    walk_overlays(root, false, &mut |overlay, _| {
+        if let Overlay::Popup(p) = overlay {
+            p.sync_restore(focus, ids);
+        }
+    });
+}
+
+/// Only overlay bookkeeping may reach these hidden children. They stay out
+/// of the build, input routing and ordinary widget queue drains.
+fn walk_overlays(
+    widget: &mut dyn Widget,
+    hidden: bool,
+    visit: &mut impl FnMut(&mut Overlay<'_>, bool),
+) {
     if let Some(d) = (widget as &mut dyn Any).downcast_mut::<Dialog>() {
-        visit(&mut Overlay::Dialog(d));
-    } else if let Some(p) = (widget as &mut dyn Any).downcast_mut::<MenuLayer>() {
-        visit(&mut Overlay::Popup(p));
+        visit(&mut Overlay::Dialog(d), hidden);
+        walk_overlays(d.background_mut(), hidden, visit);
+        let covered = hidden || !d.is_open();
+        walk_overlays(d.content_mut(), covered, visit);
+        return;
+    }
+    if let Some(h) = (widget as &mut dyn Any).downcast_mut::<Header>() {
+        if let Some(action) = h.hidden_action_mut() {
+            walk_overlays(action, true, visit);
+            return;
+        }
+    }
+    if let Some(p) = (widget as &mut dyn Any).downcast_mut::<MenuLayer>() {
+        visit(&mut Overlay::Popup(p), hidden);
     }
     for child in widget.children_mut() {
-        walk(child, visit);
+        walk_overlays(child, hidden, visit);
     }
 }

@@ -60,6 +60,9 @@ generations and `same_widget(a.id, b.id, id_map)`.
 - **`prev_modal: Option<ModalInstance>`.** This field stores the eligible active modal from Step 5
   of the previous publish. Step 8 updates `prev_modal` on every publish, clearing `prev_modal` on a
   lock, plain screen or ineligible top modal.
+- **`prev_focus: Option<(NodeId, NodeId)>`.** Store the focused stop and its owner's raw widget
+  id at commit. Every settlement pass reads this pair, even during a scroll rebuild. A locked
+  publish clears the pair.
 - **`prev_order: Vec<NodeId>`.** This vector stores the focus order from the last unlocked publish.
   Rule 6 and `TabMove` read `prev_order` when the previously focused stop left `order`.
 - **`explicit_clear: bool`.** This flag stays true only while Rule 2's deliberate `Explicit(None)`
@@ -129,7 +132,7 @@ Tiers 2 and 4.
   the new order. A valid stop clears both flags. Rejected requests and an empty traversal leave
   both flags untouched and fall through.
 - **Close restore (`CloseRestore`).** A separate internal walk drains the published opening,
-  its `RestoreTarget` and the first opening published directly beneath it for that target.
+  its `RestoreTarget` and the openings that may accept the return.
   `DialogSheet::cancel_in_event` and `cancel_from_a11y` arm `pending_close_restore` instead of
   calling `EventCx::request_focus`, so an `on_cancel` focus request beats restoration.
   - `RestoreTarget::Node(NodeId)` restores a dialog opener or a named popup stop from
@@ -145,8 +148,8 @@ Tiers 2 and 4.
 
 ### Initial focus
 
-`DialogSheet` and `MenuLayer` resolve initial focus in Rule 4. `MenuLayer::layout` computes only
-panel geometry, and Step 3 deletes private `Menu::set_pending_focus`. `DialogSheet` arms
+`DialogSheet` and `MenuLayer` resolve initial focus in Rule 4. `MenuLayer::layout` applies the
+opener and anchor and computes panel geometry. It queues no focus request. `DialogSheet` arms
 `needs_initial_focus` on `open_from` and on `Dialog::set_content` while open. `MenuLayer` arms
 `needs_initial_focus` on `open_at`, `open_at_with_focus` and replaced `Menu` ids in `track_menu`.
 Reopening either overlay in its closing turn clears `pending_close_restore` and arms
@@ -163,19 +166,38 @@ stop exists. When `order` is empty, Rule 4 keeps `needs_initial_focus = true` an
 
 ### Return focus and missing targets
 
-Step 8 records `published_modal` and `published_restore` for each open overlay on unlocked
-publishes. A lock preserves those anchors while the overlay stays open. Replacing content on an
-open sheet changes its generation but keeps its published return. Closing spends the return once
-and clears both anchors at commit. Reopening drops both anchors and the queued return immediately,
-even under lock. Closing again before an unlocked publish cannot restore either opener.
+Step 8 records `published_modal` and `published_restore` for each overlay in the unlocked stack.
+A lock or a hidden host preserves both anchors while the overlay stays open. Closing spends the
+return once and clears both anchors by commit. Reopening drops both anchors and the queued return
+immediately, even under lock. Closing again before an unlocked publish cannot restore either opener.
+
+Refreshing an open popup keeps its opening number. If the screen published it for A, then
+`open_at` or `open_at_with_focus` changes it to B and it closes before the next unlocked
+publish, the return still belongs to A. This includes a refresh during a lock followed by a
+close on unlock. A close published while locked still drops the return under Rule 1.
 
 Rule 3 compares the structural `top_modal` with `prev_modals` via `same_modal_instance`. A new top
 discards every return. A surviving top at index `k` admits only closes above `k`. With no top,
-consider the whole previous stack. Walk the admitted closes from top to bottom. A popup can
-open before the first review. While `below` is empty, record the first opening that appears
-directly beneath it. Keep that opening as long as the popup and its return target stay the same.
-Reject the return if the same sheet now has a different generation, even if the approval stop
-still exists.
+consider the whole previous stack. Walk the admitted closes from top to bottom.
+
+A dialog or popup return binds on the first unlocked publish with a modal beneath the overlay.
+Until then the return stays unbound, even if the window has published it on a plain screen.
+Record every opening beneath the overlay at that point. For each modal in `prev_modals`, use
+its last unlocked generation. The update that opens the overlay may also replace a covered
+review. If `prev_order` places the stop in the previous top modal, only that opening qualifies.
+If it has gone, no other modal can inherit the stop.
+
+While a modal is on top, a return can land only in that exact opening. Skip unbound returns
+and those whose record lacks the top opening. If no return qualifies, the top modal's own
+entry policy applies. A named stop can still take focus through several closing overlays.
+On a plain screen the stop needs no modal binding.
+
+Only a close and reopen or a different stop starts a new binding. Compare the stops with
+`same_widget`, so a live alias keeps the binding. So does naming the stop that an implicit
+return already had. Replacing the hosted
+menu through `menu_mut` or hiding an open dialog keeps it too. `Dialog::set_content` changes
+the sheet's generation, so returns from above cannot skip the new review's heading by reusing
+an approval id. The sheet's own return keeps its original binding.
 
 Resolve each stop to a live id and require membership in `order`. For `OpenerOwned`, match
 `opener_widget` against the raw id of either the stop owner or its publisher via `same_widget`.
@@ -201,24 +223,29 @@ screen, after the search for a valid return.
 `published_modal`, `published_restore` and `open_gen`. Collapsing a submenu leaves the root open
 and queues no return. A plain `Open` coalesces only with a trailing plain `Open` sharing the same
 raw `opener`, preserving explicit opens and prior closes.
-Synchronous `MenuLayer::close(&mut self) -> Option<NodeId>` previews the raw return stop from
-`published_restore` or unsettled replay while settlement stays authoritative.
+Synchronous `MenuLayer::close(&mut self) -> Option<NodeId>` previews the current raw stop.
+It replays outstanding transitions using raw id equality. This preview may differ from the
+published return, including after a refresh or when only the window can resolve an alias.
 
 `walk_overlays` in `app_overlay.rs` settles every overlay with `&NodeIdMap` and pre-turn
 `(focus, owner)`, descending into closed `DialogSheet::content` and hidden `Header::action`.
+Hidden children stay out of ordinary drains and cannot claim a visible modal's id. If a closed
+sheet or clipped action hides a previously published popup, dismiss the popup and collect its
+return in Step 5. A popup prepared before its host first appears keeps waiting for entry.
 Settlement runs before pre-layout drains, before `root.layout()` and after `root.layout()`.
 `MenuLayer::sync_restore` calls `sync_menu_close()` first so `Escape`, `Tab`, item activation and
 `A11yAction::Cancel` settle before Step 4.
 
-FIFO replay drains `transitions`. An explicit `Open` sets `(opener, restore, named = true)` and
-clears `turn_closed`. A plain `Open` checks `settled.or(turn_closed)` via `same_widget` to preserve
+FIFO replay drains `transitions`. An explicit `Open` sets `(opener, restore, named = true)`.
+A plain `Open` checks `settled.or(turn_closed)` via `same_widget` to preserve
 `(Some(op), prev_stop, prev_named)` across an unbroken chain, else resets to `(opener, restore,
-named = false)`. A plain opening without an opener breaks the chain, even if the prior opener
-returns during layout. `Close` moves `settled` into `turn_closed`. Ending open clears
+named = false)`. Every `Open` consumes `turn_closed`. Switching from A to B and back to A
+loses A's earlier stop. A plain opening without an opener also breaks the chain, even if the
+prior opener returns during layout. `Close` moves `settled` into `turn_closed`. Ending open clears
 `pending_close_restore` and learns `prev_focus` as `OpenerOwned` when `needs_initial_focus`,
-`!named` and `same_widget(opener, owner)` hold. Ending closed with `published_modal.is_some()` arms
-`pending_close_restore = published_modal.zip(published_restore)`. Step 8 clears `turn_closed` and
-commits `published_modal` and `published_restore`.
+`!named` and `same_widget(opener, owner)` hold. Ending closed arms
+`pending_close_restore` from `published_restore`, which includes the published opening. Step 8
+clears `turn_closed` and commits `published_modal` and `published_restore`.
 
 ## Publish
 
@@ -283,9 +310,9 @@ Accessibility diff events and macOS bridge notifications follow
 
 ## Tests
 
-Integration tests split across four binaries under 300 lines sharing `tests/focus_support/mod.rs`,
-paired with unit tests in `src/app_focus_tests.rs` and `src/focus.rs` inside `wallet/crates/ofw-ui`.
-Every test checks `app.focus()`, `app.a11y_snapshot().focus`, exact `A11yEvent` sequences and
+In `wallet/crates/ofw-ui`, four integration test binaries share `tests/focus_support/mod.rs`.
+The unit tests live in `src/app_focus_tests.rs`.
+The tests check `app.focus()`, `app.a11y_snapshot().focus`, exact `A11yEvent` sequences and
 `A11ySnapshot::validate()`.
 
 - **`tests/focus_rules_entry.rs` (Rules 1 to 4, F1, F3).** This suite tests lock recovery with and
@@ -296,15 +323,16 @@ Every test checks `app.focus()`, `app.a11y_snapshot().focus`, exact `A11yEvent` 
   screens versus modals, Case 6a next-stop recovery and Case 6b empty-order and withdrawn-heading
   recovery. It also tests `explicit_clear` hover silence, silent background updates, custom
   `States::MODAL` hosts and `DISABLED`/`INACCESSIBLE` modal eligibility.
-- **`tests/focus_rules_popup.rs` (Rules 10 and 11).** This suite tests `Escape`, `Tab`, `Cancel`,
+- **`tests/focus_rules_popup.rs` (Rules 3, 10 and 11).** This suite tests `Escape`, `Tab`, `Cancel`,
   outside click, command activation, `close()` and nested dialog-and-popup closes. It also tests
   `A`/`B`/`A` replay, unpublished close anchoring and `OpenerOwned` impostor rejection.
+  It checks returns through sibling popups, hidden dialogs and replaced reviews.
 - **`tests/focus_rules_scroll.rs` (Rules 9 and 12, F2, F8).** This suite tests covered-dialog wheel
   preservation, deferred post-capture reveal, `ScrollPane` and `scroll_target` compatibility,
   composite focus-entry geometry rebuilds, `Table` body-only reveal and `SideRail` wheel retention.
 - **Updated regressions.** `tests/dialog_behind_modal.rs` asserts uncovered heading focus (F2, F4).
-  `tests/menu_named_restore.rs` adds header-action layout settlement (F5) and `A`/`B`/`A` opener
-  switch regressions (F6).
+  `tests/focus_rules_popup.rs` and its fixtures cover header-action layout settlement (F5)
+  and opener switches (F6). `tests/menu_named_restore.rs` keeps the named-stop regressions.
 
 ## Plan
 
@@ -316,7 +344,7 @@ within 300 lines and every function within 30 lines
 | --- | --- | --- |
 | 1 | Share `is_active_modal`, guard `DialogSheet::resolve_initial_focus` and stop covered dialogs from forcing scroll (F2) | `wallet/crates/ofw-ui/src/focus.rs`, `wallet/crates/ofw-ui/src/widgets/dialog/heading.rs`, `wallet/crates/ofw-ui/src/widgets/dialog/sheet_nav.rs`, `wallet/crates/ofw-ui/src/widgets/dialog/scroll.rs`, `wallet/crates/ofw-ui/tests/dialog_behind_modal.rs`, `wallet/crates/ofw-ui/tests/focus_support/mod.rs`, `wallet/crates/ofw-ui/tests/focus_rules_scroll.rs` |
 | 2 | Add `FocusHistory`, `ModalInstance`, typed intents (4-tier `Explicit`, queued `TabMove`, Decision 47 authorization, `CloseRestore`) and Rules 1 to 8 in `app_focus.rs` (F1, F3, F4) | `wallet/crates/ofw-ui/src/app_focus.rs`, `wallet/crates/ofw-ui/src/app_focus_tests.rs`, `wallet/crates/ofw-ui/src/app_overlay.rs`, `wallet/crates/ofw-ui/src/app.rs`, `wallet/crates/ofw-ui/src/app_publish.rs`, `wallet/crates/ofw-ui/src/app_queues.rs`, `wallet/crates/ofw-ui/src/app_state.rs`, `wallet/crates/ofw-ui/src/app_wipe.rs`, `wallet/crates/ofw-ui/src/app_keyboard.rs`, `wallet/crates/ofw-ui/src/event_cx.rs`, `wallet/crates/ofw-ui/src/widgets/dialog/sheet.rs`, `wallet/crates/ofw-ui/src/widgets/dialog/sheet_nav.rs`, `wallet/crates/ofw-ui/src/widgets/menu/layer.rs`, `wallet/crates/ofw-ui/src/widgets/menu/layer_state.rs`, `wallet/crates/ofw-ui/tests/dialog_behind_modal.rs`, `wallet/crates/ofw-ui/tests/focus_rules_entry.rs` |
-| 3 | Move `MenuLayer` initial focus to Rule 4, delete `Menu::set_pending_focus`, sync `Menu.close_requested` first in `sync_restore` and settle across closed dialogs and hidden header actions (F5) | `wallet/crates/ofw-ui/src/app_overlay.rs`, `wallet/crates/ofw-ui/src/app_focus.rs`, `wallet/crates/ofw-ui/src/app_publish.rs`, `wallet/crates/ofw-ui/src/widgets/header.rs`, `wallet/crates/ofw-ui/src/widgets/dialog.rs`, `wallet/crates/ofw-ui/src/widgets/menu.rs`, `wallet/crates/ofw-ui/src/widgets/menu/layer.rs`, `wallet/crates/ofw-ui/src/widgets/menu/layer_state.rs`, `wallet/crates/ofw-ui/tests/menu_named_restore.rs`, `wallet/crates/ofw-ui/tests/focus_rules_popup.rs` |
-| 4 | Replace single-slot `Held` in `LayerState` with FIFO `PopupTransition` replay, `turn_closed`, `published_restore` anchoring and `OpenerOwned` owner or publisher verification (F6) | `wallet/crates/ofw-ui/src/widgets/menu/layer_state.rs`, `wallet/crates/ofw-ui/src/widgets/menu/layer_settle.rs`, `wallet/crates/ofw-ui/src/widgets/menu/layer.rs`, `wallet/crates/ofw-ui/src/app_focus.rs`, `wallet/crates/ofw-ui/tests/menu_named_restore.rs`, `wallet/crates/ofw-ui/tests/focus_rules_popup.rs` |
+| 3 | Move `MenuLayer` initial focus to Rule 4, delete `Menu::set_pending_focus`, sync `Menu.close_requested` first in `sync_restore` and settle across closed dialogs and hidden header actions (F5) | `wallet/crates/ofw-ui/src/app_overlay.rs`, `wallet/crates/ofw-ui/src/app_focus.rs`, `wallet/crates/ofw-ui/src/app_publish.rs`, `wallet/crates/ofw-ui/src/widgets/header.rs`, `wallet/crates/ofw-ui/src/widgets/dialog.rs`, `wallet/crates/ofw-ui/src/widgets/menu.rs`, `wallet/crates/ofw-ui/src/widgets/menu/layer.rs`, `wallet/crates/ofw-ui/src/widgets/menu/layer_state.rs`, `wallet/crates/ofw-ui/tests/focus_rules_popup.rs` |
+| 4 | Replace single-slot `Held` in `LayerState` with FIFO `PopupTransition` replay, `turn_closed`, `published_restore` anchoring and `OpenerOwned` owner or publisher verification (F6) | `wallet/crates/ofw-ui/src/widgets/menu/layer_state.rs`, `wallet/crates/ofw-ui/src/widgets/menu/layer_settle.rs`, `wallet/crates/ofw-ui/src/widgets/menu/layer.rs`, `wallet/crates/ofw-ui/src/app_focus.rs`, `wallet/crates/ofw-ui/tests/focus_rules_popup.rs` |
 | 5 | Complete Rule 6 Cases 6a and 6b, Rule 5 plain-screen gate and custom modal host isolation (F7) | `wallet/crates/ofw-ui/src/app_focus.rs`, `wallet/crates/ofw-ui/src/app_focus_tests.rs`, `wallet/crates/ofw-ui/src/app_publish.rs`, `wallet/crates/ofw-ui/src/widgets/dialog/sheet_nav.rs`, `wallet/crates/ofw-ui/tests/focus_rules_restore.rs` |
 | 6 | Add Rule 12 composite focus-entry reveal with post-scroll rebuild in `app_publish/scroll.rs`, `SideRail::layout` wheel preservation, `Table` body-only trigger, deferred post-capture reveal and module doc update (F8) | `wallet/crates/ofw-ui/src/app_publish/scroll.rs`, `wallet/crates/ofw-ui/src/app_publish.rs`, `wallet/crates/ofw-ui/src/app_capture.rs`, `wallet/crates/ofw-ui/src/widgets/menu.rs`, `wallet/crates/ofw-ui/src/widgets/menu/paint.rs`, `wallet/crates/ofw-ui/src/widgets/side_rail.rs`, `wallet/crates/ofw-ui/src/widgets/side_rail/paint.rs`, `wallet/crates/ofw-ui/src/widgets/table.rs`, `wallet/crates/ofw-ui/src/widgets/table/scroll.rs`, `wallet/crates/ofw-ui/tests/focus_rules_scroll.rs`, `doc/modules/ofw-ui.md` |

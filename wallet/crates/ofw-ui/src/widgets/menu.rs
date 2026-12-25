@@ -4,6 +4,7 @@ mod a11y;
 mod a11y_nodes;
 mod actions;
 mod layer;
+mod layer_settle;
 mod layer_state;
 mod nav;
 mod paint;
@@ -158,10 +159,6 @@ impl Menu {
 
     fn set_modal_popup(&self, modal_popup: bool) {
         self.modal_popup.set(modal_popup);
-    }
-
-    fn set_pending_focus(&mut self, focus: Option<Option<NodeId>>) {
-        self.pending_focus = focus;
     }
 
     fn take_command(&mut self) -> Option<MenuCommandOut> {

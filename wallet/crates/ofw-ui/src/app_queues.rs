@@ -1,12 +1,11 @@
 //! This module drains widget queues and reservations for [`crate::App`].
 
-use std::any::Any;
-
 use crate::access::{A11yEvent, A11ySnapshot, NodeId, NodeIdMap};
 use crate::app::{DEFAULT_TITLE, INITIAL_REVISION};
 use crate::app_a11y::{build_raw_snapshot, BuildRecord};
 use crate::app_a11y_gate::apply_focus_to_snapshot;
 use crate::app_focus::{Explicit, FocusHistory, Intents, Queued, Turn};
+use crate::app_overlay::settle_overlays;
 use crate::app_secure::TaggedEffect;
 use crate::event::AppEffect;
 use crate::focus::FocusManager;
@@ -16,7 +15,6 @@ use crate::theme::Theme;
 use crate::viewport::DEFAULT_SCALE;
 use crate::widget::{subtree_ids, LayoutCx, Widget};
 use crate::widgets::dialog::{scroll_dialogs_for_focus, Reveal};
-use crate::widgets::MenuLayer;
 
 /// `reserve_widget_ids` reserves every id the tree under `widget` answers: each widget's id, focus
 /// stops and published ids. `App` runs it before layout and again right before each build,
@@ -171,10 +169,15 @@ pub(crate) fn initial_focus_and_snapshot(
     size: Size,
 ) -> Initial {
     reserve_widget_ids(root, id_map);
-    sync_menu_layer_restore_focus(root, None, &BuildRecord::default(), id_map);
     let mut layout_cx = LayoutCx::new(theme, fonts, DEFAULT_SCALE);
-    let _ = root.layout(&mut layout_cx, size);
+    initial_layout(root, id_map, size, &mut layout_cx);
     initial_focus(root, id_map, size, &mut layout_cx)
+}
+
+fn initial_layout(root: &mut dyn Widget, ids: &NodeIdMap, size: Size, cx: &mut LayoutCx) {
+    settle_overlays(root, None, ids);
+    let _ = root.layout(cx, size);
+    settle_overlays(root, None, ids);
 }
 
 fn initial_focus(
@@ -192,7 +195,7 @@ fn initial_focus(
     let result = history.apply(root, &mut focus, &turn, intents);
     let rebuilt = scroll_focused_dialog(root, &snapshot, id_map, focus.current(), Reveal::Force);
     if rebuilt {
-        let _ = root.layout(layout_cx, size);
+        initial_layout(root, id_map, size, layout_cx);
         (snapshot, build) = reserve_and_build(root, id_map, size);
         order = build.focus_order(&snapshot);
         focus.reconcile(&order);
@@ -205,25 +208,5 @@ fn initial_focus(
         history,
         snapshot,
         build,
-    }
-}
-
-pub(crate) fn sync_menu_layer_restore_focus(
-    widget: &mut dyn Widget,
-    prev_focus: Option<NodeId>,
-    build: &BuildRecord,
-    id_map: &NodeIdMap,
-) {
-    let owner = prev_focus.and_then(|pf| build.records.owner(pf).map(|index| (pf, index)));
-    let focus = owner.and_then(|(pf, index)| build.records.get(index).map(|rec| (pf, rec.raw)));
-    walk_menu_layers(widget, focus, id_map);
-}
-
-fn walk_menu_layers(widget: &mut dyn Widget, focus: Option<(NodeId, NodeId)>, id_map: &NodeIdMap) {
-    if let Some(layer) = (widget as &mut dyn Any).downcast_mut::<MenuLayer>() {
-        layer.sync_restore(focus, id_map);
-    }
-    for child in widget.children_mut() {
-        walk_menu_layers(child, focus, id_map);
     }
 }

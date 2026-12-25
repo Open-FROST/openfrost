@@ -1,6 +1,7 @@
 //! One ordered focus decision per publish, after sealing and modal isolation.
 
 mod intents;
+mod restore;
 pub(crate) use intents::{Explicit, Intents, Queued, TabMove};
 
 use crate::app_a11y::BuildRecord;
@@ -30,11 +31,11 @@ pub(crate) enum RestoreTarget {
     ExplicitClear,
 }
 
-#[derive(Clone, Copy)]
 pub(crate) struct CloseRestore {
     pub(crate) modal: ModalInstance,
     pub(crate) target: RestoreTarget,
-    pub(crate) below: Option<ModalInstance>,
+    /// None waits for a lower opening. A bound list can be empty if the source left.
+    pub(crate) origins: Option<Vec<ModalInstance>>,
 }
 
 #[derive(Default)]
@@ -42,6 +43,8 @@ pub(crate) struct FocusHistory {
     pub(crate) prev_modals: Vec<ModalInstance>,
     pub(crate) prev_modal: Option<ModalInstance>,
     prev_order: Vec<NodeId>,
+    /// Keep the published owner through any intermediate scroll build.
+    pub(crate) prev_focus: Option<(NodeId, NodeId)>,
     pub(crate) explicit_clear: bool,
     /// Only panic recovery may finish a traversal interrupted before the focus decision.
     pub(crate) interrupted_tab: Option<TabMove>,
@@ -69,29 +72,15 @@ impl<'a> Turn<'a> {
         }
     }
 
+    fn focus_owner(&self) -> Option<(NodeId, NodeId)> {
+        let stop = self.snapshot.focus?;
+        let records = &self.build.records;
+        Some((stop, records.raw(records.owner(stop)?)?))
+    }
+
     fn valid(&self, raw: NodeId) -> Option<NodeId> {
         let live = self.ids.resolve_live(raw);
         self.order.contains(&live).then_some(live)
-    }
-
-    fn restore(&self, target: RestoreTarget) -> Option<NodeId> {
-        match target {
-            RestoreTarget::Node(raw) => self.valid(raw),
-            RestoreTarget::OpenerOwned {
-                opener_widget,
-                stop,
-            } => {
-                let live = self.valid(stop)?;
-                let records = &self.build.records;
-                [records.owner(live), records.publisher(live)]
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|idx| records.raw(idx))
-                    .any(|raw| same_widget(raw, opener_widget, Some(self.ids)))
-                    .then_some(live)
-            }
-            RestoreTarget::ExplicitClear => None,
-        }
     }
 }
 
@@ -184,37 +173,6 @@ impl FocusHistory {
         self.continuity(turn, overlays, active, current)
     }
 
-    /// A new top cuts off the whole old stack. A surviving top cuts off itself
-    /// and everything it still covers, even when it cannot take initial focus.
-    fn returns<'a>(
-        &'a self,
-        overlays: &'a Overlays,
-        ids: &'a NodeIdMap,
-    ) -> impl Iterator<Item = RestoreTarget> + 'a {
-        let top = overlays.top();
-        let start = top.map_or(0, |top| {
-            self.prev_modals
-                .iter()
-                .position(|&m| same_modal_instance(m, top, ids))
-                .map_or(self.prev_modals.len(), |i| i + 1)
-        });
-        self.prev_modals[start..]
-            .iter()
-            .rev()
-            .filter_map(move |&m| {
-                let restore = overlays
-                    .closing
-                    .iter()
-                    .find(|r| same_modal_instance(m, r.modal, ids))?;
-                if let Some((below, top)) = restore.below.zip(top) {
-                    if same_widget(below.id, top.id, Some(ids)) && below.gen != top.gen {
-                        return None;
-                    }
-                }
-                Some(restore.target)
-            })
-    }
-
     fn continuity(
         &self,
         turn: &Turn<'_>,
@@ -269,18 +227,17 @@ impl FocusHistory {
         if rebuilt {
             result.overlays = Overlays::collect(root, turn);
         }
-        let active = result
-            .overlays
-            .top()
-            .filter(|m| is_active_modal(turn.snapshot, m.id));
+        let top = result.overlays.top();
+        let active = top.filter(|m| is_active_modal(turn.snapshot, m.id));
         let consumed = active.filter(|&m| result.consumed(m, turn));
         let overlays = result.overlays;
-        overlays.commit(root, turn, consumed);
+        overlays.commit(root, turn, consumed, self);
         let modal_changed = match (self.prev_modal, active) {
             (Some(old), Some(new)) => !same_modal_instance(old, new, turn.ids),
             (old, new) => old != new,
         };
         self.prev_modal = active;
+        self.prev_focus = turn.focus_owner();
         self.explicit_clear = consumed.is_some() && result.decision.clear;
         if !turn.snapshot.locked {
             self.prev_modals = overlays.stack;
