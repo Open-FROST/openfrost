@@ -86,6 +86,26 @@ fn reconcile(
 }
 
 impl CoreSession {
+    fn covers(&self, need: u32, entries: &[ImportDescriptor], listed: &[ListedDescriptor]) -> bool {
+        if self.pending_rescan_from.is_some()
+            || self.imported_range_end.is_none_or(|end| end < need)
+        {
+            return false;
+        }
+        entries.iter().all(|req| {
+            listed.iter().any(|d| {
+                d.desc == req.desc
+                    && d.active == req.active
+                    && d.internal == req.internal
+                    && match (req.range, d.range) {
+                        (None, None) => true,
+                        (Some((0, end)), Some((0, installed))) => installed >= end,
+                        _ => false,
+                    }
+            })
+        })
+    }
+
     fn plan_rescan(&mut self, birthday: u64, chain: &ChainInfo) -> u64 {
         let start = birthday.max(chain.prune_height.unwrap_or_default());
         if start > birthday {
@@ -106,16 +126,16 @@ impl<B: CoreBackend> Calls<'_, B> {
         need: u32,
     ) -> Result<(), SyncError> {
         self.ensure(s)?;
-        if s.pending_rescan_from.is_none() && s.imported_range_end.is_some_and(|n| n >= need) {
-            return Ok(());
-        }
         let birthday = w.birthday_height();
-        let start = s.plan_rescan(birthday, chain);
         let mut end = need.max(s.imported_range_end.unwrap_or_default());
         loop {
             let mut entries = descriptors(w, end);
             let name = self.name.clone();
             let listed = self.call(|b| b.list_descriptors(&name))?;
+            if s.covers(need, &entries, &listed) {
+                return Ok(());
+            }
+            let start = s.plan_rescan(birthday, chain);
             let covered;
             (end, covered) = reconcile(&mut entries, &listed, end);
             let result = self.cover(&entries, covered, chain, birthday, start);

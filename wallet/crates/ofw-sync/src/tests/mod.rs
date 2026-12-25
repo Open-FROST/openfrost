@@ -7,5 +7,6 @@ mod mock;
 mod precheck;
 mod prepare;
 mod scan;
+mod session;
 mod sweep;
 mod transactions;

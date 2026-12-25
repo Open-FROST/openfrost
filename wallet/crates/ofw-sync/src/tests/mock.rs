@@ -159,6 +159,7 @@ pub(super) enum Import {
     Partial,
     Rpc,
     RescanFailed,
+    Uncertain,
 }
 
 impl FaultCoreClient {
@@ -196,15 +197,12 @@ impl FaultCoreClient {
         chain: &ChainInfo,
     ) -> Result<ScanStart, CoreRpcError> {
         match plan {
-            Some(Import::Partial) => {
-                self.descriptors[0].range = Some((0, 1000));
-                self.descriptors[1].range = Some((0, 1001));
-                Err(CoreRpcError::PartialImport {
-                    imported: 1,
-                    failed_index: 1,
-                    cause: Box::new(CoreRpcError::rpc(-8, "range")),
-                })
-            }
+            Some(Import::Partial) => Err(self.partial()),
+            Some(Import::Uncertain) => Err(CoreRpcError::ImportStatusUncertain {
+                start_height: start,
+                min_stop: chain.blocks,
+                cause: Box::new(CoreRpcError::InvalidResponse),
+            }),
             Some(Import::RescanFailed) => Err(CoreRpcError::RescanFailedAfterImport {
                 start_height: start,
                 min_stop: chain.blocks,
@@ -215,6 +213,16 @@ impl FaultCoreClient {
                 stop_height: chain.blocks,
                 clamped_from: (start > birthday).then_some(birthday),
             }),
+        }
+    }
+
+    fn partial(&mut self) -> CoreRpcError {
+        self.descriptors[0].range = Some((0, 1000));
+        self.descriptors[1].range = Some((0, 1001));
+        CoreRpcError::PartialImport {
+            imported: 1,
+            failed_index: 1,
+            cause: Box::new(CoreRpcError::rpc(-8, "range")),
         }
     }
 }

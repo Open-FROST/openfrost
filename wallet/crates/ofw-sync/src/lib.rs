@@ -73,6 +73,8 @@ impl<B: CoreBackend> CoreSync<B> {
         limits: &CoreLimits,
     ) -> Result<SyncReport, SyncError> {
         self.session.bind(wallet);
+        // Core may have restarted or unloaded the watch wallet since the last call.
+        self.session.wallet_ready = false;
         let mut calls = Calls::new(&mut self.backend, wallet, *limits);
         let update = calls.scan(&mut self.session, wallet)?.classify(wallet)?;
         self.session.commit(wallet, store, update)

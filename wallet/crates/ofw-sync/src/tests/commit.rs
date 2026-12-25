@@ -135,3 +135,18 @@ fn c2_c5_post_rescan_fault_keeps_birthday_pending() {
     r.sync.backend.entries.clear();
     r.sync().unwrap();
 }
+
+#[test]
+#[ignore = "Needs the Electrum adapter to verify a new proof on the return leg"]
+fn i3_electrum_core_electrum_after_compaction() {
+    // The Core leg uses an authenticated snapshot until an Electrum session can supply both legs.
+    let mut r = proved();
+    r.sync.backend.add(&received(1), Some((1, hash(1))));
+    r.sync().unwrap();
+    let restored = WalletState::from_snapshot_bytes(&r.store.0, NET).unwrap();
+    let anchor = restored.txs()[&received(1).txid()].anchor().unwrap();
+    assert_eq!(
+        anchor.provenance,
+        AnchorProvenance::SpvVerified { tx_index: POSITION }
+    );
+}
