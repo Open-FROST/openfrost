@@ -4,6 +4,7 @@
 #![warn(missing_docs)]
 
 mod backend;
+mod classify;
 mod convert;
 mod error;
 mod limits;
@@ -72,7 +73,7 @@ impl<B: CoreBackend> CoreSync<B> {
     ) -> Result<SyncReport, SyncError> {
         self.session.bind(wallet);
         let mut calls = Calls::new(&mut self.backend, wallet, *limits);
-        calls.scan(&mut self.session, wallet)?;
+        calls.scan(&mut self.session, wallet)?.classify(wallet)?;
         Err(SyncError::SyncIncomplete)
     }
 }

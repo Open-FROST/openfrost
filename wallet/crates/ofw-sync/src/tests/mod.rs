@@ -1,4 +1,5 @@
 mod chain;
+mod classify;
 mod fault;
 mod fixtures;
 mod mock;

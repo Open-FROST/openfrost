@@ -6,10 +6,12 @@ use ofw_wallet::{verify_raw_tx, VerifiedTx, WalletState};
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{convert, inconsistent, prepare, Calls, CoreBackend, CoreSession, SyncError};
+use crate::classify::Status;
 
 type Block = (u64, BlockHash);
 pub(crate) struct Observed {
     pub verified: VerifiedTx,
+    pub status: Status,
     pub anchor: Option<Block>,
 }
 
@@ -68,9 +70,15 @@ impl<B: CoreBackend> Calls<'_, B> {
         for (id, items) in history {
             let raw = self.call(|b| b.get_wallet_transaction(&name, convert::rpc_id(id)))?;
             let verified = self.verify(s, id, &raw)?;
-            round.insert(verified, raw, items)?;
+            let status = Status::read(
+                &raw,
+                &items.entries,
+                &mut self.left.max_conflict_ids_per_sync,
+            )?;
+            round.insert(verified, raw, items, status)?;
         }
         round.check_blocks(w)?;
+        self.check_missing(s, w, &round)?;
         Ok(round)
     }
 
@@ -133,16 +141,9 @@ impl Round {
         verified: VerifiedTx,
         raw: WalletTxRaw,
         items: History,
+        status: Status,
     ) -> Result<(), SyncError> {
-        let anchor = match (raw.block_height, raw.block_hash, raw.confirmations) {
-            (Some(h), Some(hash), n)
-                if h <= self.tip.0 && n > 0 && n as u64 == self.tip.0 - h + 1 =>
-            {
-                Some((h, convert::hash(hash)))
-            }
-            (None, None, n) if n <= 0 => None,
-            _ => return Err(inconsistent()),
-        };
+        let anchor = anchor_at(self.tip.0, &raw)?;
         if items.entries.iter().any(|e| {
             e.confirmations != raw.confirmations
                 || e.block_height != raw.block_height
@@ -153,8 +154,14 @@ impl Round {
         for out in items.outputs {
             check_output(&verified, &out, raw.confirmations)?;
         }
-        self.transactions
-            .insert(verified.txid(), Observed { verified, anchor });
+        self.transactions.insert(
+            verified.txid(),
+            Observed {
+                verified,
+                anchor,
+                status,
+            },
+        );
         Ok(())
     }
 
@@ -184,4 +191,14 @@ fn check_output(tx: &VerifiedTx, coin: &CoreUtxo, confirmations: i64) -> Result<
         return Err(inconsistent());
     }
     Ok(())
+}
+
+fn anchor_at(height: u64, raw: &WalletTxRaw) -> Result<Option<Block>, SyncError> {
+    match (raw.block_height, raw.block_hash, raw.confirmations) {
+        (Some(h), Some(hash), n) if h <= height && n > 0 && n as u64 == height - h + 1 => {
+            Ok(Some((h, convert::hash(hash))))
+        }
+        (None, None, n) if n <= 0 => Ok(None),
+        _ => Err(inconsistent()),
+    }
 }
