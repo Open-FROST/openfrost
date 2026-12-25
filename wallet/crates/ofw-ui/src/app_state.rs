@@ -124,6 +124,7 @@ impl App {
         let changed = resolved != prev_focus && resolved.is_none_or(|id| order.contains(&id));
         let mut effects = Vec::new();
         if changed {
+            self.settle_overlays();
             let intents = Intents {
                 direct: Some(Explicit(resolved)),
                 post: crate::app_queues::drain_focus_requests(self.root.as_mut()),

@@ -887,9 +887,16 @@ would let a covered popup clear that child's focus. Only an enabled, accessible 
 can choose automatic entry or recover focus. Custom hosts keep their own entry policy.
 
 A Tab or clear queued before a different modal takes over cannot skip that modal's entry
-policy. A popup that spans two reviews on the same sheet cannot return to the new review's
-approval button by reusing an old id. Bind each return to the first opening directly
-below the popup, even if that opening appears after the popup.
+policy. A return can land in the top modal only if it is bound to that exact opening.
+Otherwise the modal chooses its own entry. Reusing an approval button's id on a new
+review cannot carry focus past the heading.
+
+A dialog or popup return stays unbound until the first unlocked publish with a modal
+beneath the overlay. Record every opening beneath it then, using the last unlocked
+generation where known. If the previous focus order identifies the stop's modal, only
+that opening qualifies. Only a close and reopen or a different target starts a new binding.
+A plain screen can accept a return without a binding.
+
 For an implicit popup return, accept the stop's owner or its publisher. A container may
 declare a button's stop while the button itself opened the menu.
 

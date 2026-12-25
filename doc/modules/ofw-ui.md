@@ -154,12 +154,21 @@ the top modal and offers fallback headings. The same rules apply on the first bu
    widget requests in reverse tree order. Unhandled Tab traversal follows. Post-layout widget
    requests run last, also in reverse tree order. Skip an invalid target and try the next one.
 3. Walk closes above the surviving top modal, highest first. A new top blocks all old returns.
-   With no modal left, consider the full old stack. A dialog without an opener queues no return.
-   A valid return beats pending dialog entry. Only a plain screen honors a popup's named clear.
+   Only a return bound to that exact top opening can take priority over its entry. With no
+   modal left, consider the full old stack, including unbound returns. A dialog without an
+   opener queues no return. Only a plain screen honors a popup's named clear.
 4. Keep a surviving stop. If a focused control disappears inside the same dialog, try the next
    surviving control in the previous order. A quiet dialog uncovered with only its heading
    regains that heading. A deliberate clear holds inside the same modal until focus returns.
    Drop stale focus when no rule supplies a stop. Custom modal hosts choose their own child focus.
+
+A return stays unbound until the first unlocked publish with a modal beneath the dialog or
+popup. Record all openings beneath it then. Use the last unlocked generation where known,
+since the same update may replace a covered review. If the previous focus order identifies
+the stop's modal, only that opening qualifies. A close and reopen or a different target starts
+a new binding. Hiding an open dialog or calling `set_content` preserves its own binding.
+The new content gets a new generation, so an overlay above it cannot return to the new
+review's approval button by reusing an id.
 
 `EventCx` checks the running caller and its keyboard reach at the call. A valid callback request
 survives removal of its source during layout. `Widget::take_focus_request` still returns
@@ -228,6 +237,9 @@ clear cannot suppress entry into a different modal.
 - A widget that queues work through `take_effects`, `take_a11y_events` or `take_focus_request`
   stays reachable through `children_mut` until `App` drains its queues. A closed dialog that
   queues the focus return to its opener therefore stays among its host's children.
+  The separate overlay walk reaches closed dialog content and hidden header actions. When
+  either hides a published popup, the popup closes and offers its return in that publish.
+  A hidden child still takes no input and contributes no ordinary widget requests.
 - `App::focus_changes` counts focus moves and clears, including moves between two stops of one
   widget and the loss of a stop that leaves the focus order. `A11ySnapshot::is_secure_focus` holds
   while the focused node is a `SecureTextField` or the snapshot is locked. A change in secure
@@ -1066,15 +1078,22 @@ chrome widgets.
   whether two openings name one opener: their ids are equal, resolve to one live id, or belong to
   one key. So a keyed widget's held and live ids count as one, also while its key has no live id, as
   when the opener leaves the tree and returns in the update that refreshes the popup. A reopening
-  holds the old stop until the check can resolve ids, which every layout does first, whatever path
-  runs it, the app's first layout included. That step then records the focus stop that a newly
-  opened popup returns to. Layout still queues initial menu focus. On close, the layer passes
-  the last published return to `App` separately from widget focus requests. An implicit stop
-  must belong to the opener as its owner or publisher. A named stop needs only a valid live
-  destination in the permitted scope. A popup remembers the first opening directly below it
-  for that target, even when the popup opened first. Replacing the review on the same sheet
-  prevents a return to an approval stop with the old id. A plain opening with no opener
-  requests no return. A named `None` requests a clear on a plain screen.
+  holds the old stop until the check can resolve ids. The layer replays all opens and closes
+  in order. A different opener or a plain opening without an opener breaks the chain, even
+  when the original opener comes back in the same update. The layer processes menu dismissals
+  before learning the focused stop from the previous publish. It settles before widget drains
+  and on both sides of layout, including the first layout. Only the active popup takes initial
+  focus, after explicit requests and returns. A covered or locked popup waits. On close, the
+  layer passes the last published return to `App` separately from widget focus requests.
+  Refreshing a popup for B and closing before the next unlocked publish still returns to A
+  if the popup was last published for A. Closing first and reopening starts a fresh opening.
+  The raw stop preview from `close()` can differ from the return the window accepts. An
+  implicit stop must belong to the opener as its owner or publisher. A named stop needs only
+  a valid live destination in the permitted scope. It can be behind several closing overlays.
+  Replacing the hosted menu or naming the same stop through an alias keeps the
+  [return binding](#focus).
+  A plain opening with no opener requests no return. A named `None` requests a clear on a plain
+  screen.
 
 ## Tests
 
@@ -1108,9 +1127,10 @@ chrome widgets.
   and pixel-exact focus rings including window edges.
 - `src/app_focus_tests.rs` and `tests/focus_rules_entry.rs` check priority, authorization,
   locks, traversal and replacement of a review or secure prompt. `tests/focus_rules_popup.rs`
-  checks submenu cancellation and opener identity. `tests/focus_rules_restore.rs` checks
-  fallback headings, custom modals and background refreshes. `tests/focus_rules_scroll.rs`
-  and `tests/dialog_behind_modal.rs` check covered sheets and wheel offsets.
+  checks submenu cancellation, opener changes, nested closes, header reflow and replacement
+  of a menu or review. `tests/focus_rules_restore.rs` checks fallback headings, custom modals
+  and background refreshes. `tests/focus_rules_scroll.rs` and `tests/dialog_behind_modal.rs`
+  check covered sheets and wheel offsets.
 - `tests/focus_change_stops.rs` checks the focus change count as `Tab` moves between a table's
   header and body stops. It also checks a focused body stop that leaves the focus order.
 - `tests/window_focus.rs` checks that `Event::FocusWindow` reaches the focused widget, so it learns
