@@ -80,9 +80,10 @@ Every invariant below holds after every sync, poll, drain, or error call.
     are canonical, then reject all other spenders of its inputs and their descendants. A
     record that lost never becomes canonical. Each decision is final for the pass.
   - A candidate can lose while the pass settles its ancestors, because two of them, or the
-    candidate and one of them, spend one input. The pass still settles the rest of its
-    ancestors, with the priority of the candidate, and history shows a conflict for the
-    candidate. Such a candidate can never confirm, so only a hostile report contains one. The
+    candidate and one of them, spend one input. The pass still settles its other
+    ancestors with the priority of the candidate, but it does not read through a lost record.
+    An ancestor that it can reach only through one keeps its own turn and priority. History
+    shows a conflict for the candidate. Such a candidate can never confirm, so only a hostile report contains one. The
     reporter gains nothing, because a possible child gives the same priority.
   - One pass takes each record's input list at most once to find its parents, once to claim
     its inputs and once to check maturity. It follows each spender and child entry at most

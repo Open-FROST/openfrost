@@ -158,8 +158,9 @@ impl Selection {
         }
     }
 
-    /// Settles every undecided ancestor before its child, so no later walk reads
-    /// any of them again. The walk goes on even after `root` loses.
+    /// Settles undecided ancestors before their child, so no later walk reads any of
+    /// them again. The walk goes on even after `root` loses, but it does not read
+    /// through a lost record. The ancestors behind one keep their own turn.
     fn settle(&mut self, records: &Records, edges: &Relations, confirmed: &Heights, root: Txid) {
         let mut todo = vec![(root, false)];
         while let Some((id, ready)) = todo.pop() {

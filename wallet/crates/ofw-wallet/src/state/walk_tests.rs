@@ -171,3 +171,35 @@ fn i7_rival_parents_of_an_impossible_child_compete_by_rank() {
         }
     }
 }
+
+#[test]
+fn i7_an_impossible_child_lends_its_rank_to_its_parent() {
+    let script = own();
+    let parent = payment(&[prev(1)], 100, script.clone(), 0);
+    let rival = payment(&[prev(1)], 90, script.clone(), 0);
+    let child = payment(&[first(&parent), prev(1)], 50, script, 0);
+    let mut batch = vec![quiet(&parent), quiet(&rival), pending(child)];
+    batch[1].source_trusted = true;
+    // Alone, the rival outranks the parent.
+    let alone = check_order(batch[..2].to_vec());
+    assert!(alone.utxos().keys().eq([&first(&rival)]));
+    let state = check_order(batch);
+    assert!(state.utxos().keys().eq([&first(&parent)]));
+}
+
+#[test]
+fn i7_an_ancestor_behind_a_lost_parent_keeps_its_own_rank() {
+    let script = own();
+    let funding = payment(&[prev(3)], 100, script.clone(), 0);
+    let rival = payment(&[prev(3)], 90, script.clone(), 0);
+    let winner = payment(&[prev(1)], 80, script.clone(), 0);
+    let loser = payment(&[prev(1), first(&funding)], 70, script.clone(), 0);
+    let child = payment(&[first(&winner), first(&loser)], 50, script, 0);
+    let mut batch: Vec<_> = [&funding, &loser, &rival, &winner].map(quiet).into();
+    batch[2].source_trusted = true;
+    batch[3].source_trusted = true;
+    batch.push(pending(child));
+    let state = check_order(batch);
+    let live: BTreeSet<_> = state.utxos().keys().copied().collect();
+    assert_eq!(live, BTreeSet::from([first(&rival), first(&winner)]));
+}

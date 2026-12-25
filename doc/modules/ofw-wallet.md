@@ -186,7 +186,8 @@ a missing active confirmation in a server response before building this batch.
   source trust and txid. It settles the undecided ancestors of a candidate first, the
   stronger of two parents before the weaker. A losing record takes its descendants out of
   contention. A strong child thus gives a weaker parent priority, even if the child itself
-  loses. A walk decides every record it reads, so no later walk repeats that work.
+  loses. A walk does not read through a lost record, so the ancestors behind one keep their
+  own priority. A walk decides every record it reads, so no later walk repeats that work.
 - `state/history.rs` rebuilds balances and UTXOs from canonical records. The
   `TxSummary::reason` field is empty for a canonical transaction. Otherwise
   `NonCanonicalReason` identifies a competing spend, disproof, value exclusion,
