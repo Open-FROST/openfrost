@@ -3,7 +3,9 @@
 use std::any::Any;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::app_focus::{same_modal_instance, CloseRestore, ModalInstance, RestoreTarget, Turn};
+use crate::app_focus::{
+    same_modal_instance, same_widget, CloseRestore, ModalInstance, RestoreTarget, Turn,
+};
 use crate::{Dialog, Header, MenuLayer, NodeId, NodeIdMap, States, Widget};
 
 /// A local counter would restart when a screen rebuilds a dialog on the same ids.
@@ -32,10 +34,20 @@ impl OverlayState {
         self.pending_close_restore = self.published_restore;
     }
 
-    fn publish(&mut self, stack: &[ModalInstance], target: Option<RestoreTarget>, ids: &NodeIdMap) {
+    fn clear_published(&mut self) {
+        self.published_modal = None;
+        self.published_restore = None;
+    }
+
+    fn publish(
+        &mut self,
+        stack: &[ModalInstance],
+        target: Option<RestoreTarget>,
+        ids: &NodeIdMap,
+        previous_stack: &[ModalInstance],
+    ) {
         let Some(index) = stack.iter().position(|m| m.gen == self.open_gen) else {
-            self.published_modal = None;
-            self.published_restore = None;
+            self.clear_published();
             return;
         };
         let modal = stack[index];
@@ -49,7 +61,7 @@ impl OverlayState {
             .filter(|r| retained && Some(r.target) == target);
         let below = previous
             .and_then(|r| r.below)
-            .or_else(|| stack[..index].last().copied());
+            .or_else(|| first_below(&stack[..index], previous_stack, ids));
         self.published_modal = Some(modal);
         self.published_restore = target.map(|target| CloseRestore {
             modal,
@@ -57,6 +69,21 @@ impl OverlayState {
             below,
         });
     }
+}
+
+/// A popup can open in the update that replaces the review it came from.
+/// The last unlocked stack still names that review, even across a lock.
+fn first_below(
+    lower: &[ModalInstance],
+    previous: &[ModalInstance],
+    ids: &NodeIdMap,
+) -> Option<ModalInstance> {
+    let below = lower.last()?;
+    previous
+        .iter()
+        .find(|old| same_widget(old.id, below.id, Some(ids)))
+        .or(Some(below))
+        .copied()
 }
 
 #[derive(Default)]
@@ -131,15 +158,19 @@ impl Overlays {
         root: &mut dyn Widget,
         turn: &Turn<'_>,
         consumed: Option<ModalInstance>,
+        previous: &[ModalInstance],
     ) {
         walk_overlays(root, false, &mut |overlay, _| {
+            let prior = match overlay {
+                Overlay::Popup(_) => previous,
+                Overlay::Dialog(_) => &[],
+            };
             let closed = !overlay.open();
             let (_, state, target) = overlay.parts();
             if closed {
-                state.published_modal = None;
-                state.published_restore = None;
+                state.clear_published();
             } else if !turn.snapshot.locked {
-                state.publish(&self.stack, target, turn.ids);
+                state.publish(&self.stack, target, turn.ids, prior);
             }
             let entered = !closed && consumed.is_some_and(|m| m.gen == state.open_gen);
             match overlay {

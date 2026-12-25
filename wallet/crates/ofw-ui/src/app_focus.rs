@@ -231,7 +231,7 @@ impl FocusHistory {
         let active = top.filter(|m| is_active_modal(turn.snapshot, m.id));
         let consumed = active.filter(|&m| result.consumed(m, turn));
         let overlays = result.overlays;
-        overlays.commit(root, turn, consumed);
+        overlays.commit(root, turn, consumed, &self.prev_modals);
         let modal_changed = match (self.prev_modal, active) {
             (Some(old), Some(new)) => !same_modal_instance(old, new, turn.ids),
             (old, new) => old != new,

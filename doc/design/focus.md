@@ -179,9 +179,13 @@ close on unlock. A close published while locked still drops the return under Rul
 
 Rule 3 compares the structural `top_modal` with `prev_modals` via `same_modal_instance`. A new top
 discards every return. A surviving top at index `k` admits only closes above `k`. With no top,
-consider the whole previous stack. Walk the admitted closes from top to bottom. A popup can
-open before the first review. While `below` is empty, record the first opening that appears
-directly beneath it. Keep that opening as long as the popup and its return target stay the same.
+consider the whole previous stack. Walk the admitted closes from top to bottom.
+
+Bind a popup return to the review the user saw when the popup opened. If the sheet directly
+below the popup was in the last unlocked stack, use its opening from that stack. The same update
+may have already replaced the review. This also covers an opening during a locked publish,
+since the lock preserves `prev_modals`. If the popup precedes the first review, record the first
+opening that appears directly beneath it. Keep that binding while the popup and target persist.
 Reject the return if the same sheet now has a different generation, even if the approval stop
 still exists.
 

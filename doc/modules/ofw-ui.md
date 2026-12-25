@@ -1075,16 +1075,18 @@ chrome widgets.
   when the original opener comes back in the same update. The layer processes menu dismissals
   before learning the focused stop from the previous publish. It settles before widget drains
   and on both sides of layout, including the first layout. Only the active popup takes initial
-  focus, after explicit requests and returns. A covered or locked popup waits. On close, the layer passes
-  the last published return to `App` separately from widget focus requests. Refreshing a popup
+  focus, after explicit requests and returns. A covered or locked popup waits. On close, the
+  layer passes the last published return to `App` separately from widget focus requests. Refreshing a popup
   for B and closing before the next unlocked publish still returns to A if the popup was last
   published for A. Closing first and reopening starts a fresh opening. The raw stop preview
   from `close()` can differ from the return the window accepts. An implicit stop
   must belong to the opener as its owner or publisher. A named stop needs only a valid live
   destination in the permitted scope. A popup remembers the first opening directly below it
-  for that target, even when the popup opened first. Replacing the review on the same sheet
-  prevents a return to an approval stop with the old id. A plain opening with no opener
-  requests no return. A named `None` requests a clear on a plain screen.
+  for that target, even when the popup opened first. If opening the popup and replacing the
+  review happen together, the last unlocked stack supplies the old review, even across a lock.
+  Replacing the review on the same sheet prevents a return to an approval stop with the old id.
+  A plain opening with no opener requests no return. A named `None` requests a clear on a plain
+  screen.
 
 ## Tests
 

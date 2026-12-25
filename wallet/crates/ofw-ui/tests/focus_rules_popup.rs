@@ -280,3 +280,6 @@ fn implicit_restore_rejects_an_impostor() {
     assert!(app.set_focus(Some(x)).0);
     check(&mut app, Some(x), &[FocusChanged(x)]);
 }
+
+#[path = "focus_support/popup_binding.rs"]
+mod binding;
