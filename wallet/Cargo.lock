@@ -629,6 +629,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ofw-sync"
+version = "0.1.0"
+dependencies = [
+ "bitcoin",
+ "ofw-core-rpc",
+ "ofw-wallet",
+]
+
+[[package]]
 name = "ofw-tls"
 version = "0.1.0"
 dependencies = [
