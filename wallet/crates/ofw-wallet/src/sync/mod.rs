@@ -17,6 +17,8 @@ mod limit_tests;
 #[cfg(test)]
 mod position_tests;
 #[cfg(test)]
+mod reorg_tests;
+#[cfg(test)]
 mod tests_fault;
 
 use std::collections::BTreeSet;
@@ -36,6 +38,8 @@ pub struct SyncUpdate {
     pub(crate) tip: (u64, BlockHash),
     pub(crate) headers: Option<HeaderChain>,
     pub(crate) max_reorg_depth: u64,
+    /// Highest shared block of a verified Core fork.
+    pub(crate) core_fork: Option<u64>,
     pub(crate) txs: Vec<StoredTx>,
     /// Locally broadcast transactions stay in the wallet even under storage pressure.
     pub broadcast_txids: BTreeSet<Txid>,
@@ -45,14 +49,44 @@ pub struct SyncUpdate {
 
 impl SyncUpdate {
     /// Stages a trusted Core result after the adapter checked the checkpoint and active chain.
+    ///
+    /// The tip can only move up, and no stored confirmation can change. Use
+    /// [`SyncUpdate::core_reorg`] for a fork.
     pub fn core(tip: (u64, BlockHash), txs: Vec<StoredTx>) -> Self {
         Self {
             tip,
             headers: None,
             max_reorg_depth: 0,
+            core_fork: None,
             txs,
             broadcast_txids: BTreeSet::new(),
             max_untrusted_bytes: DEFAULT_MAX_UNTRUSTED_BYTES,
+        }
+    }
+
+    /// Stages a verified fork of the user's own Core node. The tip can be lower than, level
+    /// with or above the committed one.
+    ///
+    /// The wallet can't check proof of work here. Before this call the adapter must prove that:
+    ///
+    /// - `tip` is the tip of the node's active chain, and every confirmation in `txs` is in
+    ///   that chain, all read at this one tip.
+    /// - The block at `common_height` is in both the old and the active chain, and the block of
+    ///   every retained header, stored confirmation and old tip above it is not active. The
+    ///   highest wallet block that is still active meets this.
+    /// - A tip at or below the committed height comes from the backend that set that height.
+    /// - `txs` covers every wallet transaction that the node confirms above `common_height` or
+    ///   still has in its mempool.
+    ///
+    /// The commit disconnects all confirmations above `common_height`. One that `txs` leaves out
+    /// becomes a conflict and no longer has protection from the storage limits. Confirmations
+    /// at or below `common_height` stay, as in [`SyncUpdate::core`]. The update fails if
+    /// `common_height` is below the checkpoint or above either tip, or if the new branch
+    /// contradicts a block that the wallet knows. An error changes nothing.
+    pub fn core_reorg(tip: (u64, BlockHash), common_height: u64, txs: Vec<StoredTx>) -> Self {
+        Self {
+            core_fork: Some(common_height),
+            ..Self::core(tip, txs)
         }
     }
 

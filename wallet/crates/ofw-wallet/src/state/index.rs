@@ -9,13 +9,13 @@ use super::relations::{inputs, Relations};
 use crate::{StoredTx, TxAnchor, WalletError, WalletState, COINBASE_MATURITY, MAX_MONEY};
 
 #[derive(Default)]
-struct Blocks {
-    by_height: BTreeMap<u64, BlockHash>,
-    by_hash: BTreeMap<BlockHash, u64>,
+pub(super) struct Blocks {
+    pub(super) by_height: BTreeMap<u64, BlockHash>,
+    pub(super) by_hash: BTreeMap<BlockHash, u64>,
 }
 
 impl Blocks {
-    fn from_chain(wallet: &WalletState) -> Result<Self, WalletError> {
+    pub(super) fn from_chain(wallet: &WalletState) -> Result<Self, WalletError> {
         let mut blocks = Self::default();
         let headers = &wallet.headers;
         let (height, hash) = wallet.tip;
@@ -33,7 +33,7 @@ impl Blocks {
     }
 
     // Multiple transactions may name a block. Neither side of its identity can change.
-    fn record(&mut self, height: u64, hash: BlockHash) -> bool {
+    pub(super) fn record(&mut self, height: u64, hash: BlockHash) -> bool {
         *self.by_height.entry(height).or_insert(hash) == hash
             && *self.by_hash.entry(hash).or_insert(height) == height
     }
