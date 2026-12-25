@@ -73,9 +73,10 @@ impl Table {
         };
         self.sort = Some((col, next_dir));
         self.model.sort(col, next_dir == SortDirection::Ascending);
-        // Selection holds durable keys, so sorting reconciles row indices once.
-        let _ = self.reconcile_model();
-        self.scroll_active_into_view();
+        // Follow a visible key through a sort, but preserve a wheel scroll away from it.
+        if self.active_was_visible() {
+            self.scroll_active_into_view();
+        }
         true
     }
 
@@ -208,7 +209,6 @@ impl Table {
                 .add_delta(f64::from(dy), f64::from(self.row_height), self.max_scroll());
         if !next.eq_bits(self.scroll) {
             self.scroll = next;
-            self.last_layout_sort = self.sort;
             self.last_layout_rev = self.model.revision();
             self.rev_active_in_view.set(None);
             cx.request_redraw(self);

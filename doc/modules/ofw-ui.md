@@ -182,7 +182,7 @@ Pre-layout requests use the published build. Post-layout requests use the new bu
 clear cannot suppress entry into a different modal.
 
 A [focus reveal](../design/focus.md#scroll-reveal) starts at the widget that published the
-stop. If a menu, rail or table header scrolls, rebuild the bounds before measuring its
+stop. If a menu, rail or table scrolls, rebuild the bounds before measuring its
 containers. Reveal nested panes and dialogs from the inside out, then rebuild once if any
 container scrolled. Each rebuild checks the lock, top opening, focus order and return owner
 again. A new modal can take its own entry. Only the final tree contributes focus events,
@@ -743,20 +743,20 @@ implement the basic controls alongside `widgets/table.rs`.
   rows inside the viewport clip. Header titles, cells and status text pass through `display_safe`
   and `ellipsize` inside device-pixel clips, with a 512-character paint cap. Scroll position stays
   exact as a row index plus an `f64` sub-row offset, so million-row tables avoid rounding rows
-  under the header and `usize::MAX` rows still paint at `End`. Layout keeps the user's wheel
-  scroll unless the sort changed (scrolling the active row into view), the row height or table
-  size changed (keeping the top visible row at the top, or keeping the active row in view when
-  the active row was visible before the change) or the model revision changed while the active row
-  was visible. Keyboard moves, clicks and accessibility actions still scroll their target row into
-  view. When the body is shorter than one row, scrolling aligns the row top with the body top
-  without flipping on repeat calls. Focused headers and active rows draw an inset navy and white
-  focus mark, even when unselected. When the body holds focus while the active row is off-screen,
-  the focus mark paints around the whole body. Entering the body preserves the vertical
-  wheel offset, even when that leaves the active row offscreen.
-  When the active header falls outside the table, the mark moves to the corresponding
-  left or right edge. The table never records a
-  zero focus rectangle without painting a mark. Selected rows draw a glacier fill, a 2-point navy
-  border and a navy check mark.
+  under the header and `usize::MAX` rows still paint at `End`. Entering the body reveals the
+  active row and publishes the new visible cells in the same turn. A click on a fully visible
+  row leaves the offset alone. If a wheel moves the active row out of view, a background
+  update, sort or model refresh preserves the offset within the scroll range. Sorting,
+  refreshing and resizing keep a previously visible active row in view. When row height
+  changes, layout starts from the previous top row.
+  Keyboard moves, clicks and accessibility row actions reveal their target. When the body
+  is shorter than one row, scrolling aligns the row top with the body top without flipping
+  on repeat calls. Focused headers and active rows draw an inset navy and white focus mark,
+  even when unselected. If the user wheels the active row offscreen while the body holds
+  focus, the mark spans the whole body. When the active header falls outside the table,
+  the mark moves to the corresponding left or right edge. The table never records a zero
+  focus rectangle without painting a mark. Selected rows draw a glacier fill, a 2-point
+  navy border and a navy check mark.
 - **Horizontal scrolling.** `Table::scrollable_columns` opts into measured floors. Layout
   reserves space for the scaled minimum, the header and `TableModel::column_sample`.
   The specified column expands into spare space until manually resized. Resizing preserves

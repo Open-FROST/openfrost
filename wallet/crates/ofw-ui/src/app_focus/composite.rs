@@ -30,9 +30,15 @@ impl Turn<'_> {
             return rail.reveal_entry();
         }
         if let Some(table) = publisher.downcast_mut::<Table>() {
-            return self.ids.resolve_live(table.header_row_id()) == focused
-                && table.reveal_header();
+            return self.reveal_table(table, focused);
         }
         false
+    }
+
+    fn reveal_table(&self, table: &mut Table, focused: NodeId) -> bool {
+        if self.ids.resolve_live(table.id()) == focused {
+            return table.reveal_body();
+        }
+        self.ids.resolve_live(table.header_row_id()) == focused && table.reveal_header()
     }
 }

@@ -259,9 +259,9 @@ later publishes. Each pass gets one layout and snapshot rebuild if it scrolled a
 1. Find the focused stop's publisher along the build path. A wrapper can own its keys.
    A `Menu` reveals the active row in each open panel. It reduces the padding if the row
    barely fits. A `SideRail` reveals the active destination. A `Table` header reveals its
-   active column horizontally and leaves the vertical offset alone. The table body is the
-   exception to entry reveal. If the user wheeled the active row away, entering the body
-   preserves the offset and the focus mark spans the body.
+   active column horizontally and leaves the vertical offset alone. Entering the table
+   body reveals the active row vertically. When the offset changes, the rebuild publishes
+   the visible rows and cells before the enclosing panes measure the target.
 2. Use the new bounds to reveal the focused stop or active descendant in `ScrollPane` and
    `Dialog`. Work from the inside out. Apply each inner scroll displacement to its descendants
    when measuring the next container. The viewport and any hints outside it stay in place.
@@ -271,6 +271,11 @@ later publishes. Each pass gets one layout and snapshot rebuild if it scrolled a
 A rail starts at its current destination. When text size or viewport height changes, a menu
 or rail keeps a fully visible active item visible. If a wheel has moved the item out of view,
 layout keeps the offset within the new scroll range. Focus entry reveals the item again.
+
+A table follows a visible active row through a sort or model refresh. If a wheel has already
+moved that row offscreen, the table keeps the wheel position within the new range.
+The full-body focus mark appears when the user wheels the active row out of view while
+the body holds focus. Clicking a fully visible row selects it in place.
 
 In dialogs and panes, a focus move or overlay entry uses `Reveal::Force`. Tab, accessibility
 focus, resize, theme change, root replacement and `republish` also force a reveal. They can
@@ -309,7 +314,7 @@ Accessibility diff events and macOS bridge notifications follow
 | 9 | Dialog and pane scrolling | Reveal from the inside out. Honor accessibility scroll targets and defer focus reveal during live capture. |
 | 10 | Popup settlement | Check menu dismissal first. Settle before drains and on both sides of layout, including hidden actions and closed dialogs. |
 | 11 | Opener continuity | Replay transitions in order with the window's id map. Preserve returns along an unbroken opener chain. Close against the published return. |
-| 12 | Composite entry | Reveal active menu items, rail destinations and table header columns. Keep the table body's vertical offset. Rebuild changed geometry before revealing outer containers. |
+| 12 | Composite entry | Reveal the active menu item, rail destination, table header column or body row. Rebuild changed geometry before revealing outer containers. |
 
 ## Tests
 
@@ -332,8 +337,9 @@ The tests check `app.focus()`, `app.a11y_snapshot().focus`, exact `A11yEvent` se
   It checks returns through sibling popups, hidden dialogs and replaced reviews.
 - **`tests/focus_rules_scroll.rs` (Rules 9 and 12).** This suite tests covered-dialog wheel
   preservation, deferred post-capture reveal, `ScrollPane` and `scroll_target` compatibility,
-  nested panes, composite bounds after scrolling, horizontal header entry and rail wheel retention.
-  It also checks a new modal, lock or change of return owner during a rebuild.
+  nested panes, composite bounds after scrolling and rail wheel retention. It checks horizontal
+  header entry, vertical body entry, virtual cells, sorting and model refreshes. It also checks
+  a new modal, lock or change of return owner during a rebuild.
 - `tests/dialog_behind_modal.rs` checks uncovered heading focus. `tests/menu_named_restore.rs`
-  checks named returns. `tests/table_focus.rs` checks the full-body border when the active row
-  was already offscreen on entry.
+  checks named returns. `tests/table_focus.rs` checks the full-body border after a wheel scroll
+  moves the active row out of view while the body holds focus.

@@ -135,9 +135,8 @@ and the tree schema. [design/focus.md](design/focus.md) sets out the ordered foc
   so the idea needs only a small addition.
   `ofw-ui` now resolves traversal, dialog and popup entry and overlay returns in one publish.
   Dialogs and popups recover when a stop disappears or a cover lifts.
-  [Focus entry](design/focus.md#scroll-reveal) reveals menu items, rail destinations and
-  table headers through nested scroll containers. Revealing an offscreen active row on
-  table body entry remains open. The body currently keeps its vertical wheel position.
+  [Focus entry](design/focus.md#scroll-reveal) reveals active menu items, rail destinations,
+  table headers and rows through nested scroll containers.
 - **2, watch-only.** Phase 2 shows real signet data from Bitcoin Core or Electrum, with the
   wallet's storage key in the keychain. The [sync protocol](modules/ofw-wallet-sync-protocol.md)
   starts with one 16 MiB snapshot. Later work will move raw transaction bytes out of the snapshot
