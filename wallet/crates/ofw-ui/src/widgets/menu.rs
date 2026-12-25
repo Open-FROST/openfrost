@@ -4,6 +4,7 @@ mod a11y;
 mod a11y_nodes;
 mod actions;
 mod layer;
+mod layer_settle;
 mod layer_state;
 mod nav;
 mod paint;

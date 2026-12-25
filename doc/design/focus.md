@@ -172,6 +172,11 @@ open sheet changes its generation but keeps its published return. Closing spends
 and clears both anchors at commit. Reopening drops both anchors and the queued return immediately,
 even under lock. Closing again before an unlocked publish cannot restore either opener.
 
+Refreshing an open popup keeps its opening number. If the screen published it for A, then
+`open_at` or `open_at_with_focus` changes it to B and it closes before the next unlocked
+publish, the return still belongs to A. This includes a refresh during a lock followed by a
+close on unlock. A close published while locked still drops the return under Rule 1.
+
 Rule 3 compares the structural `top_modal` with `prev_modals` via `same_modal_instance`. A new top
 discards every return. A surviving top at index `k` admits only closes above `k`. With no top,
 consider the whole previous stack. Walk the admitted closes from top to bottom. A popup can
@@ -204,8 +209,9 @@ screen, after the search for a valid return.
 `published_modal`, `published_restore` and `open_gen`. Collapsing a submenu leaves the root open
 and queues no return. A plain `Open` coalesces only with a trailing plain `Open` sharing the same
 raw `opener`, preserving explicit opens and prior closes.
-Synchronous `MenuLayer::close(&mut self) -> Option<NodeId>` previews the raw return stop from
-`published_restore` or unsettled replay while settlement stays authoritative.
+Synchronous `MenuLayer::close(&mut self) -> Option<NodeId>` previews the current raw stop.
+It replays outstanding transitions using raw id equality. This preview may differ from the
+published return, including after a refresh or when only the window can resolve an alias.
 
 `walk_overlays` in `app_overlay.rs` settles every overlay with `&NodeIdMap` and pre-turn
 `(focus, owner)`, descending into closed `DialogSheet::content` and hidden `Header::action`.
@@ -216,15 +222,16 @@ Settlement runs before pre-layout drains, before `root.layout()` and after `root
 `MenuLayer::sync_restore` calls `sync_menu_close()` first so `Escape`, `Tab`, item activation and
 `A11yAction::Cancel` settle before Step 4.
 
-FIFO replay drains `transitions`. An explicit `Open` sets `(opener, restore, named = true)` and
-clears `turn_closed`. A plain `Open` checks `settled.or(turn_closed)` via `same_widget` to preserve
+FIFO replay drains `transitions`. An explicit `Open` sets `(opener, restore, named = true)`.
+A plain `Open` checks `settled.or(turn_closed)` via `same_widget` to preserve
 `(Some(op), prev_stop, prev_named)` across an unbroken chain, else resets to `(opener, restore,
-named = false)`. A plain opening without an opener breaks the chain, even if the prior opener
-returns during layout. `Close` moves `settled` into `turn_closed`. Ending open clears
+named = false)`. Every `Open` consumes `turn_closed`. Switching from A to B and back to A
+loses A's earlier stop. A plain opening without an opener also breaks the chain, even if the
+prior opener returns during layout. `Close` moves `settled` into `turn_closed`. Ending open clears
 `pending_close_restore` and learns `prev_focus` as `OpenerOwned` when `needs_initial_focus`,
-`!named` and `same_widget(opener, owner)` hold. Ending closed with `published_modal.is_some()` arms
-`pending_close_restore = published_modal.zip(published_restore)`. Step 8 clears `turn_closed` and
-commits `published_modal` and `published_restore`.
+`!named` and `same_widget(opener, owner)` hold. Ending closed arms
+`pending_close_restore` from `published_restore`, which includes the published opening. Step 8
+clears `turn_closed` and commits `published_modal` and `published_restore`.
 
 ## Publish
 

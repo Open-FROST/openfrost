@@ -79,7 +79,7 @@ impl Overlays {
         );
         walk_overlays(root, false, &mut |overlay, hidden| {
             if hidden {
-                overlay.dismiss_hidden_popup();
+                overlay.dismiss_hidden_popup(turn.ids);
             }
             overlays.collect_one(overlay, hidden, turn);
         });
@@ -159,10 +159,11 @@ enum Overlay<'a> {
 impl Overlay<'_> {
     // A newly prepared popup may still be waiting for its host to appear.
     // Only dismiss one the screen has already shown.
-    fn dismiss_hidden_popup(&mut self) {
+    fn dismiss_hidden_popup(&mut self, ids: &NodeIdMap) {
         if let Self::Popup(p) = self {
-            if p.overlay().1.published_modal.is_some() {
+            if p.is_open() && p.overlay().1.published_modal.is_some() {
                 let _ = p.close();
+                p.sync_restore(None, ids);
             }
         }
     }

@@ -230,3 +230,53 @@ fn covered_popup_waits_until_the_cover_closes() {
     });
     check(&mut app, Some(menu), &events);
 }
+
+#[path = "focus_support/popup_replay.rs"]
+mod replay;
+
+/// S-026. A refresh keeps the published return. Closing first starts a new opening.
+#[test]
+fn close_uses_the_last_published_target_of_this_opening() {
+    for case in [replay::Refresh, replay::ReopenAndClose, replay::Reopen] {
+        replay::change_opener(case);
+    }
+}
+
+/// S-026. A locked refresh cannot replace the published opener on unlock.
+#[test]
+fn close_on_unlock_keeps_the_published_target() {
+    replay::change_opener(replay::Locked);
+    replay::change_opener(replay::Unlocking);
+}
+
+/// S-027. A plain reopen in layout retains the pre-layout close's named stop.
+#[test]
+fn same_opener_across_layout_preserves_the_close_preview() {
+    let [a, b] = ids();
+    for stop in [Some(b), None] {
+        replay::reopen_in_layout(a, b, stop);
+    }
+}
+
+/// S-029. A widget id alone does not own another publisher's button.
+#[test]
+fn implicit_restore_rejects_an_impostor() {
+    let impostor = Host::new(vec![]);
+    let x = impostor.id;
+    let publisher = replay::Publisher(NodeId::next(), x);
+    let bg = Column::new().push(impostor).push(publisher);
+    let mut app = screen(MenuLayer::new(bg));
+    check(&mut app, None, &[]);
+    update(&mut app, |p: &mut MenuLayer| {
+        let _ = p.open_at("Ctx", command(), Point::ZERO, Some(x));
+    });
+    let menu = named(&app, "Ctx");
+    let item = named(&app, "Run");
+    let _ = app.take_a11y_events();
+    check(&mut app, Some(menu), &[]);
+    assert_eq!(press(&mut app, Key::Escape), Handled::Yes);
+    let events = closed(menu, item, &[x], app.a11y_snapshot().root);
+    check(&mut app, None, &events);
+    assert!(app.set_focus(Some(x)).0);
+    check(&mut app, Some(x), &[FocusChanged(x)]);
+}

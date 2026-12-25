@@ -1070,11 +1070,16 @@ chrome widgets.
   whether two openings name one opener: their ids are equal, resolve to one live id, or belong to
   one key. So a keyed widget's held and live ids count as one, also while its key has no live id, as
   when the opener leaves the tree and returns in the update that refreshes the popup. A reopening
-  holds the old stop until the check can resolve ids. The layer processes menu dismissals
+  holds the old stop until the check can resolve ids. The layer replays all opens and closes
+  in order. A different opener or a plain opening without an opener breaks the chain, even
+  when the original opener comes back in the same update. The layer processes menu dismissals
   before learning the focused stop from the previous publish. It settles before widget drains
   and on both sides of layout, including the first layout. Only the active popup takes initial
   focus, after explicit requests and returns. A covered or locked popup waits. On close, the layer passes
-  the last published return to `App` separately from widget focus requests. An implicit stop
+  the last published return to `App` separately from widget focus requests. Refreshing a popup
+  for B and closing before the next unlocked publish still returns to A if the popup was last
+  published for A. Closing first and reopening starts a fresh opening. The raw stop preview
+  from `close()` can differ from the return the window accepts. An implicit stop
   must belong to the opener as its owner or publisher. A named stop needs only a valid live
   destination in the permitted scope. A popup remembers the first opening directly below it
   for that target, even when the popup opened first. Replacing the review on the same sheet

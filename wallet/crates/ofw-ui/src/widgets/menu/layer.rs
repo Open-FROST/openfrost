@@ -89,14 +89,15 @@ impl MenuLayer {
         self.menu.id()
     }
 
-    /// `close` dismisses the popup menu and returns the remembered focus restoration target.
+    /// `close` dismisses the popup and previews its raw return stop. The window resolves
+    /// aliases and checks the last published return when it chooses focus.
     pub fn close(&mut self) -> Option<NodeId> {
         if !self.st.open {
             return None;
         }
-        let restore = self.close_state();
-        self.st.closed_stop = Some(restore);
-        restore
+        let preview = self.st.preview();
+        self.close_state();
+        preview
     }
 
     /// `is_open` reports whether the popup menu is currently displayed.
@@ -151,7 +152,7 @@ impl MenuLayer {
     }
 
     pub(crate) fn finish_turn(&mut self, consumed: bool) {
-        self.st.closed_stop = None;
+        self.st.replay.finish_turn();
         if consumed {
             self.st.needs_initial_focus = false;
         }
@@ -164,13 +165,13 @@ impl MenuLayer {
         &mut crate::app_overlay::OverlayState,
         Option<crate::app_focus::RestoreTarget>,
     ) {
-        let target = self.st.target();
+        let target = self.st.replay.target();
         (self.menu.id(), &mut self.st.overlay, target)
     }
 
-    fn close_state(&mut self) -> Option<NodeId> {
+    fn close_state(&mut self) {
         self.menu.set_hidden(true);
-        self.st.mark_closed()
+        self.st.mark_closed();
     }
 
     /// `adopt_menu` reapplies the layer's open state to the hosted menu: the popup flags always,
@@ -188,8 +189,7 @@ impl MenuLayer {
             self.st.pending_cmd = Some(cmd);
         }
         if self.menu.take_close_requested() && self.st.open {
-            let restore = self.close_state();
-            self.st.closed_stop = Some(restore);
+            self.close_state();
         }
     }
 
@@ -197,11 +197,8 @@ impl MenuLayer {
         let bounds = Rect::from_origin_size(Point::ZERO, self.st.size);
         if self.menu.contains_point(at) {
             let handled = cx.dispatch_child(bounds, &mut self.menu, ev);
-            if let Some(cmd) = self.menu.take_command() {
-                self.st.pending_cmd = Some(cmd);
-            }
-            if self.menu.take_close_requested() {
-                self.st.closed_stop = Some(self.close_state());
+            self.sync_menu_close();
+            if !self.st.open {
                 cx.request_layout(self);
             }
             return handled;
@@ -213,7 +210,7 @@ impl MenuLayer {
                 ..
             }
         ) {
-            self.st.closed_stop = Some(self.close_state());
+            self.close_state();
             cx.request_layout(self);
         }
         Handled::Yes
