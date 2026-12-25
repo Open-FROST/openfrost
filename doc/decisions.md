@@ -816,9 +816,9 @@ each record once. No priority edges can form cycles.
 A transaction can lose because its own ancestry spends an input twice. An earlier version then
 left the ancestors undecided. Many such children made the wallet read the inputs of a wide
 parent again and again, and a limit of 128 transactions per package did not bound that. Now the
-visit settles the ancestors anyway, so the wallet reads each record's inputs a fixed number of
-times and needs no limit. The cost is that an impossible child still lends its rank to its
-ancestors. No honest backend reports such a child, and a hostile one could report a possible
+visit still settles every ancestor that it can reach without passing a lost record, so the wallet reads each record's inputs a fixed number of
+times and needs no limit. The cost is that an impossible child still lends its rank to
+those ancestors. No honest backend reports such a child, and a hostile one could report a possible
 child with the same effect.
 
 A confirmed child implies confirmation of its stored parents. The wallet derives the latest
