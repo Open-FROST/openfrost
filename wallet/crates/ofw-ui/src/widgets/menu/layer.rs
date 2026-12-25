@@ -93,7 +93,7 @@ impl MenuLayer {
             return None;
         }
         let restore = self.close_state();
-        self.st.pending_focus = Some(restore);
+        self.st.closed_stop = Some(restore);
         restore
     }
 
@@ -143,6 +143,17 @@ impl MenuLayer {
         self.st.sync_restore(focus, id_map);
     }
 
+    pub(crate) fn overlay(
+        &mut self,
+    ) -> (
+        NodeId,
+        &mut crate::app_overlay::OverlayState,
+        Option<crate::app_focus::RestoreTarget>,
+    ) {
+        let target = self.st.target();
+        (self.menu.id(), &mut self.st.overlay, target)
+    }
+
     fn close_state(&mut self) -> Option<NodeId> {
         self.menu.set_hidden(true);
         self.st.mark_closed()
@@ -164,7 +175,7 @@ impl MenuLayer {
         }
         if self.menu.take_close_requested() && self.st.open {
             let restore = self.close_state();
-            self.st.pending_focus = Some(restore);
+            self.st.closed_stop = Some(restore);
         }
     }
 
@@ -176,7 +187,7 @@ impl MenuLayer {
                 self.st.pending_cmd = Some(cmd);
             }
             if self.menu.take_close_requested() {
-                self.st.pending_focus = Some(self.close_state());
+                self.st.closed_stop = Some(self.close_state());
                 cx.request_layout(self);
             }
             return handled;
@@ -188,7 +199,7 @@ impl MenuLayer {
                 ..
             }
         ) {
-            self.st.pending_focus = Some(self.close_state());
+            self.st.closed_stop = Some(self.close_state());
             cx.request_layout(self);
         }
         Handled::Yes
@@ -277,6 +288,7 @@ impl Widget for MenuLayer {
     fn take_focus_request(&mut self) -> Option<Option<NodeId>> {
         self.sync_menu_close();
         self.adopt_menu();
-        self.st.pending_focus.take()
+        self.st.closed_stop = None;
+        None
     }
 }

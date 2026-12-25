@@ -5,6 +5,7 @@ use std::sync::OnceLock;
 
 use crate::access::{NodeId, NodeIdMap};
 use crate::app_a11y::BuildRecord;
+use crate::app_focus::Explicit;
 use crate::event::AppEffect;
 use crate::event_cx::Entry;
 use crate::geometry::Point;
@@ -30,6 +31,7 @@ struct ActionScope {
     meta: ActionMeta,
     id_map: NodeIdMap,
     build: BuildRecord,
+    callbacks: Vec<Explicit>,
 }
 
 thread_local! {
@@ -43,6 +45,14 @@ pub(crate) struct ActionScopeGuard<'a> {
 }
 
 impl<'a> ActionScopeGuard<'a> {
+    pub(crate) fn take_focus(&self) -> Vec<Explicit> {
+        ACTIVE_SCOPE.with(|cell| {
+            cell.borrow_mut()
+                .as_mut()
+                .map_or_else(Vec::new, |scope| std::mem::take(&mut scope.callbacks))
+        })
+    }
+
     pub(crate) fn enter(
         id_map: &'a mut NodeIdMap,
         build: BuildRecord,
@@ -52,6 +62,7 @@ impl<'a> ActionScopeGuard<'a> {
             meta,
             id_map: std::mem::take(id_map),
             build,
+            callbacks: Vec::new(),
         };
         let prev = ACTIVE_SCOPE.with(|cell| cell.borrow_mut().replace(scope));
         ActionScopeGuard {
@@ -119,7 +130,9 @@ fn run_scoped(entry: Entry, scope: ActionScope, f: impl FnOnce(&mut EventCx<'_>)
     let origin = s.meta.origin;
     cx.enter(entry.with_record(rec), origin, f);
     let mut out = cx.into_outcome();
-    // `App::drain_action_queues` offsets queued menus by `origin`, so remove it once here.
+    // Layout may unmount the source before a widget queue could be drained.
+    s.callbacks.append(&mut out.callbacks);
+    // `App::prepare_a11y_layout` offsets queued menus by `origin`, so remove it once here.
     untranslate_menus(&mut out, origin);
     out
 }

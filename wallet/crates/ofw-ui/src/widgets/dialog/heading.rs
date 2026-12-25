@@ -7,7 +7,7 @@ use super::scroll::is_descendant_or_self;
 use super::sheet::DialogSheet;
 use super::Dialog;
 use crate::access::{A11yNode, A11ySnapshot, NodeId, NodeIdMap, States};
-use crate::focus::modal_scope;
+use crate::focus::{is_active_modal, modal_scope};
 use crate::widget::Widget;
 
 /// `offer_fallback_headings` makes the heading of each open dialog whose sheet holds none of the
@@ -37,10 +37,10 @@ impl DialogSheet {
         stops: &dyn Fn(&A11ySnapshot) -> Vec<NodeId>,
     ) {
         let heading = id_map.resolve_live(self.heading_id);
-        if !self.open || !is_offerable(snap, heading) {
+        let sheet = id_map.resolve_live(self.id);
+        if !self.open || !is_active_modal(snap, sheet) || !is_offerable(snap, heading) {
             return;
         }
-        let sheet = id_map.resolve_live(self.id);
         if stops(snap)
             .iter()
             .any(|&s| is_descendant_or_self(snap, s, sheet))

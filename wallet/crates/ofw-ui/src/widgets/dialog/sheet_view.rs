@@ -35,7 +35,6 @@ const SCRIM_COLOR: Color = Color {
 impl DialogSheet {
     pub(super) fn layout_sheet(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
         self.last_theme = *cx.theme();
-        self.laid_out = true;
         self.geom.size = Size::new(non_neg(max.w), non_neg(max.h));
         if !self.open || self.geom.size.is_empty() {
             self.geom.card_rect = Rect::ZERO;

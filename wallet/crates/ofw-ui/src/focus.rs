@@ -11,7 +11,7 @@ use crate::app_reach::Reach;
 use crate::geometry::Rect;
 use crate::theme::{FocusRingStyle, Theme, FOCUS_RING_WIDTH, FOCUS_SEPARATION_WIDTH};
 
-/// `FocusManager` tracks the single keyboard-focused widget and advances focus in tree order.
+/// `FocusManager` tracks the focused keyboard stop and counts focus changes.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FocusManager {
     current: Option<NodeId>,
@@ -32,9 +32,8 @@ impl FocusManager {
         self.current
     }
 
-    /// `changes` counts focus changes. The count grows each time focus moves or clears, each time
-    /// `App` publishes the focused node with a role that turns the node secure or plain, and each
-    /// time the window locks or unlocks.
+    /// `changes` counts focus moves and clears. With focus unchanged, `App` also counts a lock,
+    /// an unlock, a change in secure focus or a change of active modal on the same secure id.
     pub const fn changes(&self) -> u64 {
         self.changes
     }
@@ -57,23 +56,6 @@ impl FocusManager {
             self.count_change();
         }
         changed
-    }
-
-    /// `advance` moves focus forward or backward through `order` with wraparound.
-    pub fn advance(&mut self, order: &[NodeId], backwards: bool) -> bool {
-        if order.is_empty() {
-            return self.set(None, order);
-        }
-        let next = match self
-            .current
-            .and_then(|id| order.iter().position(|x| *x == id))
-        {
-            Some(index) if backwards => order[(index + order.len() - 1) % order.len()],
-            Some(index) => order[(index + 1) % order.len()],
-            None if backwards => order[order.len() - 1],
-            None => order[0],
-        };
-        self.set(Some(next), order)
     }
 
     /// `reconcile` clears focus if the current node vanished from `order`.
@@ -137,6 +119,19 @@ fn is_focus_allowed(id: NodeId, snapshot: &A11ySnapshot, scope: &Option<BTreeSet
         .is_some_and(|node| node.states.contains(States::FOCUSABLE) && is_enabled_node(node))
 }
 
+/// Only the last modal can enter focus. An ineligible top still isolates the tree.
+pub(crate) fn is_active_modal(snapshot: &A11ySnapshot, id: NodeId) -> bool {
+    !snapshot.locked
+        && top_modal(&snapshot.nodes).is_some_and(|node| node.id == id && is_enabled_node(node))
+}
+
+fn top_modal(nodes: &[A11yNode]) -> Option<&A11yNode> {
+    nodes
+        .iter()
+        .rev()
+        .find(|node| node.states.contains(States::MODAL))
+}
+
 /// `modal_scope` lists the node ids inside the open modal, or gives `None` when none is open.
 pub(crate) fn modal_scope(snapshot: &A11ySnapshot) -> Option<BTreeSet<NodeId>> {
     modal_scope_of(&snapshot.nodes)
@@ -145,10 +140,7 @@ pub(crate) fn modal_scope(snapshot: &A11ySnapshot) -> Option<BTreeSet<NodeId>> {
 /// `modal_scope_of` lists the ids of `nodes` inside their open modal, the last `MODAL` node, or
 /// gives `None` when none is open.
 pub(crate) fn modal_scope_of(nodes: &[A11yNode]) -> Option<BTreeSet<NodeId>> {
-    let modal = nodes
-        .iter()
-        .rev()
-        .find(|node| node.states.contains(States::MODAL))?;
+    let modal = top_modal(nodes)?;
     let index: BTreeMap<NodeId, &A11yNode> = nodes.iter().map(|n| (n.id, n)).collect();
     Some(owned_subtree(&index, modal.id))
 }

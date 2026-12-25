@@ -4,6 +4,7 @@ use crate::access::{A11yEvent, A11yKey, Announcement, NodeId, NodeIdMap};
 use crate::access_builder::Kid;
 use crate::access_record::Records;
 use crate::app_a11y::BuildRecord;
+use crate::app_focus::{Explicit, TabMove};
 use crate::app_secure::TaggedEffect;
 use crate::event::{AppEffect, Cursor, MenuSpec};
 use crate::geometry::Point;
@@ -12,6 +13,8 @@ use crate::render::Fonts;
 use crate::theme::Theme;
 use crate::widget::Widget;
 
+#[path = "event_cx_capture.rs"]
+mod capture;
 #[path = "event_cx_enter.rs"]
 mod enter;
 
@@ -21,7 +24,8 @@ pub(crate) use self::enter::Entry;
 pub(crate) struct EventOutcome {
     pub(crate) effects: Vec<TaggedEffect>,
     pub(crate) a11y_events: Vec<A11yEvent>,
-    pub(crate) focus_request: Option<Option<NodeId>>,
+    pub(crate) callbacks: Vec<Explicit>,
+    pub(crate) tab: Option<TabMove>,
     pub(crate) pointer_capture: Option<Option<PointerCapture>>,
     pub(crate) needs_layout: bool,
     pub(crate) wipe_event: bool,
@@ -42,7 +46,8 @@ pub struct EventCx<'a> {
     entered: Vec<Entry>,
     effects: Vec<TaggedEffect>,
     a11y_events: Vec<A11yEvent>,
-    focus_request: Option<Option<NodeId>>,
+    callbacks: Vec<Explicit>,
+    tab: Option<TabMove>,
     pointer_capture: Option<Option<PointerCapture>>,
     needs_layout: bool,
     wipe_event: bool,
@@ -71,7 +76,8 @@ impl<'a> EventCx<'a> {
             entered: Vec::new(),
             effects: Vec::new(),
             a11y_events: Vec::new(),
-            focus_request: None,
+            callbacks: Vec::new(),
+            tab: None,
             pointer_capture: None,
             needs_layout: false,
             wipe_event: false,
@@ -146,9 +152,8 @@ impl<'a> EventCx<'a> {
         &self.build.records
     }
 
-    /// `focus_order` lists the focus stops of `snapshot`, which the published build produced.
-    pub(crate) fn focus_order(&self, snapshot: &crate::access::A11ySnapshot) -> Vec<NodeId> {
-        self.build.focus_order(snapshot)
+    pub(crate) fn queue_tab(&mut self, backwards: bool) {
+        self.tab = Some(TabMove { backwards });
     }
 
     /// `takes_keys` reports whether keyboard input may reach the widget `index` names.
@@ -234,34 +239,14 @@ impl<'a> EventCx<'a> {
 
     /// `request_focus` asks [`crate::App`] to move keyboard focus to `target` for `caller`.
     pub fn request_focus(&mut self, caller: &dyn Widget, target: Option<NodeId>) {
-        if self.runs_for(caller) {
-            self.focus_request = Some(target);
-        }
-    }
-
-    /// `capture_pointer` routes pointer moves and releases to `caller` under `target` until
-    /// released.
-    pub fn capture_pointer(&mut self, caller: &dyn Widget, target: NodeId) {
-        if !self.runs_for(caller) {
-            return;
-        }
-        let Some(holder) = self.runs_now() else {
-            return;
-        };
-        self.pointer_capture = Some(Some(PointerCapture {
-            target,
-            holder,
-            origin: self.origin,
-            live: true,
-            button: None,
-            focus_stop: None,
-        }));
-    }
-
-    /// `release_pointer` clears any active pointer capture for `caller`.
-    pub fn release_pointer(&mut self, caller: &dyn Widget) {
-        if self.runs_for(caller) {
-            self.pointer_capture = Some(None);
+        // Composition cancellation can enter a widget behind a modal.
+        let reached = self.entered.last().is_some_and(|e| {
+            self.records().raw(e.record) == Some(e.raw)
+                && self.records().is_completed(e.record)
+                && self.takes_keys(e.record)
+        });
+        if self.runs_for(caller) && (reached || self.records().len() == 0) {
+            self.callbacks.push(Explicit(target));
         }
     }
 
@@ -284,7 +269,8 @@ impl<'a> EventCx<'a> {
         EventOutcome {
             effects: self.effects,
             a11y_events: self.a11y_events,
-            focus_request: self.focus_request,
+            callbacks: self.callbacks,
+            tab: self.tab,
             pointer_capture: self.pointer_capture,
             needs_layout: self.needs_layout,
             wipe_event: self.wipe_event,

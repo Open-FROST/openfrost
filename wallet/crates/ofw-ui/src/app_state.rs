@@ -7,6 +7,7 @@ use crate::access::{A11yKey, A11yResult, A11ySnapshot, NodeId, NodeIdMap};
 use crate::access_action::ActionInput;
 use crate::access_diff::DiffResult;
 use crate::action_scope::{ActionMeta, ActionScopeGuard};
+use crate::app_focus::{Explicit, Intents};
 use crate::app_queues::push_redraw;
 use crate::app_route::perform_along;
 use crate::app_secure::{filter_clipboard_effects, scrub_text_events, SecureView, TaggedEffect};
@@ -15,47 +16,7 @@ use crate::geometry::{Point, Size};
 use crate::theme::Theme;
 use crate::widget::Widget;
 
-/// The first publish sets the baseline. Remember covered updates as well so
-/// dismissing a dialog never replays background progress.
-pub(super) struct LiveSpeech {
-    last: std::collections::BTreeMap<NodeId, crate::Announcement>,
-    // A recovery publish has no effect drain. Keep only the latest visible
-    // change for each live region until the host can receive it.
-    pending: std::collections::BTreeMap<NodeId, crate::Announcement>,
-}
-
-impl LiveSpeech {
-    pub(super) fn new(records: &crate::access_record::Records) -> Self {
-        Self {
-            last: records.speech.clone(),
-            pending: std::collections::BTreeMap::new(),
-        }
-    }
-}
-
 impl App {
-    pub(super) fn collect_live_speech(
-        &mut self,
-        next: &A11ySnapshot,
-        events: &mut Vec<crate::A11yEvent>,
-    ) {
-        let speech = &mut self.speech;
-        speech.pending.retain(|id, message| {
-            self.build.records.speech.get(id) == Some(message)
-                && crate::app_a11y_gate::can_deliver_to(next, *id)
-        });
-        for (&id, message) in &self.build.records.speech {
-            if speech.last.get(&id) != Some(message)
-                && self.snapshot.node(id).is_some()
-                && crate::app_a11y_gate::can_deliver_to(next, id)
-            {
-                let _ = speech.pending.insert(id, message.clone());
-                events.push(crate::A11yEvent::Announcement(message.clone()));
-            }
-        }
-        speech.last.clone_from(&self.build.records.speech);
-    }
-
     /// `republish` lays out the widget tree and refreshes the published snapshot without draining
     /// widget effect queues, recovering consistent focus and node state after a caught panic.
     ///
@@ -71,7 +32,7 @@ impl App {
         self.pending_cursor_reset = true;
         self.host_cursor_stale = true;
         self.layout_tree();
-        self.publish_a11y(Vec::new(), true);
+        self.publish_a11y(self.history.interrupted_tab, true);
     }
 
     /// `secure_view` records what the published snapshot says about secure input.
@@ -93,13 +54,11 @@ impl App {
         effects
     }
 
-    fn drain_live_speech(&mut self, effects: &mut Vec<AppEffect>) {
-        let pending = std::mem::take(&mut self.speech.pending);
-        effects.extend(pending.into_values().map(AppEffect::Announce));
-    }
-
-    pub(super) fn count_secure_turn(&mut self, next: &A11ySnapshot) {
-        if self.snapshot.is_secure_focus() != next.is_secure_focus() {
+    /// FocusManager already counted any move or clear. Only a stable id needs this check.
+    pub(super) fn count_secure_turn(&mut self, next: &A11ySnapshot, modal_changed: bool) {
+        let secure = next.is_secure_focus();
+        let reused = modal_changed && secure && next.focus.is_some();
+        if reused || self.snapshot.is_secure_focus() != secure {
             self.focus.count_change();
         }
     }
@@ -149,9 +108,8 @@ impl App {
         self.focus.current()
     }
 
-    /// `focus_changes` counts focus changes. The count grows each time focus moves or clears, each
-    /// time a published snapshot turns the focused node secure or plain, and each time the window
-    /// locks or unlocks.
+    /// `focus_changes` counts focus moves, clears, lock transitions and changes in secure
+    /// focus. A change of active modal counts even if the secure focus id stays the same.
     pub fn focus_changes(&self) -> u64 {
         self.focus.changes()
     }
@@ -163,18 +121,20 @@ impl App {
         let prev_focus = self.focus.current();
         let resolved = target.map(|id| self.id_map.resolve_live(id));
         let order = self.build.focus_order(&self.snapshot);
-        let changed = self.focus.set(resolved, &order);
+        let changed = resolved != prev_focus && resolved.is_none_or(|id| order.contains(&id));
         let mut effects = Vec::new();
         if changed {
-            let _ = self.publish(Change {
-                prev_focus: Some(prev_focus),
-                ..Change::default()
-            });
+            let intents = Intents {
+                direct: Some(Explicit(resolved)),
+                post: crate::app_queues::drain_focus_requests(self.root.as_mut()),
+                ..Intents::default()
+            };
+            let _ = self.publish(Change::focus(intents));
             self.drain_live_speech(&mut effects);
             self.flush_cursor_reset(&mut effects);
             push_redraw(&mut effects);
         }
-        (changed, effects)
+        (self.focus.current() != prev_focus, effects)
     }
 
     /// `release_destroyed_a11y` notifies the identifier map that the bridge released `ids`. A
@@ -218,7 +178,7 @@ impl App {
     pub fn set_theme(&mut self, theme: Theme) {
         self.theme = theme.with_text_scale(theme.text_scale);
         self.layout_tree();
-        self.publish_a11y(Vec::new(), true);
+        self.publish_a11y(None, true);
     }
 
     /// `root` returns a shared reference to the root widget.
@@ -242,9 +202,9 @@ impl App {
         id: NodeId,
         origin: Point,
         input: ActionInput,
-    ) -> A11yResult {
+    ) -> (A11yResult, Vec<Explicit>) {
         let Some(record) = self.build.records.publisher(id) else {
-            return A11yResult::Unsupported;
+            return (A11yResult::Unsupported, Vec::new());
         };
         let target = self.build.action_target(id, &self.id_map);
         let path = self.build.records.path(record);
@@ -255,14 +215,15 @@ impl App {
             record,
             origin,
         };
-        let _guard = ActionScopeGuard::enter(&mut self.id_map, self.build.clone(), meta);
-        perform_along(
+        let guard = ActionScopeGuard::enter(&mut self.id_map, self.build.clone(), meta);
+        let result = perform_along(
             self.root.as_mut(),
             &self.build.records,
             &path,
             target,
             input,
-        )
+        );
+        (result, guard.take_focus())
     }
 
     /// `update_root` mutates the root widget with access to the identifier map, then lays out and
