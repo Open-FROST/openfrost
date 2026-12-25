@@ -765,9 +765,21 @@ Balances and spendable outputs are rebuilt on restore.
 Rewriting the whole snapshot costs more as history grows. The wallet caps the encoded bytes
 at 16 MiB before sealing. Sync measures the complete candidate before publishing it.
 A server can send enough untrusted unconfirmed transactions to fill that space. Sync therefore
-limits their eligible raw bytes to 2 MiB by default. It considers eligible roots in ascending
-txid order and removes each with its descendants. Decision 55 explains which evidence must
-stay. The wallet reports the total number of records removed.
+limits their eligible raw bytes to 2 MiB by default. A server can supply both a receipt and its
+spend or attach foreign funding to a wallet spend. It can also invent large spends of trusted
+wallet outputs, so those spends are preferred but not protected. Confirmations, local trust,
+broadcasts, transaction and input or output labels, and output flags protect records and their
+wallet funding. An unverified foreign parent still counts. A value exclusion gives its support
+no special protection. Anyone can send to a labeled address, so an address label only affects
+order.
+
+Sync counts raw and encoded bytes once. It visits eligible value exclusions first, then
+ordinary roots, then payments to labeled addresses, then spends funded only by trusted wallet
+outputs. The last group starts with the largest. The others use ascending txid order.
+It removes each root with its eligible descendants and subtracts each removed record once
+using the snapshot encoder. Removal stops at a protected child.
+The record count has fixed width. Decision 55 explains how the survivors determine the
+new balance. The wallet reports the total number of records removed.
 
 If protected history alone exceeds the cap, sync returns `SnapshotFull` and keeps the last
 committed wallet. The [sync protocol](modules/ofw-wallet-sync-protocol.md) specifies which
@@ -802,16 +814,30 @@ rank order and admits each with all the stored ancestors it still needs. Each pa
 each record once. No priority edges can form cycles.
 
 A confirmed child implies confirmation of its stored parents. The wallet derives the latest
-height each could have used. It keeps local disproof separate from the server's report.
-If pending receipts push the balance over the money limit, the wallet excludes one untrusted
-gain and runs selection again. These exclusions depend on the current evidence and stay
-out of the snapshot.
+height each could have used. Every confirmed coinbase needs its own block at position zero.
+Anchors reserve their blocks first. The wallet checks that the remaining rewards fit by
+their maturity deadlines without recording any inferred positions.
 
-Eviction must preserve the result for every retained transaction. It removes a transaction
-with its descendants. A protected descendant keeps all of its funding. When an evicted
-child gave an ancestor priority, a retained rival must stay conflicted. The wallet checks
-that removing evidence cannot revive a value-excluded receipt. These checks cost extra
-work under storage pressure. They let a reload reproduce the same spend decisions.
+A confirmation overrides a conflicting server report for as long as the proof survives.
+The wallet keeps the report so it can apply again on a fork.
+Only impossible input indices or amounts give lasting disproof. The wallet checks pending
+spends of coinbase outputs against the current tip on every rebuild.
+
+If pending receipts push the balance over the money limit, the wallet excludes the
+largest untrusted net gains first. It subtracts whole branches, including any debits,
+then repeats selection once to let rivals compete for released inputs. A server could
+supply a long sequence of oversized rivals. If the new winners still exceed the limit,
+the wallet reserves room for positive pending gains in ascending order and makes one
+final selection. This conservative fallback can exclude a payment that would fit if
+another claim lost. It bounds work even on restore. All exclusions stay out of the
+snapshot.
+
+Eviction removes evidence. If a kept transaction was not canonical and loses an ancestor, the
+wallet marks it as conflicted until a new report arrives. Without the mark, the loss could make
+it canonical and hide a confirmed coin. Every other surviving report stays intact. The wallet
+runs selection again on the remaining records, exactly as on restore. A rival can win when a
+strong child disappears. A receipt can fit once another receipt leaves. Neither decision should
+persist as a server conflict.
 
 ## 56. Give the Mac signer a separate, chip-bound keyring profile
 

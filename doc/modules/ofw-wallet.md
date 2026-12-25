@@ -161,15 +161,19 @@ a missing active confirmation in a server response before building this batch.
   A fork must have strictly greater work and stay within the depth limit. A Core update can
   extend the tip past the verified headers. Stage 1 refuses any Core rollback. The adapter will
   need to establish a same-backend reorg before allowing one. On reconfirmation at the same
-  block, an SPV anchor keeps its transaction index.
+  block, an SPV anchor keeps its transaction index. A later report without an anchor keeps the
+  first stored bytes, because a txid does not commit to the witness.
 - `state/index.rs` checks anchors and parent amounts before filtering unrelated transactions.
   It matches heights and hashes in both directions across the tip, headers and anchors.
   It follows newly derived scripts until no further output extends either branch. A disconnected
-  transaction loses its anchor, mempool status and trust. It stays conflicted unless the same
-  batch restores it.
+  transaction loses its anchor, mempool status and trust. A new report can replace that
+  conflict. A confirmed descendant overrides it for as long as the proof holds.
 - `state/positions.rs` checks that every proved position leaves enough distinct slots for
   its same-block ancestors. It starts with the earliest proved position and works back through
-  any Core confirmations. These temporary positions never enter the snapshot.
+  any Core confirmations. It checks that each implied coinbase can take position zero
+  in a distinct block before maturity, skipping blocks with anchored rewards. A spend of an
+  implied reward counts maturity from the first such block. These temporary positions never
+  enter the snapshot.
 - `state/relations.rs` indexes parents, children and input contenders. It filters only
   incoming components disconnected from both the wallet and stored records. Foreign
   evidence stays out of the wallet history view.
@@ -179,24 +183,31 @@ a missing active confirmation in a server response before building this batch.
   The resolver visits records in descending order of confirmation, active mempool status,
   source trust and txid. A candidate and its undecided ancestors enter together if they
   can claim every input. A losing candidate takes its descendants out of contention.
-  A strong child can thus give a weaker parent priority.
+  A strong child can thus give a weaker parent priority. An unconfirmed package stops at
+  128 undecided transactions, which bounds repeated failed walks.
 - `state/history.rs` rebuilds balances and UTXOs from canonical records. The
   `TxSummary::reason` field is empty for a canonical transaction. Otherwise
   `NonCanonicalReason` identifies a competing spend, disproof, value exclusion,
-  server conflict or rejected ancestor. Pending change needs active mempool status,
+  server conflict, immature input or rejected ancestor. Pending change needs active mempool status,
   source trust and trusted wallet inputs. Frozen outputs and immature coinbases
   contribute no spendable value.
 - `state/value.rs` checks confirmed value independently of pending spends. If total value
-  exceeds `MAX_MONEY`, it excludes the largest positive untrusted pending net gain,
-  breaking ties by higher txid. It repeats canonical selection after each exclusion.
-  A rival can now claim a released input. Exclusions are derived on sync and restore.
-- `state/eviction.rs` protects confirmed and locally trusted history, live wallet spends,
-  broadcasts, labels, output flags and every funding ancestor. It removes eligible
-  transactions with all their descendants. When a winning package loses its priority,
-  retained rivals stay conflicted. A protected value exclusion keeps any evidence it needs.
-  The wallet measures whole snapshots with the encoder and checks retained decisions after
-  eviction. One `SyncWarning::EvictedUntrusted` counts every removal. If protected history
-  exceeds 16 MiB, `WalletError::SnapshotFull` leaves the committed wallet unchanged.
+  exceeds `MAX_MONEY`, it excludes the largest untrusted net gains first, breaking ties
+  by higher txid. It accounts for each excluded branch once and repeats selection to
+  release inputs to rivals. If the rivals also overflow, it reserves space for positive
+  pending gains from smallest to largest before a final selection. Sync and restore
+  derive these exclusions from the same evidence.
+- `state/eviction.rs` protects confirmed and locally trusted history, broadcasts, explicit
+  transaction, input and output labels, output flags and their wallet funding. All other
+  unconfirmed records share the raw byte budget. Sync visits eligible value exclusions
+  first, then ordinary roots, then payments to labeled addresses. Spends funded only by
+  trusted wallet outputs come last, the largest first. The other groups use ascending txid
+  order. Removal follows descendants up to a protected child and subtracts each removed
+  record's raw and encoded bytes once. The remaining evidence determines the new winners and
+  value exclusions. A kept non-canonical transaction that loses an ancestor is marked as
+  conflicted, so it cannot become canonical until a new report arrives. One
+  `SyncWarning::EvictedUntrusted` counts every removal. If protected history exceeds 16 MiB,
+  `WalletError::SnapshotFull` leaves the committed wallet unchanged.
 
 ## Snapshot format, version 1
 
@@ -218,8 +229,10 @@ The fields below occur once, in this order.
    A 32-bit header count precedes the contiguous 80-byte headers after the checkpoint.
 4. A 32-bit transaction count, then records in ascending `bitcoin::Txid` order. Each record has
    the txid, raw transaction byte field and one status byte. Status 0 adds active mempool and
-   source trust flags, each a byte of 0 or 1. Status 1 records a backend or preserved conflict.
-   Bit 2 (value 4) may be set on either status to persist a locally disproved input claim.
+   source trust flags, each a byte of 0 or 1. Status 1 records a backend conflict, a disconnection
+   or a non-canonical transaction that lost an ancestor to eviction.
+   Bit 2 (value 4) persists an impossible input index or amount on either status.
+   Temporary immaturity depends on the current tip and never sets this bit.
    Repeating the pending claim cannot clear that bit. Status 2 adds a
    Core-confirmed block reference. Status 3 adds a 64-bit SPV transaction index and the block
    reference.

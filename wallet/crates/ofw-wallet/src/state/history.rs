@@ -10,7 +10,8 @@ use crate::{WalletError, COINBASE_MATURITY, MAX_MONEY};
 
 impl WalletState {
     pub(super) fn rebuild(&mut self) -> Result<(), WalletError> {
-        self.finish(self.resolve()?)
+        let edges = Relations::new(&self.txs)?;
+        self.finish(self.resolve(&edges)?)
     }
 
     pub(super) fn summarize(
@@ -61,7 +62,7 @@ impl WalletState {
                 .enumerate()
             {
                 let op = OutPoint::new(id, n as u32);
-                if !selected.claims.contains_key(&op)
+                if !selected.claims.contains(&op)
                     && self.derivation.locate_script(&out.script_pubkey).is_some()
                 {
                     let coin = self.coin(op, out.value.to_sat(), summary);

@@ -1,16 +1,28 @@
 //! Durable wallet data and views rebuilt from the transaction index.
 
 mod apply;
+#[cfg(test)]
+mod bound_tests;
 mod canonical;
 #[cfg(test)]
 mod canonical_tests;
 mod eviction;
+#[cfg(test)]
+mod eviction_evidence_tests;
+#[cfg(test)]
+mod evidence_tests;
 mod history;
 mod index;
 mod positions;
 #[cfg(test)]
+mod pressure_tests;
+#[cfg(test)]
 mod property_tests;
 mod relations;
+#[cfg(test)]
+mod replay_tests;
+#[cfg(test)]
+mod reward_tests;
 mod snapshot;
 #[cfg(test)]
 mod tests;

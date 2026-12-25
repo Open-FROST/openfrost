@@ -1,5 +1,6 @@
-//! Evict whole descendant branches without changing any retained decision.
+//! Eviction removes evidence. Rebuild decisions from the surviving reports.
 
+use std::cmp::Reverse;
 use std::collections::BTreeSet;
 
 use bitcoin::{Address, ScriptBuf, Txid};
@@ -11,203 +12,179 @@ use crate::{
     Bip329Type, SyncReport, SyncUpdate, SyncWarning, WalletError, WalletState, MAX_SNAPSHOT_BYTES,
 };
 
+#[derive(Default)]
+struct Protection {
+    keep: BTreeSet<Txid>,
+    address_labeled: BTreeSet<Txid>,
+    live_spends: BTreeSet<Txid>,
+}
+
+struct Budget {
+    raw: usize,
+    encoded: usize,
+}
+
+impl Budget {
+    fn fits(&self, update: &SyncUpdate) -> bool {
+        self.raw <= update.max_untrusted_bytes && self.encoded <= MAX_SNAPSHOT_BYTES
+    }
+}
+
 impl WalletState {
     pub(super) fn enforce_limits(
         &mut self,
         update: &SyncUpdate,
     ) -> Result<SyncReport, WalletError> {
-        let before = self.resolve()?;
-        let initial = self.txs.len();
-        self.evict(update, &before)?;
-        self.check_size()?;
-        let count = initial - self.txs.len();
-        let mut report = SyncReport::default();
+        let edges = Relations::new(&self.txs)?;
+        let before = self.resolve(&edges)?;
+        let count = self.evict(update, &edges, &before)?;
         if count == 0 {
             self.finish(before)?;
-        } else {
-            let after = self.resolve()?;
-            debug_assert!(same_decisions(&before, &after));
-            self.finish(after)?;
-            report
-                .warnings
-                .push(SyncWarning::EvictedUntrusted { count });
+            return Ok(SyncReport::default());
         }
-        Ok(report)
+        self.rebuild()?;
+        Ok(SyncReport {
+            warnings: vec![SyncWarning::EvictedUntrusted { count }],
+        })
     }
 
-    fn evict(&mut self, update: &SyncUpdate, before: &Resolution) -> Result<(), WalletError> {
-        let keep = self.protected(update, &before.views);
-        let candidates: Vec<_> = self
-            .txs
-            .keys()
-            .filter(|id| !keep.contains(*id))
-            .copied()
-            .collect();
-        let bytes: usize = candidates.iter().map(|id| self.raw_size(*id)).sum();
-        let excess = bytes.saturating_sub(update.max_untrusted_bytes);
-        let oversized = self.snapshot_len() > MAX_SNAPSHOT_BYTES;
-        if excess == 0 && !oversized {
-            return Ok(());
-        }
-        let edges = Relations::new(&self.txs)?;
-        let mut remove = self.raw_evictions(&edges, &candidates, excess);
-        if oversized {
-            self.fit_snapshot(&edges, &candidates, before, &mut remove);
-        }
-        if !before.excluded.is_empty() && !self.stable(before, &remove)? {
-            remove =
-                self.value_evictions(&edges, &candidates, before, update.max_untrusted_bytes)?;
-        }
-        self.remove_records(&remove, before);
-        Ok(())
-    }
-
-    fn raw_size(&self, id: Txid) -> usize {
-        self.txs[&id].verified.raw_bytes().len()
-    }
-
-    fn raw_evictions(
-        &self,
+    fn evict(
+        &mut self,
+        update: &SyncUpdate,
         edges: &Relations,
-        candidates: &[Txid],
-        mut excess: usize,
-    ) -> BTreeSet<Txid> {
-        let mut remove = BTreeSet::new();
-        for &id in candidates {
-            if excess == 0 {
-                break;
-            }
-            for next in descendants(edges, id, &remove) {
-                excess = excess.saturating_sub(self.raw_size(next));
-                remove.insert(next);
-            }
-        }
-        remove
-    }
-
-    // Encoded length can also change when a retained record loses its mempool
-    // flags. Search whole branch prefixes using the actual snapshot encoder.
-    fn fit_snapshot(
-        &self,
-        edges: &Relations,
-        candidates: &[Txid],
         before: &Resolution,
-        remove: &mut BTreeSet<Txid>,
-    ) {
-        let extra = |n| {
-            let mut trial = remove.clone();
-            for &id in &candidates[..n] {
-                trial.extend(descendants(edges, id, &trial));
-            }
-            trial
+    ) -> Result<usize, WalletError> {
+        let protection = self.protected(update, &before.views);
+        let mut budget = Budget {
+            raw: 0,
+            encoded: self.snapshot_len(),
         };
-        let mut low = 0;
-        let mut high = candidates.len();
-        while low < high {
-            let mid = low + (high - low) / 2;
-            if self.fits_without(&extra(mid), before) {
-                high = mid;
-            } else {
-                low = mid + 1;
-            }
-        }
-        *remove = extra(low);
-    }
-
-    fn fits_without(&self, removed: &BTreeSet<Txid>, before: &Resolution) -> bool {
-        let mut trial = self.clone();
-        trial.remove_records(removed, before);
-        trial.snapshot_len() <= MAX_SNAPSHOT_BYTES
-    }
-
-    fn stable(&self, before: &Resolution, removed: &BTreeSet<Txid>) -> Result<bool, WalletError> {
-        let mut trial = self.clone();
-        trial.remove_records(removed, before);
-        Ok(same_decisions(before, &trial.resolve()?))
-    }
-
-    // A retained exclusion can depend on another receipt. Prefer evicting
-    // the excluded claim itself, then retain only evidence needed for stability.
-    fn value_evictions(
-        &self,
-        edges: &Relations,
-        candidates: &[Txid],
-        before: &Resolution,
-        limit: usize,
-    ) -> Result<BTreeSet<Txid>, WalletError> {
-        let mut order = candidates.to_vec();
-        order.sort_by_key(|id| !before.excluded.contains(id));
-        let mut eligible: BTreeSet<_> = order.iter().copied().collect();
-        let mut remove = BTreeSet::new();
-        for id in order {
-            let pending: usize = eligible.iter().map(|id| self.raw_size(*id)).sum();
-            if pending <= limit && self.fits_without(&remove, before) {
+        let candidates = self.candidates(&protection, before, &mut budget);
+        let initial = self.txs.len();
+        let mut orphaned = BTreeSet::new();
+        for id in candidates {
+            if budget.fits(update) {
                 break;
             }
-            if remove.contains(&id) {
+            let removed = self.remove_branch(id, edges, &protection.keep, &mut budget);
+            self.preserve_lost_conflicts(removed, edges, &before.views, &mut orphaned, &mut budget);
+        }
+        if !budget.fits(update) {
+            return Err(WalletError::SnapshotFull);
+        }
+        Ok(initial - self.txs.len())
+    }
+
+    fn candidates(
+        &self,
+        protection: &Protection,
+        before: &Resolution,
+        budget: &mut Budget,
+    ) -> impl Iterator<Item = Txid> {
+        let (mut excluded, mut other, mut address, mut spends) =
+            (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+        for (&id, tx) in &self.txs {
+            if protection.keep.contains(&id) {
                 continue;
             }
-            let branch = descendants(edges, id, &remove);
-            let trial = remove.union(&branch).copied().collect();
-            if self.stable(before, &trial)? {
-                eligible.retain(|id| !branch.contains(id));
-                remove = trial;
+            budget.raw += tx.verified.raw_bytes().len();
+            if before.excluded.contains(&id) {
+                excluded.push(id);
+            } else if protection.live_spends.contains(&id) {
+                spends.push(id);
+            } else if protection.address_labeled.contains(&id) {
+                address.push(id);
             } else {
-                eligible.remove(&id);
+                other.push(id);
             }
         }
-        Ok(remove)
+        spends.sort_unstable_by_key(|&id| (Reverse(self.txs[&id].verified.raw_bytes().len()), id));
+        [excluded, other, address, spends].into_iter().flatten()
     }
 
-    fn remove_records(&mut self, removed: &BTreeSet<Txid>, before: &Resolution) {
-        if removed.is_empty() {
-            return;
-        }
-        self.txs.retain(|id, _| !removed.contains(id));
-        for (id, record) in &mut self.txs {
-            if !before.views.summaries[id].conflicted {
+    fn remove_branch(
+        &mut self,
+        root: Txid,
+        edges: &Relations,
+        keep: &BTreeSet<Txid>,
+        budget: &mut Budget,
+    ) -> Vec<Txid> {
+        let mut removed = Vec::new();
+        let mut todo = vec![root];
+        while let Some(id) = todo.pop() {
+            // A pinned transaction can outlive unverified foreign funding.
+            if keep.contains(&id) {
                 continue;
             }
-            // A child may have pulled in a weaker parent. Preserve the decisions
-            // made by that whole package when its priority disappears.
-            let lost = inputs(record).any(|op| {
-                before
-                    .selected
-                    .claims
-                    .get(&op)
-                    .is_some_and(|root| removed.contains(root))
-            });
-            if lost {
-                record.disconnect();
+            if let Some(tx) = self.txs.remove(&id) {
+                budget.raw -= tx.verified.raw_bytes().len();
+                budget.encoded -= tx.snapshot_len();
+                removed.push(id);
+                if let Some(children) = edges.children.get(&id) {
+                    todo.extend(children);
+                }
+            }
+        }
+        removed
+    }
+
+    // A kept non-canonical transaction that loses an ancestor to eviction stays
+    // non-canonical across rebuild and reload until a new report replaces it.
+    // Selection fails if a confirmed record is not canonical, so no anchor is lost here.
+    fn preserve_lost_conflicts(
+        &mut self,
+        removed: Vec<Txid>,
+        edges: &Relations,
+        views: &Views,
+        orphaned: &mut BTreeSet<Txid>,
+        budget: &mut Budget,
+    ) {
+        let mut todo: Vec<_> = removed
+            .into_iter()
+            .flat_map(|id| edges.children.get(&id).into_iter().flatten().copied())
+            .collect();
+        while let Some(id) = todo.pop() {
+            if !orphaned.insert(id) {
+                continue;
+            }
+            if let Some(tx) = self.txs.get_mut(&id) {
+                if views.summaries[&id].conflicted && !tx.server_conflicted && !tx.disproved {
+                    let old_len = tx.snapshot_len();
+                    tx.disconnect();
+                    // A bare conflict is the shortest status, so the record cannot grow.
+                    budget.encoded -= old_len - tx.snapshot_len();
+                }
+            }
+            if let Some(children) = edges.children.get(&id) {
+                todo.extend(children);
             }
         }
     }
 
-    fn protected(&self, update: &SyncUpdate, views: &Views) -> BTreeSet<Txid> {
-        let mut keep = self.labeled_transactions();
+    fn protected(&self, update: &SyncUpdate, views: &Views) -> Protection {
+        let mut protection = self.labeled_transactions();
         for (&id, record) in &self.txs {
             let summary = &views.summaries[&id];
+            // A server can invent both halves of a receipt and spend pair.
+            // Prefer unvouched spends of trusted wallet outputs without pinning them.
             let live_spend = !summary.conflicted
-                && record
-                    .verified
-                    .transaction()
-                    .input
-                    .iter()
-                    .any(|i| self.owns(i.previous_output));
-            if summary.trusted || update.broadcast_txids.contains(&id) || live_spend {
-                keep.insert(id);
+                && inputs(record).all(|op| self.owns(op) && views.summaries[&op.txid].trusted);
+            if summary.trusted || update.broadcast_txids.contains(&id) {
+                protection.keep.insert(id);
+            } else if live_spend {
+                protection.live_spends.insert(id);
             }
         }
-        self.keep_funding(&mut keep);
-        keep
+        self.keep_wallet_funding(&mut protection.keep);
+        protection
     }
 
-    fn keep_funding(&self, keep: &mut BTreeSet<Txid>) {
+    fn keep_wallet_funding(&self, keep: &mut BTreeSet<Txid>) {
         let mut todo: Vec<_> = keep.iter().copied().collect();
         while let Some(id) = todo.pop() {
             if let Some(record) = self.txs.get(&id) {
                 for op in inputs(record) {
-                    if self.txs.contains_key(&op.txid) && keep.insert(op.txid) {
+                    if self.owns(op) && keep.insert(op.txid) {
                         todo.push(op.txid);
                     }
                 }
@@ -215,15 +192,15 @@ impl WalletState {
         }
     }
 
-    fn labeled_transactions(&self) -> BTreeSet<Txid> {
-        let mut ids = BTreeSet::new();
+    fn labeled_transactions(&self) -> Protection {
+        let mut protection = Protection::default();
         let mut scripts = BTreeSet::new();
         for label in self.labels.records() {
             match label.record_type {
                 Bip329Type::Tx | Bip329Type::Input | Bip329Type::Output => {
                     let reference = label.reference.split(':').next().unwrap_or_default();
                     if let Ok(id) = reference.parse::<Txid>() {
-                        ids.insert(id);
+                        protection.keep.insert(id);
                     }
                 }
                 Bip329Type::Addr => {
@@ -239,9 +216,9 @@ impl WalletState {
             }
         }
         if !scripts.is_empty() {
-            self.include_address_labels(&scripts, &mut ids);
+            self.include_address_labels(&scripts, &mut protection.address_labeled);
         }
-        ids
+        protection
     }
 
     fn include_address_labels(&self, scripts: &BTreeSet<ScriptBuf>, ids: &mut BTreeSet<Txid>) {
@@ -257,25 +234,4 @@ impl WalletState {
             }
         }
     }
-}
-
-fn descendants(edges: &Relations, root: Txid, removed: &BTreeSet<Txid>) -> BTreeSet<Txid> {
-    let mut branch = BTreeSet::new();
-    let mut todo = vec![root];
-    while let Some(id) = todo.pop() {
-        if !removed.contains(&id) && branch.insert(id) {
-            if let Some(children) = edges.children.get(&id) {
-                todo.extend(children);
-            }
-        }
-    }
-    branch
-}
-
-fn same_decisions(before: &Resolution, after: &Resolution) -> bool {
-    after
-        .views
-        .summaries
-        .iter()
-        .all(|(id, summary)| summary.conflicted == before.views.summaries[id].conflicted)
 }

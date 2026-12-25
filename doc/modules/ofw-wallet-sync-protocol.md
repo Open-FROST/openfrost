@@ -34,8 +34,16 @@ Every invariant below holds after every sync, poll, drain, or error call.
   or `CoreConfirmed`. No sync drops, demotes, or moves any anchor at or below `checkpoint.height`,
   or omits or demotes an active-chain anchor. Re-confirming the same `(height, block_hash)` keeps
   the stored raw bytes and any `SpvVerified { tx_index }` evidence. Electrum never upgrades
-  `CoreConfirmed` without a Merkle proof. Every confirmed coinbase reserves position zero.
-  Every non-coinbase transaction needs a distinct slot at or above one. Each same-block
+  `CoreConfirmed` without a Merkle proof. A txid does not commit to the witness. Keep the first
+  stored bytes of an unanchored record when a later report has no anchor. The first report
+  with an anchor replaces them once. Every confirmed coinbase reserves position zero.
+  Anchored rewards take their blocks first. Visit implied rewards by increasing latest
+  possible height and take the earliest free block for each. Reject if any misses its
+  deadline on sync or reload. A spend of an implied reward matures no earlier than one
+  maturity interval after the first height without an anchored coinbase. The spend's own
+  position check treats each implied reward alone. It does not see that two of them
+  compete for one height. These placements never become anchors or change the
+  confirmation bounds. Every non-coinbase transaction needs a distinct slot at or above one. Each same-block
   parent must fit before its child, including when Core supplies no position for a parent
   or an intermediate transaction. Inferred positions never become proof evidence.
 - **I4 (Header chain and MTP continuity).** `headers.checkpoint` advances only inside a full commit,
@@ -54,43 +62,67 @@ Every invariant below holds after every sync, poll, drain, or error call.
   the maturity interval from the child's height. Reject contradictory confirmed spends,
   impossible heights and unconfirmed live coinbases. Never invent a proof or a block hash.
   - Check known input indices, maturity, input sums and conservation before filtering.
-    Fresh invalid claims fail the batch. If new evidence disproves a stored claim, keep the
-    `disproved` bit through pending updates and reload. Only an anchor for that transaction
-    clears the bit. A fork clears disconnected anchors, trust and mempool flags and sets
-    `server_conflicted` unless the update restores the confirmation. An orphaned coinbase
-    alone cannot prove that an input is permanently invalid.
-  - Start a greedy pass with the disproved, server-conflicted and value-excluded records
-    and their descendants outside the canonical set. Visit undecided transactions in
-    descending order of confirmation, active mempool status, source trust and txid.
+    Fresh invalid claims fail the batch. Only an impossible index or amount on a stored
+    or conflicted claim sets `disproved`. It survives pending updates and reload. Only
+    an anchor for that transaction clears the bit. Derive `Immature` for a stored spend
+    that cannot enter the next block yet. Check again on every rebuild, including restore.
+  - A fork clears disconnected anchors, trust and mempool flags and sets `server_conflicted`
+    unless the update replaces that status. An implied confirmation overrides a server
+    conflict while the descendant proof holds. Keep the original report for a later fork.
+    Check confirmed inputs even when the server reported a conflict.
+  - Start a greedy pass with the disproved, effectively server-conflicted, immature and
+    value-excluded records and their descendants outside the canonical set. If several of these
+    reasons apply to a record, history shows the first in this order. Visit undecided
+    transactions in descending order of confirmation, active mempool status, source trust and txid.
     Consider each with its undecided stored ancestors as a package. If a required ancestor
-    lost, an input was already claimed or two package members spend one input, reject the
-    candidate and its descendants. Otherwise accept the whole package and reject all
-    other spenders of its inputs and their descendants. Each decision is final for the pass.
+    lost or two package members spend one input, reject the candidate and its descendants.
+    Otherwise accept the whole package and reject all other spenders of its inputs and their
+    descendants. Each decision is final for the pass.
+  - Reject an unconfirmed candidate whose package holds more than 128 undecided transactions
+    (`MAX_UNCONFIRMED_PACKAGE`), itself included. A failed walk decides only its candidate, so
+    many children of one long chain could repeat it. Bitcoin Core relays much shorter chains
+    by default. A confirmed candidate has no limit, because its failure rejects the batch.
   - History gives a reason for every non-canonical record. Active mempool status, source
     trust and trusted wallet inputs are all necessary for local trust in pending change.
     Confirmed totals above `MAX_MONEY` fail sync and restore, even if a pending spend hides
-    the excess. If the canonical total is too high, exclude one unconfirmed, untrusted
-    canonical transaction with the largest positive wallet inflow less wallet inputs.
-    Break ties by higher txid. Repeat the pass until the balance fits. Each pass adds
-    one exclusion. Recompute the exclusion set on every rebuild and never serialize it.
-- **I8 (Stable eviction).** Filter only incoming components unrelated to both the wallet
+    the excess. If the canonical total is too high, order the positive untrusted
+    canonical gains (wallet inflow less wallet inputs) by descending amount and txid.
+    Exclude roots in that order until the total fits. Subtract the net value of each
+    removed canonical branch, counting shared descendants once. Repeat selection with
+    these exclusions so rivals can claim the released inputs.
+  - If the new winners still overflow, reserve the confirmed total. Allocate the remaining
+    room to positive pending gains by ascending amount and txid, including alternatives
+    that might become active. Charge every rival for one input, although only one can win. The
+    winners are among the charged gains, so their sum cannot pass the limit. Ignore pending debits
+    in this bound. Exclude excess gains and run one final greedy pass. This can leave room unused
+    when a rival loses, but bounds each rebuild to three selections. Recompute exclusions on sync
+    and restore. Never serialize them.
+- **I8 (Bounded eviction).** Filter only incoming components unrelated to both the wallet
   and the stored index. Keep foreign evidence connected through ancestors, descendants
   and competing spends. A stored confirmation survives loss of its last wallet descendant.
-  - Limit eligible raw bytes to `2 MiB` by default. Protect confirmed and locally trusted
-    transactions, live wallet spends, broadcasts, labeled records and explicit output flags.
-    Protect all their ancestors, even for a losing spend with change. A source trust flag
-    alone gives no protection.
-  - Consider eligible roots in ascending txid order. Remove a root only with all its
-    descendants. A losing branch claims no inputs. For a winning branch, persist
-    `server_conflicted` on retained rivals of the inputs claimed by its packages.
-    This includes a parent's input when the removed child gave that parent priority.
-  - A retained value exclusion may depend on a smaller receipt. Check proposed removals
-    against the derived value decisions. If needed, prefer removing an eligible excluded
-    branch first. Keep evidence needed to preserve a protected exclusion.
-  - Measure whole candidates with the snapshot encoder. Recompute the canonical set
-    after removal. Every retained decision must agree. Count all removals, including
-    descendants, in one `EvictedUntrusted` warning. If the encoded wallet still exceeds
-    `16 MiB`, return `SnapshotFull` and leave the committed state untouched.
+  - Limit eligible raw bytes to `2 MiB` by default. Protect confirmations, locally trusted
+    transactions, broadcasts, explicit transaction, input and output labels and output
+    flags. Prefer an unconfirmed live spend if every input spends a trusted wallet output, but do
+    not protect it. Follow wallet inputs to keep their funding even for a losing broadcast. A source
+    trust flag alone gives no protection. Unverified receipt and spend pairs, mixed spends and
+    foreign ancestors count against both limits unless explicitly protected. A broadcast alone gives
+    no protection to unverified foreign parents.
+  - Count every eligible record, including receipts supporting a value exclusion. Measure
+    the full snapshot with the encoder. Visit eligible excluded roots first, then ordinary
+    candidates, then payments to labeled addresses, then the preferred live spends. The last
+    group starts with the largest raw transaction. The others use ascending txid order.
+    While over either limit, remove a root with its eligible descendants. Stop at a
+    protected child. Subtract each removed record's raw and encoded size once. The
+    transaction count has fixed width.
+  - A kept transaction that was non-canonical and loses an ancestor to eviction stays
+    non-canonical, also after a rebuild or reload, until a new report for it arrives. Set
+    `server_conflicted` and clear its mempool and trust flags. This applies to any reason
+    except its own disproof, which already lasts. A canonical transaction keeps its report.
+    An anchored or implied confirmed transaction is always canonical, so it never gets the mark.
+  - Repeat I7 once after all removals. A rival can now win and a prior value exclusion
+    can disappear. Except for a lost ancestor, never turn a local decision into a server report.
+    Count each removal once in `EvictedUntrusted`. If protected history alone exceeds `16 MiB`,
+    return `SnapshotFull` and leave the committed state untouched.
 - **I9 (Liveness).** Stale or unworkable push tips clear `pending_tip` immediately. Resumable
   session staging guarantees multi-pass headers, forks, and gap discovery advance on retry. Pending
   Core rescans re-clamp against advancing `prune_height`.
@@ -110,7 +142,7 @@ Every invariant below holds after every sync, poll, drain, or error call.
 1. Stage backend responses and verify proofs and consensus on clones while `WalletState` stays untouched.
 2. Apply reorg clears, transaction updates (preserving `tx_index`), and derivation expansion to the cloned `WalletState`.
 3. Compact `HeaderChain` for Electrum or reset post-checkpoint headers while keeping `prior_times` for Core, then resolve conflicts and local trust.
-4. Complete the I7 value passes. Apply I8 to complete branches and repeat I7 after removal.
+4. Complete the I7 value passes. Apply I8 to eligible branches and repeat I7 after removal.
    Verify the exact snapshot size and rebuild coins and balances.
 5. Swap `*wallet = candidate`, commit adapter caches (`CoreSession` or `ElectrumSession`), clear delivered warnings and notifications, and return `SyncReport`.
 
@@ -159,7 +191,7 @@ Plain sync never starts this recovery on its own.
 | Header, fork, or gap budget hit (`SyncIncomplete`) | `WalletState` stays unchanged (`<= 16 MiB`, restorable). Verified progress stays in `ElectrumSession` (`I6`). | Repeat `sync` on the same session until done (`I9`). |
 | Core `RescanPending` or `PartialImport` | `WalletState` stays unchanged. `pending_rescan_from` and `pending_clamped_from` stay in `CoreSession`. | Retry `sync`. Core re-clamps `prune_height` and widens ranges (`C2`). |
 | Reorg deeper than `max_reorg_depth` or `<= cp.height` | `WalletState` stays unchanged. Poll returns `BrokenHeaderChain` or `ReorgBelowCheckpoint`, and push clears `pending_tip` (`N1`). | Operator resets checkpoint for a real deep reorg. Push polling continues. |
-| Candidate snapshot exceeds `16 MiB` | `I8` evicts untrusted unconfirmed dust first. If still over `16 MiB`, `WalletState` stays unchanged and sync returns `SnapshotFull`. | Wallet stays saveable at the prior tip. The user may trim labels. Confirmed history alone can fill the snapshot. |
+| Candidate snapshot exceeds `16 MiB` | `I8` evicts eligible untrusted records first. If still over `16 MiB`, `WalletState` stays unchanged and sync returns `SnapshotFull`. | Wallet stays saveable at the prior tip. The user may trim labels. Confirmed history alone can fill the snapshot. |
 | Crash before `WalletStore::save` | Disk keeps the prior sealed snapshot, and ephemeral session state disappears. | Reload snapshot (`I1`) and sync from the committed tip. |
 | Crash during `WalletStore::save` | `WalletStore` atomic rename keeps either the prior or new sealed snapshot, and both satisfy `I1`. | Reload snapshot and resume sync. |
 
@@ -167,9 +199,17 @@ Plain sync never starts this recovery on its own.
 
 1. **Crash during deep catch-up.** A crash mid-catch-up from genesis loses ephemeral session headers
    and restarts catch-up unless the caller provides a recent 2016-aligned checkpoint.
-2. **Confirmed history over `16 MiB`.** `I8` evicts untrusted unconfirmed dust only. Honest
+2. **Confirmed history over `16 MiB`.** `I8` evicts eligible unconfirmed records only. Honest
    confirmed history exceeding `16 MiB` hits the single-snapshot ceiling.
    The [roadmap](../roadmap.md) tracks separate storage of raw transaction bytes.
+3. **Padded witnesses.** A Merkle proof covers the txid but not the witness. A server can pad the
+   witness of a confirmed, broadcast or labeled transaction before the wallet first stores it.
+   Protected records count in full, so a few of them can still cause `SnapshotFull`.
+4. **Competing implied rewards.** Two unanchored coinbases can need the same free height. The slot
+   check rejects them if any deadline fails, but the position check of a spend looks at one
+   reward at a time. It can accept a spend that a full schedule would rule out.
+5. **Wide packages.** `MAX_UNCONFIRMED_PACKAGE` counts transactions, not inputs. Many children that
+   each fail against one pending parent with thousands of inputs still repeat its input list.
 
 ## 4. Fault-test plan
 
@@ -197,7 +237,15 @@ The seeded test compares 2,000 stores with up to 40 transactions over up to 12 i
 outpoints. It shuffles and splits updates, compares the selected set to an independent
 package check and verifies input uniqueness and canonical ancestry. It repeats disproved
 claims, evicts both winning and losing branches and reloads snapshots. It checks every
-retained decision and the removal count after each pressure step.
+retained report and compares each new decision with the independent package check after
+each pressure step. A second seeded test replaces the header suffix, changes reports and
+evicts records. It rebuilds a fresh wallet from the surviving reports after each fork and
+compares stored evidence, history and balances with the live and reloaded wallets.
+
+The bound tests count each transaction visited by a package walk and each record the snapshot
+encoder writes. They cover repeated updates, oversized competing spends, growing batches and
+protected exclusions with many supporting receipts. They check the snapshot cap on
+each update.
 
 ### Pending in stage 2
 
@@ -227,8 +275,10 @@ session checks in I6 and convergence in I9.
 - **I7, C4.** Feed unconfirmed coinbases, immature coinbase spends, OOB `vout`s, `MAX_MONEY` input
   sums, foreign-parent inflation, and pre-floor reorged txs. Assert clean classification and reload.
 - **I8.** Feed `4 MiB` per sync of untrusted unconfirmed Electrum dust. Assert bounded eviction keeps
-  sync alive and snapshots under `16 MiB`. Check the warning count and preserve labeled transactions,
-  wallet spends and broadcasts. Check `SnapshotFull` when confirmed history alone exceeds the cap.
+  sync alive and snapshots under `16 MiB`. Check the warning count and preserve labeled transactions
+  and broadcasts. Check that small spends of trusted wallet outputs outlast large ones. Check that
+  address labels and foreign ancestors cannot fill the snapshot. Check `SnapshotFull` when confirmed
+  history alone exceeds the cap.
 - **I9, E1, E2.** Run multi-pass forward headers, tiny-budget fork download, and `max_gap_rounds = 1`
   gap discovery, plus advancing Core `prune_height`. Assert bounded convergence on retry.
 - **C2.** Model asymmetric Core `TopUp` (`[0, 1000]` external, `[0, 1001]` internal) returning
