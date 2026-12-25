@@ -139,6 +139,7 @@ fn c3_cache_cannot_hide_changed_metadata() {
 #[test]
 fn c3_checks_retained_header_hash() {
     let mut r = Run::new(super::chain::with_headers(2), client(3));
+    r.sync.backend.follow_headers(&r.live);
     r.sync.backend.add(&received(1), Some((1, hash(1))));
     assert!(matches!(
         scan(&mut r, CoreLimits::default()),

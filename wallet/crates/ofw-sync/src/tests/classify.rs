@@ -193,18 +193,19 @@ fn c4_protects_active_anchor_below_scan_floor() {
 }
 
 #[test]
-fn c4_refuses_disconnected_pre_floor_anchor() {
+fn c4_disconnects_missing_pre_floor_anchor() {
     let mut r = pruned_anchor();
     r.sync
         .backend
         .hashes
         .insert(2, crate::convert::rpc_hash(hash(8)));
-    let before = r.store.0.clone();
-    assert!(matches!(
-        apply(&mut r),
-        Err(SyncError::InsufficientChainWork)
-    ));
-    r.unchanged(&before);
+    r.sync
+        .backend
+        .hashes
+        .insert(3, crate::convert::rpc_hash(hash(30)));
+    apply(&mut r).unwrap();
+    assert!(r.live.txs()[&received(1).txid()].server_conflicted());
+    assert!(r.live.utxos().is_empty());
 }
 
 #[test]

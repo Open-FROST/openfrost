@@ -71,6 +71,9 @@ pub(super) fn received(tag: u8) -> VerifiedTx {
 
 pub(super) fn client(height: u8) -> FaultCoreClient {
     let mut c = FaultCoreClient::new(height.into(), convert::rpc_hash(hash(height)));
+    for h in 1..height {
+        c.hashes.insert(h.into(), convert::rpc_hash(hash(h)));
+    }
     c.hashes
         .insert(0, convert::rpc_hash(Checkpoint::genesis(NET).hash()));
     c

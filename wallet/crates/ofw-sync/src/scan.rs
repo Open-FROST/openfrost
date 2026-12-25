@@ -1,14 +1,14 @@
 //! Discard a mixed-tip round, keeping one call and byte budget across all attempts.
 
-use bitcoin::{BlockHash, OutPoint, Txid};
+use bitcoin::{OutPoint, Txid};
 use ofw_core_rpc::{ChainInfo, CoreRpcError, CoreUtxo, WalletTxEntry, WalletTxRaw};
 use ofw_wallet::{verify_raw_tx, VerifiedTx, WalletState};
 use std::collections::{BTreeMap, BTreeSet};
 
 use super::{convert, inconsistent, prepare, Calls, CoreBackend, CoreSession, SyncError};
+use crate::chain::{ActiveChain, Block};
 use crate::classify::Status;
 
-type Block = (u64, BlockHash);
 pub(crate) struct Observed {
     pub verified: VerifiedTx,
     pub status: Status,
@@ -17,6 +17,7 @@ pub(crate) struct Observed {
 
 pub(crate) struct Round {
     pub tip: Block,
+    pub fork: Option<u64>,
     pub transactions: BTreeMap<Txid, Observed>,
     pub unspent: BTreeSet<OutPoint>,
 }
@@ -33,37 +34,51 @@ impl<B: CoreBackend> Calls<'_, B> {
         s: &mut CoreSession,
         w: &WalletState,
     ) -> Result<Round, SyncError> {
-        let mut end = prepare::required_end(w, [])?;
-        while self.left.max_scan_attempts > 0 {
+        let end = prepare::required_end(w, [])?;
+        for _ in 0..self.left.max_scan_attempts {
             let chain = self.precheck(w)?;
-            self.prepare(s, w, &chain, end)?;
-            let result = self.read_round(s, w, &chain);
-            // A tip change can also show up first as an inconsistent confirmation count.
+            let result = self.at_tip(s, w, &chain, end);
+            // A fork can first appear as a bad depth, a missing block or a rollback.
             if matches!(
                 result,
-                Err(SyncError::BackendFailed(CoreRpcError::InvalidResponse)) | Ok(_)
+                Ok(_)
+                    | Err(SyncError::BackendFailed(
+                        CoreRpcError::InvalidResponse
+                            | CoreRpcError::InvalidTarget
+                            | CoreRpcError::Rpc { .. }
+                    ) | SyncError::InsufficientChainWork
+                        | SyncError::ReorgBelowCheckpoint)
             ) {
                 let after = self.call(|b| b.get_blockchain_info(chain.chain))?;
                 if after != chain {
-                    self.left.max_scan_attempts -= 1;
                     continue;
                 }
             }
-            let round = result?;
+            return result;
+        }
+        Err(SyncError::SyncIncomplete)
+    }
+
+    fn at_tip(
+        &mut self,
+        s: &mut CoreSession,
+        w: &WalletState,
+        chain: &ChainInfo,
+        mut end: u32,
+    ) -> Result<Round, SyncError> {
+        let mut active = self.active_chain(w, s, chain)?;
+        loop {
+            self.prepare(s, w, chain, end)?;
+            let round = self.read_round(s, &mut active)?;
+            round.check_missing(s, w)?;
             end = prepare::required_end(w, round.transactions.values().map(|tx| &tx.verified))?;
             if s.imported_range_end.is_some_and(|covered| covered >= end) {
                 return Ok(round);
             }
         }
-        Err(SyncError::SyncIncomplete)
     }
 
-    fn read_round(
-        &mut self,
-        s: &CoreSession,
-        w: &WalletState,
-        chain: &ChainInfo,
-    ) -> Result<Round, SyncError> {
+    fn read_round(&mut self, s: &CoreSession, chain: &mut ActiveChain) -> Result<Round, SyncError> {
         let name = self.name.clone();
         let mut round = Round::new(chain);
         let history = self.history(&mut round)?;
@@ -77,8 +92,11 @@ impl<B: CoreBackend> Calls<'_, B> {
             )?;
             round.insert(verified, raw, items, status)?;
         }
-        round.check_blocks(w)?;
-        self.check_missing(s, w, &round)?;
+        for (height, hash) in round.transactions.values().filter_map(|tx| tx.anchor) {
+            if chain.hash_at(self, height)? != hash {
+                return Err(inconsistent());
+            }
+        }
         Ok(round)
     }
 
@@ -128,9 +146,10 @@ impl<B: CoreBackend> Calls<'_, B> {
 }
 
 impl Round {
-    fn new(chain: &ChainInfo) -> Self {
+    fn new(chain: &ActiveChain) -> Self {
         Self {
-            tip: (chain.blocks, convert::hash(chain.best_block_hash)),
+            tip: chain.tip,
+            fork: chain.fork,
             transactions: BTreeMap::new(),
             unspent: BTreeSet::new(),
         }
@@ -165,12 +184,16 @@ impl Round {
         Ok(())
     }
 
-    fn check_blocks(&self, w: &WalletState) -> Result<(), SyncError> {
-        let mut hashes = BTreeMap::from([self.tip]);
-        for (h, hash) in self.transactions.values().filter_map(|tx| tx.anchor) {
-            if w.header_chain().hash_at(h).is_some_and(|old| old != hash)
-                || hashes.insert(h, hash).is_some_and(|old| old != hash)
-            {
+    fn check_missing(&self, s: &CoreSession, w: &WalletState) -> Result<(), SyncError> {
+        let floor = w
+            .birthday_height()
+            .max(s.pruned_horizon.unwrap_or_default());
+        let common = self.fork.unwrap_or(w.tip().0);
+        for (id, old) in w.txs() {
+            let Some(anchor) = old.anchor() else { continue };
+            // C1 proved the old blocks through common. A pruned scan may omit
+            // those before the floor. The wallet disconnects everything above it.
+            if (floor..=common).contains(&anchor.height) && !self.transactions.contains_key(id) {
                 return Err(inconsistent());
             }
         }

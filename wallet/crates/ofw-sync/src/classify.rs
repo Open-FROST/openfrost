@@ -3,7 +3,7 @@
 use crate::{
     convert, inconsistent,
     scan::{Observed, Round},
-    Calls, CoreBackend, CoreSession, SyncError,
+    SyncError,
 };
 use bitcoin::{OutPoint, Txid};
 use ofw_core_rpc::{TxCategory, WalletTxEntry, WalletTxRaw};
@@ -132,46 +132,9 @@ impl Round {
         for tx in self.transactions.into_values() {
             changes.push(tx.record(&evidence));
         }
-        Ok(SyncUpdate::core(self.tip, changes))
-    }
-}
-
-impl<B: CoreBackend> Calls<'_, B> {
-    pub(crate) fn check_missing(
-        &mut self,
-        s: &CoreSession,
-        w: &WalletState,
-        round: &Round,
-    ) -> Result<(), SyncError> {
-        let floor = s.floor(w);
-        let mut checked = BTreeSet::new();
-        for (id, old) in w.txs() {
-            let Some(anchor) = old.anchor() else { continue };
-            if round.transactions.contains_key(id) {
-                continue;
-            }
-            if anchor.height >= floor {
-                return Err(inconsistent());
-            }
-            // Omission before the scan floor says nothing about the active chain.
-            if checked.insert(anchor.height) {
-                let active = self.call(|b| b.get_block_hash(anchor.height))?;
-                if convert::hash(active) != anchor.block_hash {
-                    return Err(if anchor.height <= w.header_chain().checkpoint().height() {
-                        SyncError::ReorgBelowCheckpoint
-                    } else {
-                        SyncError::InsufficientChainWork
-                    });
-                }
-            }
-        }
-        Ok(())
-    }
-}
-
-impl CoreSession {
-    fn floor(&self, w: &WalletState) -> u64 {
-        w.birthday_height()
-            .max(self.pruned_horizon.unwrap_or_default())
+        Ok(match self.fork {
+            Some(common) => SyncUpdate::core_reorg(self.tip, common, changes),
+            None => SyncUpdate::core(self.tip, changes),
+        })
     }
 }

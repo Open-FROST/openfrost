@@ -4,6 +4,7 @@
 #![warn(missing_docs)]
 
 mod backend;
+mod chain;
 mod classify;
 mod convert;
 mod error;
@@ -18,7 +19,7 @@ pub use error::SyncError;
 pub use limits::*;
 
 use error::inconsistent;
-use ofw_core_rpc::{ChainInfo, CoreRpcError};
+use ofw_core_rpc::CoreRpcError;
 use ofw_wallet::{SyncReport, SyncUpdate, WalletNetwork, WalletState, WalletStore};
 
 /// Ephemeral progress for exactly one network, canonical descriptor and birthday.
@@ -115,34 +116,6 @@ impl<'a, B: CoreBackend> Calls<'a, B> {
         let calls = &mut self.left.max_rpc_calls_per_sync;
         *calls = calls.checked_sub(1).ok_or(SyncError::SyncIncomplete)?;
         Ok(f(self.backend)?)
-    }
-
-    fn precheck(&mut self, w: &WalletState) -> Result<ChainInfo, SyncError> {
-        let cp = w.header_chain().checkpoint();
-        let network = convert::network(w.network());
-        let info = self.call(|b| b.get_blockchain_info(network))?;
-        if info.initial_block_download
-            || info.blocks == u64::MAX
-            || info.chain != network
-            || info.pruned != info.prune_height.is_some()
-            || info.prune_height.is_some_and(|h| h > info.blocks)
-        {
-            return Err(inconsistent());
-        }
-        if info.blocks < cp.height()
-            || convert::hash(self.call(|b| b.get_block_hash(cp.height()))?) != cp.hash()
-            || (info.blocks == cp.height() && convert::hash(info.best_block_hash) != cp.hash())
-        {
-            return Err(SyncError::ReorgBelowCheckpoint);
-        }
-        // The wallet engine cannot yet apply a lower or equal-height Core fork.
-        let (height, hash) = w.tip();
-        if info.blocks < height
-            || (info.blocks == height && convert::hash(info.best_block_hash) != hash)
-        {
-            return Err(SyncError::InsufficientChainWork);
-        }
-        Ok(info)
     }
 }
 

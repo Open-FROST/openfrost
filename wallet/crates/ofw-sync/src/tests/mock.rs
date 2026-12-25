@@ -10,6 +10,8 @@ pub(super) struct FaultCoreClient {
     pub starts: Vec<u64>,
     pub info: ChainInfo,
     pub hashes: BTreeMap<u64, BlockHash>,
+    pub hash_calls: Vec<u64>,
+    pub fork_after_transaction: Option<Box<Self>>,
     pub descriptors: Vec<ListedDescriptor>,
     pub entries: Vec<WalletTxEntry>,
     pub raw: BTreeMap<Txid, WalletTxRaw>,
@@ -34,6 +36,8 @@ impl FaultCoreClient {
                 prune_height: None,
             },
             hashes: BTreeMap::from([(height, best)]),
+            hash_calls: Vec::new(),
+            fork_after_transaction: None,
             descriptors: Vec::new(),
             entries: Vec::new(),
             raw: BTreeMap::new(),
@@ -68,6 +72,7 @@ impl CoreBackend for FaultCoreClient {
 
     fn get_block_hash(&mut self, height: u64) -> Result<BlockHash, CoreRpcError> {
         self.call("rpc.getblockhash", |c| {
+            c.hash_calls.push(height);
             c.hashes
                 .get(&height)
                 .copied()
@@ -134,7 +139,20 @@ impl CoreBackend for FaultCoreClient {
 
     fn get_wallet_transaction(&mut self, _: &str, id: Txid) -> Result<WalletTxRaw, CoreRpcError> {
         self.call("rpc.gettransaction", |c| {
-            c.raw.get(&id).cloned().ok_or(CoreRpcError::InvalidResponse)
+            let raw = c
+                .raw
+                .get(&id)
+                .cloned()
+                .ok_or(CoreRpcError::InvalidResponse)?;
+            if let Some(next) = c.fork_after_transaction.take() {
+                c.info = next.info;
+                c.hashes = next.hashes;
+                c.entries = next.entries;
+                c.unspent = next.unspent;
+                c.raw = next.raw;
+                c.fork_after_transaction = next.fork_after_transaction;
+            }
+            Ok(raw)
         })
     }
 }

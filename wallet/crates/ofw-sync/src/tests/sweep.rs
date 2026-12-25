@@ -1,11 +1,11 @@
 use super::{chain::with_headers, fault::sweep, fixtures::*, prepare::pruned};
 use crate::{convert, CoreSync};
 use bitcoin::OutPoint;
-use ofw_wallet::{WalletState, WalletStore, DIFFICULTY_INTERVAL};
+use ofw_wallet::{HeaderChain, SyncUpdate, WalletState, WalletStore, DIFFICULTY_INTERVAL};
 
 const MAX_RETRY_CALLS: usize = 32;
 
-fn check_sweep(setup: impl Fn() -> Run) {
+pub(super) fn check_sweep(setup: impl Fn() -> Run) {
     let prior = setup();
     let mut clean = setup();
     clean.sync().unwrap();
@@ -93,22 +93,38 @@ fn i5_sweep_reorg_above_retained_anchors() {
     assert_eq!(r.live.balance().spendable_sats, 100);
 }
 
+fn after_compaction(w: &WalletState) -> Run {
+    let mut c = super::mock::FaultCoreClient::new(w.tip().0, convert::rpc_hash(w.tip().1));
+    c.follow_headers(w);
+    Run::new(w.clone(), c)
+}
+
 #[test]
 fn i4_i5_sweep_after_compaction() {
     let w = with_headers(2 * DIFFICULTY_INTERVAL);
     let cp = w.header_chain().checkpoint();
     assert_eq!(cp.height(), DIFFICULTY_INTERVAL);
-    let setup = || {
-        let mut c = super::mock::FaultCoreClient::new(w.tip().0, convert::rpc_hash(w.tip().1));
-        c.hashes.insert(cp.height(), convert::rpc_hash(cp.hash()));
-        Run::new(w.clone(), c)
-    };
-    check_sweep(setup);
-    let mut r = setup();
+    let mut r = after_compaction(&w);
     r.sync().unwrap();
+    assert_eq!(
+        r.sync.backend.hash_calls.len(),
+        DIFFICULTY_INTERVAL as usize + 1
+    );
     assert_eq!(r.live.header_chain().checkpoint(), cp);
     assert_eq!(r.live.header_chain().tip().0, cp.height());
     roundtrip(&r.live);
+
+    // Replay a short suffix from the same compacted checkpoint so the exhaustive
+    // sweep stays within the retry bound and needn't reload a full period per hash.
+    let mut short = WalletState::new(w.derivation().clone(), w.birthday_height(), cp).unwrap();
+    let mut headers = HeaderChain::new(cp);
+    let first = cp.height() + 1;
+    let raw = *w.header_chain().header_bytes_at(first).unwrap();
+    headers.apply_headers(first, &[raw]).unwrap();
+    short
+        .apply_sync_update(SyncUpdate::headers(headers, 1, vec![]))
+        .unwrap();
+    check_sweep(|| after_compaction(&short));
 }
 
 #[test]

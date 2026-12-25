@@ -7,6 +7,16 @@ use bitcoin::{
 };
 use ofw_wallet::{Checkpoint, HeaderChain, SyncUpdate, WalletState};
 
+impl super::mock::FaultCoreClient {
+    pub fn follow_headers(&mut self, wallet: &WalletState) {
+        let chain = wallet.header_chain();
+        for height in chain.checkpoint().height()..=chain.tip().0 {
+            let hash = chain.hash_at(height).unwrap();
+            self.hashes.insert(height, crate::convert::rpc_hash(hash));
+        }
+    }
+}
+
 pub(super) fn with_headers(length: u64) -> WalletState {
     let cp = Checkpoint::genesis(NET);
     let mut headers = HeaderChain::new(cp);
