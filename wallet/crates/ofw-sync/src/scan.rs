@@ -189,8 +189,11 @@ impl Round {
             .birthday_height()
             .max(s.pruned_horizon.unwrap_or_default());
         let common = self.fork.unwrap_or(w.tip().0);
-        for (id, old) in w.txs() {
-            let Some(anchor) = old.anchor() else { continue };
+        // Core only lists transactions that touch this wallet.
+        for id in w.transactions().keys() {
+            let Some(anchor) = w.txs()[id].anchor() else {
+                continue;
+            };
             // C1 proved the old blocks through common. A pruned scan may omit
             // those before the floor. The wallet disconnects everything above it.
             if (floor..=common).contains(&anchor.height) && !self.transactions.contains_key(id) {

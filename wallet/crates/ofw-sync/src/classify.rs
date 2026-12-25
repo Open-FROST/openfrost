@@ -120,21 +120,61 @@ impl Round {
 
     pub(crate) fn classify(self, w: &WalletState) -> Result<SyncUpdate, SyncError> {
         let evidence = self.evidence()?;
+        let listed: BTreeMap<_, _> = self
+            .transactions
+            .into_iter()
+            .map(|(id, tx)| (id, tx.record(&evidence)))
+            .collect();
+        let common = self.fork.unwrap_or(w.tip().0);
+        let ancestors = pending_ancestors(w, &listed, common);
         let mut changes = Vec::new();
         for (id, old) in w.txs() {
-            if self.transactions.contains_key(id) {
+            if listed.contains_key(id) || old.anchor().is_some_and(|a| a.height <= common) {
                 continue;
             }
-            if old.anchor().is_none() && !old.server_conflicted() {
+            let pending = old.anchor().is_none() && !old.server_conflicted();
+            if pending && w.transactions().contains_key(id) {
                 changes.push(StoredTx::conflicted(old.verified().clone()));
+            } else if ancestors.contains(id)
+                || (pending && (old.active_mempool() || old.source_trusted()))
+            {
+                changes.push(StoredTx::pending(old.verified().clone(), false, false));
             }
         }
-        for tx in self.transactions.into_values() {
-            changes.push(tx.record(&evidence));
-        }
+        changes.extend(listed.into_values());
         Ok(match self.fork {
             Some(common) => SyncUpdate::core_reorg(self.tip, common, changes),
             None => SyncUpdate::core(self.tip, changes),
         })
     }
+}
+
+// A pending child is newer evidence than a foreign ancestor's stored conflict.
+// Walk shared ancestry once and stop at current reports and surviving anchors.
+fn pending_ancestors(
+    w: &WalletState,
+    listed: &BTreeMap<Txid, StoredTx>,
+    common: u64,
+) -> BTreeSet<Txid> {
+    let mut todo: Vec<_> = listed
+        .values()
+        .filter(|tx| tx.anchor().is_none() && !tx.server_conflicted())
+        .collect();
+    let mut ancestors = BTreeSet::new();
+    while let Some(child) = todo.pop() {
+        for input in &child.verified().transaction().input {
+            let id = input.previous_output.txid;
+            let Some(parent) = w.txs().get(&id) else {
+                continue;
+            };
+            if !listed.contains_key(&id)
+                && !w.transactions().contains_key(&id)
+                && parent.anchor().is_none_or(|a| a.height > common)
+                && ancestors.insert(id)
+            {
+                todo.push(parent);
+            }
+        }
+    }
+    ancestors
 }

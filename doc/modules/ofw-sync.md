@@ -81,12 +81,17 @@ the observations and starts another attempt within the same call and byte limits
    outweighs an unspent output alone. Confirmed spends of reported unspent outputs
    fail the round. The engine checks wallet funding before granting local trust.
    Pass the whole graph to the engine for conservation checks before relevance filtering.
-   Keep missing active confirmations below the scan floor. Refuse omissions of active
-   confirmations within the scan.
+   Check omissions only for records in `WalletState::transactions()`. Keep missing active
+   wallet confirmations below the scan floor. Refuse omissions of active wallet
+   confirmations within the scan. Mark missing pending wallet transactions conflicted.
+   Core can omit foreign records from another backend. Keep their active anchors and
+   clear stale mempool and trust flags. A listed pending child makes its unanchored
+   foreign ancestors pending too, even after a stored conflict or a disconnection.
+   Leave other foreign conflicts intact.
 5. **C5.** Call `apply_sync_update` once on a private clone. Use `SyncUpdate::core` when
    every known block remains active. Otherwise pass the highest match to
    `SyncUpdate::core_reorg`. The wallet disconnects all higher anchors before applying
-   the new reports. An absent payment becomes conflicted. A payment confirmed in
+   the new reports. An absent disconnected wallet payment becomes conflicted. A payment confirmed in
    another block becomes `CoreConfirmed` and loses its old SPV position.
    The engine keeps unchanged SPV positions and checkpoint timestamps, resets the suffix,
    resolves conflicts, evicts eligible records and checks the 16 MiB cap. Build the cache

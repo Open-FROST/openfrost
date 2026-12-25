@@ -167,7 +167,7 @@ work on this path, so the adapter must prove each point before the call.
    `last_tip` to equal `wallet.tip()`. After a restart such a fork returns
    `InsufficientChainWork` until the node's chain is higher. A higher tip needs no such proof.
 4. **Complete batch.** `txs` holds every wallet transaction that the node confirms above
-   `common_height` or still has in its mempool. A disconnected transaction that
+   `common_height` or still has in its mempool. A disconnected wallet transaction that
    is missing becomes conflicted, and its value leaves the balance.
 
 The wallet checks what it can before it changes the candidate.
@@ -200,8 +200,15 @@ resets as in `C5`. There is no depth limit. The checkpoint is the limit.
 | `C1` Pre-check | Bind `CoreSession` (`I6`) and enforce tip floor (`I2`). | Call `getblockchaininfo` and `getblockhash` once per reachable known height, including the checkpoint. Reject `IBD`, `blocks == u64::MAX`, a bad checkpoint hash or cross-backend rollback. Find the highest match and reject a mismatch below it. |
 | `C2` Prepare | Cover Core `TopUp` ranges and pending rescans. | Call `ensure_watch_wallet`, `listdescriptors` (or up to three widening retries across `Rpc` and `PartialImport`), and `rescanblockchain` to tip (re-clamping `prune_height`, `I9`). Probe gap across stored and fresh transactions. Keep `pending_clamped_from` until `C5`. It means that the node pruned blocks after the birthday. |
 | `C3` Scan | Fetch one change-inclusive round at a single tip. | Combine change-inclusive `listsinceblock` (`include_change`) and `listunspent` outpoints. Read `gettransaction` under one per-sync byte cap, reusing immutable `raw_cache`. Verify `confirmations == blocks - height + 1` and the active hash at each confirmation height. Reuse `C1` hashes. Check for unchanged `getblockchaininfo` (max two attempts). |
-| `C4` Classify | Apply Core conflict and orphan rules before filtering. | Mark `abandoned` items, `orphan` coinbases, `replaced_by_txid`, `mempool_conflicts`, beaten `wallet_conflicts`, and unconfirmed spends of `listunspent` outpoints conflicted. Run `I7` conservation before relevance filtering. Protect vanished anchors below `max(birthday, pruned_horizon)`. |
+| `C4` Classify | Apply Core conflict and orphan rules before filtering. | Mark `abandoned` items, `orphan` coinbases, `replaced_by_txid`, `mempool_conflicts`, beaten `wallet_conflicts`, and unconfirmed spends of `listunspent` outpoints conflicted. Run `I7` conservation before relevance filtering. Check omissions only for wallet history. Protect active wallet anchors below `max(birthday, pruned_horizon)`. |
 | `C5` Commit | Run strict mutation steps 1 to 5 (`I1`, `I3` to `I5`). | Use `core_reorg` if a known block is no longer active, and `core` otherwise. Reject anchor changes at or below `cp.height`. Keep `tx_index` on unchanged `(height, hash)` and `prior_times` on header reset. Swap `WalletState`, and update `last_tip`. Add `SyncWarning::ClampedFromBirthday` to the report if `pending_clamped_from` is set, then clear it. The wallet never creates this warning. |
+
+Core lists only transactions that touch the wallet. For `C4`, use `WalletState::transactions()`
+to distinguish those from foreign records in `txs()`. Keep omitted foreign anchors through
+the common height. Clear stale mempool and trust flags on omitted foreign records. A listed
+pending transaction supersedes a stored conflict or disconnection on an omitted foreign
+ancestor. Send that ancestor as pending without either flag. Keep other foreign conflicts.
+A confirmed child still implies confirmation under `I7`.
 
 ### Electrum polling commit rule (`E1` to `E5`)
 

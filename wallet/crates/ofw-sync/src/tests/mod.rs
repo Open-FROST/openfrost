@@ -3,6 +3,7 @@ mod classify;
 mod commit;
 pub(crate) mod fault;
 mod fixtures;
+mod foreign;
 mod forks;
 mod mock;
 mod precheck;
