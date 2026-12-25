@@ -9,10 +9,8 @@ fn first(tx: &VerifiedTx) -> OutPoint {
 }
 
 fn apply(r: &mut Run) -> Result<(), SyncError> {
-    r.sync.session.bind(&r.live);
-    let mut calls = Calls::new(&mut r.sync.backend, &r.live, CoreLimits::default());
-    let round = calls.scan(&mut r.sync.session, &r.live)?;
-    r.live.apply_sync_update(round.classify(&r.live)?)?;
+    r.sync()?;
+    assert_eq!(r.live.to_snapshot_bytes(), r.store.0);
     roundtrip(&r.live);
     Ok(())
 }

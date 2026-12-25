@@ -1,9 +1,11 @@
 mod chain;
 mod classify;
-mod fault;
+mod commit;
+pub(crate) mod fault;
 mod fixtures;
 mod mock;
 mod precheck;
 mod prepare;
 mod scan;
+mod sweep;
 mod transactions;
