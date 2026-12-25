@@ -110,6 +110,16 @@ pub enum SyncWarning {
         /// Number of transactions removed across both byte limits.
         count: usize,
     },
+    /// The node pruned blocks after the wallet's birthday, so the rescan could not read them.
+    ///
+    /// Only the Core adapter adds this warning. The wallet itself never creates it. The caller
+    /// must tell the user that older payments can be missing from the history and the balance,
+    /// that another sync with this node can't find them, and that a node with all blocks since
+    /// the birthday can.
+    ClampedFromBirthday {
+        /// Height at which the scan had to start to be complete.
+        birthday_height: u64,
+    },
 }
 
 /// Result of a completed wallet update.
