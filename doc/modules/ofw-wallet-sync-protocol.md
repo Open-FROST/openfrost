@@ -138,7 +138,8 @@ Every invariant below holds after every sync, poll, drain, or error call.
     return `SnapshotFull` and leave the committed state untouched.
 - **I9 (Liveness).** Stale or unworkable push tips clear `pending_tip` immediately. Resumable
   session staging guarantees multi-pass headers, forks, and gap discovery advance on retry. Pending
-  Core rescans re-clamp against advancing `prune_height`.
+  Core rescans re-clamp against advancing `prune_height`. Rescan when the available start
+  falls below the last scan floor, including when the node stops pruning.
 
 ## 2. Commit rules and mutation order
 
@@ -198,7 +199,7 @@ resets as in `C5`. There is no depth limit. The checkpoint is the limit.
 | Step | Rule | Calls and checks |
 | --- | --- | --- |
 | `C1` Pre-check | Bind `CoreSession` (`I6`) and enforce tip floor (`I2`). | Call `getblockchaininfo` and `getblockhash` once per reachable known height, including the checkpoint. Reject `IBD`, `blocks == u64::MAX`, a bad checkpoint hash or cross-backend rollback. Find the highest match and reject a mismatch below it. |
-| `C2` Prepare | Cover Core `TopUp` ranges and pending rescans. | Call `ensure_watch_wallet`, `listdescriptors` (or up to three widening retries across `Rpc` and `PartialImport`), and `rescanblockchain` to tip (re-clamping `prune_height`, `I9`). Probe gap across stored and fresh transactions. Keep `pending_clamped_from` until `C5`. It means that the node pruned blocks after the birthday. |
+| `C2` Prepare | Cover Core `TopUp` ranges and pending rescans. | Call `ensure_watch_wallet`, `listdescriptors` (or up to three widening retries across `Rpc` and `PartialImport`), and `rescanblockchain` to tip (re-clamping `prune_height`, `I9`). Probe gap across stored and fresh transactions. Keep `pending_clamped_from` until `C5` or a new scan from the birthday. |
 | `C3` Scan | Fetch one change-inclusive round at a single tip. | Combine change-inclusive `listsinceblock` (`include_change`) and `listunspent` outpoints. Read `gettransaction` under one per-sync byte cap, reusing immutable `raw_cache`. Verify `confirmations == blocks - height + 1` and the active hash at each confirmation height. Reuse `C1` hashes. Check for unchanged `getblockchaininfo` (max two attempts). |
 | `C4` Classify | Apply Core conflict and orphan rules before filtering. | Mark `abandoned` items, `orphan` coinbases, `replaced_by_txid`, `mempool_conflicts`, beaten `wallet_conflicts`, and unconfirmed spends of `listunspent` outpoints conflicted. Run `I7` conservation before relevance filtering. Check omissions only for wallet history. Protect active wallet anchors below `max(birthday, pruned_horizon)`. |
 | `C5` Commit | Run strict mutation steps 1 to 5 (`I1`, `I3` to `I5`). | Use `core_reorg` if a known block is no longer active, and `core` otherwise. Reject anchor changes at or below `cp.height`. Keep `tx_index` on unchanged `(height, hash)` and `prior_times` on header reset. Swap `WalletState`, and update `last_tip`. Add `SyncWarning::ClampedFromBirthday` to the report if `pending_clamped_from` is set, then clear it. The wallet never creates this warning. |

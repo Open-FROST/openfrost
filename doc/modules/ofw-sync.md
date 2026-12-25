@@ -68,7 +68,8 @@ the observations and starts another attempt within the same call and byte limits
    both installed ranges, including Core's automatic extensions. Recheck them after
    an ambiguous import.
    A fresh session rescans even if the descriptors survived a crash. Recompute the start
-   height against pruning on each retry. Probe stored and fresh outputs together until no
+   height against pruning on each retry. Rescan if the node can now start below the
+   previous scan floor. Probe stored and fresh outputs together until no
    newly derived script extends the gap. Repeat discovery if coverage grew.
 3. **C3.** Request full change-inclusive history and unspent outputs down to zero
    confirmations. Fetch every distinct transaction once per round. Reuse a verified
@@ -101,10 +102,11 @@ the observations and starts another attempt within the same call and byte limits
 ## Warnings
 
 When pruning pushes a rescan past the wallet birthday, the session keeps the original
-birthday through failures, including a failed save. The next successful commit reports
+birthday through failures, including a failed save. A new scan that reaches the birthday
+clears the pending warning. Otherwise the next successful commit reports
 `SyncWarning::ClampedFromBirthday { birthday_height }` once and clears the pending warning.
-Tell the user that older payments may be missing from history and balance. Another sync
-with this node cannot find them. Use a node with all blocks since the birthday.
+Tell the user that older payments may be missing from history and balance. The same session
+can recover them once the node has those blocks again.
 
 A disconnected payment loses the protection of its confirmation. The storage limit can
 evict it in that same commit. `EvictedUntrusted` counts the removal. Each sync reads the

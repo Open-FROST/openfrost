@@ -8,6 +8,7 @@ pub(super) struct FaultCoreClient {
     pub imports: VecDeque<Import>,
     pub ranges: Vec<Option<(u32, u32)>>,
     pub starts: Vec<u64>,
+    pub rescan_payment: Option<(u64, ofw_wallet::VerifiedTx)>,
     pub info: ChainInfo,
     pub hashes: BTreeMap<u64, BlockHash>,
     pub hash_calls: Vec<u64>,
@@ -26,6 +27,7 @@ impl FaultCoreClient {
             imports: VecDeque::new(),
             ranges: vec![],
             starts: vec![],
+            rescan_payment: None,
             info: ChainInfo {
                 chain: ChainNetwork::Regtest,
                 blocks: height,
@@ -108,6 +110,14 @@ impl CoreBackend for FaultCoreClient {
     ) -> Result<u64, CoreRpcError> {
         self.call("rpc.rescanblockchain", |c| {
             c.starts.push(start);
+            if let Some((height, tx)) = c.rescan_payment.take() {
+                if (start..=tip).contains(&height) {
+                    c.add(&tx, Some((height, crate::convert::hash(c.hashes[&height]))));
+                    c.unspent(&tx);
+                } else {
+                    c.rescan_payment = Some((height, tx));
+                }
+            }
             Ok(tip)
         })
     }

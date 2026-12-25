@@ -86,8 +86,15 @@ fn reconcile(
 }
 
 impl CoreSession {
-    fn covers(&self, need: u32, entries: &[ImportDescriptor], listed: &[ListedDescriptor]) -> bool {
+    fn covers(
+        &self,
+        start: u64,
+        need: u32,
+        entries: &[ImportDescriptor],
+        listed: &[ListedDescriptor],
+    ) -> bool {
         if self.pending_rescan_from.is_some()
+            || self.pruned_horizon.is_some_and(|floor| start < floor)
             || self.imported_range_end.is_none_or(|end| end < need)
         {
             return false;
@@ -106,14 +113,11 @@ impl CoreSession {
         })
     }
 
-    fn plan_rescan(&mut self, birthday: u64, chain: &ChainInfo) -> u64 {
-        let start = birthday.max(chain.prune_height.unwrap_or_default());
-        if start > birthday {
-            self.pending_clamped_from = Some(birthday);
-            self.pruned_horizon = Some(start);
-        }
+    fn plan_rescan(&mut self, birthday: u64, start: u64) {
+        // A deeper scan can supersede a warning left by a failed wallet save.
+        self.pending_clamped_from = (start > birthday).then_some(birthday);
+        self.pruned_horizon = (start > birthday).then_some(start);
         self.pending_rescan_from = Some(start);
-        start
     }
 }
 
@@ -127,14 +131,15 @@ impl<B: CoreBackend> Calls<'_, B> {
     ) -> Result<(), SyncError> {
         self.ensure(s)?;
         let birthday = w.birthday_height();
+        let start = birthday.max(chain.prune_height.unwrap_or_default());
         let mut end = need.max(s.imported_range_end.unwrap_or_default());
         loop {
             let mut entries = descriptors(w, end);
             let listed = self.installed(w)?;
-            if s.covers(need, &entries, &listed) {
+            if s.covers(start, need, &entries, &listed) {
                 return Ok(());
             }
-            let start = s.plan_rescan(birthday, chain);
+            s.plan_rescan(birthday, start);
             let covered;
             (end, covered) = reconcile(&mut entries, &listed, end);
             let result = self.cover(&entries, covered, chain, birthday, start);
