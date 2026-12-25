@@ -192,8 +192,22 @@ fn c3_cache_cannot_hide_changed_metadata() {
         Err(SyncError::BackendFailed(_))
     ));
 }
+
 #[test]
 fn c3_checks_retained_header_hash() {
+    let mut r = Run::new(super::chain::with_headers(2), client(3));
+    r.sync.backend.follow_headers(&r.live);
+    scan(&mut r, CoreLimits::default()).unwrap();
+    // Only a retained header knows this height. The checkpoint and the tip still match.
+    r.sync.backend.hashes.insert(1, convert::rpc_hash(hash(30)));
+    assert!(matches!(
+        scan(&mut r, CoreLimits::default()),
+        Err(SyncError::BackendFailed(_))
+    ));
+}
+
+#[test]
+fn c3_checks_confirmation_hash_at_a_retained_height() {
     let mut r = Run::new(super::chain::with_headers(2), client(3));
     r.sync.backend.follow_headers(&r.live);
     r.sync.backend.add(&received(1), Some((1, hash(1))));
