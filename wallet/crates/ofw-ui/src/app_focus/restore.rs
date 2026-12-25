@@ -2,39 +2,6 @@
 
 use super::*;
 
-impl ReturnOrigin {
-    /// While a lock hides the tree, the last unlocked order still identifies
-    /// the review that supplied a popup stop, even if its whole sheet changes.
-    pub(crate) fn bind(
-        target: RestoreTarget,
-        below: Option<ModalInstance>,
-        popup: Option<&FocusHistory>,
-        ids: &NodeIdMap,
-    ) -> Option<Self> {
-        let Some(history) = popup else {
-            return below.map(Self::Below);
-        };
-        let previous = &history.prev_modals;
-        if let Some(&top) = previous.last() {
-            if target.was_in(&history.prev_order, ids) {
-                return Some(Self::Published(top));
-            }
-        }
-        let lower = below?;
-        let old = previous
-            .iter()
-            .find(|m| same_widget(m.id, lower.id, Some(ids)));
-        Some(Self::Below(old.copied().unwrap_or(lower)))
-    }
-
-    fn admits(self, top: ModalInstance, ids: &NodeIdMap) -> bool {
-        match self {
-            Self::Published(source) => same_modal_instance(source, top, ids),
-            Self::Below(lower) => !same_widget(lower.id, top.id, Some(ids)) || lower.gen == top.gen,
-        }
-    }
-}
-
 impl RestoreTarget {
     fn was_in(self, order: &[NodeId], ids: &NodeIdMap) -> bool {
         let stop = match self {
@@ -87,6 +54,32 @@ impl Turn<'_> {
 }
 
 impl FocusHistory {
+    /// Prefer the last unlocked opening because this update may replace a covered review.
+    /// If the previous order identifies the source, only that opening can take the stop.
+    pub(crate) fn return_origins(
+        &self,
+        target: RestoreTarget,
+        below: &[ModalInstance],
+        ids: &NodeIdMap,
+    ) -> Option<Vec<ModalInstance>> {
+        if below.is_empty() {
+            return None;
+        }
+        let source = self
+            .prev_modals
+            .last()
+            .filter(|_| target.was_in(&self.prev_order, ids));
+        let origins = below.iter().filter_map(|m| {
+            let opening = self
+                .prev_modals
+                .iter()
+                .find(|old| same_widget(old.id, m.id, Some(ids)))
+                .unwrap_or(m);
+            source.is_none_or(|top| top == opening).then_some(*opening)
+        });
+        Some(origins.collect())
+    }
+
     /// A new top cuts off the whole old stack. A surviving top cuts off itself
     /// and everything it still covers, even when it cannot take initial focus.
     pub(super) fn returns<'a>(
@@ -109,11 +102,14 @@ impl FocusHistory {
                     .closing
                     .iter()
                     .find(|r| same_modal_instance(m, r.modal, ids))?;
-                restore
-                    .origin
-                    .zip(top)
-                    .is_none_or(|(origin, top)| origin.admits(top, ids))
-                    .then_some(restore.target)
+                top.is_none_or(|top| {
+                    restore
+                        .origins
+                        .iter()
+                        .flatten()
+                        .any(|&m| same_modal_instance(m, top, ids))
+                })
+                .then_some(restore.target)
             })
     }
 }

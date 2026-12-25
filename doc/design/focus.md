@@ -132,7 +132,7 @@ Tiers 2 and 4.
   the new order. A valid stop clears both flags. Rejected requests and an empty traversal leave
   both flags untouched and fall through.
 - **Close restore (`CloseRestore`).** A separate internal walk drains the published opening,
-  its `RestoreTarget` and the opening that supplied the stop or first appeared beneath it.
+  its `RestoreTarget` and the openings that may accept the return.
   `DialogSheet::cancel_in_event` and `cancel_from_a11y` arm `pending_close_restore` instead of
   calling `EventCx::request_focus`, so an `on_cancel` focus request beats restoration.
   - `RestoreTarget::Node(NodeId)` restores a dialog opener or a named popup stop from
@@ -166,11 +166,10 @@ stop exists. When `order` is empty, Rule 4 keeps `needs_initial_focus = true` an
 
 ### Return focus and missing targets
 
-Step 8 records `published_modal` and `published_restore` for each open overlay on unlocked
-publishes. A lock preserves those anchors while the overlay stays open. Replacing content on an
-open sheet changes its generation but keeps its published return. Closing spends the return once
-and clears both anchors at commit. Reopening drops both anchors and the queued return immediately,
-even under lock. Closing again before an unlocked publish cannot restore either opener.
+Step 8 records `published_modal` and `published_restore` for each overlay in the unlocked stack.
+A lock or a hidden host preserves both anchors while the overlay stays open. Closing spends the
+return once and clears both anchors by commit. Reopening drops both anchors and the queued return
+immediately, even under lock. Closing again before an unlocked publish cannot restore either opener.
 
 Refreshing an open popup keeps its opening number. If the screen published it for A, then
 `open_at` or `open_at_with_focus` changes it to B and it closes before the next unlocked
@@ -181,22 +180,23 @@ Rule 3 compares the structural `top_modal` with `prev_modals` via `same_modal_in
 discards every return. A surviving top at index `k` admits only closes above `k`. With no top,
 consider the whole previous stack. Walk the admitted closes from top to bottom.
 
-Bind a popup return to the review the user saw when the popup opened. If the last unlocked
-focus order contained the stop inside a modal, record that top opening. Only that opening may
-accept the return inside a modal. Rebuilding the entire dialog can change the sheet id while
-reusing the approval id. A lock preserves both `prev_order` and `prev_modals`.
+A dialog or popup return binds on the first unlocked publish with a modal beneath the overlay.
+Until then the return stays unbound, even if the window has published it on a plain screen.
+Record every opening beneath the overlay at that point. For each modal in `prev_modals`, use
+its last unlocked generation. The update that opens the overlay may also replace a covered
+review. If `prev_order` places the stop in the previous top modal, only that opening qualifies.
+If it has gone, no other modal can inherit the stop.
 
-A named stop can also be behind several overlays. When the previous order cannot identify its
-modal, record the first opening directly beneath the popup. If that sheet was in the last
-unlocked stack, use its opening from that stack. The same update may have already replaced the
-review. If the popup precedes the first review, wait for an opening beneath it. Reject the
-return if the same sheet now has a different generation. This still permits a background stop
-to take focus when both a dialog and its popup close together.
+While a modal is on top, a return can land only in that exact opening. Skip unbound returns
+and those whose record lacks the top opening. If no return qualifies, the top modal's own
+entry policy applies. A named stop can still take focus through several closing overlays.
+On a plain screen the stop needs no modal binding.
 
-Keep the binding for the same popup opening number and return target. Replacing the hosted
-menu through `menu_mut` can change the menu's id without starting a new opening. Compare target
-ids and implicit opener ids with `same_widget` so a live alias keeps the binding. A different
-target gets its own binding.
+Only a close and reopen or a different target starts a new binding. Compare target ids and
+implicit opener ids with `same_widget` so a live alias keeps the binding. Replacing the hosted
+menu through `menu_mut` or hiding an open dialog keeps it too. `Dialog::set_content` changes
+the sheet's generation, so returns from above cannot skip the new review's heading by reusing
+an approval id. The sheet's own return keeps its original binding.
 
 Resolve each stop to a live id and require membership in `order`. For `OpenerOwned`, match
 `opener_widget` against the raw id of either the stop owner or its publisher via `same_widget`.
@@ -309,9 +309,9 @@ Accessibility diff events and macOS bridge notifications follow
 
 ## Tests
 
-Integration tests split across four binaries under 300 lines sharing `tests/focus_support/mod.rs`,
-paired with unit tests in `src/app_focus_tests.rs` and `src/focus.rs` inside `wallet/crates/ofw-ui`.
-Every test checks `app.focus()`, `app.a11y_snapshot().focus`, exact `A11yEvent` sequences and
+In `wallet/crates/ofw-ui`, four integration test binaries share `tests/focus_support/mod.rs`.
+The unit tests live in `src/app_focus_tests.rs`.
+The tests check `app.focus()`, `app.a11y_snapshot().focus`, exact `A11yEvent` sequences and
 `A11ySnapshot::validate()`.
 
 - **`tests/focus_rules_entry.rs` (Rules 1 to 4, F1, F3).** This suite tests lock recovery with and
@@ -322,9 +322,10 @@ Every test checks `app.focus()`, `app.a11y_snapshot().focus`, exact `A11yEvent` 
   screens versus modals, Case 6a next-stop recovery and Case 6b empty-order and withdrawn-heading
   recovery. It also tests `explicit_clear` hover silence, silent background updates, custom
   `States::MODAL` hosts and `DISABLED`/`INACCESSIBLE` modal eligibility.
-- **`tests/focus_rules_popup.rs` (Rules 10 and 11).** This suite tests `Escape`, `Tab`, `Cancel`,
+- **`tests/focus_rules_popup.rs` (Rules 3, 10 and 11).** This suite tests `Escape`, `Tab`, `Cancel`,
   outside click, command activation, `close()` and nested dialog-and-popup closes. It also tests
   `A`/`B`/`A` replay, unpublished close anchoring and `OpenerOwned` impostor rejection.
+  It checks returns through sibling popups, hidden dialogs and replaced reviews.
 - **`tests/focus_rules_scroll.rs` (Rules 9 and 12, F2, F8).** This suite tests covered-dialog wheel
   preservation, deferred post-capture reveal, `ScrollPane` and `scroll_target` compatibility,
   composite focus-entry geometry rebuilds, `Table` body-only reveal and `SideRail` wheel retention.

@@ -283,3 +283,6 @@ fn implicit_restore_rejects_an_impostor() {
 
 #[path = "focus_support/popup_binding.rs"]
 mod binding;
+
+#[path = "focus_support/popup_stack.rs"]
+mod stack;

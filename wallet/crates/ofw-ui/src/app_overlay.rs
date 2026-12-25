@@ -3,9 +3,7 @@
 use std::any::Any;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::app_focus::{
-    CloseRestore, FocusHistory, ModalInstance, RestoreTarget, ReturnOrigin, Turn,
-};
+use crate::app_focus::{CloseRestore, FocusHistory, ModalInstance, RestoreTarget, Turn};
 use crate::{Dialog, Header, MenuLayer, NodeId, NodeIdMap, States, Widget};
 
 /// A local counter would restart when a screen rebuilds a dialog on the same ids.
@@ -31,7 +29,7 @@ impl OverlayState {
     }
 
     pub(crate) fn close(&mut self) {
-        self.pending_close_restore = self.published_restore;
+        self.pending_close_restore = self.published_restore.take();
     }
 
     fn clear_published(&mut self) {
@@ -44,25 +42,23 @@ impl OverlayState {
         stack: &[ModalInstance],
         target: Option<RestoreTarget>,
         ids: &NodeIdMap,
-        history: Option<&FocusHistory>,
+        history: &FocusHistory,
     ) {
         let Some(index) = stack.iter().position(|m| m.gen == self.open_gen) else {
-            self.clear_published();
+            // Hidden dialogs keep their anchors until they close.
             return;
         };
         let modal = stack[index];
-        // Replacing the hosted menu changes its node id within one opening.
-        // Only a new opening or a different target can change the binding.
-        let below = stack[..index].last().copied();
-        let retained = self.published_restore.filter(|r| r.modal.gen == modal.gen);
         self.published_modal = Some(modal);
+        // begin() clears the binding on reopen. Content and menu changes keep it.
+        let retained = self.published_restore.take();
         self.published_restore = target.map(|target| CloseRestore {
             modal,
             target,
-            origin: retained
+            origins: retained
                 .filter(|r| r.target.same_target(target, ids))
-                .and_then(|r| r.origin)
-                .or_else(|| ReturnOrigin::bind(target, below, history, ids)),
+                .and_then(|r| r.origins)
+                .or_else(|| history.return_origins(target, &stack[..index], ids)),
         });
     }
 }
@@ -142,16 +138,12 @@ impl Overlays {
         history: &FocusHistory,
     ) {
         walk_overlays(root, false, &mut |overlay, _| {
-            let prior = match overlay {
-                Overlay::Popup(_) => Some(history),
-                Overlay::Dialog(_) => None,
-            };
             let closed = !overlay.open();
             let (_, state, target) = overlay.parts();
             if closed {
                 state.clear_published();
             } else if !turn.snapshot.locked {
-                state.publish(&self.stack, target, turn.ids, prior);
+                state.publish(&self.stack, target, turn.ids, history);
             }
             let entered = !closed && consumed.is_some_and(|m| m.gen == state.open_gen);
             match overlay {

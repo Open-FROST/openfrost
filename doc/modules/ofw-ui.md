@@ -154,13 +154,21 @@ the top modal and offers fallback headings. The same rules apply on the first bu
    widget requests in reverse tree order. Unhandled Tab traversal follows. Post-layout widget
    requests run last, also in reverse tree order. Skip an invalid target and try the next one.
 3. Walk closes above the surviving top modal, highest first. A new top blocks all old returns.
-   With no modal left, consider the full old stack. A dialog without an opener queues no return.
-   A valid return beats pending dialog or popup entry. Only a plain screen honors a popup's
-   named clear.
+   Only a return bound to that exact top opening can take priority over its entry. With no
+   modal left, consider the full old stack, including unbound returns. A dialog without an
+   opener queues no return. Only a plain screen honors a popup's named clear.
 4. Keep a surviving stop. If a focused control disappears inside the same dialog, try the next
    surviving control in the previous order. A quiet dialog uncovered with only its heading
    regains that heading. A deliberate clear holds inside the same modal until focus returns.
    Drop stale focus when no rule supplies a stop. Custom modal hosts choose their own child focus.
+
+A return stays unbound until the first unlocked publish with a modal beneath the dialog or
+popup. Record all openings beneath it then. Use the last unlocked generation where known,
+since the same update may replace a covered review. If the previous focus order identifies
+the stop's modal, only that opening qualifies. A close and reopen or a different target starts
+a new binding. Hiding an open dialog or calling `set_content` preserves its own binding.
+The new content gets a new generation, so an overlay above it cannot return to the new
+review's approval button by reusing an id.
 
 `EventCx` checks the running caller and its keyboard reach at the call. A valid callback request
 survives removal of its source during layout. `Widget::take_focus_request` still returns
@@ -1081,12 +1089,9 @@ chrome widgets.
   if the popup was last published for A. Closing first and reopening starts a fresh opening.
   The raw stop preview from `close()` can differ from the return the window accepts. An
   implicit stop must belong to the opener as its owner or publisher. A named stop needs only
-  a valid live destination in the permitted scope. If the stop was in a modal's focus order,
-  only that opening may accept the return inside a modal. Otherwise the popup remembers the
-  first opening directly below it, even when the popup opened first. The last unlocked stack
-  identifies the old review when the popup opens and the review changes together. Replacing
-  the hosted menu or naming the same stop through an alias keeps that binding. A replacement
-  review cannot inherit the old approval stop by reusing its id.
+  a valid live destination in the permitted scope. It can be behind several closing overlays.
+  Replacing the hosted menu or naming the same stop through an alias keeps the
+  [return binding](#focus).
   A plain opening with no opener requests no return. A named `None` requests a clear on a plain
   screen.
 

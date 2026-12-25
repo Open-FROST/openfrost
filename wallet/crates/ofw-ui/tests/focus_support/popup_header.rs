@@ -117,3 +117,16 @@ fn header_revealed_during_layout_settles_an_aliased_refresh_before_escape() {
     assert_eq!(press(&mut app, Key::Escape), Handled::Yes);
     check(&mut app, Some(bg), &events);
 }
+
+pub(super) fn with_dialog(dialog: Dialog) -> Header {
+    Header::new("Treasury", (2, 3)).with_action(Action {
+        id: NodeId::next(),
+        layer: MenuLayer::new(dialog),
+        refresh: Rc::default(),
+    })
+}
+
+pub(super) fn close_dialog(h: &mut Header) {
+    let action = cast::<Action>(h.children_mut().remove(0));
+    let _ = cast::<Dialog>(action.layer.background_mut()).close();
+}

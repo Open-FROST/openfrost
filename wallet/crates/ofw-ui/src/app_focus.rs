@@ -31,19 +31,11 @@ pub(crate) enum RestoreTarget {
     ExplicitClear,
 }
 
-#[derive(Clone, Copy)]
 pub(crate) struct CloseRestore {
     pub(crate) modal: ModalInstance,
     pub(crate) target: RestoreTarget,
-    pub(crate) origin: Option<ReturnOrigin>,
-}
-
-#[derive(Clone, Copy)]
-pub(crate) enum ReturnOrigin {
-    /// The previous traversal order places this stop in one particular modal.
-    Published(ModalInstance),
-    /// A named stop can be outside the order, even behind more than one modal.
-    Below(ModalInstance),
+    /// None waits for a lower opening. A bound list can be empty if the source left.
+    pub(crate) origins: Option<Vec<ModalInstance>>,
 }
 
 #[derive(Default)]
