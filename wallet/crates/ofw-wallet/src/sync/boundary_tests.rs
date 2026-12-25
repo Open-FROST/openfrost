@@ -222,3 +222,55 @@ fn i7_restore_cannot_hide_excess_confirmed_value_behind_a_pending_spend() {
         WalletError::AmountOutOfRange
     );
 }
+
+#[test]
+fn i7_a_header_batch_cannot_claim_a_trusted_source() {
+    let headers = chain(2, 1);
+    let mut state = wallet();
+    state
+        .apply_sync_update(SyncUpdate::headers(headers.clone(), 2, vec![]))
+        .unwrap();
+    let before = state.to_snapshot_bytes();
+    for active in [false, true] {
+        let claim = StoredTx::pending(received(1), active, true);
+        let batch = vec![proved(received(2), &headers, 1), claim];
+        assert_eq!(
+            state.apply_sync_update(SyncUpdate::headers(headers.clone(), 2, batch)),
+            Err(WalletError::UntrustedSource)
+        );
+        assert_eq!(state.to_snapshot_bytes(), before);
+        assert!(state.transactions().is_empty());
+    }
+}
+
+#[test]
+fn i7_a_header_batch_keeps_trust_that_core_reported() {
+    let headers = chain(1, 1);
+    let parent = received(1);
+    let change = payment(&[first(&parent)], 80, own(), 0);
+    let batch = vec![
+        StoredTx::core_confirmed(parent, 1, headers.tip().1),
+        StoredTx::pending(change, true, true),
+    ];
+    let mut state = wallet();
+    state
+        .apply_sync_update(SyncUpdate::core(headers.tip(), batch))
+        .unwrap();
+    state
+        .apply_sync_update(SyncUpdate::headers(headers, 1, vec![]))
+        .unwrap();
+    assert_eq!(roundtrip(&state).balance().trusted_pending_sats, 80);
+}
+
+#[test]
+fn only_the_adapter_warns_that_pruning_shortened_the_rescan() {
+    let mut state = wallet();
+    let birthday_height = state.birthday_height();
+    let mut report = state
+        .apply_sync_update(core(5, vec![confirmed(received(1), 5)]))
+        .unwrap();
+    assert!(report.warnings.is_empty());
+    let warning = SyncWarning::ClampedFromBirthday { birthday_height };
+    report.warnings.push(warning);
+    assert_eq!(report.warnings, [warning]);
+}

@@ -809,14 +809,23 @@ temporary deletion.
 
 A child can outrank a transaction competing with its parent. Sorting by both parent order and
 spend priority can then create a cycle. Breaking that cycle can change the winner on another
-input. The wallet uses the same model as BDK's canonicalization. It visits transactions in
-rank order and admits each with all the stored ancestors it still needs. Each pass decides
+input. The wallet uses a model close to BDK's canonicalization. It visits transactions in
+rank order and settles the stored ancestors each one still needs before it. Each pass decides
 each record once. No priority edges can form cycles.
+
+A transaction can lose because its own ancestry spends an input twice. An earlier version then
+left the ancestors undecided. Many such children made the wallet read the inputs of a wide
+parent again and again, and a limit of 128 transactions per package did not bound that. Now the
+visit settles the ancestors anyway, so the wallet reads each record's inputs a fixed number of
+times and needs no limit. The cost is that an impossible child still lends its rank to its
+ancestors. No honest backend reports such a child, and a hostile one could report a possible
+child with the same effect.
 
 A confirmed child implies confirmation of its stored parents. The wallet derives the latest
 height each could have used. Every confirmed coinbase needs its own block at position zero.
-Anchors reserve their blocks first. The wallet checks that the remaining rewards fit by
-their maturity deadlines without recording any inferred positions.
+Anchors reserve their blocks first, and genesis can hold no wallet reward. The wallet checks
+that the remaining rewards fit by their maturity deadlines without recording any inferred
+positions.
 
 A confirmation overrides a conflicting server report for as long as the proof survives.
 The wallet keeps the report so it can apply again on a fork.
@@ -881,6 +890,23 @@ The engine in `ofw-wallet` checks every batch against the same transaction graph
 snapshot limits. The adapter applies a batch to a private wallet and asks `WalletStore`
 to save it atomically. Only a successful save publishes the wallet and its caches.
 This order lets a caller retry a failed save with the same live state.
+
+## 58. The top modal bounds traversal and return focus
+
+The last modal node in the published stack traps Tab and cuts off returns from covered
+overlays. A disabled modal can still have an enabled child. Treating the screen as plain
+would let a covered popup clear that child's focus. Only an enabled, accessible top modal
+can choose automatic entry or recover focus. Custom hosts keep their own entry policy.
+
+A Tab or clear queued before a different modal takes over cannot skip that modal's entry
+policy. A popup that spans two reviews on the same sheet cannot return to the new review's
+approval button by reusing an old id. Bind each return to the first opening directly
+below the popup, even if that opening appears after the popup.
+For an implicit popup return, accept the stop's owner or its publisher. A container may
+declare a button's stop while the button itself opened the menu.
+
+This refines [decision 50](#50-focus-moves-by-one-ordered-rule-set). See the
+[focus rules](design/focus.md#rules).
 
 ## 60. The Send form computes its warnings and remembers no command
 

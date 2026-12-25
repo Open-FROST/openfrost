@@ -47,14 +47,16 @@ They queue typed intents, mark initial focus pending or append popup transitions
 focus once per publish through one ordered rule set.
 
 `ModalInstance { id: NodeId, gen: u64 }` identifies one continuous modal opening. `DialogSheet`
-increments `open_gen` on closed-to-open transitions and on `Dialog::set_content` while open.
-`MenuLayer` increments `open_gen` on every closed-to-open transition. Custom `States::MODAL` hosts
-use `gen = 0`. `same_modal_instance(a, b, id_map)` checks `a.gen == b.gen` and
-`same_widget(a.id, b.id, id_map)`.
+takes a fresh, process-wide opening number on each closed-to-open transition and on
+`Dialog::set_content` while open. `MenuLayer` takes one on every closed-to-open transition. A
+reconstructed dialog can reuse all of the old ids, so a per-widget counter would collide.
+Custom `States::MODAL` hosts use `gen = 0`. The `same_modal_instance` check requires equal
+generations and `same_widget(a.id, b.id, id_map)`.
 
 - **`prev_modals: Vec<ModalInstance>`.** This vector stores bottom-to-top `States::MODAL` instances
   from the last unlocked publish. Step 8 updates `prev_modals` only when `!next.locked`, matching
-  `clean_records`, so an overlay closing on unlock restores its opener.
+  `clean_records`, so an overlay closing on unlock can restore its opener. A close during a locked
+  publish loses its return intent under Rule 1. Unlock never replays that close.
 - **`prev_modal: Option<ModalInstance>`.** This field stores the eligible active modal from Step 5
   of the previous publish. Step 8 updates `prev_modal` on every publish, clearing `prev_modal` on a
   lock, plain screen or ineligible top modal.
@@ -63,6 +65,9 @@ use `gen = 0`. `same_modal_instance(a, b, id_map)` checks `a.gen == b.gen` and
 - **`explicit_clear: bool`.** This flag stays true only while Rule 2's deliberate `Explicit(None)`
   holds inside an unchanged active modal. Any focus gain, modal change, lock or plain screen resets
   `explicit_clear` to `false`.
+- **`interrupted_tab: Option<TabMove>`.** Keep the queued direction across a panic in the drains,
+  layout or build before Step 6. Only `republish` can resume the interrupted traversal. Step 6
+  clears the direction on every decision, including a lock, before any scroll rebuild.
 - **`pending_post_capture_reveal: bool`.** This flag marks a focus reveal deferred by live pointer
   capture in Step 7. Ending capture replays the reveal unless a wheel scroll or focus clear
   intervened.
@@ -70,11 +75,14 @@ use `gen = 0`. `same_modal_instance(a, b, id_map)` checks `a.gen == b.gen` and
 ## Stack
 
 Open `DialogSheet` and popup `Menu` nodes publish `States::MODAL`. In an unlocked snapshot,
-`States::MODAL` nodes in `snapshot.nodes` form the modal stack from bottom to top. The **active
-modal** is the last `States::MODAL` node, matching `focus::modal_scope_of`, when that node passes
-eligibility. A modal is ineligible when `snapshot.locked` is true or its node sits outside
-`modal_scope`. A modal is also ineligible when its node is absent, `States::DISABLED` or
-`States::INACCESSIBLE`.
+`States::MODAL` nodes in `snapshot.nodes` form the modal stack from bottom to top. The last node
+in that stack is the structural **top modal** (`top_modal`), matching `focus::modal_scope_of`. It
+traps traversal and bounds close restores even when disabled or inaccessible. Only an empty stack
+is a plain screen.
+
+The **active modal** is the top modal if the snapshot is unlocked and the node is enabled and
+accessible. An ineligible top leaves no active modal. A lower modal cannot take its place.
+See [decision 58](../decisions.md#58-the-top-modal-bounds-traversal-and-return-focus).
 
 One helper (`focus::is_active_modal`) checks active-modal eligibility for fallback headings, initial
 focus, modal continuity and dialog scroll resets. Modal isolation (`apply_modal_isolation`,
@@ -93,34 +101,41 @@ Tiers 2 and 4.
   authorized candidates in one 4-tier total order.
   1. **Direct.** `App::set_focus` forwards `Explicit(resolved)` into `publish` when a valid target
      changes focus, keeping `LiveSpeech` drain and cursor flush intact. `A11yAction::Focus` keeps
-     `resolve_a11y_focus_target` rejection and `active_descendant` resolution.
+     `resolve_a11y_focus_target` rejection and `active_descendant` resolution. Only the action
+     publisher's authorized request can supply its direct target.
   2. **Callbacks and pre-layout requests.** `EventCx::request_focus` calls (including `ofw-app`'s
      `F6` landmark cycle) run in reverse call order. Authorized pre-layout `take_focus_request`
-     values follow in reverse preorder.
+     values follow in reverse preorder. Keep every callback request, including those from
+     accessibility actions. Check the entered caller and its keyboard reach in the published
+     build when it calls. A later layout can remove that caller. A composition cancel delivered
+     behind a modal gives its recipient no focus authority.
   3. **Tab traversal.** Unhandled `Tab` and `Shift+Tab` (without `ctrl`, `alt` or `cmd`) queue
      `TabMove { backwards }` on `EventOutcome` instead of mutating `FocusManager` in
      `app_keyboard.rs`. Popup `Tab` dismissal in `widgets/menu/nav.rs` stays unchanged. Rule 2 steps
-     against Step 5's `order` from `prev_focus`, using `prev_order` when `prev_focus` vanished.
-     `App::handle_event` returns `Handled::Yes` when `TabMove` moved focus or when
-     `active_modal.is_some()`.
+     from `prev_focus` in the new `order`. If that stop vanished, scan `prev_order` in the requested
+     direction with wraparound for a survivor. With no survivor or no previous focus, start at
+     the first stop forward or the last stop backward. A queued traversal cannot enter a different
+     top opening. `App::handle_event` returns `Handled::Yes` when traversal moved focus or the
+     unlocked stack has a `top_modal`.
   4. **Post-layout widget requests.** Authorized `take_focus_request` values drained after layout
      run in reverse preorder.
 
-  Each `take_focus_request` drain tags its value with the emitter's `(stack, slots)` path. Rule 2
-  authorizes a widget request only when `records.placed` confirms build completion inside
-  `active_modal`'s scope, or pre-turn modal scope for pre-layout drains. `Explicit(None)` succeeds
-  at once, sets `explicit_clear = active_modal.is_some()` and clears `needs_initial_focus` on
-  `active_modal`. `Explicit(Some(raw))` resolves through `id_map.resolve_live` and applies when
-  `order` holds the live id, clearing both flags. Rejected `Explicit(Some)` targets and empty-order
-  `TabMove` leave both flags untouched and fall through.
-- **Close restore (`CloseRestore { modal: ModalInstance, target: RestoreTarget }`).** Overlays
-  drain close restores through a crate-internal walk separate from `take_focus_request`.
+  Each `take_focus_request` drain tags its value with the emitter's `(stack, slots)` path.
+  Require completed placement (`records.placed`) and keyboard reach, including on plain screens.
+  Use the pre-turn build for pre-layout drains and the new build for post-layout drains. A
+  callback or pre-layout clear cannot cross into a different top modal. An authorized
+  `Explicit(None)` sets `explicit_clear = active_modal.is_some()` and consumes pending entry on
+  the active modal. `Explicit(Some(raw))` must resolve through `id_map.resolve_live` to a stop in
+  the new order. A valid stop clears both flags. Rejected requests and an empty traversal leave
+  both flags untouched and fall through.
+- **Close restore (`CloseRestore`).** A separate internal walk drains the published opening,
+  its `RestoreTarget` and the first opening published directly beneath it for that target.
   `DialogSheet::cancel_in_event` and `cancel_from_a11y` arm `pending_close_restore` instead of
   calling `EventCx::request_focus`, so an `on_cancel` focus request beats restoration.
   - `RestoreTarget::Node(NodeId)` restores a dialog opener or a named popup stop from
     `MenuLayer::open_at_with_focus(..., Some(stop))`.
   - `RestoreTarget::OpenerOwned { opener_widget, stop }` restores an implicit or learned stop from
-    plain `MenuLayer::open_at` after widget-owner verification in Rule 3.
+    plain `MenuLayer::open_at` after checking the stop owner or publisher in Rule 3.
   - `RestoreTarget::ExplicitClear` clears focus on a plain screen when `open_at_with_focus` named
     `None`.
 - **No intent.** Closing a `Dialog` opened with `open_from(None)` or a `MenuLayer` opened with
@@ -143,26 +158,30 @@ the flag armed and trigger no scroll reset. `DialogSheet` picks `live_heading` w
 `live_sheet`, else an offered `live_heading`. `MenuLayer` picks `live_menu_id` when present in
 `order`. Rule 4 clears `needs_initial_focus`, lands focus and sets `modal_reset = true` only when a
 stop exists. When `order` is empty, Rule 4 keeps `needs_initial_focus = true` and
-`modal_reset = false`. Valid Rule 2 intents and Rule 3 restores clear `needs_initial_focus` on
-`active_modal`.
+`modal_reset = false`. Rule 7 then drops stale focus. Valid Rule 2 intents and Rule 3 restores clear
+`needs_initial_focus` on `active_modal`.
 
 ### Return focus and missing targets
 
-Each participating overlay commits `published_modal` and `published_restore` in Step 8 while open
-and clears both when closed. Closing emits `CloseRestore` only when `published_modal` was `Some` in
-the last unlocked snapshot. This anchor survives retired aliases, `menu_mut` replacements,
-unpublished open-then-close turns and reopened dialogs whose incremented `open_gen` leaves
-`prev_modals`.
+Step 8 records `published_modal` and `published_restore` for each open overlay on unlocked
+publishes. A lock preserves those anchors while the overlay stays open. Replacing content on an
+open sheet changes its generation but keeps its published return. Closing spends the return once
+and clears both anchors at commit. Reopening drops both anchors and the queued return immediately,
+even under lock. Closing again before an unlocked publish cannot restore either opener.
 
-Rule 3 matches `CloseRestore` entries against `prev_modals` and `active_modal` via
-`same_modal_instance`. When `active_modal` is a new `ModalInstance` absent from `prev_modals`, Rule
-3 discards every `CloseRestore`. When `active_modal` matches `prev_modals[k]`, only closing
-overlays in `prev_modals[(k + 1)..]` run top to bottom. When `active_modal` is `None`, all closing
-overlays in `prev_modals` run top to bottom. `RestoreTarget::Node` checks `order` after
-`resolve_live`. `RestoreTarget::OpenerOwned` also verifies that `build.records.owner(live)` matches
-`opener_widget` via `same_widget` (`tests/menu_openers.rs` impostor guard). Rejected targets
-continue down the closing stack. `RestoreTarget::ExplicitClear` runs only in Rule 5 when
-`active_modal.is_none()`.
+Rule 3 compares the structural `top_modal` with `prev_modals` via `same_modal_instance`. A new top
+discards every return. A surviving top at index `k` admits only closes above `k`. With no top,
+consider the whole previous stack. Walk the admitted closes from top to bottom. A popup can
+open before the first review. While `below` is empty, record the first opening that appears
+directly beneath it. Keep that opening as long as the popup and its return target stay the same.
+Reject the return if the same sheet now has a different generation, even if the approval stop
+still exists.
+
+Resolve each stop to a live id and require membership in `order`. For `OpenerOwned`, match
+`opener_widget` against the raw id of either the stop owner or its publisher via `same_widget`.
+A wrapper may declare its child's stop. An unrelated widget that happens to share the node id
+cannot claim it. Skip rejected targets. Rule 5 considers a named `ExplicitClear` only on a plain
+screen, after the search for a valid return.
 
 - **Withdrawn heading or vanished stop.** When dialog content gains a stop without
   `Dialog::set_content`, `offer_fallback_headings` drops the heading stop. Rule 6 Case 6b then
@@ -170,17 +189,18 @@ continue down the closing stack. `RestoreTarget::ExplicitClear` runs only in Rul
   an unchanged `active_modal`, Rule 6 Case 6a picks the next surviving non-heading stop in
   `prev_order`. If none survives after `prev_focus`, Case 6a wraps to the first non-heading stop,
   else the offered heading, keeping `modal_reset = false`.
-- **Empty order and background updates.** Empty-order modals keep `needs_initial_focus` armed and
-  clear focus under Rule 7 until a stop appears. Background updates that keep the focused stop in
-  `order` emit no focus event or focus speech, upholding
-  [wallet-accessibility.md](wallet-accessibility.md).
+- **Empty order and background updates.** Rule 7 clears stale focus when no stop remains. A
+  pending entry stays armed. A background update that preserves the focused stop and its active
+  descendant emits no focus event or focus speech. If a table loses the active row key, the
+  table keeps focus and publishes `ActiveDescendantChanged` for the replacement.
 
 ## Settlement
 
 `MenuLayer` methods run without `&NodeIdMap`. `LayerState` stores `settled`, `turn_closed`, a FIFO
 `transitions: Vec<PopupTransition>` (`Open { opener, restore, explicit }` or `Close`),
-`published_modal`, `published_restore` and `open_gen`. A plain `Open` coalesces only with a
-trailing plain `Open` sharing the same raw `opener`, preserving explicit opens and prior closes.
+`published_modal`, `published_restore` and `open_gen`. Collapsing a submenu leaves the root open
+and queues no return. A plain `Open` coalesces only with a trailing plain `Open` sharing the same
+raw `opener`, preserving explicit opens and prior closes.
 Synchronous `MenuLayer::close(&mut self) -> Option<NodeId>` previews the raw return stop from
 `published_restore` or unsettled replay while settlement stays authoritative.
 
@@ -193,7 +213,8 @@ Settlement runs before pre-layout drains, before `root.layout()` and after `root
 FIFO replay drains `transitions`. An explicit `Open` sets `(opener, restore, named = true)` and
 clears `turn_closed`. A plain `Open` checks `settled.or(turn_closed)` via `same_widget` to preserve
 `(Some(op), prev_stop, prev_named)` across an unbroken chain, else resets to `(opener, restore,
-named = false)`. `Close` moves `settled` into `turn_closed`. Ending open clears
+named = false)`. A plain opening without an opener breaks the chain, even if the prior opener
+returns during layout. `Close` moves `settled` into `turn_closed`. Ending open clears
 `pending_close_restore` and learns `prev_focus` as `OpenerOwned` when `needs_initial_focus`,
 `!named` and `same_widget(opener, owner)` hold. Ending closed with `published_modal.is_some()` arms
 `pending_close_restore = published_modal.zip(published_restore)`. Step 8 clears `turn_closed` and
@@ -209,12 +230,14 @@ commits `published_modal` and `published_restore`.
    `root.layout()`. On `perform_a11y`, events and `sync_tree` with a `TextField` `pending_refusal`
    (`app_screen.rs`, including `App::refuse_ime_edit`), settlement and pre-layout drain run before
    `layout_tree`.
-3. Drain `(stack, slots)`-tagged `Explicit` candidates and drain overlay `CloseRestore` entries via
-   `walk_overlays`. `republish` skips widget effect and accessibility-event queues while keeping
-   overlay settlement and focus drains.
+3. Drain `(stack, slots)`-tagged `Explicit` candidates. `republish` skips widget effect and
+   accessibility-event queues while keeping overlay settlement and focus drains. It includes
+   any interrupted Tab in the normal priority order so secure input follows the recovered focus.
 4. Reserve widget ids and run `build_raw_snapshot`, including sealing, modal isolation and
    `offer_fallback_headings` ([../modules/ofw-ui.md](../modules/ofw-ui.md)).
-5. Collect `order`, `next_modals`, `active_modal` (Rule 8) and `active_participating`.
+5. Collect `order`, `next_modals`, `top_modal`, `active_modal` (Rule 8) and `active_participating`.
+   Drain the overlay `CloseRestore` entries in the same walk that identifies the openings.
+   Drain even when locked so Rule 1 can discard a close in that publish.
 6. Execute Rules 1 to 7 in strict order to compute `next_focus` and `modal_reset`.
 7. Run focus scroll reveal when `!next.locked`. If `keeps_live_capture` holds and focus moved or
    `modal_reset` is true, skip scroll and set `pending_post_capture_reveal = true` (cancelled by
@@ -228,10 +251,13 @@ commits `published_modal` and `published_restore`.
      `Reveal::for_publish(moved, change.wheel)`. If a dialog or pane scrolled, rerun `layout_tree()`
      and `build_raw_next()` without replaying intents, recheck lock and reconcile focus.
 8. Run `apply_focus_to_snapshot`. If published focus changed, call `root.root_focus_changed` so
-   landmark focus memory (`F6`) stays current. Update `focus_changes` on secure turns, collect
-   `LiveSpeech`, diff and commit `next`. Update `prev_modals` and `prev_order` only when
-   `!next.locked`, and update `prev_modal` on every publish. Commit overlay `published_modal` and
-   `published_restore`, clear `turn_closed`, sync capture and forget unheld retired secure ids.
+   landmark focus memory (`F6`) stays current. Count a change in secure focus or a change of
+   active modal on the same secure focus id, including entry from and return to a plain screen.
+   Count coincident changes once, including a focus move or clear on unlock or lock.
+   Collect `LiveSpeech`, diff and commit `next`. Record `prev_modals`, `prev_order` and open overlay
+   anchors only when unlocked. Update `prev_modal` every time. Consume pending entry only on the
+   same active opening with final focus or a deliberate clear. Clear closed anchors and
+   `turn_closed`, sync capture and forget unheld retired secure ids.
 
 ## Rules
 
@@ -244,10 +270,10 @@ Accessibility diff events and macOS bridge notifications follow
 | --- | --- | --- | --- |
 | 1 | Window lock (`next.locked`) | Clear focus to `None`, drop intents from this locked publish, keep `needs_initial_focus` and `prev_modals`, clear `prev_modal` and `explicit_clear`, skip scroll | F2 |
 | 2 | Explicit intent (`Explicit` / `TabMove`) | Walk authorized 4-tier candidates (`Direct`, `EventCallback`, `TabMove`, `WidgetPostLayout`), apply first valid stop or deliberate `None`, clear `needs_initial_focus` on `active_modal` | F1, F3 |
-| 3 | Eligible `Node` or `OpenerOwned` restore | Walk closing overlays above `active_modal` (none on a new `ModalInstance`) top to bottom, verify live membership and `OpenerOwned` owner, focus first valid target and clear `needs_initial_focus` | F1, F3, F4 |
-| 4 | Active modal `needs_initial_focus` | On a participating `active_modal`, focus its entry stop, clear `needs_initial_focus` and set `modal_reset = true`, or keep `needs_initial_focus = true` when `order` is empty | F1, F2, F4 |
-| 5 | Eligible `RestoreTarget::ExplicitClear` | When `active_modal.is_none()` and an eligible closing popup named `None`, clear focus to `None` | F1, F3, F4 |
-| 6 | Active modal focus continuity | When participating `active_modal == Some(m)` has nonempty `order`, current focus left `order` and `!explicit_clear` or `prev_modal != Some(m)`, apply Case 6a or Case 6b | F4, F7 |
+| 3 | Eligible `Node` or `OpenerOwned` restore | Walk closes above `top_modal` (none on a new top) top to bottom, verify the opening, live stop and `OpenerOwned` owner or publisher, focus first valid target and clear `needs_initial_focus` | F1, F3, F4 |
+| 4 | Active modal `needs_initial_focus` | On a participating `active_modal`, focus its entry stop, clear `needs_initial_focus` and set `modal_reset = true`, or keep the flag and fall through when `order` is empty | F1, F2, F4 |
+| 5 | Eligible `RestoreTarget::ExplicitClear` | When `top_modal.is_none()` and an eligible closing popup named `None`, clear focus to `None` | F1, F3, F4 |
+| 6 | Active modal focus continuity | When participating `active_modal == Some(m)` has nonempty `order`, current focus left `order` and `(!explicit_clear or prev_modal != Some(m))`, apply Case 6a or Case 6b | F4, F7 |
 | 7 | Reconcile | Keep current focus when inside `order`, else clear focus to `None` | F1, F3 |
 | 8 | Active-modal eligibility | Require unlocked snapshot, top `States::MODAL` and neither `DISABLED` nor `INACCESSIBLE`, limiting Rules 4 and 6 to participating overlays while keeping isolation universal | F2, F4 |
 | 9 | Dialog and pane scroll reveal | Set `modal_reset = true` only from Rule 4 or Rule 6 Case 6b on `active_modal`, keep `ScrollPane` and `scroll_target` reveals and defer reveal under live pointer capture | F2 |
@@ -291,6 +317,6 @@ within 300 lines and every function within 30 lines
 | 1 | Share `is_active_modal`, guard `DialogSheet::resolve_initial_focus` and stop covered dialogs from forcing scroll (F2) | `wallet/crates/ofw-ui/src/focus.rs`, `wallet/crates/ofw-ui/src/widgets/dialog/heading.rs`, `wallet/crates/ofw-ui/src/widgets/dialog/sheet_nav.rs`, `wallet/crates/ofw-ui/src/widgets/dialog/scroll.rs`, `wallet/crates/ofw-ui/tests/dialog_behind_modal.rs`, `wallet/crates/ofw-ui/tests/focus_support/mod.rs`, `wallet/crates/ofw-ui/tests/focus_rules_scroll.rs` |
 | 2 | Add `FocusHistory`, `ModalInstance`, typed intents (4-tier `Explicit`, queued `TabMove`, Decision 47 authorization, `CloseRestore`) and Rules 1 to 8 in `app_focus.rs` (F1, F3, F4) | `wallet/crates/ofw-ui/src/app_focus.rs`, `wallet/crates/ofw-ui/src/app_focus_tests.rs`, `wallet/crates/ofw-ui/src/app_overlay.rs`, `wallet/crates/ofw-ui/src/app.rs`, `wallet/crates/ofw-ui/src/app_publish.rs`, `wallet/crates/ofw-ui/src/app_queues.rs`, `wallet/crates/ofw-ui/src/app_state.rs`, `wallet/crates/ofw-ui/src/app_wipe.rs`, `wallet/crates/ofw-ui/src/app_keyboard.rs`, `wallet/crates/ofw-ui/src/event_cx.rs`, `wallet/crates/ofw-ui/src/widgets/dialog/sheet.rs`, `wallet/crates/ofw-ui/src/widgets/dialog/sheet_nav.rs`, `wallet/crates/ofw-ui/src/widgets/menu/layer.rs`, `wallet/crates/ofw-ui/src/widgets/menu/layer_state.rs`, `wallet/crates/ofw-ui/tests/dialog_behind_modal.rs`, `wallet/crates/ofw-ui/tests/focus_rules_entry.rs` |
 | 3 | Move `MenuLayer` initial focus to Rule 4, delete `Menu::set_pending_focus`, sync `Menu.close_requested` first in `sync_restore` and settle across closed dialogs and hidden header actions (F5) | `wallet/crates/ofw-ui/src/app_overlay.rs`, `wallet/crates/ofw-ui/src/app_focus.rs`, `wallet/crates/ofw-ui/src/app_publish.rs`, `wallet/crates/ofw-ui/src/widgets/header.rs`, `wallet/crates/ofw-ui/src/widgets/dialog.rs`, `wallet/crates/ofw-ui/src/widgets/menu.rs`, `wallet/crates/ofw-ui/src/widgets/menu/layer.rs`, `wallet/crates/ofw-ui/src/widgets/menu/layer_state.rs`, `wallet/crates/ofw-ui/tests/menu_named_restore.rs`, `wallet/crates/ofw-ui/tests/focus_rules_popup.rs` |
-| 4 | Replace single-slot `Held` in `LayerState` with FIFO `PopupTransition` replay, `turn_closed`, `published_restore` anchoring and `OpenerOwned` owner verification (F6) | `wallet/crates/ofw-ui/src/widgets/menu/layer_state.rs`, `wallet/crates/ofw-ui/src/widgets/menu/layer_settle.rs`, `wallet/crates/ofw-ui/src/widgets/menu/layer.rs`, `wallet/crates/ofw-ui/src/app_focus.rs`, `wallet/crates/ofw-ui/tests/menu_named_restore.rs`, `wallet/crates/ofw-ui/tests/focus_rules_popup.rs` |
+| 4 | Replace single-slot `Held` in `LayerState` with FIFO `PopupTransition` replay, `turn_closed`, `published_restore` anchoring and `OpenerOwned` owner or publisher verification (F6) | `wallet/crates/ofw-ui/src/widgets/menu/layer_state.rs`, `wallet/crates/ofw-ui/src/widgets/menu/layer_settle.rs`, `wallet/crates/ofw-ui/src/widgets/menu/layer.rs`, `wallet/crates/ofw-ui/src/app_focus.rs`, `wallet/crates/ofw-ui/tests/menu_named_restore.rs`, `wallet/crates/ofw-ui/tests/focus_rules_popup.rs` |
 | 5 | Complete Rule 6 Cases 6a and 6b, Rule 5 plain-screen gate and custom modal host isolation (F7) | `wallet/crates/ofw-ui/src/app_focus.rs`, `wallet/crates/ofw-ui/src/app_focus_tests.rs`, `wallet/crates/ofw-ui/src/app_publish.rs`, `wallet/crates/ofw-ui/src/widgets/dialog/sheet_nav.rs`, `wallet/crates/ofw-ui/tests/focus_rules_restore.rs` |
 | 6 | Add Rule 12 composite focus-entry reveal with post-scroll rebuild in `app_publish/scroll.rs`, `SideRail::layout` wheel preservation, `Table` body-only trigger, deferred post-capture reveal and module doc update (F8) | `wallet/crates/ofw-ui/src/app_publish/scroll.rs`, `wallet/crates/ofw-ui/src/app_publish.rs`, `wallet/crates/ofw-ui/src/app_capture.rs`, `wallet/crates/ofw-ui/src/widgets/menu.rs`, `wallet/crates/ofw-ui/src/widgets/menu/paint.rs`, `wallet/crates/ofw-ui/src/widgets/side_rail.rs`, `wallet/crates/ofw-ui/src/widgets/side_rail/paint.rs`, `wallet/crates/ofw-ui/src/widgets/table.rs`, `wallet/crates/ofw-ui/src/widgets/table/scroll.rs`, `wallet/crates/ofw-ui/tests/focus_rules_scroll.rs`, `doc/modules/ofw-ui.md` |

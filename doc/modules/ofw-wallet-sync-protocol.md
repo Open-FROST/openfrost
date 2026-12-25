@@ -29,23 +29,26 @@ Every invariant below holds after every sync, poll, drain, or error call.
   coinbase exists.
 - **I2 (Tip floor across backends).** `tip_height` stays in `[checkpoint.height, u64::MAX - 1]`.
   No backend regresses `tip_height` below `wallet.tip().0` except through a verified reorg.
-  Switching backends never lowers `wallet.tip().0`.
+  Switching backends never lowers `wallet.tip().0`. Only a verified header fork or a
+  [verified Core fork](#verified-core-fork) can replace the tip or lower it.
 - **I3 (Anchor immutability and provenance).** Confirmed anchors record `SpvVerified { tx_index }`
   or `CoreConfirmed`. No sync drops, demotes, or moves any anchor at or below `checkpoint.height`,
-  or omits or demotes an active-chain anchor. Re-confirming the same `(height, block_hash)` keeps
-  the stored raw bytes and any `SpvVerified { tx_index }` evidence. Electrum never upgrades
-  `CoreConfirmed` without a Merkle proof. A txid does not commit to the witness. Keep the first
-  stored bytes of an unanchored record when a later report has no anchor. The first report
-  with an anchor replaces them once. Every confirmed coinbase reserves position zero.
-  Anchored rewards take their blocks first. Visit implied rewards by increasing latest
-  possible height and take the earliest free block for each. Reject if any misses its
-  deadline on sync or reload. A spend of an implied reward matures no earlier than one
-  maturity interval after the first height without an anchored coinbase. The spend's own
-  position check treats each implied reward alone. It does not see that two of them
-  compete for one height. These placements never become anchors or change the
-  confirmation bounds. Every non-coinbase transaction needs a distinct slot at or above one. Each same-block
-  parent must fit before its child, including when Core supplies no position for a parent
-  or an intermediate transaction. Inferred positions never become proof evidence.
+  or omits or demotes an active-chain anchor. A verified fork disconnects every anchor above the
+  common height and none at or below it. The new branch never inherits a `tx_index`, so an SPV
+  anchor that Core confirms again in another block becomes `CoreConfirmed`. Re-confirming the same
+  `(height, block_hash)` keeps the stored raw bytes and any `SpvVerified { tx_index }` evidence.
+  Electrum never upgrades `CoreConfirmed` without a Merkle proof. A txid does not commit to the
+  witness. Keep the first stored bytes of an unanchored record when a later report has no anchor.
+  The first report with an anchor replaces them once. Every confirmed coinbase reserves position
+  zero. Anchored rewards take their blocks first. Visit implied rewards by increasing latest
+  possible height and take the earliest free block for each, from height one up. The genesis block
+  can hold no wallet reward. Reject if any misses its deadline on sync or reload. A spend of an
+  implied reward matures no earlier than one maturity interval after the first height from one up
+  that has no anchored coinbase. The spend's own position check treats each implied reward alone. It
+  does not see that two of them compete for one height. These placements never become anchors or
+  change the confirmation bounds. Every non-coinbase transaction needs a distinct slot at or above
+  one. Each same-block parent must fit before its child, including when Core supplies no position
+  for a parent or an intermediate transaction. Inferred positions never become proof evidence.
 - **I4 (Header chain and MTP continuity).** `headers.checkpoint` advances only inside a full commit,
   stays 2016-aligned, and retains `>= max(2016, max_reorg_depth)` blocks plus ten pre-checkpoint
   `prior_times`. Every Core update resets the suffix, even at the same tip, and keeps `prior_times`.
@@ -74,16 +77,25 @@ Every invariant below holds after every sync, poll, drain, or error call.
     value-excluded records and their descendants outside the canonical set. If several of these
     reasons apply to a record, history shows the first in this order. Visit undecided
     transactions in descending order of confirmation, active mempool status, source trust and txid.
-    Consider each with its undecided stored ancestors as a package. If a required ancestor
-    lost or two package members spend one input, reject the candidate and its descendants.
-    Otherwise accept the whole package and reject all other spenders of its inputs and their
-    descendants. Each decision is final for the pass.
-  - Reject an unconfirmed candidate whose package holds more than 128 undecided transactions
-    (`MAX_UNCONFIRMED_PACKAGE`), itself included. A failed walk decides only its candidate, so
-    many children of one long chain could repeat it. Bitcoin Core relays much shorter chains
-    by default. A confirmed candidate has no limit, because its failure rejects the batch.
+    Settle the undecided stored ancestors of each candidate before the candidate, and take
+    rival parents in the same descending order. Accept a record once all its stored parents
+    are canonical, then reject all other spenders of its inputs and their descendants. A
+    record that lost never becomes canonical. Each decision is final for the pass.
+  - A candidate can lose while the pass settles its ancestors, because two of them, or the
+    candidate and one of them, spend one input. The pass still settles the rest of its
+    ancestors, with the priority of the candidate, and history shows a conflict for the
+    candidate. Such a candidate can never confirm, so only a hostile report contains one. The
+    reporter gains nothing, because a possible child gives the same priority.
+  - One pass takes each record's input list at most once to find its parents, once to claim
+    its inputs and once to check maturity. It follows each spender and child entry at most
+    once. The work of a selection therefore grows with the stored inputs, up to the cost of
+    ordered lookups and sorting, and never with the product of children and parent inputs.
+    A pending chain has no length limit.
   - History gives a reason for every non-canonical record. Active mempool status, source
     trust and trusted wallet inputs are all necessary for local trust in pending change.
+    Only the user's own Core node can give source trust. A header batch that contains a
+    transaction with this flag fails with `UntrustedSource`. A header batch that leaves out
+    a transaction keeps the trust that Core gave it.
     Confirmed totals above `MAX_MONEY` fail sync and restore, even if a pending spend hides
     the excess. If the canonical total is too high, order the positive untrusted
     canonical gains (wallet inflow less wallet inputs) by descending amount and txid.
@@ -133,9 +145,42 @@ Every invariant below holds after every sync, poll, drain, or error call.
 
 | Path | Tip floor | Failure action |
 | --- | --- | --- |
-| Core (`C1`) | `max(cp.height, wallet.tip().0)` on backend switch, `cp.height` on same-backend reorg, and `IBD == false` | Fail closed with `ReorgBelowCheckpoint`, `InsufficientChainWork`, or `BackendFailed` |
+| Core (`C1`) | `max(cp.height, wallet.tip().0)` on backend switch, `cp.height` on a [verified Core fork](#verified-core-fork) of the same backend, and `IBD == false` | Fail closed with `ReorgBelowCheckpoint`, `InsufficientChainWork`, or `BackendFailed` |
 | Electrum poll (`E1`) | `max(cp.height, wallet.tip().0, headers.tip().0)`, or a verified higher-work fork when `headers.tip() == wallet.tip()` | Fail closed with `ReorgBelowCheckpoint` or `InsufficientChainWork` |
 | Electrum push (`N1` to `N2`) | Same floor as `E1` before any history commit | Drop stale `pending_tip`, then run strict `E1` before reconciling `pending_dirty` |
+
+### Verified Core fork
+
+`SyncUpdate::core` never lowers the tip, changes its hash at the same height or moves an anchor.
+`SyncUpdate::core_reorg(tip, common_height, txs)` can do all three. The wallet can't check proof of
+work on this path, so the adapter must prove each point before the call.
+
+1. **Active chain.** `IBD` is false and the checkpoint hash matches. `tip` is the tip of the
+   node's active chain, and every confirmation in `txs` is in that chain. Read all of them at
+   this one tip, and check that the tip is unchanged at the end (`C3`).
+2. **Common height.** Ask the node for its active hash at the height of the wallet tip, each
+   retained header and each stored anchor, as far as its chain reaches. `common_height` is the
+   highest of these heights with an equal hash. The checkpoint always matches, or the sync stops.
+   No wallet block above `common_height` may be active.
+3. **Same backend.** A tip at or below `wallet.tip().0` needs proof that this backend set the
+   wallet tip. A higher tip doesn't need this proof.
+4. **Complete batch.** `txs` holds every wallet transaction that the node confirms above
+   `common_height` or still has in its mempool. A disconnected transaction that
+   is missing becomes conflicted, and its value leaves the balance.
+
+The wallet checks what it can before it changes the candidate.
+
+| Check | Error |
+| --- | --- |
+| `common_height` and the new tip are at or above the checkpoint | `ReorgBelowCheckpoint` |
+| `common_height` is at or below the old tip and the new tip | `BrokenHeaderChain` |
+| The new tip keeps the known hash at a shared height, and is no known block above it | `BrokenHeaderChain` |
+| Each anchor in `txs` meets the same two rules | `InvalidTransaction` |
+
+The known blocks are the old tip, the retained headers and the stored anchors. The wallet then
+drops the headers above `common_height` and disconnects the anchors above it with the code that a
+header fork uses (`I7`). The rest of the batch follows the normal Core rules, and the header suffix
+resets as in `C5`. There is no depth limit. The checkpoint is the limit.
 
 ### Strict mutation order
 
@@ -150,11 +195,11 @@ Every invariant below holds after every sync, poll, drain, or error call.
 
 | Step | Rule | Calls and checks |
 | --- | --- | --- |
-| `C1` Pre-check | Bind `CoreSession` (`I6`) and enforce tip floor (`I2`). | Call `getblockchaininfo` and `getblockhash(cp.height)`. Reject `IBD`, `blocks == u64::MAX`, bad checkpoint hash, or cross-backend rollback. |
-| `C2` Prepare | Cover Core `TopUp` ranges and pending rescans. | Call `ensure_watch_wallet`, `listdescriptors` (or up to three widening retries across `Rpc` and `PartialImport`), and `rescanblockchain` to tip (re-clamping `prune_height`, `I9`). Probe gap across stored and fresh transactions. Keep `pending_clamped_from` until `C5`. |
+| `C1` Pre-check | Bind `CoreSession` (`I6`) and enforce tip floor (`I2`). | Call `getblockchaininfo` and `getblockhash(cp.height)`. Reject `IBD`, `blocks == u64::MAX`, bad checkpoint hash, or cross-backend rollback. Find the common height if a known block is no longer active. |
+| `C2` Prepare | Cover Core `TopUp` ranges and pending rescans. | Call `ensure_watch_wallet`, `listdescriptors` (or up to three widening retries across `Rpc` and `PartialImport`), and `rescanblockchain` to tip (re-clamping `prune_height`, `I9`). Probe gap across stored and fresh transactions. Keep `pending_clamped_from` until `C5`. It means that the node pruned blocks after the birthday. |
 | `C3` Scan | Fetch one change-inclusive round at a single tip. | Call change-inclusive `listsinceblock` (`include_change`) unioned with `listunspent` outpoints, plus `gettransaction` reusing immutable `raw_cache` under one per-sync byte cap. Verify `confirmations == blocks - height + 1`, per-round `height -> hash`, retained `headers.hash_at`, and unchanged `getblockchaininfo` (max two attempts). |
 | `C4` Classify | Apply Core conflict and orphan rules before filtering. | Mark `abandoned` items, `orphan` coinbases, `replaced_by_txid`, `mempool_conflicts`, beaten `wallet_conflicts`, and unconfirmed spends of `listunspent` outpoints conflicted. Run `I7` conservation before relevance filtering. Protect vanished anchors below `max(birthday, pruned_horizon)`. |
-| `C5` Commit | Run strict mutation steps 1 to 5 (`I1`, `I3` to `I5`). | Reject anchor changes at or below `cp.height`. Keep `tx_index` on unchanged `(height, hash)` and `prior_times` on header reset. Swap `WalletState`, update `last_tip`, and clear `pending_clamped_from`. |
+| `C5` Commit | Run strict mutation steps 1 to 5 (`I1`, `I3` to `I5`). | Use `core_reorg` if a known block is no longer active, and `core` otherwise. Reject anchor changes at or below `cp.height`. Keep `tx_index` on unchanged `(height, hash)` and `prior_times` on header reset. Swap `WalletState`, and update `last_tip`. Add `SyncWarning::ClampedFromBirthday` to the report if `pending_clamped_from` is set, then clear it. The wallet never creates this warning. |
 
 ### Electrum polling commit rule (`E1` to `E5`)
 
@@ -191,6 +236,7 @@ Plain sync never starts this recovery on its own.
 | Header, fork, or gap budget hit (`SyncIncomplete`) | `WalletState` stays unchanged (`<= 16 MiB`, restorable). Verified progress stays in `ElectrumSession` (`I6`). | Repeat `sync` on the same session until done (`I9`). |
 | Core `RescanPending` or `PartialImport` | `WalletState` stays unchanged. `pending_rescan_from` and `pending_clamped_from` stay in `CoreSession`. | Retry `sync`. Core re-clamps `prune_height` and widens ranges (`C2`). |
 | Reorg deeper than `max_reorg_depth` or `<= cp.height` | `WalletState` stays unchanged. Poll returns `BrokenHeaderChain` or `ReorgBelowCheckpoint`, and push clears `pending_tip` (`N1`). | Operator resets checkpoint for a real deep reorg. Push polling continues. |
+| `core_reorg` contradicts a known block or its height limits | `WalletState` stays unchanged. The call returns an error from the [verified Core fork](#verified-core-fork) table. | Read the active chain again and retry. A fork below `cp.height` needs a new checkpoint. |
 | Candidate snapshot exceeds `16 MiB` | `I8` evicts eligible untrusted records first. If still over `16 MiB`, `WalletState` stays unchanged and sync returns `SnapshotFull`. | Wallet stays saveable at the prior tip. The user may trim labels. Confirmed history alone can fill the snapshot. |
 | Crash before `WalletStore::save` | Disk keeps the prior sealed snapshot, and ephemeral session state disappears. | Reload snapshot (`I1`) and sync from the committed tip. |
 | Crash during `WalletStore::save` | `WalletStore` atomic rename keeps either the prior or new sealed snapshot, and both satisfy `I1`. | Reload snapshot and resume sync. |
@@ -208,8 +254,10 @@ Plain sync never starts this recovery on its own.
 4. **Competing implied rewards.** Two unanchored coinbases can need the same free height. The slot
    check rejects them if any deadline fails, but the position check of a spend looks at one
    reward at a time. It can accept a spend that a full schedule would rule out.
-5. **Wide packages.** `MAX_UNCONFIRMED_PACKAGE` counts transactions, not inputs. Many children that
-   each fail against one pending parent with thousands of inputs still repeat its input list.
+5. **Disconnected history under storage pressure.** A fork removes the anchor that protects a
+   transaction. If the unprotected records then exceed the raw byte budget, `I8` can evict it in the
+   same commit, unless a label, a broadcast or local trust protects it. The report counts it in
+   `EvictedUntrusted`. This applies to header forks and Core forks.
 
 ## 4. Fault-test plan
 
@@ -235,17 +283,25 @@ fails call `k` with a recoverable error. A second run crashes right after point 
 
 The seeded test compares 2,000 stores with up to 40 transactions over up to 12 input
 outpoints. It shuffles and splits updates, compares the selected set to an independent
-package check and verifies input uniqueness and canonical ancestry. It repeats disproved
+reference resolver and verifies input uniqueness and canonical ancestry. It repeats disproved
 claims, evicts both winning and losing branches and reloads snapshots. It checks every
-retained report and compares each new decision with the independent package check after
+retained report and compares each new decision with the reference resolver after
 each pressure step. A second seeded test replaces the header suffix, changes reports and
 evicts records. It rebuilds a fresh wallet from the surviving reports after each fork and
 compares stored evidence, history and balances with the live and reloaded wallets.
 
-The bound tests count each transaction visited by a package walk and each record the snapshot
-encoder writes. They cover repeated updates, oversized competing spends, growing batches and
-protected exclusions with many supporting receipts. They check the snapshot cap on
-each update.
+The bound tests count each transaction visited by an ancestry walk, each input read and each
+record the snapshot encoder writes. They cover children that fail against wide, dense or
+rival ancestors, on sync and on restore. They also cover repeated updates, oversized
+competing spends, growing batches and protected exclusions with many supporting receipts.
+They check the snapshot cap on each update.
+
+### Core fork properties
+
+`src/sync/reorg_tests.rs` checks each rule of the verified Core fork, and that each refusal keeps
+the exact snapshot, balance and coins. A seeded test forks a simulated node at random heights with
+lower, equal and higher tips. After each step it compares the snapshot, history and balance with a
+new wallet that only receives the final reports, and reloads the wallet.
 
 ### Core coverage in stage 2
 
@@ -268,9 +324,9 @@ Electrum, Core, Electrum round trip also needs the Electrum adapter.
 
 ### One test case per rule
 
-Stage 1 tests I1 to I5, I7 and I8 at the wallet boundary. The Core cases use the
-adapter and in-memory store. E, N and R cases and their session and convergence
-checks remain pending.
+Stage 1 tests I1 to I5, I7, I8 and the wallet side of a Core fork at the wallet boundary. The
+Core cases use the adapter and in-memory store. E, N and R cases and their session and
+convergence checks remain pending.
 
 - **I1, C5, E4.** Combine `11 MiB` labels, `6 MiB` txs, and uncompacted headers. Assert cap failure
   keeps state untouched, while a compacted fit commits matching live and reloaded views.

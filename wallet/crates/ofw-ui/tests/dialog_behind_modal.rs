@@ -59,6 +59,7 @@ fn a_dialog_under_a_popup_menu_offers_its_heading_only_once_the_menu_closes() {
         down: true,
     });
     assert_heading(&app, "Review", true, "popup closed");
+    assert_focused_heading(&app);
 }
 
 #[test]
@@ -75,4 +76,37 @@ fn a_dialog_under_a_second_dialog_offers_its_heading_only_once_that_dialog_close
             .close();
     });
     assert_heading(&app, "Lower", true, "upper closed");
+    assert_focused_heading(&app);
+}
+
+#[test]
+fn opening_behind_another_dialog_defers_heading_focus_until_uncover() {
+    let heading = ofw_ui::NodeId::next();
+    let opener = Button::new("Open");
+    let id = opener.id();
+    let lower = Dialog::new(opener, Label::new("Nothing")).heading_id(heading);
+    let mut upper = Dialog::new(lower, Label::new("Upper"));
+    let _ = upper.open_from(Some(id));
+    let mut app = App::new(Box::new(upper), Theme::light());
+    let _ = app.update_root(|root, _| {
+        let upper = (root as &mut dyn Any).downcast_mut::<Dialog>().unwrap();
+        let bg = upper.background_mut() as &mut dyn Any;
+        let _ = bg.downcast_mut::<Dialog>().unwrap().open_from(None);
+    });
+    let _ = app.update_root(|root, _| {
+        let _ = (root as &mut dyn Any)
+            .downcast_mut::<Dialog>()
+            .unwrap()
+            .close();
+    });
+    assert_heading(&app, "Dialog", true, "upper closed");
+    assert_eq!(app.focus(), Some(heading));
+    assert_eq!(app.a11y_snapshot().focus, Some(heading));
+}
+
+fn assert_focused_heading(app: &App) {
+    let snap = app.a11y_snapshot();
+    let heading = snap.nodes.iter().find(|n| n.role == Role::Heading).unwrap();
+    assert_eq!(app.focus(), Some(heading.id));
+    assert_eq!(snap.focus, Some(heading.id));
 }

@@ -6,7 +6,6 @@ use crate::app_keyboard::route_keyboard_event;
 use crate::app_route::{along, root_record};
 use crate::event::{Event, Handled, MouseButton};
 use crate::event_cx::Entry;
-use crate::focus::FocusManager;
 use crate::geometry::{Rect, Size};
 use crate::widget::{EventCx, PointerCapture, Widget};
 
@@ -23,7 +22,6 @@ pub(crate) fn track_held_buttons(held: &mut Vec<MouseButton>, ev: &Event) {
 
 pub(crate) fn route_event(
     root: &mut dyn Widget,
-    focus: &mut FocusManager,
     snapshot: &A11ySnapshot,
     pointer_capture: Option<PointerCapture>,
     cx: &mut EventCx,
@@ -32,7 +30,7 @@ pub(crate) fn route_event(
     if is_focus_routed(ev) {
         // Window focus goes the keyboard's way, so the focused widget can end a composition or
         // commit an edit when the window loses focus.
-        return route_keyboard_event(root, focus, snapshot, cx, ev);
+        return route_keyboard_event(root, snapshot, cx, ev);
     }
     match ev {
         // A captured move or release goes to the capturing widget or nowhere. Hit-testing it

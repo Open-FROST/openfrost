@@ -159,10 +159,17 @@ a missing active confirmation in a server response before building this batch.
 
 - `state/apply.rs` stages changes on a clone. A header update must start at the same checkpoint.
   A fork must have strictly greater work and stay within the depth limit. A Core update can
-  extend the tip past the verified headers. Stage 1 refuses any Core rollback. The adapter will
-  need to establish a same-backend reorg before allowing one. On reconfirmation at the same
-  block, an SPV anchor keeps its transaction index. A later report without an anchor keeps the
-  first stored bytes, because a txid does not commit to the witness.
+  extend the tip past the verified headers, but `SyncUpdate::core` refuses any rollback. A
+  header update that marks any
+  transaction as `source_trusted` fails with `UntrustedSource`, because only the user's own Core
+  node can vouch for a transaction. On reconfirmation at the same block, an SPV anchor keeps
+  its transaction index. A later report without an anchor keeps the first stored bytes,
+  because a txid does not commit to the witness.
+- `state/fork.rs` stages `SyncUpdate::core_reorg`, which can lower or replace the tip. The
+  adapter proves the active chain, the highest shared block and the same backend, as the
+  [sync protocol](ofw-wallet-sync-protocol.md#verified-core-fork) lists. The wallet refuses a
+  fork below the checkpoint or above either tip, and any contradiction with a block it knows.
+  It then disconnects the confirmations above the shared block in the same way as a header fork.
 - `state/index.rs` checks anchors and parent amounts before filtering unrelated transactions.
   It matches heights and hashes in both directions across the tip, headers and anchors.
   It follows newly derived scripts until no further output extends either branch. A disconnected
@@ -171,8 +178,8 @@ a missing active confirmation in a server response before building this batch.
 - `state/positions.rs` checks that every proved position leaves enough distinct slots for
   its same-block ancestors. It starts with the earliest proved position and works back through
   any Core confirmations. It checks that each implied coinbase can take position zero
-  in a distinct block before maturity, skipping blocks with anchored rewards. A spend of an
-  implied reward counts maturity from the first such block. These temporary positions never
+  in a distinct block before maturity, skipping genesis and blocks with anchored rewards.
+  A spend of an implied reward counts maturity from the first such block. These temporary positions never
   enter the snapshot.
 - `state/relations.rs` indexes parents, children and input contenders. It filters only
   incoming components disconnected from both the wallet and stored records. Foreign
@@ -181,10 +188,10 @@ a missing active confirmation in a server response before building this batch.
   including the maturity delay for coinbases. A confirmation count for an implied parent
   is a lower bound. The wallet never fills in a missing anchor.
   The resolver visits records in descending order of confirmation, active mempool status,
-  source trust and txid. A candidate and its undecided ancestors enter together if they
-  can claim every input. A losing candidate takes its descendants out of contention.
-  A strong child can thus give a weaker parent priority. An unconfirmed package stops at
-  128 undecided transactions, which bounds repeated failed walks.
+  source trust and txid. It settles the undecided ancestors of a candidate first, the
+  stronger of two parents before the weaker. A losing record takes its descendants out of
+  contention. A strong child thus gives a weaker parent priority, even if the child itself
+  loses. A walk decides every record it reads, so no later walk repeats that work.
 - `state/history.rs` rebuilds balances and UTXOs from canonical records. The
   `TxSummary::reason` field is empty for a canonical transaction. Otherwise
   `NonCanonicalReason` identifies a competing spend, disproof, value exclusion,
@@ -208,6 +215,10 @@ a missing active confirmation in a server response before building this batch.
   conflicted, so it cannot become canonical until a new report arrives. One
   `SyncWarning::EvictedUntrusted` counts every removal. If protected history exceeds 16 MiB,
   `WalletError::SnapshotFull` leaves the committed wallet unchanged.
+
+The Core adapter can add `SyncWarning::ClampedFromBirthday` to the report. The node pruned blocks
+after the wallet's birthday, so the app must tell the user that older payments can be missing and
+that only a node with all blocks since the birthday can find them. The wallet never creates it.
 
 ## Snapshot format, version 1
 

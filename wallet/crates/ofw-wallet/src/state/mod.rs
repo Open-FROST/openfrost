@@ -11,6 +11,9 @@ mod eviction;
 mod eviction_evidence_tests;
 #[cfg(test)]
 mod evidence_tests;
+mod fork;
+#[cfg(test)]
+mod fork_replay_tests;
 mod history;
 mod index;
 mod positions;
@@ -28,6 +31,8 @@ mod snapshot;
 mod tests;
 mod tx;
 mod value;
+#[cfg(test)]
+mod walk_tests;
 
 use std::collections::BTreeMap;
 use std::fmt;

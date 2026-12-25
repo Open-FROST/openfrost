@@ -208,6 +208,15 @@ impl HeaderChain {
         Ok(Some(fork - 1))
     }
 
+    /// Forgets the headers above `height`. The checkpoint always stays.
+    pub(crate) fn truncate(&mut self, height: u64) {
+        let height = height.max(self.checkpoint.height());
+        if height < self.tip_height {
+            self.headers.split_off(&(height + 1));
+            self.tip_height = height;
+        }
+    }
+
     /// Drops full difficulty periods only after the wallet has checked the complete history.
     pub(crate) fn compact(&mut self, max_reorg_depth: u64) -> Result<(), WalletError> {
         let retain = max_reorg_depth.max(DIFFICULTY_INTERVAL);
