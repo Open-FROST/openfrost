@@ -134,8 +134,8 @@ and the tree schema. [design/focus.md](design/focus.md) sets out the ordered foc
   "Accessible secret screens", describes it. The toolkit now places every widget's nodes itself,
   so the idea needs only a small addition.
   `ofw-ui` now resolves traversal, dialog and popup entry and overlay returns in one publish.
-  [The focus plan](design/focus.md) still calls for complete recovery after a stop disappears
-  and scroll reveal on composite entry.
+  Dialogs and popups recover when a stop disappears or a cover lifts.
+  [The focus plan](design/focus.md) still calls for scroll reveal on composite entry.
 - **2, watch-only.** Phase 2 shows real signet data from Bitcoin Core or Electrum, with the
   wallet's storage key in the keychain. The [sync protocol](modules/ofw-wallet-sync-protocol.md)
   starts with one 16 MiB snapshot. Later work will move raw transaction bytes out of the snapshot

@@ -53,7 +53,7 @@ impl DialogSheet {
         order: &[NodeId],
     ) -> Option<NodeId> {
         let live_sheet = id_map.resolve_live(self.id);
-        if !self.open || !self.needs_initial_focus || !is_active_modal(snap, live_sheet) {
+        if !self.open || !is_active_modal(snap, live_sheet) {
             return None;
         }
         let live_heading = id_map.resolve_live(self.heading_id);

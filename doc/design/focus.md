@@ -203,8 +203,13 @@ Resolve each stop to a live id and require membership in `order`. For `OpenerOwn
 `opener_widget` against the raw id of either the stop owner or its publisher via `same_widget`.
 A wrapper may declare its child's stop. An unrelated widget that happens to share the node id
 cannot claim it. Skip rejected targets. Rule 5 considers a named `ExplicitClear` only on a plain
-screen, after the search for a valid return.
+screen, after the search for a valid return. A valid return from a lower dialog therefore
+wins over a higher popup's named clear.
 
+- **Recovery after an interruption.** An eligible dialog or popup with no surviving focus
+  uses its entry policy again after a cover, lock or hidden turn (Case 6b). The same applies
+  when an initialized overlay regains stops after an empty order. This needs no change to
+  the pending flag. A deliberate clear holds only in the same uninterrupted opening.
 - **Withdrawn heading or vanished stop.** When dialog content gains a stop without
   `Dialog::set_content`, `offer_fallback_headings` drops the heading stop. Rule 6 Case 6b then
   focuses the entry stop with `modal_reset = true`. When a focused non-heading stop vanishes inside

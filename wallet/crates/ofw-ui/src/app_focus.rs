@@ -93,6 +93,13 @@ pub(crate) struct Decision {
 }
 
 impl Decision {
+    fn entry(id: NodeId) -> Self {
+        Self {
+            modal_reset: true,
+            ..Self::focus(id)
+        }
+    }
+
     fn clear() -> Self {
         Self {
             clear: true,
@@ -158,11 +165,8 @@ impl FocusHistory {
             }
             clear |= target == RestoreTarget::ExplicitClear;
         }
-        if let Some(id) = overlays.entry {
-            return Decision {
-                modal_reset: true,
-                ..Decision::focus(id)
-            };
+        if let Some(id) = overlays.entry.filter(|_| overlays.pending) {
+            return Decision::entry(id);
         }
         if clear && overlays.top().is_none() {
             return Decision::default();
@@ -187,20 +191,17 @@ impl FocusHistory {
         if same && self.explicit_clear {
             return Decision::clear();
         }
-        if turn.order.is_empty() || active.is_none_or(|m| m.gen == 0) {
+        let Some(entry) = overlays.entry else {
             return Decision::default();
-        }
+        };
+        // Only a lost control in an uninterrupted opening has a successor.
         let heading = overlays.heading;
-        if same {
-            return self
-                .survivor(turn, current, heading)
-                .map_or_else(Decision::default, Decision::focus);
+        if same && current.is_some() && current != heading {
+            let successor = self.survivor(turn, current, heading);
+            let first = turn.order.iter().copied().find(|&id| Some(id) != heading);
+            return Decision::focus(successor.or(first).unwrap_or(entry));
         }
-        // A quiet dialog has exactly one destination when its cover leaves.
-        if turn.order.len() == 1 && heading == turn.order.first().copied() {
-            return Decision::focus(turn.order[0]);
-        }
-        Decision::default()
+        Decision::entry(entry)
     }
 
     fn survivor(
@@ -209,8 +210,7 @@ impl FocusHistory {
         current: Option<NodeId>,
         heading: Option<NodeId>,
     ) -> Option<NodeId> {
-        let previous = current.filter(|id| Some(*id) != heading)?;
-        let pos = self.prev_order.iter().position(|&id| id == previous)?;
+        let pos = self.prev_order.iter().position(|&id| Some(id) == current)?;
         self.prev_order[pos + 1..]
             .iter()
             .filter_map(|&id| turn.valid(id))

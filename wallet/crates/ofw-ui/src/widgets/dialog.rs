@@ -188,7 +188,6 @@ impl Dialog {
         self.sheet.heading_id
     }
 
-    #[cfg(test)]
     pub(crate) fn needs_initial_focus(&self) -> bool {
         self.sheet.needs_initial_focus
     }
