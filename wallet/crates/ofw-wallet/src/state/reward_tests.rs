@@ -121,3 +121,21 @@ fn a_reward_spend_waits_for_a_block_without_an_anchored_reward() {
     state.apply_sync_update(forced_reward_spend(2)).unwrap();
     assert_eq!(roundtrip(&state).balance().confirmed_sats, 80);
 }
+
+#[test]
+fn an_anchored_reward_cannot_use_the_genesis_block() {
+    let genesis = wallet().header_chain().checkpoint();
+    assert_eq!(genesis.height(), 0);
+    let reward = |height, hash| {
+        let tx = payment(&[OutPoint::null()], 100, own(), 0);
+        core(2, vec![StoredTx::core_confirmed(tx, height, hash)])
+    };
+    let mut state = wallet();
+    assert_eq!(
+        state.apply_sync_update(reward(0, genesis.hash())),
+        Err(WalletError::InvalidTransaction)
+    );
+    assert!(state.txs().is_empty());
+    state.apply_sync_update(reward(1, hash(1))).unwrap();
+    roundtrip(&state);
+}

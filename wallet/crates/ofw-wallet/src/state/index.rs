@@ -109,7 +109,7 @@ impl WalletState {
         positions: &mut BTreeSet<(u64, u64)>,
     ) -> Result<(), WalletError> {
         let h = anchor.height;
-        if (h == 0 && !coinbase) || h > self.tip.0 || !blocks.record(h, anchor.block_hash) {
+        if h == 0 || h > self.tip.0 || !blocks.record(h, anchor.block_hash) {
             return Err(WalletError::InvalidTransaction);
         }
         if let Some(tx_index) = anchor.position(coinbase) {
