@@ -1,8 +1,64 @@
 use super::fixtures::*;
 use crate::{convert, CoreLimits, SyncError};
 use bitcoin::Txid;
+use ofw_core_rpc::{ChainInfo, ChainNetwork};
 use ofw_wallet::{VerifiedTx, WalletError};
 use std::collections::BTreeMap;
+
+fn one_attempt(after: ChainInfo) -> Result<(), SyncError> {
+    let mut r = Run::new(wallet(), client(3));
+    let before = r.store.0.clone();
+    let c = &mut r.sync.backend;
+    c.tips.extend([c.info.clone(), after]);
+    c.add(&received(1), Some((2, hash(2))));
+    let limits = CoreLimits {
+        max_scan_attempts: 1,
+        ..Default::default()
+    };
+    match r.sync.sync(&mut r.live, &mut r.store, &limits) {
+        Ok(_) => {
+            assert_eq!(r.live.balance().confirmed_sats, 100);
+            roundtrip(&r.live);
+            Ok(())
+        }
+        Err(e) => {
+            r.unchanged(&before);
+            Err(e)
+        }
+    }
+}
+
+#[test]
+fn c3_final_check_ignores_only_the_header_count() {
+    for headers in [Some(4), None] {
+        one_attempt(ChainInfo {
+            headers,
+            ..client(3).info
+        })
+        .unwrap();
+    }
+}
+
+#[test]
+fn c3_final_check_retries_every_other_change_even_with_new_headers() {
+    let base = ChainInfo {
+        headers: Some(4),
+        ..client(3).info
+    };
+    let mut changes = vec![base; 6];
+    changes[0].chain = ChainNetwork::Signet;
+    changes[1].blocks += 1;
+    changes[2].best_block_hash = convert::rpc_hash(hash(30));
+    changes[3].initial_block_download = true;
+    changes[4].pruned = true;
+    changes[5].prune_height = Some(1);
+    for changed in changes {
+        assert!(matches!(
+            one_attempt(changed),
+            Err(SyncError::SyncIncomplete)
+        ));
+    }
+}
 
 fn scan(r: &mut Run, limits: CoreLimits) -> Result<BTreeMap<Txid, VerifiedTx>, SyncError> {
     r.sync.session.bind(&r.live);

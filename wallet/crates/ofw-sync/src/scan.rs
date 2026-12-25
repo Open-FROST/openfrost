@@ -49,7 +49,8 @@ impl<B: CoreBackend> Calls<'_, B> {
                     ) | SyncError::InsufficientChainWork
                         | SyncError::ReorgBelowCheckpoint)
             ) {
-                let after = self.call(|b| b.get_blockchain_info(chain.chain))?;
+                let mut after = self.call(|b| b.get_blockchain_info(chain.chain))?;
+                after.headers = chain.headers; // Headers can advance before block validation.
                 if after != chain {
                     continue;
                 }

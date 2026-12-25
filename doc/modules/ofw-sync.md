@@ -85,7 +85,9 @@ the observations and starts another attempt within the same call and byte limits
    confirmations. Fetch every distinct transaction once per round. Reuse a verified
    transaction only for identical bytes. Always recheck current metadata, depths,
    outpoints, amounts and scripts. Check confirmations against the active hashes and
-   read the chain status again before committing.
+   read the chain status again before committing. Ignore only the `headers` count.
+   Every other `ChainInfo` field must match, including the pruning state and initial
+   download flag. Retry a changed round at most once by default.
 4. **C4.** Combine the change and transaction reports for abandonment, orphaned rewards,
    replacement and conflict evidence. A pending spend of a reported unspent output loses.
    For a reported wallet conflict, a confirmation outweighs pending trust. Trust

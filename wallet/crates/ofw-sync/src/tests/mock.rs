@@ -67,7 +67,7 @@ impl CoreBackend for FaultCoreClient {
             if let Some(info) = c.tips.pop_front() {
                 c.info = info;
             }
-            assert_eq!(network, c.info.chain);
+            assert_eq!(network, crate::convert::network(super::fixtures::NET));
             Ok(c.info.clone())
         })
     }
