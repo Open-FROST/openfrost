@@ -1,6 +1,8 @@
 //! This module implements [`MenuLayer`], a popup menu overlay host that handles outside clicks,
 //! deepest-first `Escape`, `Tab` dismissal and opener-gated command delivery.
 
+mod widget;
+
 use super::layer_state::LayerState;
 use super::{Menu, MenuCommandOut};
 use crate::access::{A11yAction, A11yBuilder, A11yResult, A11yValue, NodeId, NodeIdMap};
@@ -137,10 +139,22 @@ impl MenuLayer {
         self.background.as_mut()
     }
 
-    /// `sync_restore` settles the stop the popup returns to with `id_map`, before a layout. `focus`
-    /// is the focused node and the widget that owns it, which an opening may learn as its stop.
-    pub(crate) fn sync_restore(&mut self, focus: Option<(NodeId, NodeId)>, id_map: &NodeIdMap) {
-        self.st.sync_restore(focus, id_map);
+    /// A root dismissal must settle before any reopening during layout.
+    pub(crate) fn sync_restore(&mut self, focus: Option<(NodeId, NodeId)>, ids: &NodeIdMap) {
+        self.sync_menu_close();
+        self.adopt_menu();
+        self.st.sync_restore(focus, ids);
+    }
+
+    pub(crate) fn needs_initial_focus(&self) -> bool {
+        self.st.needs_initial_focus
+    }
+
+    pub(crate) fn finish_turn(&mut self, consumed: bool) {
+        self.st.closed_stop = None;
+        if consumed {
+            self.st.needs_initial_focus = false;
+        }
     }
 
     pub(crate) fn overlay(
@@ -203,92 +217,5 @@ impl MenuLayer {
             cx.request_layout(self);
         }
         Handled::Yes
-    }
-}
-
-impl Widget for MenuLayer {
-    fn id(&self) -> NodeId {
-        self.id
-    }
-
-    fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
-        self.sync_menu_close();
-        self.adopt_menu();
-        let clamped = Size::new(non_neg(max.w), non_neg(max.h));
-        let bg_sz = self.background.layout(cx, clamped);
-        let menu_max = if cx.is_dialog_content() {
-            let h = non_neg(bg_sz.h).max(MIN_DIALOG_MENU_HEIGHT);
-            Size::new(clamped.w, h.min(clamped.h))
-        } else {
-            clamped
-        };
-        let menu_sz = self.menu.layout(cx, menu_max);
-        self.st.size = if cx.is_dialog_content() {
-            Size::new(
-                bg_sz.w.max(menu_sz.w).min(clamped.w),
-                bg_sz.h.max(menu_sz.h).min(clamped.h),
-            )
-        } else {
-            clamped
-        };
-        if self.st.open && self.st.needs_initial_focus {
-            self.st.needs_initial_focus = false;
-            self.menu.set_pending_focus(Some(Some(self.menu.id())));
-        }
-        self.st.size
-    }
-
-    fn paint(&self, cx: &mut PaintCx) {
-        self.menu.enforce_popup(self.st.open);
-        let bounds = Rect::from_origin_size(Point::ZERO, self.st.size);
-        cx.paint_child(bounds, self.background.as_ref());
-        if self.st.open {
-            cx.paint_child(bounds, &self.menu);
-        }
-    }
-
-    fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
-        if !cx.runs_for(self) {
-            return Handled::No;
-        }
-        self.sync_menu_close();
-        self.adopt_menu();
-        if self.st.open {
-            return event_point(ev).map_or(Handled::No, |at| self.handle_open_pointer(cx, ev, at));
-        }
-        let bounds = Rect::from_origin_size(Point::ZERO, self.st.size);
-        event_point(ev).map_or(Handled::No, |_| {
-            cx.dispatch_child(bounds, self.background.as_mut(), ev)
-        })
-    }
-
-    /// A closed menu stays placed: `enforce_popup` hides it, so it publishes no node, and the
-    /// effects its last command queued still drain from a completed widget.
-    fn build_a11y(&self, builder: &mut A11yBuilder) -> Option<NodeId> {
-        self.menu.enforce_popup(self.st.open);
-        let _ = builder.build_child(self.background.as_ref());
-        let _ = builder.build_child(&self.menu);
-        None
-    }
-
-    fn perform_a11y(&mut self, _: NodeId, _: A11yAction, _: Option<A11yValue>) -> A11yResult {
-        A11yResult::Unsupported
-    }
-
-    /// The menu stays listed while closed, because closing during a drain must not strand the
-    /// effects, announcements and focus request its command queued on itself.
-    fn children(&self) -> Vec<&dyn Widget> {
-        vec![self.background.as_ref(), &self.menu]
-    }
-
-    fn children_mut(&mut self) -> Vec<&mut dyn Widget> {
-        vec![self.background.as_mut(), &mut self.menu]
-    }
-
-    fn take_focus_request(&mut self) -> Option<Option<NodeId>> {
-        self.sync_menu_close();
-        self.adopt_menu();
-        self.st.closed_stop = None;
-        None
     }
 }

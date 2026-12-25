@@ -152,6 +152,11 @@ impl Header {
         encloses(bounds, self.action_rect)
     }
 
+    pub(crate) fn hidden_action_mut(&mut self) -> Option<&mut dyn Widget> {
+        let hidden = !self.action_visible();
+        self.action.as_deref_mut().filter(|_| hidden)
+    }
+
     fn emit_a11y_children(&self, b: &mut A11yBuilder) {
         let tid = b.id_for_key(A11yKey::model("ofw-ui:header-title", self.id.raw()));
         b.add_leaf(A11yNode::new(

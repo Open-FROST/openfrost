@@ -160,10 +160,6 @@ impl Menu {
         self.modal_popup.set(modal_popup);
     }
 
-    fn set_pending_focus(&mut self, focus: Option<Option<NodeId>>) {
-        self.pending_focus = focus;
-    }
-
     fn take_command(&mut self) -> Option<MenuCommandOut> {
         self.last_command.take()
     }

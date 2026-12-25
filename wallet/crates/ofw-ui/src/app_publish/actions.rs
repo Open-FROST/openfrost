@@ -37,6 +37,7 @@ impl App {
         origin: Point,
         publisher: Option<NodeId>,
     ) -> (Vec<TaggedEffect>, Change, Option<Explicit>) {
+        self.settle_overlays();
         let (mut tagged, explicit, requests) = crate::app_queues::drain_root(self.root.as_mut());
         translate_menu_effects(&mut tagged, origin);
         self.note_cursor_effects(&tagged);

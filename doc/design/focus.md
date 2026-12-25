@@ -60,6 +60,9 @@ generations and `same_widget(a.id, b.id, id_map)`.
 - **`prev_modal: Option<ModalInstance>`.** This field stores the eligible active modal from Step 5
   of the previous publish. Step 8 updates `prev_modal` on every publish, clearing `prev_modal` on a
   lock, plain screen or ineligible top modal.
+- **`prev_focus: Option<(NodeId, NodeId)>`.** Store the focused stop and its owner's raw widget
+  id at commit. Every settlement pass reads this pair, even during a scroll rebuild. A locked
+  publish clears the pair.
 - **`prev_order: Vec<NodeId>`.** This vector stores the focus order from the last unlocked publish.
   Rule 6 and `TabMove` read `prev_order` when the previously focused stop left `order`.
 - **`explicit_clear: bool`.** This flag stays true only while Rule 2's deliberate `Explicit(None)`
@@ -145,8 +148,8 @@ Tiers 2 and 4.
 
 ### Initial focus
 
-`DialogSheet` and `MenuLayer` resolve initial focus in Rule 4. `MenuLayer::layout` computes only
-panel geometry, and Step 3 deletes private `Menu::set_pending_focus`. `DialogSheet` arms
+`DialogSheet` and `MenuLayer` resolve initial focus in Rule 4. `MenuLayer::layout` applies the
+opener and anchor and computes panel geometry. It queues no focus request. `DialogSheet` arms
 `needs_initial_focus` on `open_from` and on `Dialog::set_content` while open. `MenuLayer` arms
 `needs_initial_focus` on `open_at`, `open_at_with_focus` and replaced `Menu` ids in `track_menu`.
 Reopening either overlay in its closing turn clears `pending_close_restore` and arms
@@ -206,6 +209,9 @@ Synchronous `MenuLayer::close(&mut self) -> Option<NodeId>` previews the raw ret
 
 `walk_overlays` in `app_overlay.rs` settles every overlay with `&NodeIdMap` and pre-turn
 `(focus, owner)`, descending into closed `DialogSheet::content` and hidden `Header::action`.
+Hidden children stay out of ordinary drains and cannot claim a visible modal's id. If a closed
+sheet or clipped action hides a previously published popup, dismiss the popup and collect its
+return in Step 5. A popup prepared before its host first appears keeps waiting for entry.
 Settlement runs before pre-layout drains, before `root.layout()` and after `root.layout()`.
 `MenuLayer::sync_restore` calls `sync_menu_close()` first so `Escape`, `Tab`, item activation and
 `A11yAction::Cancel` settle before Step 4.
@@ -303,8 +309,8 @@ Every test checks `app.focus()`, `app.a11y_snapshot().focus`, exact `A11yEvent` 
   preservation, deferred post-capture reveal, `ScrollPane` and `scroll_target` compatibility,
   composite focus-entry geometry rebuilds, `Table` body-only reveal and `SideRail` wheel retention.
 - **Updated regressions.** `tests/dialog_behind_modal.rs` asserts uncovered heading focus (F2, F4).
-  `tests/menu_named_restore.rs` adds header-action layout settlement (F5) and `A`/`B`/`A` opener
-  switch regressions (F6).
+  `tests/focus_rules_popup.rs` and its fixtures cover header-action layout settlement (F5)
+  and opener switches (F6). `tests/menu_named_restore.rs` keeps the named-stop regressions.
 
 ## Plan
 
@@ -316,7 +322,7 @@ within 300 lines and every function within 30 lines
 | --- | --- | --- |
 | 1 | Share `is_active_modal`, guard `DialogSheet::resolve_initial_focus` and stop covered dialogs from forcing scroll (F2) | `wallet/crates/ofw-ui/src/focus.rs`, `wallet/crates/ofw-ui/src/widgets/dialog/heading.rs`, `wallet/crates/ofw-ui/src/widgets/dialog/sheet_nav.rs`, `wallet/crates/ofw-ui/src/widgets/dialog/scroll.rs`, `wallet/crates/ofw-ui/tests/dialog_behind_modal.rs`, `wallet/crates/ofw-ui/tests/focus_support/mod.rs`, `wallet/crates/ofw-ui/tests/focus_rules_scroll.rs` |
 | 2 | Add `FocusHistory`, `ModalInstance`, typed intents (4-tier `Explicit`, queued `TabMove`, Decision 47 authorization, `CloseRestore`) and Rules 1 to 8 in `app_focus.rs` (F1, F3, F4) | `wallet/crates/ofw-ui/src/app_focus.rs`, `wallet/crates/ofw-ui/src/app_focus_tests.rs`, `wallet/crates/ofw-ui/src/app_overlay.rs`, `wallet/crates/ofw-ui/src/app.rs`, `wallet/crates/ofw-ui/src/app_publish.rs`, `wallet/crates/ofw-ui/src/app_queues.rs`, `wallet/crates/ofw-ui/src/app_state.rs`, `wallet/crates/ofw-ui/src/app_wipe.rs`, `wallet/crates/ofw-ui/src/app_keyboard.rs`, `wallet/crates/ofw-ui/src/event_cx.rs`, `wallet/crates/ofw-ui/src/widgets/dialog/sheet.rs`, `wallet/crates/ofw-ui/src/widgets/dialog/sheet_nav.rs`, `wallet/crates/ofw-ui/src/widgets/menu/layer.rs`, `wallet/crates/ofw-ui/src/widgets/menu/layer_state.rs`, `wallet/crates/ofw-ui/tests/dialog_behind_modal.rs`, `wallet/crates/ofw-ui/tests/focus_rules_entry.rs` |
-| 3 | Move `MenuLayer` initial focus to Rule 4, delete `Menu::set_pending_focus`, sync `Menu.close_requested` first in `sync_restore` and settle across closed dialogs and hidden header actions (F5) | `wallet/crates/ofw-ui/src/app_overlay.rs`, `wallet/crates/ofw-ui/src/app_focus.rs`, `wallet/crates/ofw-ui/src/app_publish.rs`, `wallet/crates/ofw-ui/src/widgets/header.rs`, `wallet/crates/ofw-ui/src/widgets/dialog.rs`, `wallet/crates/ofw-ui/src/widgets/menu.rs`, `wallet/crates/ofw-ui/src/widgets/menu/layer.rs`, `wallet/crates/ofw-ui/src/widgets/menu/layer_state.rs`, `wallet/crates/ofw-ui/tests/menu_named_restore.rs`, `wallet/crates/ofw-ui/tests/focus_rules_popup.rs` |
-| 4 | Replace single-slot `Held` in `LayerState` with FIFO `PopupTransition` replay, `turn_closed`, `published_restore` anchoring and `OpenerOwned` owner or publisher verification (F6) | `wallet/crates/ofw-ui/src/widgets/menu/layer_state.rs`, `wallet/crates/ofw-ui/src/widgets/menu/layer_settle.rs`, `wallet/crates/ofw-ui/src/widgets/menu/layer.rs`, `wallet/crates/ofw-ui/src/app_focus.rs`, `wallet/crates/ofw-ui/tests/menu_named_restore.rs`, `wallet/crates/ofw-ui/tests/focus_rules_popup.rs` |
+| 3 | Move `MenuLayer` initial focus to Rule 4, delete `Menu::set_pending_focus`, sync `Menu.close_requested` first in `sync_restore` and settle across closed dialogs and hidden header actions (F5) | `wallet/crates/ofw-ui/src/app_overlay.rs`, `wallet/crates/ofw-ui/src/app_focus.rs`, `wallet/crates/ofw-ui/src/app_publish.rs`, `wallet/crates/ofw-ui/src/widgets/header.rs`, `wallet/crates/ofw-ui/src/widgets/dialog.rs`, `wallet/crates/ofw-ui/src/widgets/menu.rs`, `wallet/crates/ofw-ui/src/widgets/menu/layer.rs`, `wallet/crates/ofw-ui/src/widgets/menu/layer_state.rs`, `wallet/crates/ofw-ui/tests/focus_rules_popup.rs` |
+| 4 | Replace single-slot `Held` in `LayerState` with FIFO `PopupTransition` replay, `turn_closed`, `published_restore` anchoring and `OpenerOwned` owner or publisher verification (F6) | `wallet/crates/ofw-ui/src/widgets/menu/layer_state.rs`, `wallet/crates/ofw-ui/src/widgets/menu/layer_settle.rs`, `wallet/crates/ofw-ui/src/widgets/menu/layer.rs`, `wallet/crates/ofw-ui/src/app_focus.rs`, `wallet/crates/ofw-ui/tests/focus_rules_popup.rs` |
 | 5 | Complete Rule 6 Cases 6a and 6b, Rule 5 plain-screen gate and custom modal host isolation (F7) | `wallet/crates/ofw-ui/src/app_focus.rs`, `wallet/crates/ofw-ui/src/app_focus_tests.rs`, `wallet/crates/ofw-ui/src/app_publish.rs`, `wallet/crates/ofw-ui/src/widgets/dialog/sheet_nav.rs`, `wallet/crates/ofw-ui/tests/focus_rules_restore.rs` |
 | 6 | Add Rule 12 composite focus-entry reveal with post-scroll rebuild in `app_publish/scroll.rs`, `SideRail::layout` wheel preservation, `Table` body-only trigger, deferred post-capture reveal and module doc update (F8) | `wallet/crates/ofw-ui/src/app_publish/scroll.rs`, `wallet/crates/ofw-ui/src/app_publish.rs`, `wallet/crates/ofw-ui/src/app_capture.rs`, `wallet/crates/ofw-ui/src/widgets/menu.rs`, `wallet/crates/ofw-ui/src/widgets/menu/paint.rs`, `wallet/crates/ofw-ui/src/widgets/side_rail.rs`, `wallet/crates/ofw-ui/src/widgets/side_rail/paint.rs`, `wallet/crates/ofw-ui/src/widgets/table.rs`, `wallet/crates/ofw-ui/src/widgets/table/scroll.rs`, `wallet/crates/ofw-ui/tests/focus_rules_scroll.rs`, `doc/modules/ofw-ui.md` |

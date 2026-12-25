@@ -140,3 +140,93 @@ fn implicit_restore_accepts_publisher_beneath_stop_owner() {
     assert_eq!(press(&mut app, Key::Escape), Handled::Yes);
     check(&mut app, Some(x), &closed(menu, item, &[other, x], x));
 }
+
+#[path = "focus_support/popup_header.rs"]
+mod header;
+
+fn reopen_dialog(app: &mut App, [a, b, sheet, heading, inner]: [NodeId; 5]) {
+    assert!(app.set_focus(Some(a)).0);
+    check(app, Some(a), &[StateChanged(b), FocusChanged(a)]);
+    update(app, |d: &mut Dialog| {
+        let _ = d.open_from(Some(a));
+    });
+    let mut events = vec![Created(sheet), Created(heading), Created(inner)];
+    events.extend([StateChanged(a), StateChanged(b), FocusChanged(inner)]);
+    check(app, Some(inner), &events);
+    assert_eq!(get::<Dialog>(app.root()).scroll_offset(), 0.0);
+}
+
+/// S-023. The upper return wins even when both overlays disappear together.
+#[test]
+fn closing_popup_and_enclosing_dialog_restores_the_popup_target() {
+    for outer_first in [false, true] {
+        let [a, b, sheet, heading, inner] = ids();
+        let p = popup(buttons(&[inner]), Some(inner), Some(b));
+        let menu = p.menu().id();
+        let mut d = Dialog::new(buttons(&[a, b]), p)
+            .sheet_id(sheet)
+            .heading_id(heading);
+        let _ = d.open_from(Some(a));
+        let mut app = screen(d);
+        let item = named(&app, "Run");
+        check(&mut app, Some(menu), &[]);
+        update(&mut app, |d: &mut Dialog| {
+            if outer_first {
+                let _ = d.close();
+            }
+            let _ = cast::<MenuLayer>(d.content_mut()).close();
+            if !outer_first {
+                let _ = d.close();
+            }
+        });
+        let gone = [sheet, heading, inner, menu, item];
+        let mut events = gone.map(Destroyed).to_vec();
+        events.extend([StateChanged(a), StateChanged(b), FocusChanged(b)]);
+        check(&mut app, Some(b), &events);
+        app.release_destroyed_a11y(&gone);
+        reopen_dialog(&mut app, [a, b, sheet, heading, inner]);
+    }
+}
+
+/// S-024. Hiding the action dismisses the popup for good.
+#[test]
+fn clipped_header_returns_focus_and_does_not_resurrect_its_popup() {
+    let (mut app, action, menu, bg) = header::screen_with_action();
+    assert!(app.set_focus(Some(bg)).0);
+    header::open(&mut app, action, bg);
+    let item = named(&app, "Run");
+    let _ = app.take_a11y_events();
+    check(&mut app, Some(menu), &[]);
+    let mut events = vec![Destroyed(action), Destroyed(menu), Destroyed(item)];
+    events.extend(header::exposed(&app, Some(action)));
+    events.push(FocusChanged(bg));
+    app.resize(header::SHORT, 1.0);
+    assert!(app.a11y_snapshot().node(menu).is_none());
+    check(&mut app, Some(bg), &events);
+    app.resize(header::TALL, 1.0);
+    assert!(app.a11y_snapshot().node(menu).is_none());
+    let send = named(&app, "Send");
+    check(&mut app, Some(bg), &[Created(send)]);
+}
+
+#[test]
+fn covered_popup_waits_until_the_cover_closes() {
+    let [op, sheet, heading, ok] = ids();
+    let p = popup(buttons(&[op]), Some(op), Some(op));
+    let menu = p.menu().id();
+    let mut d = dialog(p, sheet, heading, &[ok]);
+    let _ = d.open_from(None);
+    let mut app = screen(d);
+    check(&mut app, Some(ok), &[]);
+    let item = named(&app, "Run");
+    update(&mut app, |d: &mut Dialog| {
+        let _ = d.close();
+    });
+    let mut events = vec![Destroyed(sheet), Destroyed(heading), Destroyed(ok)];
+    events.extend([StateChanged(menu), StateChanged(item), FocusChanged(menu)]);
+    events.push(ActiveDescendantChanged {
+        container: menu,
+        active: Some(item),
+    });
+    check(&mut app, Some(menu), &events);
+}

@@ -15,7 +15,7 @@ use crate::app_focus::{Explicit, Intents, Queued, TabMove, Turn};
 pub(super) use crate::app_queues::initial_focus_and_snapshot;
 use crate::app_queues::{
     drain_focus_requests, drain_widget_queues, push_redraw, reserve_widget_ids,
-    scroll_focused_dialog, sync_menu_layer_restore_focus, translate_menu_effects,
+    scroll_focused_dialog, translate_menu_effects,
 };
 use crate::app_secure::{SecureView, TaggedEffect};
 use crate::event::{AppEffect, Event, Key};
@@ -57,6 +57,7 @@ impl App {
         self.history.interrupted_tab = out.tab;
         let before = self.secure_view();
         let (prev_cursor, widget_cursor) = (self.cursor, self.take_widget_cursor(&mut out.effects));
+        self.settle_overlays();
         let change = self.prepare_event_change(ev, &mut out);
         let published = self.publish(change);
         let mut effects = self.filter_effects(out.effects, &before);
@@ -134,15 +135,21 @@ impl App {
         effects
     }
 
-    /// `layout_tree` lays out the tree and settles the capture, because a layout can drop the
-    /// capturing widget, such as a panel that a narrow window hides. A menu layer that opened
-    /// since the last layout first records the focus stop it returns to, whatever path lays out.
+    pub(super) fn settle_overlays(&mut self) {
+        crate::app_overlay::settle_overlays(
+            self.root.as_mut(),
+            self.history.prev_focus,
+            &self.id_map,
+        );
+    }
+
+    /// Layout can reveal, hide or refresh a popup. Both passes use the same published focus.
     pub(super) fn layout_tree(&mut self) {
-        let focus = self.focus.current();
-        sync_menu_layer_restore_focus(self.root.as_mut(), focus, &self.build, &self.id_map);
+        self.settle_overlays();
         let mut cx = LayoutCx::new(&self.theme, &self.fonts, self.scale);
         let _ = self.root.layout(&mut cx, self.size);
         self.settle_capture();
+        self.settle_overlays();
     }
 
     pub(super) fn publish_a11y(&mut self, tab: Option<TabMove>, scroll_focus: bool) {
