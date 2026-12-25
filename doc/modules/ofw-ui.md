@@ -157,7 +157,8 @@ the top modal and offers fallback headings. The same rules apply on the first bu
    Only a return bound to that exact top opening can take priority over its entry. With no
    modal left, consider the full old stack, including unbound returns. A dialog without an
    opener queues no return. A valid return takes priority over any popup's named clear.
-   Only a plain screen honors that clear.
+   Only a plain screen honors that clear. A dialog that closes after a header has hidden
+   it can still restore its visible opener on a plain screen, after the stacked returns.
 4. Keep a surviving stop. If a focused control disappears inside the same dialog, try the next
    surviving control in the previous order, then the first control, then the heading.
    After a cover, lock, hidden turn, empty order or withdrawn heading, a dialog or popup

@@ -179,6 +179,9 @@ close on unlock. A close published while locked still drops the return under Rul
 Rule 3 compares the structural `top_modal` with `prev_modals` via `same_modal_instance`. A new top
 discards every return. A surviving top at index `k` admits only closes above `k`. With no top,
 consider the whole previous stack. Walk the admitted closes from top to bottom.
+A dialog may close while a clipped header still hides it. Once it has left the stack,
+try its published return after the stacked closes, only on a plain screen. A hidden
+close cannot interrupt a visible modal.
 
 A dialog or popup return binds on the first unlocked publish with a modal beneath the overlay.
 Until then the return stays unbound, even if the window has published it on a plain screen.
