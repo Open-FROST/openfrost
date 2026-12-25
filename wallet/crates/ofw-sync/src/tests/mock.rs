@@ -109,6 +109,9 @@ impl CoreBackend for FaultCoreClient {
         tip: u64,
     ) -> Result<u64, CoreRpcError> {
         self.call("rpc.rescanblockchain", |c| {
+            if start > tip {
+                return Err(CoreRpcError::InvalidTarget);
+            }
             c.starts.push(start);
             if let Some((height, tx)) = c.rescan_payment.take() {
                 if (start..=tip).contains(&height) {
@@ -198,6 +201,10 @@ impl FaultCoreClient {
         chain: &ChainInfo,
     ) -> Result<ScanStart, CoreRpcError> {
         let start = birthday.max(chain.prune_height.unwrap_or_default());
+        // The client refuses a start above the tip before it sends anything.
+        if start > chain.blocks {
+            return Err(CoreRpcError::InvalidTarget);
+        }
         self.ranges.push(descs[0].range);
         let plan = self.imports.pop_front();
         if matches!(plan, Some(Import::Rpc)) {

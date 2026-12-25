@@ -1,3 +1,4 @@
+mod birthday;
 mod budgets;
 mod chain;
 mod classify;

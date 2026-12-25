@@ -87,6 +87,10 @@ the observations and starts another attempt within the same call and byte limits
    height against pruning on each retry. Rescan if the node can now start below the
    previous scan floor. Probe stored and fresh outputs together until no
    newly derived script extends the gap. Repeat discovery if coverage grew.
+   If the node is still below the wallet birthday, import the descriptors and scan only the
+   tip block. Read the mempool and known history as usual. The rescan stays due and
+   repeats this one block on each sync until the node reaches the birthday. Then it runs from the birthday.
+   This is no prune warning.
 3. **C3.** Request full change-inclusive history and unspent outputs down to zero
    confirmations. Fetch every distinct transaction once per round. Reuse a verified
    transaction only for identical bytes. Always recheck current metadata, depths,

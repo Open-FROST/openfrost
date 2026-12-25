@@ -122,6 +122,7 @@ impl CoreSession {
 }
 
 impl<B: CoreBackend> Calls<'_, B> {
+    /// A node below the birthday has no block to scan from there yet, so scan only its tip.
     pub(crate) fn prepare(
         &mut self,
         s: &mut CoreSession,
@@ -130,7 +131,7 @@ impl<B: CoreBackend> Calls<'_, B> {
         need: u32,
     ) -> Result<(), SyncError> {
         self.ensure(s)?;
-        let birthday = w.birthday_height();
+        let birthday = w.birthday_height().min(chain.blocks);
         let start = birthday.max(chain.prune_height.unwrap_or_default());
         let mut end = need.max(s.imported_range_end.unwrap_or_default());
         loop {
@@ -149,7 +150,7 @@ impl<B: CoreBackend> Calls<'_, B> {
             }
         }
         s.imported_range_end = Some(end);
-        s.pending_rescan_from = None;
+        s.pending_rescan_from = (birthday < w.birthday_height()).then_some(start);
         Ok(())
     }
 
