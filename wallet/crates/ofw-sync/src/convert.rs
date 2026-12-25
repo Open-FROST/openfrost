@@ -21,3 +21,11 @@ pub(crate) fn network(net: WalletNetwork) -> rpc::ChainNetwork {
         WalletNetwork::Regtest => rpc::ChainNetwork::Regtest,
     }
 }
+
+pub(crate) fn rpc_id(id: bitcoin::Txid) -> rpc::Txid {
+    rpc::Txid::from_internal_bytes(id.to_byte_array())
+}
+
+pub(crate) fn id(id: rpc::Txid) -> bitcoin::Txid {
+    bitcoin::Txid::from_byte_array(*id.as_internal_bytes())
+}

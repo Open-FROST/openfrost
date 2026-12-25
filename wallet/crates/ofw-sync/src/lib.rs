@@ -8,6 +8,7 @@ mod convert;
 mod error;
 mod limits;
 mod prepare;
+mod scan;
 #[cfg(test)]
 mod tests;
 
@@ -23,6 +24,7 @@ use ofw_wallet::{SyncReport, WalletNetwork, WalletState, WalletStore};
 #[derive(Default)]
 pub struct CoreSession {
     wallet_ready: bool,
+    raw_cache: std::collections::BTreeMap<bitcoin::Txid, ofw_wallet::VerifiedTx>,
     imported_range_end: Option<u32>,
     pending_rescan_from: Option<u64>,
     pending_clamped_from: Option<u64>,
@@ -70,9 +72,7 @@ impl<B: CoreBackend> CoreSync<B> {
     ) -> Result<SyncReport, SyncError> {
         self.session.bind(wallet);
         let mut calls = Calls::new(&mut self.backend, wallet, *limits);
-        let chain = calls.precheck(wallet)?;
-        let end = prepare::required_end(wallet, [])?;
-        calls.prepare(&mut self.session, wallet, &chain, end)?;
+        calls.scan(&mut self.session, wallet)?;
         Err(SyncError::SyncIncomplete)
     }
 }
