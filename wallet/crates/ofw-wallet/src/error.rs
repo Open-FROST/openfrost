@@ -52,6 +52,8 @@ pub enum WalletError {
     InsufficientChainWork,
     /// A header batch attempted to rewrite or unwind blocks at or below the checkpoint.
     ReorgBelowCheckpoint,
+    /// A header batch marked a transaction as trusted, which only the user's own Core node can do.
+    UntrustedSource,
     /// A snapshot is malformed, noncanonical, or inconsistent with the wallet.
     InvalidSnapshot,
     /// The complete wallet would exceed the single-snapshot storage limit.
@@ -75,11 +77,12 @@ impl WalletError {
             .unwrap_or_else(|| self.engine_message())
     }
 
-    /// Returns the description of a snapshot, BIP-21, BIP-329, or wallet card error.
+    /// Returns the description of a snapshot, sync source, BIP-21, BIP-329, or wallet card error.
     fn format_message(&self) -> Option<&'static str> {
         Some(match self {
             Self::InvalidSnapshot => "the wallet snapshot isn't valid",
             Self::SnapshotFull => "the wallet exceeds the snapshot size limit",
+            Self::UntrustedSource => "a header batch can't mark a transaction as trusted",
             Self::InvalidUri => "the BIP-21 payment URI isn't valid",
             Self::UnknownRequiredParam => "the BIP-21 URI has an unsupported required parameter",
             Self::InvalidLabelRecord => "the BIP-329 label record isn't valid",

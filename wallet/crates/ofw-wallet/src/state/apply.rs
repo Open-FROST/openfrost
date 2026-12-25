@@ -35,9 +35,12 @@ impl WalletState {
         &self,
         mut update: SyncUpdate,
     ) -> Result<(Self, SyncReport), WalletError> {
+        let spv = update.headers.is_some();
+        if spv && update.txs.iter().any(StoredTx::source_trusted) {
+            return Err(WalletError::UntrustedSource);
+        }
         let mut next = self.clone();
         next.stage_chain(&update)?;
-        let spv = update.headers.is_some();
         next.tip = update.tip;
         next.merge(std::mem::take(&mut update.txs), spv)?;
         if let Some(chain) = update.headers.take() {

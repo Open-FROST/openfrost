@@ -2,21 +2,33 @@ use std::cell::Cell;
 
 use bitcoin::OutPoint;
 
-use super::canonical::MAX_UNCONFIRMED_PACKAGE;
 use crate::sync::fixtures::*;
 use crate::*;
 
-// At most three selections before and after eviction, each with one visit to a
-// record without stored parents. Measure the whole snapshot once and each
-// removed record once.
-const MAX_VISITS_PER_RECORD: usize = 2 * 3 + 2;
+// At most three selections before and after eviction. Each takes a record without
+// stored parents off the stack twice, before and after its parents. Measure the
+// whole snapshot once and each removed record once.
+const MAX_VISITS_PER_RECORD: usize = 2 * 3 * 2 + 2;
 
 thread_local! {
     static VISITS: Cell<usize> = const { Cell::new(0) };
+    static INPUT_READS: Cell<usize> = const { Cell::new(0) };
 }
 
 pub(super) fn visit() {
     VISITS.set(VISITS.get() + 1);
+}
+
+pub(super) fn read_input() {
+    INPUT_READS.set(INPUT_READS.get() + 1);
+}
+
+/// Runs `work` and returns the transactions visited and the inputs read by it.
+pub(super) fn count<T>(work: impl FnOnce() -> T) -> (usize, usize) {
+    VISITS.set(0);
+    INPUT_READS.set(0);
+    work();
+    (VISITS.get(), INPUT_READS.get())
 }
 
 // Count work, independent of CPU speed or other tests on the machine.
@@ -126,7 +138,7 @@ fn pending_chain(n: usize) -> Vec<StoredTx> {
     batch
 }
 
-fn check_order(mut batch: Vec<StoredTx>) -> WalletState {
+pub(super) fn check_order(mut batch: Vec<StoredTx>) -> WalletState {
     let mut forward = wallet();
     forward.apply_sync_update(core(2, batch.clone())).unwrap();
     let mut backward = wallet();
@@ -138,30 +150,24 @@ fn check_order(mut batch: Vec<StoredTx>) -> WalletState {
 }
 
 #[test]
-fn i7_the_package_limit_spares_confirmed_chains() {
-    for size in [MAX_UNCONFIRMED_PACKAGE, MAX_UNCONFIRMED_PACKAGE + 1] {
-        let mut batch = pending_chain(size);
-        let last = batch.last_mut().unwrap();
-        last.active_mempool = true;
-        let id = last.verified().txid();
-        let state = check_order(batch.clone());
-        assert_eq!(
-            state.transactions()[&id].conflicted,
-            size > MAX_UNCONFIRMED_PACKAGE
-        );
-        let tx = batch.pop().unwrap().verified().clone();
-        batch.push(confirmed(tx, 2));
-        let mined = check_order(batch);
-        assert!(mined.transactions().values().all(|t| t.trusted));
-    }
+fn i7_a_pending_chain_of_any_length_is_canonical() {
+    const LENGTH: usize = 512;
+    let mut batch = pending_chain(LENGTH);
+    let last = batch.last_mut().unwrap();
+    last.active_mempool = true;
+    let state = check_order(batch.clone());
+    assert!(state.transactions().values().all(|t| !t.conflicted));
+    assert_eq!(state.balance().untrusted_pending_sats, 100);
+    let tx = batch.pop().unwrap().verified().clone();
+    batch.push(confirmed(tx, 2));
+    let mined = check_order(batch);
+    assert!(mined.transactions().values().all(|t| t.trusted));
 }
 
 #[test]
-fn i7_repeated_failed_package_walks_cost_a_fixed_number_of_visits_per_record() {
-    // One failed walk stops at the limit. Encoding visits each record once more.
-    const VISITS_PER_RECORD: usize = MAX_UNCONFIRMED_PACKAGE + 2;
+fn i7_children_that_cannot_confirm_do_not_repeat_a_long_chain() {
     let script = own();
-    for count in [4 * MAX_UNCONFIRMED_PACKAGE, 8 * MAX_UNCONFIRMED_PACKAGE] {
+    for count in [512, 1_024] {
         let mut batch = pending_chain(count);
         let tip = first(batch.last().unwrap().verified());
         for n in 0..count {
@@ -170,15 +176,17 @@ fn i7_repeated_failed_package_walks_cost_a_fixed_number_of_visits_per_record() {
             let child = payment(&[prev(1), extra, tip], 1, script.clone(), 0);
             batch.push(pending(child));
         }
-        let limit = VISITS_PER_RECORD * batch.len();
-        VISITS.set(0);
-        wallet().apply_sync_update(core(2, batch)).unwrap();
-        let visits = VISITS.get();
+        let limit = MAX_VISITS_PER_RECORD * batch.len();
+        let (visits, _) = count_sync(batch);
         assert!(
             visits <= limit,
             "{count} children cost {visits} visits, limit {limit}"
         );
     }
+}
+
+fn count_sync(batch: Vec<StoredTx>) -> (usize, usize) {
+    count(|| wallet().apply_sync_update(core(2, batch)).unwrap())
 }
 
 #[test]

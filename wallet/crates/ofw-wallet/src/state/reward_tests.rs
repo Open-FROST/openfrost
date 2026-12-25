@@ -54,8 +54,22 @@ fn distinct_blocks_can_satisfy_the_same_maturity_deadline() {
 }
 
 #[test]
+fn genesis_is_not_a_free_reward_block() {
+    for (count, latest) in [(1, 0), (2, 1)] {
+        let mut state = wallet();
+        assert_eq!(
+            state.apply_sync_update(rewards(count, latest)),
+            Err(WalletError::InvalidTransaction)
+        );
+        assert!(state.txs().is_empty());
+        state.apply_sync_update(rewards(count, latest + 1)).unwrap();
+        roundtrip(&state);
+    }
+}
+
+#[test]
 fn restore_checks_implied_reward_slots_before_building_balances() {
-    let update = rewards(3, 1);
+    let update = rewards(2, 1);
     let mut state = wallet();
     state.tip = update.tip;
     for record in update.txs {
@@ -69,30 +83,41 @@ fn restore_checks_implied_reward_slots_before_building_balances() {
     );
 }
 
-// The implied reward matures one full interval after its earliest free block. With
-// genesis taken, its spend has to share the proved block with the last child.
+// The implied reward matures one full interval after its earliest free block. That is
+// block one, so its spend has to share the proved block with the last child.
 fn forced_reward_spend(tx_index: u64) -> SyncUpdate {
     let height = COINBASE_MATURITY + 1;
     let headers = chain(height, 1);
-    let anchored = payment(&[OutPoint::null()], 1, own(), 0);
     let implied = payment(&[OutPoint::null()], 100, own(), 0);
     let middle = payment(&[first(&implied)], 90, own(), 0);
     let child = payment(&[first(&middle)], 80, own(), 0);
-    let mut genesis = proved(anchored, &headers, 0);
-    genesis.anchor.as_mut().unwrap().provenance = AnchorProvenance::SpvVerified { tx_index: 0 };
     let mut end = proved(child, &headers, height);
     end.anchor.as_mut().unwrap().provenance = AnchorProvenance::SpvVerified { tx_index };
-    let batch = vec![genesis, pending(implied), pending(middle), end];
+    let batch = vec![pending(implied), pending(middle), end];
     SyncUpdate::headers(headers, height, batch)
+}
+
+// An anchored reward in block one moves the earliest free block to the next one.
+fn with_anchored_reward(mut update: SyncUpdate) -> SyncUpdate {
+    let headers = update.headers.as_ref().unwrap();
+    let mut reward = proved(payment(&[OutPoint::null()], 1, own(), 0), headers, 1);
+    reward.anchor.as_mut().unwrap().provenance = AnchorProvenance::SpvVerified { tx_index: 0 };
+    update.txs.push(reward);
+    update
 }
 
 #[test]
 fn a_reward_spend_waits_for_a_block_without_an_anchored_reward() {
     let mut state = wallet();
-    assert_eq!(
-        state.apply_sync_update(forced_reward_spend(1)),
-        Err(WalletError::InvalidTransaction)
-    );
+    for update in [
+        forced_reward_spend(1),
+        with_anchored_reward(forced_reward_spend(2)),
+    ] {
+        assert_eq!(
+            state.apply_sync_update(update),
+            Err(WalletError::InvalidTransaction)
+        );
+    }
     state.apply_sync_update(forced_reward_spend(2)).unwrap();
-    assert_eq!(roundtrip(&state).balance().confirmed_sats, 81);
+    assert_eq!(roundtrip(&state).balance().confirmed_sats, 80);
 }

@@ -204,27 +204,63 @@ fn canonical(state: &WalletState) -> BTreeSet<Txid> {
     live
 }
 
-// Independently try each package against a full copy of the accepted input set.
+fn rank(t: &StoredTx) -> (bool, bool, bool, Txid) {
+    (
+        t.anchor().is_some(),
+        t.active_mempool(),
+        t.source_trusted(),
+        t.verified().txid(),
+    )
+}
+
+// Recompute every loss from the live set alone, without the resolver's relations.
 fn reference(state: &WalletState) -> BTreeSet<Txid> {
     let mut ranked: Vec<_> = state.txs().values().collect();
-    ranked.sort_by_key(|t| {
-        (
-            t.anchor().is_some(),
-            t.active_mempool(),
-            t.source_trusted(),
-            t.verified().txid(),
-        )
-    });
+    ranked.sort_by_key(|t| rank(t));
     let mut live = BTreeSet::new();
-    let mut spent = BTreeSet::new();
     for tx in ranked.into_iter().rev() {
-        let mut trial = spent.clone();
-        let mut next = live.clone();
-        if include(tx, state.txs(), &mut trial, &mut next) {
-            (spent, live) = (trial, next);
-        }
+        decide(tx, state.txs(), &mut live);
     }
     live
+}
+
+fn decide(tx: &StoredTx, records: &BTreeMap<Txid, StoredTx>, live: &mut BTreeSet<Txid>) {
+    if lost(tx, records, live) {
+        return;
+    }
+    let mut parents: Vec<_> = parents(tx, records).collect();
+    parents.sort_by_key(|t| rank(t));
+    for parent in parents.into_iter().rev() {
+        decide(parent, records, live);
+    }
+    if !lost(tx, records, live) {
+        live.insert(tx.verified().txid());
+    }
+}
+
+fn lost(tx: &StoredTx, records: &BTreeMap<Txid, StoredTx>, live: &BTreeSet<Txid>) -> bool {
+    let id = tx.verified().txid();
+    let spends = |other: &StoredTx, op| {
+        let inputs = &other.verified().transaction().input;
+        inputs.iter().any(|input| input.previous_output == op)
+    };
+    let rival = |op| live.iter().any(|w| *w != id && spends(&records[w], op));
+    let inputs = &tx.verified().transaction().input;
+    !live.contains(&id)
+        && (tx.disproved()
+            || tx.server_conflicted()
+            || inputs.iter().any(|input| rival(input.previous_output))
+            || parents(tx, records).any(|parent| lost(parent, records, live)))
+}
+
+fn parents<'a>(
+    tx: &'a StoredTx,
+    records: &'a BTreeMap<Txid, StoredTx>,
+) -> impl Iterator<Item = &'a StoredTx> {
+    let inputs = &tx.verified().transaction().input;
+    inputs
+        .iter()
+        .filter_map(|input| records.get(&input.previous_output.txid))
 }
 
 fn include(

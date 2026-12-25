@@ -28,6 +28,8 @@ mod snapshot;
 mod tests;
 mod tx;
 mod value;
+#[cfg(test)]
+mod walk_tests;
 
 use std::collections::BTreeMap;
 use std::fmt;

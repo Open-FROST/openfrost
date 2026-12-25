@@ -61,7 +61,7 @@ fn forks_and_removals_agree_with_replaying_the_retained_reports() {
             match rng.pick(4) {
                 0 => batch.push(StoredTx::conflicted(parent.clone())),
                 1 => batch.push(proved(child.clone(), &headers, height)),
-                2 => batch.push(StoredTx::pending(parent.clone(), true, true)),
+                2 => batch.push(StoredTx::pending(parent.clone(), true, false)),
                 _ => batch.push(pending(child.clone())),
             }
             let mut update = SyncUpdate::headers(headers, height, batch);

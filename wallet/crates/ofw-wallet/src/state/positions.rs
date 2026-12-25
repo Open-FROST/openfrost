@@ -8,6 +8,9 @@ use super::canonical::{maturity, Heights};
 use super::relations::{inputs, Relations};
 use crate::{WalletError, WalletError::InvalidTransaction, WalletState};
 
+// The genesis reward is fixed, so no wallet reward can be there.
+const FIRST_REWARD_HEIGHT: u64 = 1;
+
 impl WalletState {
     pub(super) fn validate_positions(
         &self,
@@ -61,7 +64,7 @@ impl WalletState {
             .map(|(_, &height)| height)
             .collect();
         deadlines.sort_unstable();
-        let mut next = 0;
+        let mut next = FIRST_REWARD_HEIGHT;
         for deadline in deadlines {
             while occupied.contains(&next) {
                 next += 1;
@@ -83,7 +86,7 @@ impl WalletState {
         edges: &Relations,
         occupied: &BTreeSet<u64>,
     ) -> Result<Heights, WalletError> {
-        let free = (0..).find(|h| !occupied.contains(h));
+        let free = (FIRST_REWARD_HEIGHT..).find(|h| !occupied.contains(h));
         let reward = free.ok_or(InvalidTransaction)?;
         let mut earliest = Heights::new();
         for &id in &edges.parents_first {

@@ -13,7 +13,11 @@ pub(super) fn inputs(tx: &StoredTx) -> impl Iterator<Item = OutPoint> + '_ {
         .transaction()
         .input
         .iter()
-        .map(|input| input.previous_output)
+        .map(|input| {
+            #[cfg(test)]
+            crate::state::bound_tests::read_input();
+            input.previous_output
+        })
         .filter(|op| !op.is_null())
 }
 

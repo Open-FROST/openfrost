@@ -1,4 +1,4 @@
-//! Choose whole ancestry packages in descending rank, independently of traversal order.
+//! Visit records in descending rank and settle each one's ancestors before it.
 
 use std::collections::{btree_map::Entry, BTreeMap, BTreeSet};
 
@@ -7,16 +7,11 @@ use bitcoin::{OutPoint, Txid};
 use super::relations::{inputs, Records, Relations};
 use crate::{WalletError, WalletState, COINBASE_MATURITY};
 
-/// A failed walk decides only its root, so every child of a long chain could
-/// repeat it. Bitcoin Core relays much shorter unconfirmed chains by default.
-/// Confirmed roots have no limit, because one that fails ends the pass.
-pub(super) const MAX_UNCONFIRMED_PACKAGE: usize = 128;
-
 /// Why a transaction appears only in history.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NonCanonicalReason {
-    /// Another package claimed an input, the package spends an input twice, or
-    /// more than 128 unconfirmed transactions would have to be accepted together.
+    /// Another transaction claimed an input, or the transaction and its ancestors
+    /// spend an input twice.
     Conflict,
     /// Stored input evidence disproved this transaction.
     Disproved,
@@ -103,15 +98,10 @@ impl Selection {
         ranked.sort_unstable_by_key(|&id| rank(records, confirmed, id));
         for id in ranked.into_iter().rev() {
             if !selected.reasons.contains_key(&id) {
-                let limit = if confirmed.contains_key(&id) {
-                    usize::MAX
-                } else {
-                    MAX_UNCONFIRMED_PACKAGE
-                };
-                if let Some(package) = selected.package(records, id, limit) {
-                    selected.accept(records, edges, package);
-                } else {
-                    selected.reject(edges, id, NonCanonicalReason::Conflict);
+                selected.settle(records, edges, confirmed, id);
+                if let Some(Some(reason)) = selected.reasons.get_mut(&id) {
+                    // It lost to its own ancestry, not to an earlier winner.
+                    *reason = NonCanonicalReason::Conflict;
                 }
             }
             if confirmed.contains_key(&id) && selected.reasons[&id].is_some() {
@@ -168,45 +158,43 @@ impl Selection {
         }
     }
 
-    fn package(&self, records: &Records, root: Txid, limit: usize) -> Option<BTreeSet<Txid>> {
-        let mut package = BTreeSet::new();
-        let mut claims = BTreeSet::new();
-        let mut todo = vec![root];
-        while let Some(id) = todo.pop() {
+    /// Settles undecided ancestors before their child, so no later walk reads any of
+    /// them again. The walk goes on even after `root` loses, but it does not read
+    /// through a lost record. The ancestors behind one keep their own turn.
+    fn settle(&mut self, records: &Records, edges: &Relations, confirmed: &Heights, root: Txid) {
+        let mut todo = vec![(root, false)];
+        while let Some((id, ready)) = todo.pop() {
             #[cfg(test)]
             crate::state::bound_tests::visit();
-            if let Some(reason) = self.reasons.get(&id) {
-                // Rejection already propagated to every descendant.
-                debug_assert!(reason.is_none());
+            if self.reasons.contains_key(&id) {
                 continue;
             }
-            if !package.insert(id) {
+            if ready {
+                // A rejected parent would have rejected this record too.
+                self.accept(records, edges, id);
                 continue;
             }
-            if package.len() > limit {
-                return None;
-            }
-            for op in inputs(&records[&id]) {
-                // Accepting a spender rejects its rivals. Only this package can still collide.
-                debug_assert!(!self.claims.contains(&op));
-                if !claims.insert(op) {
-                    return None;
-                }
-                todo.extend(records.contains_key(&op.txid).then_some(op.txid));
-            }
+            todo.push((id, true));
+            let mut parents: Vec<_> = inputs(&records[&id])
+                .map(|op| op.txid)
+                .filter(|parent| records.contains_key(parent) && !self.reasons.contains_key(parent))
+                .collect();
+            // Two parents can be rivals, so the stronger one comes off the stack first.
+            parents.sort_unstable_by_key(|&parent| rank(records, confirmed, parent));
+            parents.dedup();
+            todo.extend(parents.into_iter().map(|parent| (parent, false)));
         }
-        Some(package)
     }
 
-    fn accept(&mut self, records: &Records, edges: &Relations, package: BTreeSet<Txid>) {
-        for id in package {
-            self.reasons.insert(id, None);
-            for op in inputs(&records[&id]) {
-                self.claims.insert(op);
-                for &other in &edges.spenders[&op] {
-                    if other != id {
-                        self.reject(edges, other, NonCanonicalReason::Conflict);
-                    }
+    fn accept(&mut self, records: &Records, edges: &Relations, id: Txid) {
+        self.reasons.insert(id, None);
+        for op in inputs(&records[&id]) {
+            // Accepting a spender rejects its rivals, so nothing claimed this input before.
+            let fresh = self.claims.insert(op);
+            debug_assert!(fresh);
+            for &other in &edges.spenders[&op] {
+                if other != id {
+                    self.reject(edges, other, NonCanonicalReason::Conflict);
                 }
             }
         }
