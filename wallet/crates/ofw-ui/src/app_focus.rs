@@ -35,7 +35,15 @@ pub(crate) enum RestoreTarget {
 pub(crate) struct CloseRestore {
     pub(crate) modal: ModalInstance,
     pub(crate) target: RestoreTarget,
-    pub(crate) below: Option<ModalInstance>,
+    pub(crate) origin: Option<ReturnOrigin>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum ReturnOrigin {
+    /// The previous traversal order places this stop in one particular modal.
+    Published(ModalInstance),
+    /// A named stop can be outside the order, even behind more than one modal.
+    Below(ModalInstance),
 }
 
 #[derive(Default)]
@@ -231,7 +239,7 @@ impl FocusHistory {
         let active = top.filter(|m| is_active_modal(turn.snapshot, m.id));
         let consumed = active.filter(|&m| result.consumed(m, turn));
         let overlays = result.overlays;
-        overlays.commit(root, turn, consumed, &self.prev_modals);
+        overlays.commit(root, turn, consumed, self);
         let modal_changed = match (self.prev_modal, active) {
             (Some(old), Some(new)) => !same_modal_instance(old, new, turn.ids),
             (old, new) => old != new,

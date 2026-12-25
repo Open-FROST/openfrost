@@ -138,3 +138,17 @@ fn naming_a_different_stop_binds_to_the_current_review() {
     let _ = app.take_a11y_events();
     dismiss(&mut app, false);
 }
+
+#[test]
+fn a_different_sheet_cannot_inherit_the_published_approval_stop() {
+    let (mut app, approve) = review();
+    let [new_sheet, title] = ids();
+    update(&mut app, |p: &mut MenuLayer| {
+        open(p, approve);
+        let mut next = dialog(lock(), new_sheet, title, &[approve]).focus_heading_first(true);
+        let _ = next.open_from(None);
+        *cast::<Dialog>(p.background_mut()) = next;
+    });
+    let _ = app.take_a11y_events();
+    dismiss(&mut app, true);
+}

@@ -132,7 +132,7 @@ Tiers 2 and 4.
   the new order. A valid stop clears both flags. Rejected requests and an empty traversal leave
   both flags untouched and fall through.
 - **Close restore (`CloseRestore`).** A separate internal walk drains the published opening,
-  its `RestoreTarget` and the first opening published directly beneath it for that target.
+  its `RestoreTarget` and the opening that supplied the stop or first appeared beneath it.
   `DialogSheet::cancel_in_event` and `cancel_from_a11y` arm `pending_close_restore` instead of
   calling `EventCx::request_focus`, so an `on_cancel` focus request beats restoration.
   - `RestoreTarget::Node(NodeId)` restores a dialog opener or a named popup stop from
@@ -181,15 +181,22 @@ Rule 3 compares the structural `top_modal` with `prev_modals` via `same_modal_in
 discards every return. A surviving top at index `k` admits only closes above `k`. With no top,
 consider the whole previous stack. Walk the admitted closes from top to bottom.
 
-Bind a popup return to the review the user saw when the popup opened. If the sheet directly
-below the popup was in the last unlocked stack, use its opening from that stack. The same update
-may have already replaced the review. This also covers an opening during a locked publish,
-since the lock preserves `prev_modals`. If the popup precedes the first review, record the first
-opening that appears directly beneath it. Keep that binding for the same popup opening number
-and return target. Replacing the hosted menu through `menu_mut` can change the menu's id without
-starting a new opening. Compare target ids and implicit opener ids with `same_widget` so a live
-alias keeps the binding. A different target gets its own binding. Reject the return if the same
-sheet now has a different generation, even if the approval stop still exists.
+Bind a popup return to the review the user saw when the popup opened. If the last unlocked
+focus order contained the stop inside a modal, record that top opening. Only that opening may
+accept the return inside a modal. Rebuilding the entire dialog can change the sheet id while
+reusing the approval id. A lock preserves both `prev_order` and `prev_modals`.
+
+A named stop can also be behind several overlays. When the previous order cannot identify its
+modal, record the first opening directly beneath the popup. If that sheet was in the last
+unlocked stack, use its opening from that stack. The same update may have already replaced the
+review. If the popup precedes the first review, wait for an opening beneath it. Reject the
+return if the same sheet now has a different generation. This still permits a background stop
+to take focus when both a dialog and its popup close together.
+
+Keep the binding for the same popup opening number and return target. Replacing the hosted
+menu through `menu_mut` can change the menu's id without starting a new opening. Compare target
+ids and implicit opener ids with `same_widget` so a live alias keeps the binding. A different
+target gets its own binding.
 
 Resolve each stop to a live id and require membership in `order`. For `OpenerOwned`, match
 `opener_widget` against the raw id of either the stop owner or its publisher via `same_widget`.

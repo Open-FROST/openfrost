@@ -1081,11 +1081,12 @@ chrome widgets.
   if the popup was last published for A. Closing first and reopening starts a fresh opening.
   The raw stop preview from `close()` can differ from the return the window accepts. An
   implicit stop must belong to the opener as its owner or publisher. A named stop needs only
-  a valid live destination in the permitted scope. A popup remembers the first opening directly
-  below it for that target, even when the popup opened first. If opening the popup and replacing
-  the review happen together, the last unlocked stack supplies the old review, even across a
-  lock. Replacing the hosted menu or naming the same stop through an alias keeps that binding.
-  Replacing the review on the same sheet prevents a return to an approval stop with the old id.
+  a valid live destination in the permitted scope. If the stop was in a modal's focus order,
+  only that opening may accept the return inside a modal. Otherwise the popup remembers the
+  first opening directly below it, even when the popup opened first. The last unlocked stack
+  identifies the old review when the popup opens and the review changes together. Replacing
+  the hosted menu or naming the same stop through an alias keeps that binding. A replacement
+  review cannot inherit the old approval stop by reusing its id.
   A plain opening with no opener requests no return. A named `None` requests a clear on a plain
   screen.
 
