@@ -37,7 +37,7 @@ pub(super) struct DialogSheet {
     pub(super) focus_heading_first: bool,
     pub(super) open: bool,
     pub(super) opener: Option<NodeId>,
-    pub(super) laid_out: bool,
+    pub(super) overlay: crate::app_overlay::OverlayState,
     pub(super) needs_initial_focus: bool,
     pub(super) heading_focusable: Cell<bool>,
     pub(super) content: Box<dyn Widget>,
@@ -65,7 +65,7 @@ impl DialogSheet {
             focus_heading_first: false,
             open: false,
             opener: None,
-            laid_out: false,
+            overlay: Default::default(),
             needs_initial_focus: false,
             heading_focusable: Cell::new(false),
             content,
@@ -87,6 +87,7 @@ impl DialogSheet {
     /// the same turn, so the sheet's initial focus applies.
     pub(super) fn open_from(&mut self, opener: Option<NodeId>) -> NodeId {
         if !self.open {
+            self.overlay.begin();
             self.opener = opener;
             self.pending_focus = None;
             self.focus_seen = None;
@@ -111,11 +112,8 @@ impl DialogSheet {
             return None;
         }
         self.clear_open_geom();
-        let opener = self.opener.take();
-        if self.laid_out {
-            self.pending_focus = Some(opener);
-        }
-        opener
+        self.overlay.close();
+        self.opener.take()
     }
 
     pub(super) fn scroll_offset(&self) -> f32 {

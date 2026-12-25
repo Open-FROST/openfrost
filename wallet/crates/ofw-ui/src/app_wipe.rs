@@ -96,10 +96,10 @@ impl App {
         let sec_before = self.snapshot.is_secure_focus();
         let has_sec_before = !self.build.secure_widgets.is_empty();
         let mut guard = EventWipeGuard::new(ev);
-        let prev_focus = self.focus.current();
         let (handled, out) = self.dispatch_input(guard.ev);
         let wipe_req = out.wipe_event;
-        let effects = self.finish_handle_event(guard.ev, out, prev_focus);
+        let (effects, tab_handled) = self.finish_handle_event(guard.ev, out);
+        let handled = if tab_handled { Handled::Yes } else { handled };
         let sec_after = self.snapshot.is_secure_focus();
         let has_sec_after = !self.build.secure_widgets.is_empty();
         let unhandled_on_sec = handled == Handled::No && (has_sec_before || has_sec_after);
@@ -120,11 +120,10 @@ impl App {
             guard.wipe = sec_before || self.is_locked() || has_sec_before;
             return (Handled::No, Vec::new());
         }
-        let prev_focus = self.focus.current();
         let (handled, out) =
             self.dispatch_along(|root, snap, cx| dispatch_targeted(root, id, snap, cx, guard.ev));
         let wipe_req = out.wipe_event;
-        let effects = self.finish_handle_event(guard.ev, out, prev_focus);
+        let (effects, _) = self.finish_handle_event(guard.ev, out);
         let sec_after = self.targets_secure(id);
         let has_sec_after = !self.build.secure_widgets.is_empty();
         let unhandled_on_sec = handled == Handled::No && (has_sec_before || has_sec_after);

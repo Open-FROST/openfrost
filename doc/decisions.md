@@ -879,6 +879,23 @@ create that never committed or the caller's erase permits a deletion. A missing 
 
 See [the keyslot profile](modules/ofw-keyslot.md#mac-signer-platform-3).
 
+## 58. The top modal bounds traversal and return focus
+
+The last modal node in the published stack traps Tab and cuts off returns from covered
+overlays. A disabled modal can still have an enabled child. Treating the screen as plain
+would let a covered popup clear that child's focus. Only an enabled, accessible top modal
+can choose automatic entry or recover focus. Custom hosts keep their own entry policy.
+
+A Tab or clear queued before a different modal takes over cannot skip that modal's entry
+policy. A popup that spans two reviews on the same sheet cannot return to the new review's
+approval button by reusing an old id. Bind each return to the first opening directly
+below the popup, even if that opening appears after the popup.
+For an implicit popup return, accept the stop's owner or its publisher. A container may
+declare a button's stop while the button itself opened the menu.
+
+This refines [decision 50](#50-focus-moves-by-one-ordered-rule-set). See the
+[focus rules](design/focus.md#rules).
+
 ## 60. The Send form computes its warnings and remembers no command
 
 An input method can commit text just before a paste. A waiting command

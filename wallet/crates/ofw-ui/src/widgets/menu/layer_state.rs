@@ -2,6 +2,7 @@
 
 use super::MenuCommandOut;
 use crate::access::{NodeId, NodeIdMap};
+use crate::app_focus::{same_widget, RestoreTarget};
 use crate::geometry::{Point, Size};
 
 /// `LayerState` owns the popup's open state: the opener, the anchor and the id of the menu that
@@ -9,6 +10,7 @@ use crate::geometry::{Point, Size};
 #[derive(Default)]
 pub(super) struct LayerState {
     pub(super) open: bool,
+    pub(super) overlay: crate::app_overlay::OverlayState,
     pub(super) opener: Option<NodeId>,
     /// This field remembers the opener of the last close until the next opening.
     closed_opener: Option<NodeId>,
@@ -21,7 +23,7 @@ pub(super) struct LayerState {
     pub(super) explicit_restore: bool,
     pub(super) needs_initial_focus: bool,
     pub(super) pending_cmd: Option<MenuCommandOut>,
-    pub(super) pending_focus: Option<Option<NodeId>>,
+    pub(super) closed_stop: Option<Option<NodeId>>,
     pub(super) size: Size,
 }
 
@@ -46,6 +48,9 @@ impl LayerState {
         restore_focus: Option<NodeId>,
         explicit_restore: bool,
     ) {
+        if !self.open {
+            self.overlay.begin();
+        }
         let replaced = self.replaced_stop();
         self.held = self.held.take().or(replaced).filter(|_| !explicit_restore);
         (self.opener, self.anchor) = (opener, anchor);
@@ -55,7 +60,7 @@ impl LayerState {
         self.needs_initial_focus = true;
         self.focused_menu = None;
         self.pending_cmd = None;
-        self.pending_focus = None;
+        self.closed_stop = None;
     }
 
     /// `replaced_stop` gives the stop of the opening a new one replaces: the popup's own while it
@@ -65,7 +70,7 @@ impl LayerState {
         let (opener, stop) = if self.open {
             (self.opener, Some(self.restore_focus))
         } else {
-            (closed_for, self.pending_focus)
+            (closed_for, self.closed_stop)
         };
         let named = self.explicit_restore;
         opener.zip(stop).map(|(opener, stop)| Held {
@@ -94,6 +99,7 @@ impl LayerState {
     }
 
     pub(super) fn mark_closed(&mut self) -> Option<NodeId> {
+        self.overlay.close();
         self.open = false;
         self.needs_initial_focus = false;
         self.held = None;
@@ -129,11 +135,17 @@ impl LayerState {
             self.restore_focus = Some(stop);
         }
     }
-}
 
-/// `same_widget` reports whether `a` and `b` name one widget: they are equal, resolve to one live
-/// id through `ids`, or belong to one key there. Without `ids` only equal ids do.
-fn same_widget(a: NodeId, b: NodeId, ids: Option<&NodeIdMap>) -> bool {
-    let named_alike = |ids: &NodeIdMap| ids.resolve_live(a) == ids.resolve_live(b);
-    a == b || ids.is_some_and(|ids| named_alike(ids) || ids.same_key(a, b))
+    pub(super) fn target(&self) -> Option<RestoreTarget> {
+        if self.explicit_restore {
+            return Some(
+                self.restore_focus
+                    .map_or(RestoreTarget::ExplicitClear, RestoreTarget::Node),
+            );
+        }
+        Some(RestoreTarget::OpenerOwned {
+            opener_widget: self.opener?,
+            stop: self.restore_focus?,
+        })
+    }
 }
