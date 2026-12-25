@@ -101,6 +101,9 @@ the observations and starts another attempt within the same call and byte limits
    clear stale mempool and trust flags. A listed pending child makes its unanchored
    foreign ancestors pending too, even after a stored conflict or a disconnection.
    Leave other foreign conflicts intact.
+   A coinbase can never be pending. If neither its own block nor a confirmed descendant
+   proves it, report every listed descendant as conflicted until Core confirms one.
+   `rewards.rs` applies this to stored and listed coinbases alike.
 5. **C5.** Call `apply_sync_update` once on a private clone. Use `SyncUpdate::core` when
    every known block remains active. Otherwise pass the highest match to
    `SyncUpdate::core_reorg`. The wallet disconnects all higher anchors before applying

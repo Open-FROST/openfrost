@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) struct Status {
     trusted: bool,
-    conflicted: bool,
+    pub conflicted: bool,
     rivals: Vec<Txid>,
 }
 
@@ -118,14 +118,15 @@ impl Round {
         Ok(evidence)
     }
 
-    pub(crate) fn classify(self, w: &WalletState) -> Result<SyncUpdate, SyncError> {
+    pub(crate) fn classify(mut self, w: &WalletState) -> Result<SyncUpdate, SyncError> {
+        let common = self.fork.unwrap_or(w.tip().0);
+        self.conflict_lost_rewards(w, common);
         let evidence = self.evidence()?;
         let listed: BTreeMap<_, _> = self
             .transactions
             .into_iter()
             .map(|(id, tx)| (id, tx.record(&evidence)))
             .collect();
-        let common = self.fork.unwrap_or(w.tip().0);
         let ancestors = pending_ancestors(w, &listed, common);
         let mut changes = Vec::new();
         for (id, old) in w.txs() {

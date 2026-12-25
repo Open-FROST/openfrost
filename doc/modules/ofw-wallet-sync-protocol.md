@@ -211,6 +211,12 @@ pending transaction supersedes a stored conflict or disconnection on an omitted 
 ancestor. Send that ancestor as pending without either flag. Keep other foreign conflicts.
 A confirmed child still implies confirmation under `I7`.
 
+A coinbase without a surviving anchor or a confirmed descendant can't be pending (`I1`).
+Core can still list a payment that descends from it, because Core never knew the foreign
+coinbase or has not dropped the payment. Leave the coinbase conflicted and send each listed
+descendant as conflicted, whether the wallet already stores it or not. The value stays out of the balance.
+Once Core confirms a descendant, it implies the coinbase and both leave the conflict.
+
 ### Electrum polling commit rule (`E1` to `E5`)
 
 | Step | Rule | Calls and checks |

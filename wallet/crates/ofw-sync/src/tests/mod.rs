@@ -1,6 +1,7 @@
 mod budgets;
 mod chain;
 mod classify;
+mod coinbase;
 mod commit;
 pub(crate) mod fault;
 mod fixtures;

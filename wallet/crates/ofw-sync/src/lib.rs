@@ -10,6 +10,7 @@ mod convert;
 mod error;
 mod limits;
 mod prepare;
+mod rewards;
 mod scan;
 #[cfg(test)]
 mod tests;
