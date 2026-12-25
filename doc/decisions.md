@@ -870,6 +870,18 @@ create that never committed or the caller's erase permits a deletion. A missing 
 
 See [the keyslot profile](modules/ofw-keyslot.md#mac-signer-platform-3).
 
+## 57. Sync adapters live in ofw-sync, outside the wallet engine
+
+Each network client has its own view of confirmations and missing transactions.
+An adapter in [`ofw-sync`](modules/ofw-sync.md) checks those claims and converts client
+types to wallet types. It keeps unfinished network work in memory, bound to one wallet.
+This keeps credentials and retry policy out of snapshots.
+
+The engine in `ofw-wallet` checks every batch against the same transaction graph and
+snapshot limits. The adapter applies a batch to a private wallet and asks `WalletStore`
+to save it atomically. Only a successful save publishes the wallet and its caches.
+This order lets a caller retry a failed save with the same live state.
+
 ## 60. The Send form computes its warnings and remembers no command
 
 An input method can commit text just before a paste. A waiting command

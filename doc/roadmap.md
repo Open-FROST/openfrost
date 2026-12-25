@@ -141,6 +141,7 @@ and the tree schema. [design/focus.md](design/focus.md) sets out the ordered foc
   so confirmed history can grow past that limit. Until then, hostile server data can still fill the
   snapshot and stop sync. A Merkle proof does not cover the witness, so padded witness bytes of
   confirmed, broadcast or labeled transactions count in full.
+  [`ofw-sync`](modules/ofw-sync.md) checks Bitcoin Core history and saves watch-only wallet updates.
 - **3, signers.** Phase 3 connects Frostsnap devices over USB and phone signers by QR, with
   keygen, live signer checks and a restore from devices. [`ofw-serial`](modules/ofw-serial.md)
   finds USB serial ports, filters candidates by Frostsnap's USB ids and carries bytes on macOS

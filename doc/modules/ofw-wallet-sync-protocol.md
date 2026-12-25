@@ -222,8 +222,8 @@ assignment of both live fields. A recoverable commit error precedes the save. A 
 the save leaves the new snapshot and the old live pair. A crash after publication leaves
 both live fields updated. Nothing fallible runs between save and publication.
 
-Stage 2 adds `FaultCoreClient` and `FaultElectrumClient`. Each
-operation runs once cleanly to count `N` points, then reruns for every `k` from `1` to `N`. One run
+[`ofw-sync`](ofw-sync.md) uses `FaultCoreClient`. The Electrum adapter will add `FaultElectrumClient`.
+Each operation runs once cleanly to count `N` points, then reruns for every `k` from `1` to `N`. One run
 fails call `k` with a recoverable error. A second run crashes right after point `k` and reloads from
 `FaultWalletStore` into a fresh adapter. The sweep checks three conditions after every fault and reload.
 
@@ -247,17 +247,30 @@ encoder writes. They cover repeated updates, oversized competing spends, growing
 protected exclusions with many supporting receipts. They check the snapshot cap on
 each update.
 
+### Core coverage in stage 2
+
+The Core sweep in `ofw-sync` covers initial sync with `TopUp` widening and a pruned
+rescan, retry of a pending rescan, a longer branch above the last retained anchor and
+sync after header compaction. It checks both sides of the save and publication boundary.
+Separate tests cover wallet changes, the tip floor, gap discovery, scan consistency,
+conflicts, SPV position retention, snapshot pressure and retry after a prune advance.
+
+Two Core cases still need wallet support. The engine must accept a verified Core fork
+to clear disconnected anchors. The report needs a field for the clamped birthday before
+the adapter can deliver and clear that warning. The adapter currently refuses changes
+to old anchors and retains the pending birthday.
+
 ### Pending in stage 2
 
-The Core sweep covers initial sync with `TopUp` widening and a pruned rescan, a reorg and a
-sync after Electrum compaction. The Electrum sweep covers multi-pass catch-up, a fork reorg,
-a Core-to-Electrum switch and push notifications with normal tips, stale tips and dirty scripts.
+The Electrum sweep covers multi-pass catch-up, a fork reorg, a Core-to-Electrum switch
+and push notifications with normal tips, stale tips and dirty scripts. The complete
+Electrum, Core, Electrum round trip also needs the Electrum adapter.
 
 ### One test case per rule
 
-Stage 1 tests I1 to I5, I7 and I8 at the wallet boundary. The retry check uses a single healthy
-replay of a local update. All C, E, N and R cases below are pending in stage 2, together with the
-session checks in I6 and convergence in I9.
+Stage 1 tests I1 to I5, I7 and I8 at the wallet boundary. The Core cases use the
+adapter and in-memory store. E, N and R cases and their session and convergence
+checks remain pending.
 
 - **I1, C5, E4.** Combine `11 MiB` labels, `6 MiB` txs, and uncompacted headers. Assert cap failure
   keeps state untouched, while a compacted fit commits matching live and reloaded views.
