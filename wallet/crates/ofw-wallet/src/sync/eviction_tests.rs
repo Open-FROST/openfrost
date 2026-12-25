@@ -32,33 +32,32 @@ fn i8_four_mib_per_round_evicts_smallest_txids_and_reports_the_count() {
 #[test]
 fn i8_wallet_spends_broadcasts_labeled_and_trusted_transactions_survive() {
     let mut state = wallet();
-    let parent = received(1);
+    let (parent, funding) = (received(1), received(2));
     let child = payment(&[first(&parent)], 50, own(), 0);
-    let funding = received(2);
     let change = payment(&[first(&funding)], 40, own(), 0);
     let mut batch = vec![
         confirmed(funding, 1),
         confirmed(parent, 1),
-        pending(child),
+        pending(child.clone()),
         StoredTx::pending(change, true, true),
     ];
+    batch.extend([3, 4, 5, 6].map(|tag| pending(received(tag))));
     state.replace_labels(protected_labels()).unwrap();
-    batch.extend([
-        pending(received(3)),
-        pending(received(4)),
-        pending(received(5)),
-        pending(received(6)),
-    ]);
     let mut update = core(1, batch);
     update.broadcast_txids.insert(received(5).txid());
-    update.max_untrusted_bytes = 0;
+    update.max_untrusted_bytes = child.raw_bytes().len();
     assert_eq!(
         state.apply_sync_update(update).unwrap().warnings,
         warning(1)
     );
     assert_eq!(roundtrip(&state).txs().len(), 7);
-    assert_eq!(state.balance().trusted_pending_sats, 40);
     assert!(!state.txs().contains_key(&received(6).txid()));
+    let mut zero = core(2, vec![]);
+    zero.broadcast_txids.insert(received(5).txid());
+    zero.max_untrusted_bytes = 0;
+    assert_eq!(state.apply_sync_update(zero).unwrap().warnings, warning(1));
+    assert_eq!(roundtrip(&state).txs().len(), 6);
+    assert_eq!(state.balance().trusted_pending_sats, 40);
 }
 
 fn protected_labels() -> LabelStore {
@@ -84,7 +83,8 @@ fn i8_retains_the_funding_record_of_a_protected_spend() {
     let mut state = wallet();
     let parent = received(1);
     let child = payment(&[first(&parent)], 5, own(), 0);
-    let mut update = core(1, vec![pending(parent), pending(child)]);
+    let mut update = core(1, vec![pending(parent), pending(child.clone())]);
+    update.broadcast_txids.insert(child.txid());
     update.max_untrusted_bytes = 0;
     state.apply_sync_update(update).unwrap();
     assert_eq!(roundtrip(&state).txs().len(), 2);

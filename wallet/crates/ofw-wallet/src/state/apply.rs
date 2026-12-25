@@ -103,8 +103,10 @@ impl WalletState {
             let old = previous.and_then(|t| t.anchor);
             if let Some(anchor) = old {
                 preserve_anchor(anchor, &mut record, self.headers.checkpoint().height())?;
-                // A txid commits to the base transaction only. Keep the first anchored witness.
-                record.verified = self.txs[&id].verified.clone();
+            }
+            if let Some(prev) = previous.filter(|_| old.is_some() || record.anchor.is_none()) {
+                // Keep stored bytes until an anchor arrives, and keep the first anchored witness.
+                record.verified = prev.verified.clone();
             }
             if let Some(anchor) = record.anchor {
                 let proof = matches!(anchor.provenance, AnchorProvenance::SpvVerified { .. });

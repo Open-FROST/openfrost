@@ -14,7 +14,7 @@ const RESERVED: usize = 3;
 const PRESSURE_BYTES: usize = 512;
 const REPEATS: usize = 3;
 
-struct SplitMix64(u64);
+pub(super) struct SplitMix64(pub(super) u64);
 
 impl SplitMix64 {
     fn next(&mut self) -> u64 {
@@ -28,7 +28,7 @@ impl SplitMix64 {
         x ^ (x >> 31)
     }
 
-    fn pick(&mut self, n: usize) -> usize {
+    pub(super) fn pick(&mut self, n: usize) -> usize {
         (self.next() % n as u64) as usize
     }
 
@@ -119,29 +119,28 @@ impl Case {
     }
 
     fn replay(&self, mut state: WalletState, rng: &mut SplitMix64, seed: u64) {
-        let before = canonical(&state);
+        let before = state.txs().clone();
         for step in 0..REPEATS {
             let claim = StoredTx::pending(self.bad.clone(), rng.pick(2) == 0, rng.pick(2) == 0);
             let mut update = core(TIP, vec![claim]);
-            update.max_untrusted_bytes = if step == 0 {
-                rng.pick(PRESSURE_BYTES)
+            if step == 0 {
+                update.max_untrusted_bytes = rng.pick(PRESSURE_BYTES);
             } else {
-                0
-            };
+                update.max_untrusted_bytes = 0;
+            }
             update.broadcast_txids.insert(self.bad.txid());
             check_warning(&mut state, update, seed);
             state = roundtrip(&state);
             assert!(state.txs()[&self.bad.txid()].disproved(), "seed {seed}");
-            assert!(
-                state.transactions()[&self.bad.txid()].conflicted,
-                "seed {seed}"
-            );
-            let retained = before
-                .iter()
-                .filter(|&id| state.txs().contains_key(id))
-                .copied()
-                .collect();
-            assert_eq!(canonical(&state), retained, "seed {seed}, step {step}");
+            let bad = state.transactions()[&self.bad.txid()];
+            assert!(bad.conflicted, "seed {seed}");
+            for (id, record) in state.txs() {
+                if *id != self.bad.txid() {
+                    assert_eq!(record, &before[id], "seed {seed}, step {step}");
+                }
+            }
+            let expected = reference(&state);
+            assert_eq!(canonical(&state), expected, "seed {seed}, step {step}");
         }
         assert!(!state.txs().contains_key(&self.winner));
         assert!(!state.txs().contains_key(&self.loser));
@@ -249,7 +248,7 @@ fn include(
 }
 
 #[test]
-fn seeded_wallet_stores_keep_canonical_decisions() {
+fn seeded_wallet_stores_recompute_canonical_decisions() {
     let template = wallet();
     let script = own();
     for seed in 0..SEEDS {

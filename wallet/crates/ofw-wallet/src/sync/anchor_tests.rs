@@ -51,6 +51,28 @@ fn i3_same_anchor_cannot_replace_the_witness() {
 }
 
 #[test]
+fn i3_only_the_first_anchor_can_replace_pending_bytes() {
+    const OVERSIZED: usize = 7 * MIB / 2;
+    let mut state = wallet();
+    let orig = payment(&[prev(1)], 100, own(), 100);
+    let big = payment(&[prev(1)], 100, own(), OVERSIZED);
+    let mined = payment(&[prev(1)], 100, own(), 200);
+    let id = orig.txid();
+    assert_eq!((big.txid(), mined.txid()), (id, id));
+    let push = |s: &mut WalletState, h, tx| s.apply_sync_update(core(h, vec![tx])).unwrap();
+    push(&mut state, 1, pending(orig.clone()));
+    let report = push(&mut state, 2, StoredTx::conflicted(big.clone()));
+    assert!(report.warnings.is_empty());
+    let mut loaded = roundtrip(&state);
+    assert_eq!(loaded.txs()[&id], StoredTx::conflicted(orig.clone()));
+    push(&mut loaded, 3, pending(big));
+    assert_eq!(loaded.txs()[&id], pending(orig.clone()));
+    push(&mut loaded, 4, confirmed(mined.clone(), 4));
+    push(&mut loaded, 5, confirmed(orig, 4));
+    assert_eq!(roundtrip(&loaded).txs()[&id].verified(), &mined);
+}
+
+#[test]
 fn i4_core_at_the_header_tip_still_drops_the_suffix_before_sizing() {
     let mut state = wallet();
     let headers = chain(2 * DIFFICULTY_INTERVAL, 1);

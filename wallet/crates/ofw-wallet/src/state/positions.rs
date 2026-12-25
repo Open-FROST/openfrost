@@ -1,6 +1,6 @@
 //! Check whether the same-block ancestors fit before every proved position.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use bitcoin::Txid;
 
@@ -14,13 +14,17 @@ impl WalletState {
         latest: &Heights,
         edges: &Relations,
     ) -> Result<(), WalletError> {
-        let fixed = self.fixed_heights(latest, edges)?;
+        let occupied = self.anchored_rewards();
+        self.check_reward_slots(latest, &occupied)?;
+        let fixed = self.fixed_heights(latest, edges, &occupied)?;
         let mut entries = Vec::new();
         for (&id, &height) in &fixed {
             let record = &self.txs[&id];
-            let position = record
-                .anchor
-                .and_then(|a| a.position(record.verified.is_coinbase()));
+            // Reward slots were checked separately, including flexible heights.
+            if record.verified.is_coinbase() {
+                continue;
+            }
+            let position = record.anchor.and_then(|a| a.position(false));
             entries.push((height, position, id));
         }
         // Place the ancestors with the tightest deadline first. Unconstrained
@@ -35,18 +39,60 @@ impl WalletState {
         Ok(())
     }
 
+    fn anchored_rewards(&self) -> BTreeSet<u64> {
+        self.txs
+            .values()
+            .filter(|tx| tx.verified.is_coinbase())
+            .filter_map(|tx| tx.anchor.map(|a| a.height))
+            .collect()
+    }
+
+    // Every implied reward needs position zero in a distinct block by its
+    // maturity deadline. The earliest free slot leaves all later choices open.
+    fn check_reward_slots(
+        &self,
+        latest: &Heights,
+        occupied: &BTreeSet<u64>,
+    ) -> Result<(), WalletError> {
+        let implied = |id| self.txs[id].verified.is_coinbase() && self.txs[id].anchor.is_none();
+        let mut deadlines: Vec<_> = latest
+            .iter()
+            .filter(|(id, _)| implied(*id))
+            .map(|(_, &height)| height)
+            .collect();
+        deadlines.sort_unstable();
+        let mut next = 0;
+        for deadline in deadlines {
+            while occupied.contains(&next) {
+                next += 1;
+            }
+            if next > deadline {
+                return Err(InvalidTransaction);
+            }
+            next += 1;
+        }
+        Ok(())
+    }
+
     // A bound from a child is not itself a block position. Only force a
     // missing anchor into that block when its ancestors leave no earlier choice.
-    fn fixed_heights(&self, latest: &Heights, edges: &Relations) -> Result<Heights, WalletError> {
+    // Implied rewards that compete for one height all start at the first free one.
+    fn fixed_heights(
+        &self,
+        latest: &Heights,
+        edges: &Relations,
+        occupied: &BTreeSet<u64>,
+    ) -> Result<Heights, WalletError> {
+        let free = (0..).find(|h| !occupied.contains(h));
+        let reward = free.ok_or(InvalidTransaction)?;
         let mut earliest = Heights::new();
         for &id in &edges.parents_first {
             let Some(&upper) = latest.get(&id) else {
                 continue;
             };
             let tx = &self.txs[&id];
-            let mut lower = tx
-                .anchor
-                .map_or(u64::from(!tx.verified.is_coinbase()), |a| a.height);
+            let first = if tx.verified.is_coinbase() { reward } else { 1 };
+            let mut lower = tx.anchor.map_or(first, |a| a.height);
             for op in inputs(tx) {
                 if let Some(&height) = earliest.get(&op.txid) {
                     let delay = maturity(&self.txs[&op.txid]);
