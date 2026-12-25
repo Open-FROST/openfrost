@@ -150,3 +150,46 @@ fn i3_electrum_core_electrum_after_compaction() {
         AnchorProvenance::SpvVerified { tx_index: POSITION }
     );
 }
+
+fn labeled_wallet() -> WalletState {
+    use ofw_wallet::{Bip329Type, LabelStore, MAX_LABEL_BYTES};
+    let mut w = super::chain::with_headers(DIFFICULTY_INTERVAL);
+    let mut labels = LabelStore::new(NET);
+    let text = "a".repeat(MAX_LABEL_BYTES);
+    for n in 1..=11 * MIB / MAX_LABEL_BYTES {
+        labels
+            .set_label(Bip329Type::Tx, &prev(n as u8).txid.to_string(), None, &text)
+            .unwrap();
+    }
+    w.replace_labels(labels).unwrap();
+    w
+}
+
+#[test]
+fn c5_labels_and_confirmations_are_sized_after_header_reset() {
+    const TOO_LARGE: usize = 3 * MIB;
+    const FITS_AFTER_RESET: usize = 79 * MIB / 32;
+    const HEADER_BYTES: usize = 80;
+    let mut r = Run::new(labeled_wallet(), client(1));
+    let before = r.store.0.clone();
+    for padding in [TOO_LARGE, FITS_AFTER_RESET] {
+        let mut c =
+            super::mock::FaultCoreClient::new(r.live.tip().0 + 1, convert::rpc_hash(hash(9)));
+        c.hashes
+            .insert(0, convert::rpc_hash(Checkpoint::genesis(NET).hash()));
+        for n in [1, 2] {
+            let tx = payment(&[prev(n)], 100, own(), padding);
+            c.add(&tx, Some(r.live.tip()));
+        }
+        r.sync.backend = c;
+        if padding == TOO_LARGE {
+            assert!(matches!(r.sync(), Err(SyncError::SnapshotFull)));
+            r.unchanged(&before);
+        } else {
+            r.sync().unwrap();
+            let suffix = HEADER_BYTES * DIFFICULTY_INTERVAL as usize;
+            assert!(r.store.0.len() + suffix > ofw_wallet::MAX_SNAPSHOT_BYTES);
+            roundtrip(&r.live);
+        }
+    }
+}
