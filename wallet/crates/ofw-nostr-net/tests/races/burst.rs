@@ -3,6 +3,7 @@ use std::sync::{mpsc, OnceLock};
 
 const BURST: usize = ofw_nostr_net::QUEUE_SIZE;
 const BUDGET: Duration = Duration::from_millis(250);
+const ARRIVAL: Duration = Duration::from_millis(50);
 
 #[test]
 fn quiet_relay_does_not_cost_one_idle_wait_per_command() {
@@ -90,6 +91,8 @@ fn a_held_local_expiry_preserves_the_input_turn() {
     }
     start.send(()).unwrap();
     ready.recv_timeout(WAIT).unwrap();
+    // The relay's write can return before the bytes reach the worker's socket.
+    std::thread::sleep(ARRIVAL);
     ready_input(&tx, &mut worker, filter);
     worker.stop().unwrap();
     task.join().unwrap();
