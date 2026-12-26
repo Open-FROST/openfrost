@@ -32,7 +32,7 @@ impl StoredTx {
     /// This is the only way to a fresh [`AnchorProvenance::SpvVerified`] record. It checks that:
     ///
     /// - `chain` holds the block of `proof.header` at `proof.height`. A block below the
-    ///   checkpoint or above the tip is not in the chain.
+    ///   checkpoint or above the tip is not in the chain. The genesis block pays no wallet.
     /// - The branch leads from the txid at `proof.tx_index` to the root in that header, without
     ///   the duplicate subtrees of CVE-2012-2459. A [`VerifiedTx`] is never a 64-byte
     ///   transaction, so an inner tree node can't pass for one (CVE-2017-12842). No node of the
@@ -57,7 +57,7 @@ impl StoredTx {
         const INVALID: WalletError = WalletError::InvalidMerkleProof;
         let header: Header = deserialize(&proof.header).map_err(|_| INVALID)?;
         let block_hash = header.block_hash();
-        if chain.hash_at(proof.height) != Some(block_hash) {
+        if proof.height == 0 || chain.hash_at(proof.height) != Some(block_hash) {
             return Err(INVALID);
         }
         let leaf = verified.txid().to_byte_array();

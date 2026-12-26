@@ -1,3 +1,5 @@
+use bitcoin::consensus::serialize;
+use bitcoin::constants::genesis_block;
 use bitcoin::OutPoint;
 
 use super::fixtures::*;
@@ -253,4 +255,13 @@ fn a_tree_node_that_decodes_as_a_transaction_proves_nothing() {
         assert_eq!(ofw_merkle::merkle_root(left, &[right], 0), None);
         assert_eq!(ofw_merkle::merkle_root(right, &[left], 1), None);
     }
+}
+
+#[test]
+fn the_genesis_block_confirms_nothing() {
+    let genesis = genesis_block(NET.to_bitcoin_network());
+    let reward = verify_raw_tx(&serialize(&genesis.txdata[0]), None).unwrap();
+    let headers = chain(1, 1);
+    let proof = spv(&headers, 0, std::slice::from_ref(&reward), 0);
+    refuse(&reward, &proof, &headers);
 }

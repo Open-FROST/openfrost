@@ -218,8 +218,12 @@ impl HeaderChain {
     }
 
     /// Drops full difficulty periods only after the wallet has checked the complete history.
-    /// The checkpoint ends at `floor` or later. `floor` must be a verified difficulty boundary.
+    /// The checkpoint ends at `floor` or later. A `floor` off a difficulty boundary or above the
+    /// tip gives [`WalletError::InvalidCheckpoint`].
     pub(crate) fn compact(&mut self, max_reorg_depth: u64, floor: u64) -> Result<(), WalletError> {
+        if !floor.is_multiple_of(DIFFICULTY_INTERVAL) || floor > self.tip_height {
+            return Err(WalletError::InvalidCheckpoint);
+        }
         let retain = max_reorg_depth.max(DIFFICULTY_INTERVAL);
         let periods = self.tip_height.saturating_sub(retain) / DIFFICULTY_INTERVAL;
         let height = floor.max(periods * DIFFICULTY_INTERVAL);
@@ -227,7 +231,6 @@ impl HeaderChain {
             return Ok(());
         }
         let first = height - PRIOR_TIMES_LEN as u64;
-        let prior = std::array::from_fn(|i| self.headers[&(first + i as u64)].time);
         let block = &self.headers[&height];
         self.checkpoint = Checkpoint::new(
             self.checkpoint.network(),
@@ -235,7 +238,7 @@ impl HeaderChain {
             block.hash,
             block.bits,
             block.time,
-            prior,
+            std::array::from_fn(|i| self.headers[&(first + i as u64)].time),
         )?;
         let base = block.total_work;
         self.headers = self.headers.split_off(&height);

@@ -190,3 +190,21 @@ fn i3_one_block_hash_in_retained_headers_cannot_move_to_another_height() {
         assert_eq!(state.to_snapshot_bytes(), before);
     }
 }
+
+#[test]
+fn i4_compaction_refuses_a_floor_off_a_period_boundary_or_above_the_tip() {
+    let headers = chain(2 * DIFFICULTY_INTERVAL, 1);
+    for floor in [
+        1,
+        DIFFICULTY_INTERVAL + 1,
+        3 * DIFFICULTY_INTERVAL,
+        u64::MAX,
+    ] {
+        let mut chain = headers.clone();
+        assert_eq!(chain.compact(1, floor), Err(WalletError::InvalidCheckpoint));
+        assert_eq!(chain, headers);
+    }
+    let mut chain = headers.clone();
+    chain.compact(1, headers.tip().0).unwrap();
+    assert_eq!(chain.checkpoint().height(), headers.tip().0);
+}
