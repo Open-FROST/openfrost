@@ -72,7 +72,7 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 | `ofw-json` | It parses and prints JSON within limits on size, values and depth. |
 | `ofw-merkle` | It computes the Merkle root that a Bitcoin inclusion proof leads to, for `ofw-electrum` and `ofw-wallet`. |
 | `ofw-http` | It speaks HTTP/1.1 over any stream, one request per connection. |
-| `ofw-tls` | It wraps operating-system TLS streams and checks certificates or first-use pins. |
+| [`ofw-tls`](modules/ofw-tls.md) | It wraps operating-system TLS streams and checks certificates or first-use pins. |
 | [`ofw-electrum`](modules/ofw-electrum.md) | It talks to Electrum servers and queues subscription updates. |
 | `ofw-core-rpc` | It speaks Bitcoin Core JSON-RPC over HTTP with wiped credentials, fixed-point amounts and watch-only checks. |
 | `ofw-os` | It holds the wallet's calls into the OS, declared by hand, and the volatile memory wipe. |
@@ -93,7 +93,7 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 | [`ofw-select`](modules/ofw-select.md) | It selects Taproot inputs, calculates fees and change, and reports payment warnings. |
 | [`ofw-psbt`](modules/ofw-psbt.md) | It builds and reviews version 0 PSBTs, verifies wallet signatures and extracts transactions. |
 | [`ofw-sync`](modules/ofw-sync.md) | It checks Bitcoin Core wallet history and saves each complete update through the wallet store. |
-| `ofw-wallet` | It parses watch-only descriptors, derives addresses and verifies raw transactions and Proof-of-Work header chains. It also reads and writes BIP-21 URIs, BIP-329 labels and public wallet cards. |
+| [`ofw-wallet`](modules/ofw-wallet.md) | It holds the watch-only wallet state and checks and commits each sync batch. It parses descriptors, derives addresses and verifies raw transactions, Merkle proofs and Proof-of-Work header chains. It also reads and writes BIP-21 URIs, BIP-329 labels and public wallet cards. |
 
 - **Codec.** The base64 decoder refuses whitespace, wrong padding and spare bits that aren't zero,
   so each byte string has one text. `encode_into` writes base64 into a caller's writer and passes
@@ -112,11 +112,18 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
   and the body, chunk framing included. It keeps Basic auth credentials in a `Secret` apart from
   plain headers and puts those credentials last in the request head. It builds the head in a
   fixed-capacity `Secret` and wipes that buffer before writing the body or reading the response.
+- **TLS.** `ofw-tls` drives the macOS TLS engine through FFI, over TCP or a caller's stream. It
+  checks the certificate against system roots, given roots, an exact pin or a pin from the first
+  connection. It has no backend for other systems yet.
+- **Electrum.** `ofw-electrum` speaks Electrum protocol 1.4 over TCP or `ofw-tls`. It bounds each
+  reply and request time and queues notifications. It returns headers, histories and Merkle
+  branches as claims. `ofw-wallet` proves them. No sync adapter uses the client yet.
 - **Core RPC.** `ofw-core-rpc` speaks Bitcoin Core JSON-RPC over `ofw-http` with wiped cookie
   credentials and integer satoshi parsing. It drives watch-only descriptor wallets, checks
   confirmation and descriptor invariants, and redacts credentials, labels and descriptors in
   `Debug`.
-- **OS.** `ofw-os`, `ofw-mac`, `ofw-camera`, `ofw-storage` and `ofw-serial` may use `unsafe` code. `ofw-os`
+- **OS.** `ofw-os`, `ofw-mac`, `ofw-camera`, `ofw-storage`, `ofw-serial` and `ofw-tls` may use
+  `unsafe` code. `ofw-os`
   reads random bytes through `getentropy(2)` on macOS and Linux, and provides the volatile wipe on
   every target with the standard library. On other targets it provides only `wipe`, so an app's
   own entropy path stays its one source of randomness.
@@ -173,7 +180,8 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
   bounded BIP-32 addresses. It verifies raw transactions against CVE-2017-12842 and validates
   Proof-of-Work header chains. It reads and writes BIP-21 URIs, BIP-329 labels and public wallet
   cards. It owns wallet state, checks sync batches and rebuilds balances from canonical
-  snapshots. Network adapters live in `ofw-sync`.
+  snapshots. It proves a confirmation from a Merkle branch and commits an explicit rescan from
+  an earlier checkpoint. It makes no network calls. The Bitcoin Core adapter lives in `ofw-sync`.
 - **Storage.** `ofw-storage` keeps the desktop wallet in one locked `0700` directory under an
   `ofw-keyslot` keyring. Its `unsafe` code stays in `fs_unix.rs`, for `openat`, `unlinkat`,
   `fchmod` and extended attributes, and in `mac_cf.rs` and `mac_keychain.rs`, for
@@ -184,7 +192,9 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 crate. An exemption records a gap in review. [modules/ofw-font.md](modules/ofw-font.md) and
 [modules/ofw-ui.md](modules/ofw-ui.md) describe the font crate and the UI core.
 [modules/ofw-http.md](modules/ofw-http.md) and [modules/ofw-core-rpc.md](modules/ofw-core-rpc.md)
-describe the HTTP client and the Bitcoin Core RPC client. [modules/ofw-qr.md](modules/ofw-qr.md),
+describe the HTTP client and the Bitcoin Core RPC client. [modules/ofw-tls.md](modules/ofw-tls.md)
+and [modules/ofw-electrum.md](modules/ofw-electrum.md) describe the TLS streams and the Electrum
+client. [modules/ofw-qr.md](modules/ofw-qr.md),
 [modules/ofw-secret.md](modules/ofw-secret.md) and [modules/ofw-keyslot.md](modules/ofw-keyslot.md)
 describe the QR and UR crate, the secret buffer and the keyslot crate.
 [modules/ofw-serial.md](modules/ofw-serial.md) describes USB discovery and the serial port.

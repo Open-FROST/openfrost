@@ -12,6 +12,8 @@
 //! [`verify_raw_tx`] decodes each transaction and requires its canonical consensus serialization
 //! to match the input byte for byte. It rejects a 64-byte base size (CVE-2017-12842), checks
 //! the expected txid when supplied and enforces `MAX_MONEY` before returning a [`VerifiedTx`].
+//! [`StoredTx::spv_confirmed`] checks a Merkle proof against a [`HeaderChain`] before it records
+//! a proven confirmation.
 //!
 //! # Privacy in logs
 //!

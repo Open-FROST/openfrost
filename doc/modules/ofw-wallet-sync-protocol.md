@@ -376,8 +376,9 @@ these duties.
 9. **A 64-byte transaction as an inner node.** `VerifiedTx` stops a server that passes off an inner
    tree node as a transaction. The reverse stays possible. A miner can put a crafted 64-byte
    transaction in a block and use it as a tree node above a payment that isn't in the block. The
-   branch is then one level too long. The wallet can't see this, because a branch doesn't show the depth of the
-   tree. A branch of the coinbase would show it, and `ofw-electrum` has no call for one yet.
+   branch is then one level too long. The wallet can't see this, because a branch doesn't show the
+   depth of the tree. A branch of the coinbase would show it, and `ofw-electrum` has no call for
+   one yet.
 
 ## 4. Fault-test plan
 
