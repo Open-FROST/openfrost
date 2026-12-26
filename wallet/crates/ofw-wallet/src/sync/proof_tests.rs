@@ -49,22 +49,47 @@ fn every_position_of_a_block_confirms_and_survives_a_reload() {
     }
 }
 
+/// One good proof for `txs[4]`, and a second block that holds only `other`.
+struct Good {
+    headers: HeaderChain,
+    txs: Vec<VerifiedTx>,
+    other: VerifiedTx,
+    proof: SpvProof,
+}
+
+fn good() -> Good {
+    let (txs, other) = (block(6), received(9));
+    let headers = chain_of(TIP, 1, &[(1, std::slice::from_ref(&other)), (BLOCK, &txs)]);
+    let proof = spv(&headers, BLOCK, &txs, 4);
+    StoredTx::spv_confirmed(txs[4].clone(), &proof, &headers).unwrap();
+    Good {
+        headers,
+        txs,
+        other,
+        proof,
+    }
+}
+
 #[test]
-fn a_proof_must_match_the_position_block_root_and_transaction() {
-    let (txs, others) = (block(6), [received(9)]);
-    let headers = chain_of(TIP, 1, &[(1, &others), (BLOCK, &txs)]);
-    let good = spv(&headers, BLOCK, &txs, 4);
-    let tx = &txs[4];
-    StoredTx::spv_confirmed(tx.clone(), &good, &headers).unwrap();
-    let header = |h| *headers.header_bytes_at(h).unwrap();
+fn a_proof_must_match_the_position_and_the_transaction() {
+    let good = good();
     // The last two transactions pair with themselves on the second level, so 6 is a duplicate.
     for tx_index in [0, 3, 5, 6, 8, u64::MAX] {
         let proof = SpvProof {
             tx_index,
-            ..good.clone()
+            ..good.proof.clone()
         };
-        refuse(tx, &proof, &headers);
+        refuse(&good.txs[4], &proof, &good.headers);
     }
+    for other in [&good.txs[3], &good.other] {
+        refuse(other, &good.proof, &good.headers);
+    }
+}
+
+#[test]
+fn a_proof_must_match_the_block() {
+    let good = good();
+    let header = |h| *good.headers.header_bytes_at(h).unwrap();
     for (height, bytes) in [
         (1, header(BLOCK)),
         (BLOCK, header(1)),
@@ -75,32 +100,29 @@ fn a_proof_must_match_the_position_block_root_and_transaction() {
         let proof = SpvProof {
             height,
             header: bytes,
-            ..good.clone()
+            ..good.proof.clone()
         };
-        refuse(tx, &proof, &headers);
+        refuse(&good.txs[4], &proof, &good.headers);
     }
     // A header with another root is no longer the block that the chain verified.
-    let mut forged = good.clone();
-    let root = spv(&headers, 1, &others, 0).header;
-    forged.header[36..68].copy_from_slice(&root[36..68]);
-    refuse(
-        &others[0],
-        &SpvProof {
-            tx_index: 0,
-            branch: vec![],
-            ..forged
-        },
-        &headers,
-    );
-    for level in 0..good.branch.len() {
-        let mut proof = good.clone();
+    let mut forged = SpvProof {
+        tx_index: 0,
+        branch: vec![],
+        ..good.proof
+    };
+    forged.header[36..68].copy_from_slice(&header(1)[36..68]);
+    refuse(&good.other, &forged, &good.headers);
+}
+
+#[test]
+fn a_proof_must_match_the_root() {
+    let good = good();
+    for level in 0..good.proof.branch.len() {
+        let mut proof = good.proof.clone();
         proof.branch[level][0] ^= 1;
-        refuse(tx, &proof, &headers);
+        refuse(&good.txs[4], &proof, &good.headers);
         proof.branch.remove(level);
-        refuse(tx, &proof, &headers);
-    }
-    for other in [&txs[3], &others[0]] {
-        refuse(other, &good, &headers);
+        refuse(&good.txs[4], &proof, &good.headers);
     }
 }
 

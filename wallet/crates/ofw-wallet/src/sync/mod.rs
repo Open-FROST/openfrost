@@ -21,6 +21,8 @@ mod proof_tests;
 #[cfg(test)]
 mod reorg_tests;
 #[cfg(test)]
+mod rescan_case;
+#[cfg(test)]
 mod rescan_tests;
 #[cfg(test)]
 mod tests_fault;
