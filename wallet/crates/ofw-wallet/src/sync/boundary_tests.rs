@@ -261,3 +261,16 @@ fn i7_a_header_batch_keeps_trust_that_core_reported() {
         .unwrap();
     assert_eq!(roundtrip(&state).balance().trusted_pending_sats, 80);
 }
+
+#[test]
+fn only_the_adapter_warns_that_pruning_shortened_the_rescan() {
+    let mut state = wallet();
+    let birthday_height = state.birthday_height();
+    let mut report = state
+        .apply_sync_update(core(5, vec![confirmed(received(1), 5)]))
+        .unwrap();
+    assert!(report.warnings.is_empty());
+    let warning = SyncWarning::ClampedFromBirthday { birthday_height };
+    report.warnings.push(warning);
+    assert_eq!(report.warnings, [warning]);
+}

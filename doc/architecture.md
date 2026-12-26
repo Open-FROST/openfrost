@@ -71,6 +71,8 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 | `ofw-codec` | It encodes and decodes hex and base64 strictly. |
 | `ofw-json` | It parses and prints JSON within limits on size, values and depth. |
 | `ofw-http` | It speaks HTTP/1.1 over any stream, one request per connection. |
+| `ofw-tls` | It wraps operating-system TLS streams and checks certificates or first-use pins. |
+| [`ofw-electrum`](modules/ofw-electrum.md) | It talks to Electrum servers and queues subscription updates. |
 | `ofw-core-rpc` | It speaks Bitcoin Core JSON-RPC over HTTP with wiped credentials, fixed-point amounts and watch-only checks. |
 | `ofw-os` | It holds the wallet's calls into the OS, declared by hand, and the volatile memory wipe. |
 | [`ofw-serial`](modules/ofw-serial.md) | It finds USB serial ports and transfers bytes with deadlines on macOS and Linux. |
@@ -89,6 +91,7 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 | `ofw-storage` | It seals the desktop wallet's state under a keyring and unlocks it through the macOS Keychain or a password. |
 | [`ofw-select`](modules/ofw-select.md) | It selects Taproot inputs, calculates fees and change, and reports payment warnings. |
 | [`ofw-psbt`](modules/ofw-psbt.md) | It builds and reviews version 0 PSBTs, verifies wallet signatures and extracts transactions. |
+| [`ofw-sync`](modules/ofw-sync.md) | It checks Bitcoin Core wallet history and saves each complete update through the wallet store. |
 | `ofw-wallet` | It parses watch-only descriptors, derives addresses and verifies raw transactions and Proof-of-Work header chains. It also reads and writes BIP-21 URIs, BIP-329 labels and public wallet cards. |
 
 - **Codec.** The base64 decoder refuses whitespace, wrong padding and spare bits that aren't zero,
@@ -168,7 +171,8 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 - **Wallet engine.** `ofw-wallet` parses watch-only Taproot and P2WPKH descriptors and derives
   bounded BIP-32 addresses. It verifies raw transactions against CVE-2017-12842 and validates
   Proof-of-Work header chains. It reads and writes BIP-21 URIs, BIP-329 labels and public wallet
-  cards. It holds no wallet state, snapshots or chain sync yet.
+  cards. It owns wallet state, checks sync batches and rebuilds balances from canonical
+  snapshots. Network adapters live in `ofw-sync`.
 - **Storage.** `ofw-storage` keeps the desktop wallet in one locked `0700` directory under an
   `ofw-keyslot` keyring. Its `unsafe` code stays in `fs_unix.rs`, for `openat`, `unlinkat`,
   `fchmod` and extended attributes, and in `mac_cf.rs` and `mac_keychain.rs`, for

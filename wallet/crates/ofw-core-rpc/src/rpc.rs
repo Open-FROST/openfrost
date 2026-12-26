@@ -15,6 +15,10 @@ const MAX_HOST_BYTES: usize = 255;
 /// Uppercase hex digits used for RFC 3986 percent-encoding.
 const HEX_UPPER: &[u8; 16] = b"0123456789ABCDEF";
 
+const HISTORY_BYTES: usize = 64 * 1024 * 1024;
+// Allow about one JSON value per 32 bytes of compact wallet history.
+const HISTORY_VALUES: usize = HISTORY_BYTES / 32;
+
 /// These limits bound HTTP headers, HTTP bodies, and JSON replies from Bitcoin Core.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RpcLimits {
@@ -25,8 +29,25 @@ pub struct RpcLimits {
 }
 
 impl RpcLimits {
-    /// Default limits cap headers at 16 KiB, bodies at 10 MiB, 262,144 values, and depth 32.
-    pub const DEFAULT: Self = Self {
+    /// The caller's default ceiling allows each method its full budget.
+    /// Lower any field to restrict it across all methods.
+    pub const DEFAULT: Self = Self::HISTORY;
+
+    /// Only `listsinceblock` and `listunspent` may return 64 MiB and 2,097,152 values.
+    pub const HISTORY: Self = Self {
+        http: ofw_http::Limits {
+            max_body_bytes: HISTORY_BYTES,
+            ..Self::STANDARD.http
+        },
+        json: ofw_json::Limits {
+            max_bytes: HISTORY_BYTES,
+            max_values: HISTORY_VALUES,
+            ..Self::STANDARD.json
+        },
+    };
+
+    /// Ordinary calls allow 16 KiB of headers, 10 MiB of body, 262,144 values and depth 32.
+    pub const STANDARD: Self = Self {
         http: ofw_http::Limits {
             max_header_bytes: 16 * 1024,
             max_body_bytes: 10 * 1024 * 1024,

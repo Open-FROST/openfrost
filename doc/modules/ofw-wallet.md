@@ -159,12 +159,17 @@ a missing active confirmation in a server response before building this batch.
 
 - `state/apply.rs` stages changes on a clone. A header update must start at the same checkpoint.
   A fork must have strictly greater work and stay within the depth limit. A Core update can
-  extend the tip past the verified headers. Stage 1 refuses any Core rollback. The adapter will
-  need to establish a same-backend reorg before allowing one. A header update that marks any
+  extend the tip past the verified headers, but `SyncUpdate::core` refuses any rollback. A
+  header update that marks any
   transaction as `source_trusted` fails with `UntrustedSource`, because only the user's own Core
   node can vouch for a transaction. On reconfirmation at the same block, an SPV anchor keeps
   its transaction index. A later report without an anchor keeps the first stored bytes,
   because a txid does not commit to the witness.
+- `state/fork.rs` stages `SyncUpdate::core_reorg`, which can lower or replace the tip. The
+  adapter proves the active chain, the highest shared block and the same backend, as the
+  [sync protocol](ofw-wallet-sync-protocol.md#verified-core-fork) lists. The wallet refuses a
+  fork below the checkpoint or above either tip, and any contradiction with a block it knows.
+  It then disconnects the confirmations above the shared block in the same way as a header fork.
 - `state/index.rs` checks anchors and parent amounts before filtering unrelated transactions.
   It matches heights and hashes in both directions across the tip, headers and anchors.
   It follows newly derived scripts until no further output extends either branch. A disconnected
@@ -211,6 +216,10 @@ a missing active confirmation in a server response before building this batch.
   conflicted, so it cannot become canonical until a new report arrives. One
   `SyncWarning::EvictedUntrusted` counts every removal. If protected history exceeds 16 MiB,
   `WalletError::SnapshotFull` leaves the committed wallet unchanged.
+
+The Core adapter can add `SyncWarning::ClampedFromBirthday` to the report. The node pruned blocks
+after the wallet's birthday, so the app must tell the user that older payments can be missing and
+that only a node with all blocks since the birthday can find them. The wallet never creates it.
 
 ## Snapshot format, version 1
 

@@ -56,13 +56,21 @@ impl WalletState {
         Ok((next, report))
     }
 
-    fn stage_chain(&mut self, update: &SyncUpdate) -> Result<(), WalletError> {
-        let (height, hash) = update.tip;
+    fn check_tip_height(&self, height: u64) -> Result<(), WalletError> {
         if height < self.headers.checkpoint().height() {
             return Err(WalletError::ReorgBelowCheckpoint);
         }
         if height == u64::MAX {
             return Err(WalletError::InvalidHeader);
+        }
+        Ok(())
+    }
+
+    fn stage_chain(&mut self, update: &SyncUpdate) -> Result<(), WalletError> {
+        let (height, hash) = update.tip;
+        self.check_tip_height(height)?;
+        if let Some(common) = update.core_fork {
+            return self.stage_core_fork(update, common);
         }
         if let Some(chain) = &update.headers {
             let fork = chain.fork_from(&self.headers)?;
@@ -85,7 +93,7 @@ impl WalletState {
         Ok(())
     }
 
-    fn clear_disconnected(&mut self, common: u64) {
+    pub(super) fn clear_disconnected(&mut self, common: u64) {
         for entry in self.txs.values_mut() {
             if entry.anchor.is_some_and(|a| a.height > common) {
                 entry.disconnect();
