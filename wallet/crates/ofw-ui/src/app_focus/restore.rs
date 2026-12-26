@@ -73,6 +73,15 @@ impl FocusHistory {
         Some(origins.collect())
     }
 
+    fn cutoff(&self, top: Option<ModalInstance>, ids: &NodeIdMap) -> usize {
+        top.map_or(0, |top| {
+            self.prev_modals
+                .iter()
+                .position(|&m| same_modal_instance(m, top, ids))
+                .map_or(self.prev_modals.len(), |i| i + 1)
+        })
+    }
+
     /// A new top cuts off the whole old stack. A surviving top cuts off itself
     /// and everything it still covers, even when it cannot take initial focus.
     pub(super) fn returns<'a>(
@@ -81,13 +90,8 @@ impl FocusHistory {
         ids: &'a NodeIdMap,
     ) -> impl Iterator<Item = RestoreTarget> + 'a {
         let top = overlays.top();
-        let start = top.map_or(0, |top| {
-            self.prev_modals
-                .iter()
-                .position(|&m| same_modal_instance(m, top, ids))
-                .map_or(self.prev_modals.len(), |i| i + 1)
-        });
-        self.prev_modals[start..]
+        let start = self.cutoff(top, ids);
+        let published = self.prev_modals[start..]
             .iter()
             .rev()
             .filter_map(move |&m| {
@@ -103,6 +107,23 @@ impl FocusHistory {
                         .any(|&m| same_modal_instance(m, top, ids))
                 })
                 .then_some(restore.target)
-            })
+            });
+        published.chain(self.hidden_returns(overlays, ids))
+    }
+
+    // A clipped sheet can close after leaving the stack. Its published opener
+    // still qualifies on a plain screen, behind returns from the visible stack.
+    fn hidden_returns<'a>(
+        &'a self,
+        overlays: &'a Overlays,
+        ids: &'a NodeIdMap,
+    ) -> impl Iterator<Item = RestoreTarget> + 'a {
+        overlays.closing.iter().filter_map(move |r| {
+            let listed = self
+                .prev_modals
+                .iter()
+                .any(|&m| same_modal_instance(m, r.modal, ids));
+            (overlays.top().is_none() && !listed).then_some(r.target)
+        })
     }
 }

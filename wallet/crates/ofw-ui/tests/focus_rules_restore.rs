@@ -257,3 +257,14 @@ fn republish_completes_interrupted_tab_once() {
         check(&mut app, Some(target), &[]);
     }
 }
+
+#[path = "focus_support/continuity.rs"]
+mod continuity;
+
+#[path = "focus_support/reentry.rs"]
+mod reentry;
+
+#[path = "focus_support/hidden.rs"]
+mod hidden;
+#[path = "focus_support/slot.rs"]
+mod slot;

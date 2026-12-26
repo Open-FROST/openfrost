@@ -162,17 +162,6 @@ impl Dialog {
         }
     }
 
-    pub(crate) fn ensure_focused_visible(
-        &mut self,
-        snap: &crate::access::A11ySnapshot,
-        id_map: &crate::access::NodeIdMap,
-        focused: NodeId,
-        reveal: Reveal,
-    ) -> bool {
-        self.sheet
-            .ensure_focused_visible(snap, id_map, focused, reveal)
-    }
-
     pub(crate) fn overlay(
         &mut self,
     ) -> (
@@ -188,7 +177,6 @@ impl Dialog {
         self.sheet.heading_id
     }
 
-    #[cfg(test)]
     pub(crate) fn needs_initial_focus(&self) -> bool {
         self.sheet.needs_initial_focus
     }

@@ -156,10 +156,14 @@ the top modal and offers fallback headings. The same rules apply on the first bu
 3. Walk closes above the surviving top modal, highest first. A new top blocks all old returns.
    Only a return bound to that exact top opening can take priority over its entry. With no
    modal left, consider the full old stack, including unbound returns. A dialog without an
-   opener queues no return. Only a plain screen honors a popup's named clear.
-4. Keep a surviving stop. If a focused control disappears inside the same dialog, try the next
-   surviving control in the previous order. A quiet dialog uncovered with only its heading
-   regains that heading. A deliberate clear holds inside the same modal until focus returns.
+   opener queues no return. A dialog that closes after a header has hidden it can still
+   restore its visible opener on a plain screen, after the stacked returns.
+4. Give a pending dialog or popup its entry stop when one is available.
+5. Honor a popup's named clear only on a plain screen, after trying all valid returns.
+6. Keep a surviving stop. If a focused control disappears inside the same dialog, try the next
+   surviving control in the previous order, then the first control, then the heading.
+   After a cover, lock, hidden turn, empty order or withdrawn heading, a dialog or popup
+   without focus tries its entry again. A deliberate clear holds in the same active opening.
    Drop stale focus when no rule supplies a stop. Custom modal hosts choose their own child focus.
 
 A return stays unbound until the first unlocked publish with a modal beneath the dialog or
@@ -176,6 +180,13 @@ survives removal of its source during layout. `Widget::take_focus_request` still
 Each drain checks the widget's completed placement and keyboard reach in the corresponding build.
 Pre-layout requests use the published build. Post-layout requests use the new build. A pre-turn
 clear cannot suppress entry into a different modal.
+
+A [focus reveal](../design/focus.md#scroll-reveal) starts at the widget that published the
+stop. If a menu, rail or table scrolls, rebuild the bounds before measuring its
+containers. Reveal nested panes and dialogs from the inside out, then rebuild once if any
+container scrolled. Each rebuild checks the lock, top opening, focus order and return owner
+again. A new modal can take its own entry. Only the final tree contributes focus events,
+the focus change count and the history of openings.
 
 ### Traversal and input
 
@@ -732,24 +743,27 @@ implement the basic controls alongside `widgets/table.rs`.
   rows inside the viewport clip. Header titles, cells and status text pass through `display_safe`
   and `ellipsize` inside device-pixel clips, with a 512-character paint cap. Scroll position stays
   exact as a row index plus an `f64` sub-row offset, so million-row tables avoid rounding rows
-  under the header and `usize::MAX` rows still paint at `End`. Layout keeps the user's wheel
-  scroll unless the sort changed (scrolling the active row into view), the row height or table
-  size changed (keeping the top visible row at the top, or keeping the active row in view when
-  the active row was visible before the change) or the model revision changed while the active row
-  was visible. Keyboard moves, clicks and accessibility actions still scroll their target row into
-  view. When the body is shorter than one row, scrolling aligns the row top with the body top
-  without flipping on repeat calls. Focused headers and active rows draw an inset navy and white
-  focus mark, even when unselected. When the body holds focus while the active row is off-screen,
-  the focus mark paints around the whole body. When the active header falls outside the table,
-  the mark moves to the corresponding left or right edge. The table never records a
-  zero focus rectangle without painting a mark. Selected rows draw a glacier fill, a 2-point navy
-  border and a navy check mark.
+  under the header and `usize::MAX` rows still paint at `End`. Entering the body reveals the
+  active row and publishes the new visible cells in the same turn. A click on a fully visible
+  row leaves the offset alone. If a wheel moves the active row out of view, a background
+  update, sort or model refresh preserves the offset within the scroll range. Sorting,
+  refreshing and resizing keep a previously visible active row in view. When row height
+  changes, layout starts from the previous top row.
+  Keyboard moves, clicks and accessibility row actions reveal their target. When the body
+  is shorter than one row, scrolling aligns the row top with the body top without flipping
+  on repeat calls. Focused headers and active rows draw an inset navy and white focus mark,
+  even when unselected. If the user wheels the active row offscreen while the body holds
+  focus, the mark spans the whole body. When the active header falls outside the table,
+  the mark moves to the corresponding left or right edge. The table never records a zero
+  focus rectangle without painting a mark. Selected rows draw a glacier fill, a 2-point
+  navy border and a navy check mark.
 - **Horizontal scrolling.** `Table::scrollable_columns` opts into measured floors. Layout
   reserves space for the scaled minimum, the header and `TableModel::column_sample`.
   The specified column expands into spare space until manually resized. Resizing preserves
-  the measured floors. A horizontal wheel gesture pans the viewport. Header navigation
-  scrolls the active column into view. An oversized right-aligned column starts at its
-  trailing edge. Shift+Left and Shift+Right pan half a viewport inside an oversized
+  the measured floors. A horizontal wheel gesture pans the viewport. Header entry and
+  navigation reveal the active column without moving the body vertically.
+  An oversized right-aligned column starts at its trailing edge.
+  Shift+Left and Shift+Right pan half a viewport inside an oversized
   column while the header has focus. `Table::column` exposes the measured column and
   `set_header_width_request` connects an existing table to the numeric editor.
 - **Sorting and resizing.** Clicking a sortable header toggles ascending and descending order.
@@ -850,12 +864,16 @@ chrome widgets.
   focused control leaves the keys unused. `overlapping_pages()` changes the keyboard
   step from a full viewport to half. `ScrollPane::intrinsic` measures the full height
   of fixed content. With `reveal_groups()` a focus move reveals the immediate parent
-  group when it fits. It also reveals an invalid field's linked error when both fit. The pane restricts pointer input to the viewport. Both the pane and
-  dialog ignore subpixel rounding when deciding whether to reveal a moved focus target.
+  group when it fits. It also reveals an invalid field's linked error when both fit.
+  An outer pane measures those bounds after accounting for inner scrolling. The pane
+  restricts pointer input to the viewport. Both the pane and dialog ignore subpixel rounding
+  when deciding whether to reveal a moved focus target.
 - **SideRail.** `widgets/side_rail.rs` implements a navy (`#102F3B`) `Role::Navigation` landmark
   with `RailItem` buttons and `active_descendant`. `SideRail::set_badge` updates or
   removes an entry's alert and spoken reason. `Tab` crosses the rail in one stop, and arrow
-  keys move across enabled items and scroll the active item into view. The open destination keeps
+  keys move across enabled items. Focus entry and arrow keys reveal the active item.
+  Layout shows the initial destination and keeps a visible item visible through reflow.
+  When a wheel hides it, layout preserves the offset within the new range. The open destination keeps
   `CURRENT | SELECTED` as the keyboard highlight moves. `Enter`, `Space` or clicks
   invoke `on_select(&SideRail, usize, &mut EventCx)` for enabled items only. Disabled items never
   become current. Accessibility actions use the publisher's placement origin.
@@ -1037,14 +1055,19 @@ chrome widgets.
   the same publish still reveals the target. The reveal keeps a margin of up to 6 points around the
   target, shrunk to the room the viewport has, so a target that fits is never clipped. The sheet
   clips off-screen focus rings and pauses wheel, paging and focus scrolling during live pointer
-  captures. Unhandled text-producing keys return `Handled::No` so macOS delivers paired text events
-  into dialog fields. Unhandled text and paste events also return `Handled::No` so `App` wipes
+  captures. Release reveals a pending focus move once. A wheel, focus clear or lock cancels
+  that reveal. Tab, accessibility focus, resize and theme changes can bring the same control
+  back into view without a focus event. Unhandled text-producing keys return `Handled::No`
+  so macOS delivers paired text events into dialog fields. Unhandled text and paste
+  events also return `Handled::No` so `App` wipes
   secret buffers while modal reach blocks background widgets. `ColumnWidthDialog` validates ASCII
   integers across its configured range (default `16` to `4096` points) and syncs live field and
   preedit text. It clears invalid state on edit and when a composition ends by any path, links
   errors through `described_by`, wraps narrow layouts and passes the entered caller into callbacks.
 - **Menu and MenuLayer.** `widgets/menu.rs` implements a keyboard and pointer `Role::Menu` with
-  check items, radio items, separators and submenus. It supports shortcut labels and matching.
+  check items, radio items, separators and submenus. Focus entry reveals each active row
+  along the open path. Reflow keeps a visible row in view and preserves a wheel offset that
+  hid it, clamped to the new range. The menu supports shortcut labels and matching.
   Call `MenuSpec::with_submenu_id` on each nested specification to give the opener a persistent ID.
   Give sibling openers distinct IDs. The key stays with the opener across edits and reorders,
   even when two openers have identical titles and command trees.
@@ -1128,9 +1151,11 @@ chrome widgets.
 - `src/app_focus_tests.rs` and `tests/focus_rules_entry.rs` check priority, authorization,
   locks, traversal and replacement of a review or secure prompt. `tests/focus_rules_popup.rs`
   checks submenu cancellation, opener changes, nested closes, header reflow and replacement
-  of a menu or review. `tests/focus_rules_restore.rs` checks fallback headings, custom modals
-  and background refreshes. `tests/focus_rules_scroll.rs` and `tests/dialog_behind_modal.rs`
-  check covered sheets and wheel offsets.
+  of a menu or review. `tests/focus_rules_restore.rs` covers lost controls, hidden closes,
+  interrupted entry, fallback headings, custom modals and background refreshes.
+  `tests/focus_rules_scroll.rs` and `tests/dialog_behind_modal.rs` cover wheel positions,
+  covered sheets, composite entry, nested panes, live capture and changes during a rebuild.
+  The focus suites share fixtures in `tests/focus_support/` for these cases.
 - `tests/focus_change_stops.rs` checks the focus change count as `Tab` moves between a table's
   header and body stops. It also checks a focused body stop that leaves the focus order.
 - `tests/window_focus.rs` checks that `Event::FocusWindow` reaches the focused widget, so it learns

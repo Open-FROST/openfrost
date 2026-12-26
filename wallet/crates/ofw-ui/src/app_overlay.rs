@@ -69,6 +69,7 @@ pub(crate) struct Overlays {
     pub(crate) closing: Vec<CloseRestore>,
     pub(crate) heading: Option<NodeId>,
     pub(crate) entry: Option<NodeId>,
+    pub(crate) pending: bool,
 }
 
 impl Overlays {
@@ -116,12 +117,13 @@ impl Overlays {
     fn choose_entry(&mut self, overlay: &Overlay<'_>, live: NodeId, turn: &Turn<'_>) {
         match overlay {
             Overlay::Dialog(d) => {
+                self.pending = d.needs_initial_focus();
                 self.heading = Some(turn.ids.resolve_live(d.heading()));
                 self.entry = d.resolve_initial_focus(turn.snapshot, turn.ids, turn.order);
             }
             Overlay::Popup(p) => {
-                self.entry =
-                    (p.needs_initial_focus() && turn.order.contains(&live)).then_some(live);
+                self.pending = p.needs_initial_focus();
+                self.entry = turn.order.contains(&live).then_some(live);
             }
         }
     }
