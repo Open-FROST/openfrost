@@ -234,8 +234,8 @@ protocol](ofw-wallet-sync-protocol.md#proven-confirmation) lists what the adapte
 
 `SyncUpdate::rescan` commits a header chain that starts at an earlier checkpoint, with the history
 found from there. `state/rescan.rs` requires that the chain passes the committed checkpoint and
-tip. The commit checks the stored confirmations against the new chain, keeps the rest of the wallet
-and compacts the headers again. The checkpoint never ends lower than before. The [sync
+tip. It disconnects each stored confirmation that contradicts the new chain, as a fork does. The
+commit keeps the rest of the wallet and compacts the headers again. The checkpoint never ends lower than before. The [sync
 protocol](ofw-wallet-sync-protocol.md#explicit-rescan-r1) lists each check and the adapter's duties.
 
 ## Snapshot format, version 1

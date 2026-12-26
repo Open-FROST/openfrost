@@ -99,8 +99,12 @@ impl WalletState {
     }
 
     pub(super) fn clear_disconnected(&mut self, common: u64) {
+        self.disconnect_where(|a| a.height > common);
+    }
+
+    pub(super) fn disconnect_where(&mut self, lost: impl Fn(TxAnchor) -> bool) {
         for entry in self.txs.values_mut() {
-            if entry.anchor.is_some_and(|a| a.height > common) {
+            if entry.anchor.is_some_and(&lost) {
                 entry.disconnect();
             }
         }

@@ -151,26 +151,3 @@ fn a_fault_during_a_rescan_leaves_the_old_wallet_and_a_retry_finishes() {
     let case = Case::new();
     sweep_faults(&case.state, || case.rescan(0));
 }
-
-#[test]
-fn a_rescan_checks_old_anchors_down_to_its_own_checkpoint() {
-    let case = Case::new();
-    for (height, start, refused) in [
-        (LOST_AT + 1, 0, true),
-        (LOST_AT + 1, PERIOD, true),
-        (PERIOD - 1, 0, true),
-        (PERIOD - 1, PERIOD, false),
-    ] {
-        let mut state = case.state.clone();
-        let odd = StoredTx::core_confirmed(paid(&[prev(5)], 100, 0), height, hash(5));
-        state
-            .apply_sync_update(SyncUpdate::core(state.tip(), vec![odd.clone()]))
-            .unwrap();
-        if refused {
-            refuse(&state, case.rescan(start), InvalidTransaction);
-            continue;
-        }
-        state.apply_sync_update(case.rescan(start)).unwrap();
-        assert_eq!(roundtrip(&state).txs()[&odd.verified().txid()], odd);
-    }
-}

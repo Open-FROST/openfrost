@@ -23,6 +23,8 @@ mod reorg_tests;
 #[cfg(test)]
 mod rescan_case;
 #[cfg(test)]
+mod rescan_repair_tests;
+#[cfg(test)]
 mod rescan_tests;
 #[cfg(test)]
 mod tests_fault;
@@ -115,10 +117,18 @@ impl SyncUpdate {
     /// [`SyncUpdate::headers`] refuses.
     ///
     /// Nothing changes before the commit, so an interrupted rescan needs no cleanup. The commit
-    /// checks the batch and every stored confirmation above the earlier checkpoint against
-    /// `chain`. It then compacts the headers again, and the checkpoint ends no lower than before.
-    /// Labels, freeze flags, address cursors, the birthday and all stored transactions stay, and
-    /// `txs` adds to them. The usual storage limits apply.
+    /// checks the batch against `chain` and compacts the headers again. The checkpoint ends no
+    /// lower than before. Labels, freeze flags, address cursors, the birthday and all stored
+    /// transactions stay, and `txs` adds to them. The usual storage limits apply.
+    ///
+    /// A stored confirmation that contradicts `chain` is wrong, because the committed checkpoint
+    /// allows only one history below it. The commit disconnects it, as after a fork. `txs` can
+    /// prove the transaction in its real block or report another status. Without either it becomes
+    /// a conflict and its value leaves the balance. A confirmation below the start of `chain`
+    /// stays, unless it names a block that `chain` has at another height.
+    ///
+    /// A rescan can't recover from a fork below the committed checkpoint. That needs a new wallet
+    /// from a checkpoint below the fork, with the old labels.
     ///
     /// Before this call the adapter must make sure that:
     ///
@@ -135,7 +145,7 @@ impl SyncUpdate {
     /// - [`crate::WalletError::InvalidCheckpoint`] if the checkpoint isn't earlier.
     /// - [`crate::WalletError::InsufficientChainWork`] if `chain` doesn't hold the committed tip.
     /// - [`crate::WalletError::BrokenHeaderChain`] if it doesn't hold the committed checkpoint.
-    /// - [`crate::WalletError::InvalidTransaction`] if a stored or new confirmation contradicts it.
+    /// - [`crate::WalletError::InvalidTransaction`] if a confirmation in `txs` contradicts it.
     pub fn rescan(chain: HeaderChain, max_reorg_depth: u64, txs: Vec<StoredTx>) -> Self {
         Self {
             rescan: true,
