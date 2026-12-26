@@ -37,9 +37,9 @@ impl StoredTx {
     ///   the duplicate subtrees of CVE-2012-2459. A [`VerifiedTx`] is never a 64-byte
     ///   transaction, so an inner tree node can't pass for one (CVE-2017-12842).
     ///
-    /// The commit then checks the block again. Only [`crate::SyncUpdate::headers`] accepts a
-    /// fresh record, and only if its own chain has the same block at that height. The commit
-    /// also reserves position zero for the coinbase.
+    /// The commit then checks the block again. Only [`crate::SyncUpdate::headers`] and
+    /// [`crate::SyncUpdate::rescan`] accept a fresh record, and only if their own chain has the
+    /// same block at that height. The commit also reserves position zero for the coinbase.
     ///
     /// The adapter must start `chain` at a checkpoint the user trusts and check the headers
     /// against the clock. A proof covers the txid but not the witness. It also can't show that

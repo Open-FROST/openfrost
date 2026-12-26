@@ -21,6 +21,8 @@ mod proof_tests;
 #[cfg(test)]
 mod reorg_tests;
 #[cfg(test)]
+mod rescan_tests;
+#[cfg(test)]
 mod tests_fault;
 
 use std::collections::BTreeSet;
@@ -40,6 +42,8 @@ pub struct SyncUpdate {
     pub(crate) tip: (u64, BlockHash),
     pub(crate) headers: Option<HeaderChain>,
     pub(crate) max_reorg_depth: u64,
+    /// Whether `headers` starts at an earlier checkpoint that the user chose.
+    pub(crate) rescan: bool,
     /// Highest shared block of a verified Core fork.
     pub(crate) core_fork: Option<u64>,
     pub(crate) txs: Vec<StoredTx>,
@@ -59,6 +63,7 @@ impl SyncUpdate {
             tip,
             headers: None,
             max_reorg_depth: 0,
+            rescan: false,
             core_fork: None,
             txs,
             broadcast_txids: BTreeSet::new(),
@@ -100,6 +105,39 @@ impl SyncUpdate {
             max_reorg_depth,
             headers: Some(chain),
             ..Self::core(tip, txs)
+        }
+    }
+
+    /// Stages a complete rescan from the checkpoint of `chain`, which must be earlier than the
+    /// committed one. It finds payments below the committed checkpoint, which
+    /// [`SyncUpdate::headers`] refuses.
+    ///
+    /// Nothing changes before the commit, so an interrupted rescan needs no cleanup. The commit
+    /// checks the batch and every stored confirmation above the earlier checkpoint against
+    /// `chain`. It then compacts the headers again, and the checkpoint ends no lower than before.
+    /// Labels, freeze flags, address cursors, the birthday and all stored transactions stay, and
+    /// `txs` adds to them. The usual storage limits apply.
+    ///
+    /// Before this call the adapter must make sure that:
+    ///
+    /// - The user asked for the rescan and trusts the earlier checkpoint with its prior times.
+    /// - `chain` passed the clock check and reaches the committed tip. After a fork, run a plain
+    ///   sync first.
+    /// - Discovery ran again for every address from the earlier checkpoint, without the cached
+    ///   histories of the session, and `txs` holds all its results.
+    ///
+    /// # Errors
+    ///
+    /// The commit returns these errors and leaves the wallet unchanged.
+    ///
+    /// - [`crate::WalletError::InvalidCheckpoint`] if the checkpoint isn't earlier.
+    /// - [`crate::WalletError::InsufficientChainWork`] if `chain` doesn't hold the committed tip.
+    /// - [`crate::WalletError::BrokenHeaderChain`] if it doesn't hold the committed checkpoint.
+    /// - [`crate::WalletError::InvalidTransaction`] if a stored or new confirmation contradicts it.
+    pub fn rescan(chain: HeaderChain, max_reorg_depth: u64, txs: Vec<StoredTx>) -> Self {
+        Self {
+            rescan: true,
+            ..Self::headers(chain, max_reorg_depth, txs)
         }
     }
 }

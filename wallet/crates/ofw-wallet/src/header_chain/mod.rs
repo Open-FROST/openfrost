@@ -218,10 +218,11 @@ impl HeaderChain {
     }
 
     /// Drops full difficulty periods only after the wallet has checked the complete history.
-    pub(crate) fn compact(&mut self, max_reorg_depth: u64) -> Result<(), WalletError> {
+    /// The checkpoint ends at `floor` or later. `floor` must be a verified difficulty boundary.
+    pub(crate) fn compact(&mut self, max_reorg_depth: u64, floor: u64) -> Result<(), WalletError> {
         let retain = max_reorg_depth.max(DIFFICULTY_INTERVAL);
         let periods = self.tip_height.saturating_sub(retain) / DIFFICULTY_INTERVAL;
-        let height = periods * DIFFICULTY_INTERVAL;
+        let height = floor.max(periods * DIFFICULTY_INTERVAL);
         if height <= self.checkpoint.height() {
             return Ok(());
         }

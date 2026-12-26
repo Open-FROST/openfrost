@@ -272,6 +272,38 @@ Rebuild headers from it and run discovery again in session staging. Check the ol
 commit by the same atomic rule (`I5`). An interrupted rescan leaves the committed wallet intact.
 Plain sync never starts this recovery on its own.
 
+The wallet side is `SyncUpdate::rescan(chain, max_reorg_depth, txs)`. `chain` starts at the earlier
+checkpoint. No call lowers the checkpoint before the commit, so the saved wallet never waits for a
+rescan to finish. Bitcoin Core doesn't need this update. A Core batch can already confirm a payment
+below the checkpoint.
+
+| Part | Effect of the commit |
+| --- | --- |
+| Headers | `chain` replaces them. The usual compaction then runs, and the checkpoint ends no lower than before (`I4`). |
+| Tip | It stays or moves up on the same chain (`I2`). |
+| Stored transactions, labels, freeze flags, birthday | They stay. The normal batch rules and storage limits apply (`I3`, `I7`, `I8`). |
+| Used addresses | The cursors stay or move up. |
+
+The wallet checks these points before it changes anything.
+
+| Check | Error |
+| --- | --- |
+| The checkpoint of `chain` is on the wallet's network | `WrongNetwork` |
+| It is lower than the committed checkpoint | `InvalidCheckpoint` |
+| `chain` holds the committed tip, so a rescan never follows a fork | `InsufficientChainWork` |
+| `chain` holds the committed checkpoint | `BrokenHeaderChain` |
+| Every stored anchor from the earlier checkpoint up has its block in `chain` | `InvalidTransaction` |
+| Every new anchor has a proof in `chain` | `InvalidTransaction` |
+
+The wallet can't check an anchor below the earlier checkpoint. It stays as it is. The adapter keeps
+these duties.
+
+- Start only on the user's request, with a checkpoint and prior times that the user trusts.
+- Run a plain sync first, so the committed tip is on the active chain.
+- Check the rebuilt headers against the clock (`I4`).
+- Drop the session's cached statuses and histories, and run discovery for every address again.
+  Without this, the commit succeeds and finds nothing.
+
 ## 3. Failure points and recovery
 
 | Failure point | State after failure | Next call |
@@ -282,6 +314,7 @@ Plain sync never starts this recovery on its own.
 | Core `RescanPending` or `PartialImport` | `WalletState` stays unchanged. `pending_rescan_from` and `pending_clamped_from` stay in `CoreSession`. | Retry `sync`. Core re-clamps `prune_height` and widens ranges (`C2`). |
 | Reorg deeper than `max_reorg_depth` or `<= cp.height` | `WalletState` stays unchanged. Poll returns `BrokenHeaderChain` or `ReorgBelowCheckpoint`, and push clears `pending_tip` (`N1`). | Operator resets checkpoint for a real deep reorg. Push polling continues. |
 | `core_reorg` contradicts a known block or its height limits | `WalletState` stays unchanged. The call returns an error from the [verified Core fork](#verified-core-fork) table. | Read the active chain again and retry. A fork below `cp.height` needs a new checkpoint. |
+| Rescan interrupted or refused | `WalletState` keeps its headers, checkpoint and history (`R1`). | Start the rescan again, after a plain sync if the tip was replaced. |
 | Candidate snapshot exceeds `16 MiB` | `I8` evicts eligible untrusted records first. If still over `16 MiB`, `WalletState` stays unchanged and sync returns `SnapshotFull`. | Wallet stays saveable at the prior tip. The user may trim labels. Confirmed history alone can fill the snapshot. |
 | Crash before `WalletStore::save` | Disk keeps the prior sealed snapshot, and ephemeral session state disappears. | Reload snapshot (`I1`) and sync from the committed tip. |
 | Crash during `WalletStore::save` | `WalletStore` atomic rename keeps either the prior or new sealed snapshot, and both satisfy `I1`. | Reload snapshot and resume sync. |
@@ -413,8 +446,9 @@ Electrum, Core, Electrum round trip also needs the Electrum adapter.
 ### One test case per rule
 
 Stage 1 tests I1 to I5, I7, I8 and the wallet side of a Core fork at the wallet boundary. The
-Core cases use the adapter and in-memory store. E, N and R cases and their session and
-convergence checks remain pending.
+Core cases use the adapter and in-memory store. The wallet side of a proven confirmation and of R1
+has tests too. The E and N cases, and the session and convergence checks of E, N and R, remain
+pending.
 
 - **I1, C5, E4.** Combine `11 MiB` labels, `6 MiB` txs, and uncompacted headers. Assert cap failure
   keeps state untouched, while a compacted fit commits matching live and reloaded views.
@@ -449,7 +483,9 @@ convergence checks remain pending.
   alongside dirty scripts. Assert `pending_tip` clears with no polling wedge and no anchor wipe.
 - **R1.** Discover a co-signer payment below the compacted checkpoint. Check that plain sync
   refuses it. Interrupt and retry an explicit rescan from an earlier checkpoint. Check that only
-  the final commit installs the payment and its chain.
+  the final commit installs the payment and its chain. `src/sync/rescan_tests.rs` covers this at
+  the wallet boundary, with each refusal, a failed save, a reload after each step and a later
+  update from each backend.
 
 ## 5. Findings mapping
 

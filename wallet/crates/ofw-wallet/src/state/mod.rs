@@ -24,6 +24,7 @@ mod property_tests;
 mod relations;
 #[cfg(test)]
 mod replay_tests;
+mod rescan;
 #[cfg(test)]
 mod reward_tests;
 mod snapshot;

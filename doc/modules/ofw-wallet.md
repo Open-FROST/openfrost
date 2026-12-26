@@ -157,7 +157,8 @@ receives verified transaction bytes and the resulting statuses. A missing entry 
 leaves the stored entry alone unless a verified fork disconnected it. The adapter must reject
 a missing active confirmation in a server response before building this batch.
 
-- `state/apply.rs` stages changes on a clone. A header update must start at the same checkpoint.
+- `state/apply.rs` stages changes on a clone. A header update must start at the same checkpoint,
+  except for an [explicit rescan](#explicit-rescan).
   A fork must have strictly greater work and stay within the depth limit. A Core update can
   extend the tip past the verified headers, but `SyncUpdate::core` refuses any rollback. A
   header update that marks any
@@ -228,6 +229,14 @@ that only a node with all blocks since the birthday can find them. The wallet ne
 itself, so an adapter can't state a proven confirmation as a claim. The commit checks the block
 again against the chain of the batch. The [sync
 protocol](ofw-wallet-sync-protocol.md#proven-confirmation) lists what the adapter still has to do.
+
+### Explicit rescan
+
+`SyncUpdate::rescan` commits a header chain that starts at an earlier checkpoint, with the history
+found from there. `state/rescan.rs` requires that the chain passes the committed checkpoint and
+tip. The commit checks the stored confirmations against the new chain, keeps the rest of the wallet
+and compacts the headers again. The checkpoint never ends lower than before. The [sync
+protocol](ofw-wallet-sync-protocol.md#explicit-rescan-r1) lists each check and the adapter's duties.
 
 ## Snapshot format, version 1
 
