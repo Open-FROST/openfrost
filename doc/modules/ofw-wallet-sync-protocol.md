@@ -53,6 +53,8 @@ Every invariant below holds after every sync, poll, drain, or error call.
 - **I4 (Header chain and MTP continuity).** `headers.checkpoint` advances only inside a full commit,
   stays 2016-aligned, and retains `>= max(2016, max_reorg_depth)` blocks plus ten pre-checkpoint
   `prior_times`. Every Core update resets the suffix, even at the same tip, and keeps `prior_times`.
+  After a rescan (`R1`) or a start at a recent checkpoint, fewer blocks can remain, because the
+  checkpoint never moves back. A fork below it then fails, even within `max_reorg_depth`.
   Electrum forward and fork validation both enforce the two-hour wall-clock future bound.
 - **I5 (Atomic commit boundary).** Sync stages state and cache diffs on clones and verifies every
   cap, consensus rule, compaction step, and exact snapshot length. Sync then swaps `WalletState` and
@@ -327,6 +329,8 @@ The adapter keeps these duties.
 - Check the rebuilt headers against the clock (`I4`).
 - Drop the session's cached statuses and histories, and run discovery for every address again.
   Without this, the commit succeeds and finds nothing.
+- Pass `broadcast_txids` again, as for every update. The wallet doesn't store these marks. An
+  unconfirmed record without protection can be evicted in the same commit (`I8`).
 
 ## 3. Failure points and recovery
 

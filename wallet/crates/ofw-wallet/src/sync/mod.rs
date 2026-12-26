@@ -137,6 +137,9 @@ impl SyncUpdate {
     ///   sync first.
     /// - Discovery ran again for every address from the earlier checkpoint, without the cached
     ///   histories of the session, and `txs` holds all its results.
+    /// - [`SyncUpdate::broadcast_txids`] names the wallet's own broadcasts again. The wallet
+    ///   doesn't store these marks, and the storage limits can evict an unconfirmed transaction
+    ///   that has no other protection.
     ///
     /// # Errors
     ///

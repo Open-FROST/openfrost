@@ -178,3 +178,23 @@ fn a_spend_in_a_wrong_block_gives_its_coin_back() {
     let reason = next.transactions()[&spend.txid()].reason;
     assert_eq!(reason, Some(NonCanonicalReason::ServerConflicted));
 }
+
+#[test]
+fn a_broadcast_mark_outlasts_the_storage_limit_only_if_the_batch_repeats_it() {
+    let case = Case::new();
+    let state = case.misplaced(MOVED, LOST_AT + 1);
+    let sent = waiting().txid();
+    // The wallet also holds one conflict. The disconnected payment loses its protection.
+    for (marks, count) in [(vec![sent], 2), (vec![], 3)] {
+        let mut update = SyncUpdate::rescan(case.rebuilt(PERIOD, TIP), DEPTH, vec![]);
+        update.max_untrusted_bytes = 0;
+        update.broadcast_txids = marks.iter().copied().collect();
+        let mut next = state.clone();
+        let report = next.apply_sync_update(update).unwrap();
+        assert_eq!(report.warnings, [SyncWarning::EvictedUntrusted { count }]);
+        let next = roundtrip(&next);
+        assert_eq!(next.txs().contains_key(&sent), !marks.is_empty());
+        assert!(!next.txs().contains_key(&case.lost[MOVED].txid()));
+        assert_eq!(confirmed_sats(&next), confirmed_sats(&case.state));
+    }
+}

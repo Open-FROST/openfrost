@@ -281,7 +281,8 @@ The snapshot omits Merkle branches, session caches and unfinished work.
 
 `HeaderChain` retains the verified suffix. Only a complete wallet update can compact the wallet's
 chain. It keeps at least the larger of 2,016 blocks and the requested reorg depth when enough
-headers exist. It advances the checkpoint by whole difficulty periods, saves the ten preceding
+headers exist. A rescan never moves the checkpoint back, so fewer headers than the requested reorg
+depth can remain after it. It advances the checkpoint by whole difficulty periods, saves the ten preceding
 timestamps and measures work from the new checkpoint. Resetting the suffix for Core preserves the
 whole checkpoint.
 
