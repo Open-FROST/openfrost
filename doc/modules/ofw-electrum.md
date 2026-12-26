@@ -11,6 +11,12 @@ protocol versions 1.4 through 1.4.2 with `server.version`.
   length of each line. `subs.rs` tracks subscriptions and queues notifications that arrive
   while the client waits for a reply.
 
+## Merkle proofs
+
+`get_merkle` returns the branch and position that a server claims. `verify_merkle_root` compares
+the branch with the root in one 80-byte header. It doesn't know if that header is in a verified
+chain. The walk itself lives in `ofw-merkle`, so the wallet engine can share it.
+
 ## Deadline tests
 
 On macOS, `tests/tls_deadlines.rs` checks the connect deadline against a peer that stalls the

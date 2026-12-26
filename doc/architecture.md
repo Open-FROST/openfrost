@@ -70,6 +70,7 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 | `ofw-lockcheck` | It fails the checks when `wallet/Cargo.lock` holds a crate that `wallet/allowed-crates.txt` doesn't list. |
 | `ofw-codec` | It encodes and decodes hex and base64 strictly. |
 | `ofw-json` | It parses and prints JSON within limits on size, values and depth. |
+| `ofw-merkle` | It computes the Merkle root that a Bitcoin inclusion proof leads to, for `ofw-electrum` and `ofw-wallet`. |
 | `ofw-http` | It speaks HTTP/1.1 over any stream, one request per connection. |
 | `ofw-tls` | It wraps operating-system TLS streams and checks certificates or first-use pins. |
 | [`ofw-electrum`](modules/ofw-electrum.md) | It talks to Electrum servers and queues subscription updates. |

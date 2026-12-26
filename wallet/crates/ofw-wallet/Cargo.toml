@@ -13,6 +13,8 @@ bitcoin = { version = "0.32.8", default-features = false, features = ["std"] }
 ofw-codec = { path = "../ofw-codec" }
 # ofw-json parses BIP-329 label lines and wallet cards under strict size and depth limits.
 ofw-json = { path = "../ofw-json" }
+# ofw-merkle holds the one copy of the Merkle walk, which the Electrum client shares.
+ofw-merkle = { path = "../ofw-merkle" }
 ofw-secret = { path = "../ofw-secret" }
 # SHA-256d checks the Base58Check payloads of secret-key candidates without building key objects.
 sha2 = { version = "0.10.9", default-features = false }

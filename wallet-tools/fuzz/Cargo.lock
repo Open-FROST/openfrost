@@ -557,6 +557,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "ofw-merkle"
+version = "0.1.0"
+dependencies = [
+ "sha2",
+]
+
+[[package]]
 name = "ofw-nostr"
 version = "0.1.0"
 dependencies = [
@@ -658,6 +665,7 @@ dependencies = [
  "bitcoin",
  "ofw-codec",
  "ofw-json",
+ "ofw-merkle",
  "ofw-secret",
  "sha2",
 ]
