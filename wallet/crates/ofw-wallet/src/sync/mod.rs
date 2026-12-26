@@ -125,7 +125,8 @@ impl SyncUpdate {
     /// allows only one history below it. The commit disconnects it, as after a fork. `txs` can
     /// prove the transaction in its real block or report another status. Without either it becomes
     /// a conflict and its value leaves the balance. A confirmation below the start of `chain`
-    /// stays, unless it names a block that `chain` has at another height.
+    /// stays, unless it names a block that `chain` has at another height. If `txs` contradicts one
+    /// that stays, the commit fails. Start again at or below its height.
     ///
     /// A rescan can't recover from a fork below the committed checkpoint. That needs a new wallet
     /// from a checkpoint below the fork, with the old labels.
@@ -143,12 +144,15 @@ impl SyncUpdate {
     ///
     /// # Errors
     ///
-    /// The commit returns these errors and leaves the wallet unchanged.
+    /// Any error leaves the wallet unchanged. A rescan adds these to the errors of
+    /// [`SyncUpdate::headers`].
     ///
     /// - [`crate::WalletError::InvalidCheckpoint`] if the checkpoint isn't earlier.
     /// - [`crate::WalletError::InsufficientChainWork`] if `chain` doesn't hold the committed tip.
     /// - [`crate::WalletError::BrokenHeaderChain`] if it doesn't hold the committed checkpoint.
     /// - [`crate::WalletError::InvalidTransaction`] if a confirmation in `txs` contradicts it.
+    /// - [`crate::WalletError::ReorgBelowCheckpoint`] if `txs` contradicts a stored confirmation
+    ///   below the start of `chain`.
     pub fn rescan(chain: HeaderChain, max_reorg_depth: u64, txs: Vec<StoredTx>) -> Self {
         Self {
             rescan: true,

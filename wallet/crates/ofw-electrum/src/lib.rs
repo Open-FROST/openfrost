@@ -8,7 +8,8 @@
 //! # SPV verification boundary
 //!
 //! [`verify_merkle_root`] checks that a transaction hash sits in a block header's Merkle root,
-//! rejecting out-of-range positions and CVE-2012-2459 duplicate subtrees. Header bytes from
+//! rejecting out-of-range positions, CVE-2012-2459 duplicate subtrees and tree nodes with the shape
+//! of a 64-byte transaction. Header bytes from
 //! `subscribe_headers` and `block_headers` are untrusted wire data. The wallet engine must verify
 //! Proof of Work and chain linkage from a trusted checkpoint or genesis before calling
 //! [`verify_merkle_root`].

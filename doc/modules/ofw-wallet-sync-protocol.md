@@ -35,8 +35,8 @@ Every invariant below holds after every sync, poll, drain, or error call.
   or `CoreConfirmed`. No sync drops, demotes, or moves any anchor at or below `checkpoint.height`,
   or omits or demotes an active-chain anchor. A verified fork disconnects every anchor above the
   common height and none at or below it. An explicit rescan (`R1`) is the only exception. It
-  disconnects an anchor that contradicts the header chain below the checkpoint. The new branch never inherits a `tx_index`, so an SPV
-  anchor that Core confirms again in another block becomes `CoreConfirmed`. Re-confirming the same
+  disconnects an anchor that contradicts its header chain. The new branch never inherits a
+  `tx_index`, so an SPV anchor that Core confirms again in another block becomes `CoreConfirmed`. Re-confirming the same
   `(height, block_hash)` keeps the stored raw bytes and any `SpvVerified { tx_index }` evidence.
   Electrum never upgrades `CoreConfirmed` without a Merkle proof. A txid does not commit to the
   witness. Keep the first stored bytes of an unanchored record when a later report has no anchor.
@@ -285,7 +285,7 @@ below the checkpoint.
 | --- | --- |
 | Headers | `chain` replaces them. The usual compaction then runs, and the checkpoint ends no lower than before (`I4`). |
 | Tip | It stays or moves up on the same chain (`I2`). |
-| Stored anchor whose block isn't in `chain` | The transaction is disconnected, as after a fork. `txs` can prove it again or report another status. |
+| Stored anchor that contradicts `chain` | The transaction is disconnected, as after a fork. `txs` can prove it again or report another status. |
 | Stored transactions, labels, freeze flags, birthday | They stay. The normal batch rules and storage limits apply (`I3`, `I7`, `I8`). |
 | Used addresses | The cursors stay or move up. |
 
@@ -311,15 +311,17 @@ headers there, and the rescan repairs it in the same way.
 - The transaction loses the protection of a confirmation (`I8`). Its address stays used.
 - An anchor in the right block stays, also if the batch omits it.
 - The wallet can't check an anchor below the earlier checkpoint. It stays, unless `chain` has its
-  block at another height. An earlier rescan can check it.
+  block at another height. If `txs` reports that transaction in another block or status, the
+  commit fails with `ReorgBelowCheckpoint`. Start again from a checkpoint at or below its height.
 
 The report has no warning for a disconnection, as for a fork. The user must learn of it, because
 the balance can change. The app compares the history before and after the rescan and shows each
 transaction that lost its confirmation.
 
 **Forks below the checkpoint.** A rescan can't recover from a fork below the committed checkpoint,
-because `chain` must hold that checkpoint. The user needs a new wallet with the same descriptor and
-the old labels. It starts at a trusted checkpoint below the fork and needs a complete sync.
+because `chain` must hold that checkpoint. The user needs a new `WalletState` that starts at a
+trusted checkpoint below the fork and needs a complete sync. Build it from a clone of the old
+`derivation()`, so that used addresses stay used, and keep the old birthday, labels and freeze flags.
 
 The adapter keeps these duties.
 
@@ -339,8 +341,8 @@ The adapter keeps these duties.
 | Bad proof, header, `StatusHash`, or `IBD` or lagging tip | `WalletState` stays unchanged. Invalid batch drops and stale `pending_tip` clears (`N1`). | Retry against a healthy server or poll the next notification. |
 | Header, fork, or gap budget hit (`SyncIncomplete`) | `WalletState` stays unchanged (`<= 16 MiB`, restorable). Verified progress stays in `ElectrumSession` (`I6`). | Repeat `sync` on the same session until done (`I9`). |
 | Core `RescanPending` or `PartialImport` | `WalletState` stays unchanged. `pending_rescan_from` and `pending_clamped_from` stay in `CoreSession`. | Retry `sync`. Core re-clamps `prune_height` and widens ranges (`C2`). |
-| Reorg deeper than `max_reorg_depth` or `<= cp.height` | `WalletState` stays unchanged. Poll returns `BrokenHeaderChain` or `ReorgBelowCheckpoint`, and push clears `pending_tip` (`N1`). | A real fork below the checkpoint needs a new wallet from an earlier one (`R1`). Push polling continues. |
-| `core_reorg` contradicts a known block or its height limits | `WalletState` stays unchanged. The call returns an error from the [verified Core fork](#verified-core-fork) table. | Read the active chain again and retry. A fork below `cp.height` needs a new wallet from an earlier checkpoint (`R1`). |
+| Reorg deeper than `max_reorg_depth` or `<= cp.height` | `WalletState` stays unchanged. Poll returns `BrokenHeaderChain` or `ReorgBelowCheckpoint`, and push clears `pending_tip` (`N1`). | A real fork below the checkpoint needs a new wallet from a checkpoint below the fork (see `R1`). If a rescan returned `ReorgBelowCheckpoint`, start it at or below the stored confirmation instead. Push polling continues. |
+| `core_reorg` contradicts a known block or its height limits | `WalletState` stays unchanged. The call returns an error from the [verified Core fork](#verified-core-fork) table. | Read the active chain again and retry. A fork below `cp.height` needs a new wallet from a checkpoint below the fork (see `R1`). |
 | Stored confirmation below `cp.height` in a wrong block | Plain sync keeps it (`I3`). | Rescan from a checkpoint at or below its height (`R1`). |
 | Rescan interrupted or refused | `WalletState` keeps its headers, checkpoint and history (`R1`). | Start the rescan again, after a plain sync if the tip was replaced. |
 | Candidate snapshot exceeds `16 MiB` | `I8` evicts eligible untrusted records first. If still over `16 MiB`, `WalletState` stays unchanged and sync returns `SnapshotFull`. | Wallet stays saveable at the prior tip. The user may trim labels. Confirmed history alone can fill the snapshot. |
@@ -362,7 +364,7 @@ The adapter keeps these duties.
    reward at a time. It can accept a spend that a full schedule would rule out.
 5. **Disconnected history under storage pressure.** A fork removes the anchor that protects a
    transaction. If the unprotected records then exceed the raw byte budget, `I8` can evict it in the
-   same commit, unless a label, a broadcast or local trust protects it. The report counts it in
+   same commit, unless a label, a broadcast or a confirmed descendant protects it. The report counts it in
    `EvictedUntrusted`. This applies to header forks, Core forks and rescans. Core reads the full wallet
    history on each sync and can recover the payment when the node confirms it again.
 6. **Core history in one reply.** Each `listsinceblock` and `listunspent` reply must fit
