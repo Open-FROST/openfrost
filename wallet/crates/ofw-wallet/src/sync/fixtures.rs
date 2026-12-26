@@ -1,6 +1,7 @@
 use bitcoin::block::{Header, Version};
-use bitcoin::consensus::serialize;
+use bitcoin::consensus::{deserialize, serialize};
 use bitcoin::hashes::Hash;
+use bitcoin::merkle_tree::calculate_root;
 use bitcoin::{
     absolute, transaction, Amount, BlockHash, OutPoint, ScriptBuf, Transaction, TxIn, TxMerkleNode,
     TxOut, Txid,
@@ -102,16 +103,22 @@ pub(crate) fn roundtrip(state: &WalletState) -> WalletState {
 }
 
 pub(crate) fn chain(length: u64, start: u32) -> HeaderChain {
+    chain_of(length, start, &[])
+}
+
+/// Mines a chain in which each listed height holds a block of the given transactions.
+pub(crate) fn chain_of(length: u64, start: u32, blocks: &[(u64, &[VerifiedTx])]) -> HeaderChain {
     let cp = Checkpoint::genesis(NET);
     let mut headers = HeaderChain::new(cp);
     let mut prev = cp.hash();
     let mut raw = Vec::new();
-    for offset in 0..length as u32 {
+    for height in 1..=length {
+        let block = blocks.iter().find(|(at, _)| *at == height);
         let mut h = Header {
             version: Version::ONE,
             prev_blockhash: prev,
-            merkle_root: TxMerkleNode::all_zeros(),
-            time: cp.time() + start + offset,
+            merkle_root: block.map_or(TxMerkleNode::all_zeros(), |(_, txs)| root(txs)),
+            time: cp.time() + start + height as u32 - 1,
             bits: cp.bits(),
             nonce: 0,
         };
@@ -123,6 +130,53 @@ pub(crate) fn chain(length: u64, start: u32) -> HeaderChain {
     }
     headers.apply_headers(1, &raw).unwrap();
     headers
+}
+
+/// Starts the same chain at a later block, as an adapter does that begins at a checkpoint.
+pub(crate) fn chain_from(headers: &HeaderChain, height: u64) -> HeaderChain {
+    let header = |h| deserialize::<Header>(headers.header_bytes_at(h).unwrap()).unwrap();
+    let first = height - PRIOR_TIMES_LEN as u64;
+    let times = std::array::from_fn(|i| header(first + i as u64).time);
+    let (at, hash) = (header(height), headers.hash_at(height).unwrap());
+    let cp = Checkpoint::new(NET, height, hash, at.bits, at.time, times).unwrap();
+    let raw: Vec<_> = (height + 1..=headers.tip().0)
+        .map(|h| *headers.header_bytes_at(h).unwrap())
+        .collect();
+    let mut chain = HeaderChain::new(cp);
+    chain.apply_headers(height + 1, &raw).unwrap();
+    chain
+}
+
+pub(crate) fn root(txs: &[VerifiedTx]) -> TxMerkleNode {
+    TxMerkleNode::from_raw_hash(
+        calculate_root(txs.iter().map(|tx| tx.txid().to_raw_hash())).unwrap(),
+    )
+}
+
+/// Builds the proof that an honest server returns for `txs[index]` of the block at `height`.
+pub(crate) fn spv(
+    headers: &HeaderChain,
+    height: u64,
+    txs: &[VerifiedTx],
+    index: usize,
+) -> SpvProof {
+    let mut level: Vec<_> = txs.iter().map(|tx| tx.txid().to_raw_hash()).collect();
+    let (mut at, mut branch) = (index, Vec::new());
+    while level.len() > 1 {
+        let sibling = level.get(at ^ 1).unwrap_or(&level[at]);
+        branch.push(sibling.to_byte_array());
+        let pairs = level.chunks(2);
+        level = pairs
+            .map(|p| calculate_root([p[0], p[p.len() - 1]].into_iter()).unwrap())
+            .collect();
+        at /= 2;
+    }
+    SpvProof {
+        height,
+        tx_index: index as u64,
+        branch,
+        header: *headers.header_bytes_at(height).unwrap(),
+    }
 }
 
 pub(crate) fn proved(tx: VerifiedTx, headers: &HeaderChain, height: u64) -> StoredTx {

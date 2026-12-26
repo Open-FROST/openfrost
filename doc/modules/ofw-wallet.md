@@ -157,7 +157,8 @@ receives verified transaction bytes and the resulting statuses. A missing entry 
 leaves the stored entry alone unless a verified fork disconnected it. The adapter must reject
 a missing active confirmation in a server response before building this batch.
 
-- `state/apply.rs` stages changes on a clone. A header update must start at the same checkpoint.
+- `state/apply.rs` stages changes on a clone. A header update must start at the same checkpoint,
+  except for an [explicit rescan](#explicit-rescan).
   A fork must have strictly greater work and stay within the depth limit. A Core update can
   extend the tip past the verified headers, but `SyncUpdate::core` refuses any rollback. A
   header update that marks any
@@ -221,6 +222,23 @@ The Core adapter can add `SyncWarning::ClampedFromBirthday` to the report. The n
 after the wallet's birthday, so the app must tell the user that older payments can be missing and
 that only a node with all blocks since the birthday can find them. The wallet never creates it.
 
+### Proven confirmations
+
+`state/spv.rs` holds `StoredTx::spv_confirmed`. It takes a `VerifiedTx`, an `SpvProof` and the
+`HeaderChain` that must contain the block. The wallet checks the branch, the position and the header
+itself, so an adapter can't state a proven confirmation as a claim. The commit checks the block
+again against the chain of the batch. The [sync
+protocol](ofw-wallet-sync-protocol.md#proven-confirmation) lists what the adapter still has to do.
+
+### Explicit rescan
+
+`SyncUpdate::rescan` commits a header chain that starts at an earlier checkpoint, with the history
+found from there. `state/rescan.rs` requires that the chain passes the committed checkpoint and
+tip. It disconnects each stored confirmation that contradicts the new chain, as a fork does. A
+confirmation below the start of the chain usually can't be checked and stays. The commit keeps the
+rest of the wallet and compacts the headers again. The checkpoint never ends lower than before. The
+[sync protocol](ofw-wallet-sync-protocol.md#explicit-rescan-r1) lists each check and the adapter's duties.
+
 ## Snapshot format, version 1
 
 `WalletStore` saves one wallet atomically. The storage implementation must seal the canonical
@@ -264,7 +282,8 @@ The snapshot omits Merkle branches, session caches and unfinished work.
 
 `HeaderChain` retains the verified suffix. Only a complete wallet update can compact the wallet's
 chain. It keeps at least the larger of 2,016 blocks and the requested reorg depth when enough
-headers exist. It advances the checkpoint by whole difficulty periods, saves the ten preceding
+headers exist. A rescan never moves the checkpoint back, so fewer headers than the requested reorg
+depth can remain after it. It advances the checkpoint by whole difficulty periods, saves the ten preceding
 timestamps and measures work from the new checkpoint. Resetting the suffix for Core preserves the
 whole checkpoint.
 
@@ -277,12 +296,12 @@ BIP-113 window from stored headers and `prior_times`. It thus checks Median-Time
 header from `cp + 1` onward. Every Regtest header carries the bits `0x207fffff`, so a Regtest
 checkpoint with other bits fails with `InvalidCheckpoint`.
 
+A `HeaderChain` keeps raw header bytes only for a genesis checkpoint, because the `bitcoin` crate
+holds the genesis block. A proof in the block of a later checkpoint brings the raw header, and the
+wallet compares its hash with the checkpoint.
+
 ### Deferred
 
-- SPV Merkle inclusion proofs check transactions and report their indexes.
-- An SPV proof at a non-genesis checkpoint height needs the raw checkpoint header. `HeaderChain`
-  keeps raw header bytes only for the genesis checkpoint, because the `bitcoin` crate holds the
-  genesis block.
 - Fork staging holds streamed header downloads. `apply_headers` keeps the fork-work check.
 
 ## Network client boundary
@@ -478,7 +497,8 @@ In these lists, `XPUB` stands for the extended key of the example card. The test
   would also refuse ordinary labels, because many BIP-39 words are common English words. The BIP-38
   check costs only a `6P` prefix check and one bounded decode, so the scan covers BIP-38 keys.
 - **Proof tokens.** Only `verify_raw_tx` creates `VerifiedTx`, so a caller can't pass an
-  unverified transaction where the API needs a verified transaction.
+  unverified transaction where the API needs a verified transaction. Only
+  `StoredTx::spv_confirmed` and an authenticated snapshot create an SPV anchor.
 - **Checkpoints and difficulty.** `Checkpoint::default_for_birthday` returns genesis without
   hardcoded post-genesis hashes. A caller that starts at a recent birthday should pass a trusted
   2016-aligned checkpoint with its ten prior timestamps. `HeaderChain` never skips the BIP-113
@@ -521,7 +541,7 @@ their own buffers after refusal.
 
 This crate adds `bitcoin` `0.32.8` with default features off and `features = ["std"]`, together
 with its 14 transitive crates from the frostsnap closure. It also depends on the workspace crates
-`ofw-codec`, `ofw-json`, and `ofw-secret`, plus `sha2`. `ofw-json` parses label lines and wallet
+`ofw-codec`, `ofw-json`, `ofw-merkle`, and `ofw-secret`, plus `sha2`. `ofw-json` parses label lines and wallet
 cards under strict size and depth limits. It depends on no network client, so neither
 `ofw-core-rpc` nor `ofw-electrum` is in its dependency tree. No RNG implementation such as
 `rand` or `getrandom` enters `wallet/Cargo.lock`, and neither do `serde`, `rusqlite`,

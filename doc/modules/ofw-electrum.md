@@ -11,6 +11,18 @@ protocol versions 1.4 through 1.4.2 with `server.version`.
   length of each line. `subs.rs` tracks subscriptions and queues notifications that arrive
   while the client waits for a reply.
 
+## Merkle proofs
+
+`get_merkle` returns the branch and position that a server claims. `verify_merkle_root` compares
+the branch with the root in one 80-byte header. It doesn't know if that header is in a verified
+chain. It refuses duplicate subtrees and any tree node that has the shape of a 64-byte
+transaction. An honest node fails the second check less than once in a trillion.
+
+The walk itself lives in `ofw-merkle`, which the wallet engine shares. The
+[`merkle_root` fuzz target](../../wallet-tools/fuzz/fuzz_targets/merkle_root.rs) covers it. To
+confirm a payment in a wallet, use `StoredTx::spv_confirmed` in
+[`ofw-wallet`](ofw-wallet.md#proven-confirmations). It checks the header too.
+
 ## Deadline tests
 
 On macOS, `tests/tls_deadlines.rs` checks the connect deadline against a peer that stalls the

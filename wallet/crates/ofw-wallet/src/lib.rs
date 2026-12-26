@@ -12,6 +12,8 @@
 //! [`verify_raw_tx`] decodes each transaction and requires its canonical consensus serialization
 //! to match the input byte for byte. It rejects a 64-byte base size (CVE-2017-12842), checks
 //! the expected txid when supplied and enforces `MAX_MONEY` before returning a [`VerifiedTx`].
+//! [`StoredTx::spv_confirmed`] checks a Merkle proof against a [`HeaderChain`] before it records
+//! a proven confirmation.
 //!
 //! # Privacy in logs
 //!
@@ -58,8 +60,8 @@ pub use header_chain::{
 pub use network::WalletNetwork;
 pub use screen::{refuse_secret as screen_plain_input, screen_input, INPUT_DECODERS};
 pub use state::{
-    AnchorProvenance, Balance, NonCanonicalReason, StoredTx, TxAnchor, TxSummary, WalletState,
-    WalletStore, WalletUtxo, MAX_SNAPSHOT_BYTES, SNAPSHOT_VERSION,
+    AnchorProvenance, Balance, NonCanonicalReason, SpvProof, StoredTx, TxAnchor, TxSummary,
+    WalletState, WalletStore, WalletUtxo, MAX_SNAPSHOT_BYTES, SNAPSHOT_VERSION,
 };
 pub use sync::{SyncReport, SyncUpdate, SyncWarning, DEFAULT_MAX_UNTRUSTED_BYTES};
 pub use tx_verify::{verify_raw_tx, VerifiedTx, MAX_RAW_TX_BYTES};

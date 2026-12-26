@@ -45,7 +45,7 @@ impl WalletState {
 
 impl Blocks {
     /// A shared block keeps its height and hash. No lost or moved block can be on the new branch.
-    fn allow(&self, common: u64, (height, hash): (u64, BlockHash)) -> bool {
+    pub(super) fn allow(&self, common: u64, (height, hash): (u64, BlockHash)) -> bool {
         let known_height = self.by_hash.get(&hash);
         if height > common {
             return known_height.is_none();

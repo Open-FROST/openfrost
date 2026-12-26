@@ -512,6 +512,7 @@ dependencies = [
  "ofw-http",
  "ofw-json",
  "ofw-keyslot",
+ "ofw-merkle",
  "ofw-nostr",
  "ofw-nostr-net",
  "ofw-psbt",
@@ -554,6 +555,13 @@ dependencies = [
  "sha2",
  "subtle",
  "zeroize",
+]
+
+[[package]]
+name = "ofw-merkle"
+version = "0.1.0"
+dependencies = [
+ "sha2",
 ]
 
 [[package]]
@@ -658,6 +666,7 @@ dependencies = [
  "bitcoin",
  "ofw-codec",
  "ofw-json",
+ "ofw-merkle",
  "ofw-secret",
  "sha2",
 ]

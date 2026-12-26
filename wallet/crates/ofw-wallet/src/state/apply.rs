@@ -48,7 +48,9 @@ impl WalletState {
         }
         next.check_batch(self)?;
         if spv {
-            next.headers.compact(update.max_reorg_depth)?;
+            // A rescan never leaves the checkpoint lower than it was.
+            let floor = self.headers.checkpoint().height();
+            next.headers.compact(update.max_reorg_depth, floor)?;
         } else {
             next.headers = HeaderChain::new(next.headers.checkpoint());
         }
@@ -67,6 +69,9 @@ impl WalletState {
     }
 
     fn stage_chain(&mut self, update: &SyncUpdate) -> Result<(), WalletError> {
+        if let Some(chain) = update.headers.as_ref().filter(|_| update.rescan) {
+            return self.stage_rescan(chain);
+        }
         let (height, hash) = update.tip;
         self.check_tip_height(height)?;
         if let Some(common) = update.core_fork {
@@ -94,8 +99,12 @@ impl WalletState {
     }
 
     pub(super) fn clear_disconnected(&mut self, common: u64) {
+        self.disconnect_where(|a| a.height > common);
+    }
+
+    pub(super) fn disconnect_where(&mut self, lost: impl Fn(TxAnchor) -> bool) {
         for entry in self.txs.values_mut() {
-            if entry.anchor.is_some_and(|a| a.height > common) {
+            if entry.anchor.is_some_and(&lost) {
                 entry.disconnect();
             }
         }

@@ -34,8 +34,9 @@ Every invariant below holds after every sync, poll, drain, or error call.
 - **I3 (Anchor immutability and provenance).** Confirmed anchors record `SpvVerified { tx_index }`
   or `CoreConfirmed`. No sync drops, demotes, or moves any anchor at or below `checkpoint.height`,
   or omits or demotes an active-chain anchor. A verified fork disconnects every anchor above the
-  common height and none at or below it. The new branch never inherits a `tx_index`, so an SPV
-  anchor that Core confirms again in another block becomes `CoreConfirmed`. Re-confirming the same
+  common height and none at or below it. An explicit rescan (`R1`) is the only exception. It
+  disconnects an anchor that contradicts its header chain. The new branch never inherits a
+  `tx_index`, so an SPV anchor that Core confirms again in another block becomes `CoreConfirmed`. Re-confirming the same
   `(height, block_hash)` keeps the stored raw bytes and any `SpvVerified { tx_index }` evidence.
   Electrum never upgrades `CoreConfirmed` without a Merkle proof. A txid does not commit to the
   witness. Keep the first stored bytes of an unanchored record when a later report has no anchor.
@@ -52,6 +53,8 @@ Every invariant below holds after every sync, poll, drain, or error call.
 - **I4 (Header chain and MTP continuity).** `headers.checkpoint` advances only inside a full commit,
   stays 2016-aligned, and retains `>= max(2016, max_reorg_depth)` blocks plus ten pre-checkpoint
   `prior_times`. Every Core update resets the suffix, even at the same tip, and keeps `prior_times`.
+  After a rescan (`R1`) or a start at a recent checkpoint, fewer blocks can remain, because the
+  checkpoint never moves back. A fork below it then fails, even within `max_reorg_depth`.
   Electrum forward and fork validation both enforce the two-hour wall-clock future bound.
 - **I5 (Atomic commit boundary).** Sync stages state and cache diffs on clones and verifies every
   cap, consensus rule, compaction step, and exact snapshot length. Sync then swaps `WalletState` and
@@ -233,6 +236,30 @@ and sends them as pending. They don't count in the balance before maturity.
 | `E4` Stage | Build, compact, rebuild, and size-check the candidate (`I1`, `I4`, `I8`). | Clone `WalletState`, install `staged_chain`, apply updates and derivation, run `compact_headers` keeping ten `prior_times`, rebuild views, apply `I8`, and check exact `<= 16 MiB` snapshot bytes. |
 | `E5` Commit | Swap state and cache atomically (`I5`). | Swap `*wallet = candidate`, commit `subscribed`, `statuses`, and `histories`, clear session staging and `pending_*`, and count only freshly verified transactions in `verified_txs`. |
 
+### Proven confirmation
+
+`StoredTx::spv_confirmed(verified, proof, chain)` is the only constructor of a record with
+`SpvVerified` provenance. Restoring an authenticated snapshot is the only other source.
+`SpvProof` holds the height, position, branch and raw header that a server claims.
+
+| The wallet checks | When |
+| --- | --- |
+| The hash of the raw header is the hash of `chain` at the claimed height. A block below the checkpoint or above the tip has none. | Constructor |
+| The branch leads from the txid at the claimed position to the root in that header, with no duplicate subtree (CVE-2012-2459). | Constructor |
+| The leaf is not a 64-byte transaction (CVE-2017-12842). `VerifiedTx` can't hold one. | `verify_raw_tx` |
+| No node of the branch has the shape of a 64-byte transaction, so a miner can't add a false level below one. | Constructor |
+| The chain of the batch holds the same block at the same height. A record that was proved in a replaced block fails here. | Commit |
+| Only a coinbase takes position zero, no two records share a position, and parents come first (`I3`). | Commit |
+
+The adapter keeps these duties.
+
+- Start `chain` at a checkpoint the user trusts, and pass the clock to `apply_headers_at_time` (`I4`).
+- Fetch the raw header of a checkpoint after genesis for a proof in that block. The chain keeps
+  only its hash. `HeaderChain::header_bytes_at` has the header of every later block.
+- Leave a stored confirmation below the checkpoint out of the batch. An omitted record stays
+  unchanged. A payment below the checkpoint that the wallet doesn't know needs `R1`.
+- Detect missing history (`E2`, `E3`). A proof never shows that a server left something out.
+
 ### Electrum push notification rule (`N1` to `N3`)
 
 | Step | Rule | Behavior |
@@ -249,6 +276,63 @@ Rebuild headers from it and run discovery again in session staging. Check the ol
 commit by the same atomic rule (`I5`). An interrupted rescan leaves the committed wallet intact.
 Plain sync never starts this recovery on its own.
 
+The wallet side is `SyncUpdate::rescan(chain, max_reorg_depth, txs)`. `chain` starts at the earlier
+checkpoint. No call lowers the checkpoint before the commit, so the saved wallet never waits for a
+rescan to finish. Bitcoin Core doesn't need this update. A Core batch can already confirm a payment
+below the checkpoint.
+
+| Part | Effect of the commit |
+| --- | --- |
+| Headers | `chain` replaces them. The usual compaction then runs, and the checkpoint ends no lower than before (`I4`). |
+| Tip | It stays or moves up on the same chain (`I2`). |
+| Stored anchor that contradicts `chain` | The transaction is disconnected, as after a fork. `txs` can prove it again or report another status. |
+| Stored transactions, labels, freeze flags, birthday | They stay. The normal batch rules and storage limits apply (`I3`, `I7`, `I8`). |
+| Used addresses | The cursors stay or move up. |
+
+The wallet checks these points before it changes anything.
+
+| Check | Error |
+| --- | --- |
+| The checkpoint of `chain` is on the wallet's network | `WrongNetwork` |
+| It is lower than the committed checkpoint, not equal to it | `InvalidCheckpoint` |
+| `chain` holds the committed tip, so a rescan never follows a fork | `InsufficientChainWork` |
+| `chain` holds the committed checkpoint | `BrokenHeaderChain` |
+| Every new anchor has a proof in `chain` | `InvalidTransaction` |
+
+**Wrong old confirmations.** Core can confirm a payment below the checkpoint on its word alone. If
+that block is wrong, plain sync can't change it (`I3`). A rescan can. `chain` holds the committed
+checkpoint, so it is the only possible history below it, and an anchor that contradicts it is
+wrong. The same can happen between the checkpoint and the tip after a Core sync has reset the
+headers there, and the rescan repairs it in the same way.
+
+- An omitted transaction becomes a conflict. Its value and its pending descendants leave the
+  balance, and a coin that it spent comes back. A confirmed descendant still implies it (`I7`).
+- An omitted reward becomes an orphan.
+- The transaction loses the protection of a confirmation (`I8`). Its address stays used.
+- An anchor in the right block stays, also if the batch omits it.
+- The wallet can't check an anchor below the earlier checkpoint. It stays, unless `chain` has its
+  block at another height. If `txs` reports that transaction in another block or status, the
+  commit fails with `ReorgBelowCheckpoint`. Start again from a checkpoint at or below its height.
+
+The report has no warning for a disconnection, as for a fork. The user must learn of it, because
+the balance can change. The app compares the history before and after the rescan and shows each
+transaction that lost its confirmation.
+
+**Forks below the checkpoint.** A rescan can't recover from a fork below the committed checkpoint,
+because `chain` must hold that checkpoint. The user needs a new `WalletState` that starts at a
+trusted checkpoint below the fork and needs a complete sync. Build it from a clone of the old
+`derivation()`, so that used addresses stay used, and keep the old birthday, labels and freeze flags.
+
+The adapter keeps these duties.
+
+- Start only on the user's request, with a checkpoint and prior times that the user trusts.
+- Run a plain sync first, so the committed tip is on the active chain.
+- Check the rebuilt headers against the clock (`I4`).
+- Drop the session's cached statuses and histories, and run discovery for every address again.
+  Without this, the commit succeeds and finds nothing.
+- Pass `broadcast_txids` again, as for every update. The wallet doesn't store these marks. An
+  unconfirmed record without protection can be evicted in the same commit (`I8`).
+
 ## 3. Failure points and recovery
 
 | Failure point | State after failure | Next call |
@@ -257,8 +341,10 @@ Plain sync never starts this recovery on its own.
 | Bad proof, header, `StatusHash`, or `IBD` or lagging tip | `WalletState` stays unchanged. Invalid batch drops and stale `pending_tip` clears (`N1`). | Retry against a healthy server or poll the next notification. |
 | Header, fork, or gap budget hit (`SyncIncomplete`) | `WalletState` stays unchanged (`<= 16 MiB`, restorable). Verified progress stays in `ElectrumSession` (`I6`). | Repeat `sync` on the same session until done (`I9`). |
 | Core `RescanPending` or `PartialImport` | `WalletState` stays unchanged. `pending_rescan_from` and `pending_clamped_from` stay in `CoreSession`. | Retry `sync`. Core re-clamps `prune_height` and widens ranges (`C2`). |
-| Reorg deeper than `max_reorg_depth` or `<= cp.height` | `WalletState` stays unchanged. Poll returns `BrokenHeaderChain` or `ReorgBelowCheckpoint`, and push clears `pending_tip` (`N1`). | Operator resets checkpoint for a real deep reorg. Push polling continues. |
-| `core_reorg` contradicts a known block or its height limits | `WalletState` stays unchanged. The call returns an error from the [verified Core fork](#verified-core-fork) table. | Read the active chain again and retry. A fork below `cp.height` needs a new checkpoint. |
+| Reorg deeper than `max_reorg_depth` or `<= cp.height` | `WalletState` stays unchanged. Poll returns `BrokenHeaderChain` or `ReorgBelowCheckpoint`, and push clears `pending_tip` (`N1`). | A real fork below the checkpoint needs a new wallet from a checkpoint below the fork (see `R1`). If a rescan returned `ReorgBelowCheckpoint`, start it at or below the stored confirmation instead. Push polling continues. |
+| `core_reorg` contradicts a known block or its height limits | `WalletState` stays unchanged. The call returns an error from the [verified Core fork](#verified-core-fork) table. | Read the active chain again and retry. A fork below `cp.height` needs a new wallet from a checkpoint below the fork (see `R1`). |
+| Stored confirmation below `cp.height` in a wrong block | Plain sync keeps it (`I3`). | Rescan from a checkpoint at or below its height (`R1`). |
+| Rescan interrupted or refused | `WalletState` keeps its headers, checkpoint and history (`R1`). | Start the rescan again, after a plain sync if the tip was replaced. |
 | Candidate snapshot exceeds `16 MiB` | `I8` evicts eligible untrusted records first. If still over `16 MiB`, `WalletState` stays unchanged and sync returns `SnapshotFull`. | Wallet stays saveable at the prior tip. The user may trim labels. Confirmed history alone can fill the snapshot. |
 | Crash before `WalletStore::save` | Disk keeps the prior sealed snapshot, and ephemeral session state disappears. | Reload snapshot (`I1`) and sync from the committed tip. |
 | Crash during `WalletStore::save` | `WalletStore` atomic rename keeps either the prior or new sealed snapshot, and both satisfy `I1`. | Reload snapshot and resume sync. |
@@ -278,8 +364,8 @@ Plain sync never starts this recovery on its own.
    reward at a time. It can accept a spend that a full schedule would rule out.
 5. **Disconnected history under storage pressure.** A fork removes the anchor that protects a
    transaction. If the unprotected records then exceed the raw byte budget, `I8` can evict it in the
-   same commit, unless a label, a broadcast or local trust protects it. The report counts it in
-   `EvictedUntrusted`. This applies to header forks and Core forks. Core reads the full wallet
+   same commit, unless a label, a broadcast or a confirmed descendant protects it. The report counts it in
+   `EvictedUntrusted`. This applies to header forks, Core forks and rescans. Core reads the full wallet
    history on each sync and can recover the payment when the node confirms it again.
 6. **Core history in one reply.** Each `listsinceblock` and `listunspent` reply must fit
    64 MiB and 2,097,152 JSON values. In `ofw-core-rpc/tests/history_limits.rs`, a compact
@@ -316,6 +402,12 @@ Plain sync never starts this recovery on its own.
    exceed it in a single read. Every sync then returns `SyncIncomplete`, and the user sees the
    last saved balance and tip. This can last, because Core's wallet also keeps payments that
    left its mempool. A caller can raise `max_tx_bytes_per_sync`.
+
+9. **An honest node that looks like a transaction.** The wallet refuses a tree node with the shape of
+   a 64-byte transaction, as other light wallets do. By chance an honest node has that shape less
+   than once in a trillion. A miner who also controls the neighboring transaction could build one
+   on purpose. The payment below it then has no valid proof. It loses no coins, and a Core
+   backend still confirms it.
 
 ## 4. Fault-test plan
 
@@ -384,8 +476,9 @@ Electrum, Core, Electrum round trip also needs the Electrum adapter.
 ### One test case per rule
 
 Stage 1 tests I1 to I5, I7, I8 and the wallet side of a Core fork at the wallet boundary. The
-Core cases use the adapter and in-memory store. E, N and R cases and their session and
-convergence checks remain pending.
+Core cases use the adapter and in-memory store. The wallet side of a proven confirmation and of R1
+has tests too. The E and N cases, and the session and convergence checks of E, N and R, remain
+pending.
 
 - **I1, C5, E4.** Combine `11 MiB` labels, `6 MiB` txs, and uncompacted headers. Assert cap failure
   keeps state untouched, while a compacted fit commits matching live and reloaded views.
@@ -393,6 +486,8 @@ convergence checks remain pending.
   both fail closed without clearing anchors.
 - **I3, C5, E3.** Run an Electrum, Core, Electrum round-trip after compaction. Assert `tx_index`
   stays intact, and omitting or demoting active-chain or below-cp anchors fails closed.
+  `src/sync/proof_tests.rs` covers the wallet side: a proof at each position, each wrong part of a
+  proof, the checkpoint block, a block that a fork replaced and a switch between both sources.
 - **I4, E1, C5.** Compact headers, switch to Core, and reload snapshot. Assert ten `prior_times`
   survive, and forward and fork headers beyond two hours fail `with_clock`.
 - **I5, E5.** Inject errors before preparation, publication and save. Assert that headers,
@@ -418,7 +513,9 @@ convergence checks remain pending.
   alongside dirty scripts. Assert `pending_tip` clears with no polling wedge and no anchor wipe.
 - **R1.** Discover a co-signer payment below the compacted checkpoint. Check that plain sync
   refuses it. Interrupt and retry an explicit rescan from an earlier checkpoint. Check that only
-  the final commit installs the payment and its chain.
+  the final commit installs the payment and its chain. `src/sync/rescan_tests.rs` covers this at
+  the wallet boundary, with each refusal, a failed save, a reload after each step and a later
+  update from each backend. `src/sync/rescan_repair_tests.rs` covers wrong old confirmations.
 
 ## 5. Findings mapping
 

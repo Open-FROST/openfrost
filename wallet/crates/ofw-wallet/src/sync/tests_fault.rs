@@ -47,7 +47,11 @@ thread_local! {
 
 struct Crash;
 
-fn point<T, E>(label: &'static str, error: E, call: impl FnOnce() -> Result<T, E>) -> Result<T, E> {
+pub(super) fn point<T, E>(
+    label: &'static str,
+    error: E,
+    call: impl FnOnce() -> Result<T, E>,
+) -> Result<T, E> {
     let (index, stop) = PLAN.with_borrow_mut(|plan| {
         let index = plan.calls.len();
         plan.calls.push(label);
@@ -65,7 +69,7 @@ fn point<T, E>(label: &'static str, error: E, call: impl FnOnce() -> Result<T, E
     Ok(value)
 }
 
-fn sweep<S, E: std::fmt::Debug>(
+pub(super) fn sweep<S, E: std::fmt::Debug>(
     setup: impl Fn() -> S,
     run: impl Fn(&mut S) -> Result<(), E>,
     mut check: impl FnMut(S, bool, &str),
@@ -100,7 +104,7 @@ use super::fixtures::*;
 use crate::{SyncUpdate, WalletState, WalletStore};
 
 #[derive(Default)]
-struct FaultWalletStore(Option<Vec<u8>>);
+pub(super) struct FaultWalletStore(pub(super) Option<Vec<u8>>);
 
 impl WalletStore for FaultWalletStore {
     type Error = ();

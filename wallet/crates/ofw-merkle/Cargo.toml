@@ -1,0 +1,11 @@
+[package]
+name = "ofw-merkle"
+description = "Computes the Merkle root that a Bitcoin inclusion proof leads to"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+# Decision 27 keeps hashing out of our own code, so SHA-256 comes from RustCrypto's sha2.
+sha2 = { version = "0.10.9", default-features = false }

@@ -17,7 +17,15 @@ mod limit_tests;
 #[cfg(test)]
 mod position_tests;
 #[cfg(test)]
+mod proof_tests;
+#[cfg(test)]
 mod reorg_tests;
+#[cfg(test)]
+mod rescan_case;
+#[cfg(test)]
+mod rescan_repair_tests;
+#[cfg(test)]
+mod rescan_tests;
 #[cfg(test)]
 mod tests_fault;
 
@@ -38,6 +46,8 @@ pub struct SyncUpdate {
     pub(crate) tip: (u64, BlockHash),
     pub(crate) headers: Option<HeaderChain>,
     pub(crate) max_reorg_depth: u64,
+    /// Whether `headers` starts at an earlier checkpoint that the user chose.
+    pub(crate) rescan: bool,
     /// Highest shared block of a verified Core fork.
     pub(crate) core_fork: Option<u64>,
     pub(crate) txs: Vec<StoredTx>,
@@ -57,6 +67,7 @@ impl SyncUpdate {
             tip,
             headers: None,
             max_reorg_depth: 0,
+            rescan: false,
             core_fork: None,
             txs,
             broadcast_txids: BTreeSet::new(),
@@ -98,6 +109,54 @@ impl SyncUpdate {
             max_reorg_depth,
             headers: Some(chain),
             ..Self::core(tip, txs)
+        }
+    }
+
+    /// Stages a complete rescan from the checkpoint of `chain`, which must be earlier than the
+    /// committed one. It finds payments below the committed checkpoint, which
+    /// [`SyncUpdate::headers`] refuses.
+    ///
+    /// Nothing changes before the commit, so an interrupted rescan needs no cleanup. The commit
+    /// checks the batch against `chain` and compacts the headers again. The checkpoint ends no
+    /// lower than before. Labels, freeze flags, address cursors, the birthday and all stored
+    /// transactions stay, and `txs` adds to them. The usual storage limits apply.
+    ///
+    /// A stored confirmation that contradicts `chain` is wrong, because the committed checkpoint
+    /// allows only one history below it. The commit disconnects it, as after a fork. `txs` can
+    /// prove the transaction in its real block or report another status. Without either it becomes
+    /// a conflict and its value leaves the balance. A confirmation below the start of `chain`
+    /// stays, unless it names a block that `chain` has at another height. If `txs` contradicts one
+    /// that stays, the commit fails. Start again at or below its height.
+    ///
+    /// A rescan can't recover from a fork below the committed checkpoint. That needs a new wallet
+    /// from a checkpoint below the fork, with the old labels.
+    ///
+    /// Before this call the adapter must make sure that:
+    ///
+    /// - The user asked for the rescan and trusts the earlier checkpoint with its prior times.
+    /// - `chain` passed the clock check and reaches the committed tip. After a fork, run a plain
+    ///   sync first.
+    /// - Discovery ran again for every address from the earlier checkpoint, without the cached
+    ///   histories of the session, and `txs` holds all its results.
+    /// - [`SyncUpdate::broadcast_txids`] names the wallet's own broadcasts again. The wallet
+    ///   doesn't store these marks, and the storage limits can evict an unconfirmed transaction
+    ///   that has no other protection.
+    ///
+    /// # Errors
+    ///
+    /// Any error leaves the wallet unchanged. A rescan adds these to the errors of
+    /// [`SyncUpdate::headers`].
+    ///
+    /// - [`crate::WalletError::InvalidCheckpoint`] if the checkpoint isn't earlier.
+    /// - [`crate::WalletError::InsufficientChainWork`] if `chain` doesn't hold the committed tip.
+    /// - [`crate::WalletError::BrokenHeaderChain`] if it doesn't hold the committed checkpoint.
+    /// - [`crate::WalletError::InvalidTransaction`] if a confirmation in `txs` contradicts it.
+    /// - [`crate::WalletError::ReorgBelowCheckpoint`] if `txs` contradicts a stored confirmation
+    ///   below the start of `chain`.
+    pub fn rescan(chain: HeaderChain, max_reorg_depth: u64, txs: Vec<StoredTx>) -> Self {
+        Self {
+            rescan: true,
+            ..Self::headers(chain, max_reorg_depth, txs)
         }
     }
 }

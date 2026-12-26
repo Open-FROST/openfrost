@@ -38,6 +38,8 @@ pub enum WalletError {
     Forbidden64ByteTx,
     /// A verified transaction's `compute_txid()` does not match the expected txid.
     TxidMismatch,
+    /// A Merkle proof doesn't place the transaction in a block of the verified header chain.
+    InvalidMerkleProof,
     /// A checkpoint is not 2016-block aligned or carries an invalid target.
     InvalidCheckpoint,
     /// Raw block header bytes failed consensus decoding or timestamp rules.
@@ -77,11 +79,12 @@ impl WalletError {
             .unwrap_or_else(|| self.engine_message())
     }
 
-    /// Returns the description of a snapshot, sync source, BIP-21, BIP-329, or wallet card error.
+    /// Returns the description of a snapshot, proof, sync source, BIP-21, BIP-329, or wallet card error.
     fn format_message(&self) -> Option<&'static str> {
         Some(match self {
             Self::InvalidSnapshot => "the wallet snapshot isn't valid",
             Self::SnapshotFull => "the wallet exceeds the snapshot size limit",
+            Self::InvalidMerkleProof => "the Merkle proof doesn't match the header chain",
             Self::UntrustedSource => "a header batch can't mark a transaction as trusted",
             Self::InvalidUri => "the BIP-21 payment URI isn't valid",
             Self::UnknownRequiredParam => "the BIP-21 URI has an unsupported required parameter",

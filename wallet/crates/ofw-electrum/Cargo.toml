@@ -9,7 +9,9 @@ repository.workspace = true
 [dependencies]
 ofw-codec = { path = "../ofw-codec" }
 ofw-json = { path = "../ofw-json" }
+# The wallet engine checks proofs with the same Merkle code.
+ofw-merkle = { path = "../ofw-merkle" }
 ofw-tls = { path = "../ofw-tls" }
-# SHA-256 computes Electrum scripthashes and Merkle proof branches. RustCrypto's sha2 is already in
-# the workspace allowlist, and decision 27 keeps hashing out of our own code.
+# SHA-256 computes Electrum scripthashes. RustCrypto's sha2 is already in the workspace allowlist,
+# and decision 27 keeps hashing out of our own code.
 sha2 = { version = "0.10.9", default-features = false }
