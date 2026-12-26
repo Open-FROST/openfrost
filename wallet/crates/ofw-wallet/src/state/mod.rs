@@ -27,6 +27,7 @@ mod replay_tests;
 #[cfg(test)]
 mod reward_tests;
 mod snapshot;
+mod spv;
 #[cfg(test)]
 mod tests;
 mod tx;
@@ -43,6 +44,7 @@ use crate::{Checkpoint, DerivationState, HeaderChain, LabelStore, WalletError, W
 
 pub use canonical::NonCanonicalReason;
 pub use snapshot::{WalletStore, MAX_SNAPSHOT_BYTES, SNAPSHOT_VERSION};
+pub use spv::SpvProof;
 pub use tx::{AnchorProvenance, StoredTx, TxAnchor};
 
 /// Satoshi totals over the active unspent outputs.

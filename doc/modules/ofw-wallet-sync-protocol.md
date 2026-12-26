@@ -233,6 +233,29 @@ and sends them as pending. They don't count in the balance before maturity.
 | `E4` Stage | Build, compact, rebuild, and size-check the candidate (`I1`, `I4`, `I8`). | Clone `WalletState`, install `staged_chain`, apply updates and derivation, run `compact_headers` keeping ten `prior_times`, rebuild views, apply `I8`, and check exact `<= 16 MiB` snapshot bytes. |
 | `E5` Commit | Swap state and cache atomically (`I5`). | Swap `*wallet = candidate`, commit `subscribed`, `statuses`, and `histories`, clear session staging and `pending_*`, and count only freshly verified transactions in `verified_txs`. |
 
+### Proven confirmation
+
+`StoredTx::spv_confirmed(verified, proof, chain)` is the only constructor of a record with
+`SpvVerified` provenance. Restoring an authenticated snapshot is the only other source.
+`SpvProof` holds the height, position, branch and raw header that a server claims.
+
+| The wallet checks | When |
+| --- | --- |
+| The hash of the raw header is the hash of `chain` at the claimed height. A block below the checkpoint or above the tip has none. | Constructor |
+| The branch leads from the txid at the claimed position to the root in that header, with no duplicate subtree (CVE-2012-2459). | Constructor |
+| The leaf is not a 64-byte transaction (CVE-2017-12842). `VerifiedTx` can't hold one. | `verify_raw_tx` |
+| The chain of the batch holds the same block at the same height. A record that was proved in a replaced block fails here. | Commit |
+| Only a coinbase takes position zero, no two records share a position, and parents come first (`I3`). | Commit |
+
+The adapter keeps these duties.
+
+- Start `chain` at a checkpoint the user trusts, and pass the clock to `apply_headers_at_time` (`I4`).
+- Fetch the raw header of a checkpoint after genesis for a proof in that block. The chain keeps
+  only its hash. `HeaderChain::header_bytes_at` has the header of every later block.
+- Leave a stored confirmation below the checkpoint out of the batch. An omitted record stays
+  unchanged. A payment below the checkpoint that the wallet doesn't know needs `R1`.
+- Detect missing history (`E2`, `E3`). A proof never shows that a server left something out.
+
 ### Electrum push notification rule (`N1` to `N3`)
 
 | Step | Rule | Behavior |
@@ -317,6 +340,12 @@ Plain sync never starts this recovery on its own.
    last saved balance and tip. This can last, because Core's wallet also keeps payments that
    left its mempool. A caller can raise `max_tx_bytes_per_sync`.
 
+9. **A 64-byte transaction as an inner node.** `VerifiedTx` stops a server that passes off an inner
+   tree node as a transaction. The reverse stays possible. A miner can put a crafted 64-byte
+   transaction in a block and use it as a tree node above a payment that isn't in the block. The
+   branch is then one level too long. The wallet can't see this, because a branch doesn't show the depth of the
+   tree. A branch of the coinbase would show it, and `ofw-electrum` has no call for one yet.
+
 ## 4. Fault-test plan
 
 ### Harness
@@ -393,6 +422,8 @@ convergence checks remain pending.
   both fail closed without clearing anchors.
 - **I3, C5, E3.** Run an Electrum, Core, Electrum round-trip after compaction. Assert `tx_index`
   stays intact, and omitting or demoting active-chain or below-cp anchors fails closed.
+  `src/sync/proof_tests.rs` covers the wallet side: a proof at each position, each wrong part of a
+  proof, the checkpoint block, a block that a fork replaced and a switch between both sources.
 - **I4, E1, C5.** Compact headers, switch to Core, and reload snapshot. Assert ten `prior_times`
   survive, and forward and fork headers beyond two hours fail `with_clock`.
 - **I5, E5.** Inject errors before preparation, publication and save. Assert that headers,

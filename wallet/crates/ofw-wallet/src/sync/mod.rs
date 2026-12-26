@@ -17,6 +17,8 @@ mod limit_tests;
 #[cfg(test)]
 mod position_tests;
 #[cfg(test)]
+mod proof_tests;
+#[cfg(test)]
 mod reorg_tests;
 #[cfg(test)]
 mod tests_fault;

@@ -15,7 +15,9 @@ protocol versions 1.4 through 1.4.2 with `server.version`.
 
 `get_merkle` returns the branch and position that a server claims. `verify_merkle_root` compares
 the branch with the root in one 80-byte header. It doesn't know if that header is in a verified
-chain. The walk itself lives in `ofw-merkle`, so the wallet engine can share it.
+chain. The walk itself lives in `ofw-merkle`, which the wallet engine shares. To confirm a
+payment in a wallet, use `StoredTx::spv_confirmed` in
+[`ofw-wallet`](ofw-wallet.md#proven-confirmations). It checks the header too.
 
 ## Deadline tests
 

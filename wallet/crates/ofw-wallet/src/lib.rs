@@ -58,8 +58,8 @@ pub use header_chain::{
 pub use network::WalletNetwork;
 pub use screen::{refuse_secret as screen_plain_input, screen_input, INPUT_DECODERS};
 pub use state::{
-    AnchorProvenance, Balance, NonCanonicalReason, StoredTx, TxAnchor, TxSummary, WalletState,
-    WalletStore, WalletUtxo, MAX_SNAPSHOT_BYTES, SNAPSHOT_VERSION,
+    AnchorProvenance, Balance, NonCanonicalReason, SpvProof, StoredTx, TxAnchor, TxSummary,
+    WalletState, WalletStore, WalletUtxo, MAX_SNAPSHOT_BYTES, SNAPSHOT_VERSION,
 };
 pub use sync::{SyncReport, SyncUpdate, SyncWarning, DEFAULT_MAX_UNTRUSTED_BYTES};
 pub use tx_verify::{verify_raw_tx, VerifiedTx, MAX_RAW_TX_BYTES};
