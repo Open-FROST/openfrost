@@ -16,8 +16,11 @@ protocol versions 1.4 through 1.4.2 with `server.version`.
 `get_merkle` returns the branch and position that a server claims. `verify_merkle_root` compares
 the branch with the root in one 80-byte header. It doesn't know if that header is in a verified
 chain. It refuses duplicate subtrees and any tree node that has the shape of a 64-byte
-transaction. An honest node fails the second check less than once in a trillion. The walk itself lives in `ofw-merkle`, which the wallet engine shares. To confirm a
-payment in a wallet, use `StoredTx::spv_confirmed` in
+transaction. An honest node fails the second check less than once in a trillion.
+
+The walk itself lives in `ofw-merkle`, which the wallet engine shares. The
+[`merkle_root` fuzz target](../../wallet-tools/fuzz/fuzz_targets/merkle_root.rs) covers it. To
+confirm a payment in a wallet, use `StoredTx::spv_confirmed` in
 [`ofw-wallet`](ofw-wallet.md#proven-confirmations). It checks the header too.
 
 ## Deadline tests

@@ -512,6 +512,7 @@ dependencies = [
  "ofw-http",
  "ofw-json",
  "ofw-keyslot",
+ "ofw-merkle",
  "ofw-nostr",
  "ofw-nostr-net",
  "ofw-psbt",
