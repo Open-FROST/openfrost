@@ -45,3 +45,41 @@ fn a_branch_over_the_depth_limit_has_no_root() {
     assert_eq!(merkle_root([0; 32], &branch, 0), None);
     assert!(merkle_root([0; 32], &branch[1..], u64::MAX).is_some());
 }
+
+/// Serializes a transaction with one input and one output whose scripts take four bytes together.
+fn small_transaction(script: u8) -> [u8; 64] {
+    let mut tx = vec![1, 0, 0, 0, 1];
+    tx.extend([7; 36]);
+    tx.push(script);
+    tx.extend(vec![0x51; script.into()]);
+    tx.extend([0xff; 4]);
+    tx.push(1);
+    tx.extend(1_000u64.to_le_bytes());
+    tx.push(4 - script);
+    tx.extend(vec![0x51; usize::from(4 - script)]);
+    tx.extend([0; 4]);
+    tx.try_into().unwrap()
+}
+
+/// Walks one level from each half of `node`. Both walks must agree.
+fn walk(node: &[u8; 64]) -> Option<Hash> {
+    let left: Hash = node[..32].try_into().unwrap();
+    let right: Hash = node[32..].try_into().unwrap();
+    let root = merkle_root(left, &[right], 0);
+    assert_eq!(root, merkle_root(right, &[left], 1));
+    root
+}
+
+#[test]
+fn a_node_that_is_a_64_byte_transaction_has_no_root() {
+    for script in 0..=4 {
+        let tx = small_transaction(script);
+        assert_eq!(walk(&tx), None, "script of {script} bytes");
+        let outputs = 46 + usize::from(script);
+        for at in [4, 41, outputs, outputs + 8, outputs + 9] {
+            let mut other = tx;
+            other[at] = 9;
+            assert!(walk(&other).is_some(), "script {script}, byte {at}");
+        }
+    }
+}

@@ -35,7 +35,8 @@ impl StoredTx {
     ///   checkpoint or above the tip is not in the chain.
     /// - The branch leads from the txid at `proof.tx_index` to the root in that header, without
     ///   the duplicate subtrees of CVE-2012-2459. A [`VerifiedTx`] is never a 64-byte
-    ///   transaction, so an inner tree node can't pass for one (CVE-2017-12842).
+    ///   transaction, so an inner tree node can't pass for one (CVE-2017-12842). No node of the
+    ///   branch has the shape of such a transaction either.
     ///
     /// The commit then checks the block again. Only [`crate::SyncUpdate::headers`] and
     /// [`crate::SyncUpdate::rescan`] accept a fresh record, and only if their own chain has the

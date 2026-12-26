@@ -244,6 +244,7 @@ and sends them as pending. They don't count in the balance before maturity.
 | The hash of the raw header is the hash of `chain` at the claimed height. A block below the checkpoint or above the tip has none. | Constructor |
 | The branch leads from the txid at the claimed position to the root in that header, with no duplicate subtree (CVE-2012-2459). | Constructor |
 | The leaf is not a 64-byte transaction (CVE-2017-12842). `VerifiedTx` can't hold one. | `verify_raw_tx` |
+| No node of the branch has the shape of a 64-byte transaction, so a miner can't add a false level below one. | Constructor |
 | The chain of the batch holds the same block at the same height. A record that was proved in a replaced block fails here. | Commit |
 | Only a coinbase takes position zero, no two records share a position, and parents come first (`I3`). | Commit |
 
@@ -373,12 +374,11 @@ these duties.
    last saved balance and tip. This can last, because Core's wallet also keeps payments that
    left its mempool. A caller can raise `max_tx_bytes_per_sync`.
 
-9. **A 64-byte transaction as an inner node.** `VerifiedTx` stops a server that passes off an inner
-   tree node as a transaction. The reverse stays possible. A miner can put a crafted 64-byte
-   transaction in a block and use it as a tree node above a payment that isn't in the block. The
-   branch is then one level too long. The wallet can't see this, because a branch doesn't show the
-   depth of the tree. A branch of the coinbase would show it, and `ofw-electrum` has no call for
-   one yet.
+9. **An honest node that looks like a transaction.** The wallet refuses a tree node with the shape of
+   a 64-byte transaction, as other light wallets do. By chance an honest node has that shape less
+   than once in a trillion. A miner who also controls the neighboring transaction could build one
+   on purpose. The payment below it then has no valid proof. It loses no coins, and a Core
+   backend still confirms it.
 
 ## 4. Fault-test plan
 

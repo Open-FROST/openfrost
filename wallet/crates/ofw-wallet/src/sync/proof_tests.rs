@@ -210,3 +210,25 @@ fn a_core_batch_takes_no_fresh_proof_but_a_proof_upgrades_its_confirmation() {
         .unwrap();
     assert_eq!(roundtrip(&state).txs()[&txs[2].txid()], proved);
 }
+
+#[test]
+fn a_tree_node_that_decodes_as_a_transaction_proves_nothing() {
+    let mut small = bitcoin::Transaction {
+        version: bitcoin::transaction::Version::TWO,
+        lock_time: bitcoin::absolute::LockTime::ZERO,
+        input: vec![bitcoin::TxIn::default()],
+        output: vec![bitcoin::TxOut {
+            value: bitcoin::Amount::MAX_MONEY,
+            script_pubkey: bitcoin::ScriptBuf::new(),
+        }],
+    };
+    for script in 0..=4 {
+        small.input[0].script_sig = vec![0x51; script].into();
+        small.output[0].script_pubkey = vec![0x51; 4 - script].into();
+        let raw = bitcoin::consensus::serialize(&small);
+        let (left, right) = raw.split_at(32);
+        let (left, right) = (left.try_into().unwrap(), right.try_into().unwrap());
+        assert_eq!(ofw_merkle::merkle_root(left, &[right], 0), None);
+        assert_eq!(ofw_merkle::merkle_root(right, &[left], 1), None);
+    }
+}
