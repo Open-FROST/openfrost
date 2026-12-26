@@ -105,3 +105,47 @@ fn close_popup(app: &mut App, _: NodeId) {
         let _ = p.close();
     });
 }
+
+#[path = "focus_support/composite.rs"]
+mod composite;
+#[path = "focus_support/containers.rs"]
+mod containers;
+#[path = "focus_support/rebuild.rs"]
+mod rebuild;
+#[path = "focus_support/scroll_table.rs"]
+mod scroll_table;
+#[path = "focus_support/slot.rs"]
+mod slot;
+mod table_support;
+
+fn wheel(app: &mut App, at: Point, dy: f32) {
+    let _ = app.handle(Event::Scroll { at, dx: 0.0, dy });
+}
+
+fn node(app: &App, id: NodeId) -> ofw_ui::A11yNode {
+    app.a11y_snapshot().node(id).unwrap().clone()
+}
+
+#[track_caller]
+fn visible(app: &App, id: NodeId) {
+    let n = node(app, id);
+    let b = n.bounds;
+    let clip = n.clip.unwrap();
+    assert!(
+        b.h > 0.0 && b.y >= clip.y && b.bottom() <= clip.bottom(),
+        "{b:?} outside {clip:?}"
+    );
+}
+
+fn entered(app: &mut App, from: NodeId, to: NodeId, active: NodeId) {
+    let events = [
+        StateChanged(from),
+        FocusChanged(to),
+        ActiveDescendantChanged {
+            container: to,
+            active: Some(active),
+        },
+    ];
+    check(app, Some(to), &events);
+    assert_eq!(app.a11y_snapshot().active_descendant, Some(active));
+}

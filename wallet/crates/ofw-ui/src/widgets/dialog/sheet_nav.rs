@@ -3,7 +3,9 @@
 
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 
-use super::scroll::{is_descendant_or_self, reflowed, scroll_to_keep_visible, Reveal, EDGE_SLACK};
+use super::scroll::{
+    is_descendant_or_self, reflowed, scroll_to_keep_visible, Offsets, Reveal, EDGE_SLACK,
+};
 use super::sheet::DialogSheet;
 use crate::access::{A11ySnapshot, NodeId, NodeIdMap};
 use crate::action_scope::run_with_action_cx;
@@ -53,7 +55,7 @@ impl DialogSheet {
         order: &[NodeId],
     ) -> Option<NodeId> {
         let live_sheet = id_map.resolve_live(self.id);
-        if !self.open || !self.needs_initial_focus || !is_active_modal(snap, live_sheet) {
+        if !self.open || !is_active_modal(snap, live_sheet) {
             return None;
         }
         let live_heading = id_map.resolve_live(self.heading_id);
@@ -77,8 +79,9 @@ impl DialogSheet {
         id_map: &NodeIdMap,
         focused: NodeId,
         reveal: Reveal,
+        offsets: &Offsets,
     ) -> bool {
-        let Some((id, target)) = self.focus_target(snap, id_map, focused) else {
+        let Some((id, target)) = self.focus_target(snap, id_map, focused, offsets) else {
             self.focus_seen = None;
             return false;
         };
@@ -106,6 +109,7 @@ impl DialogSheet {
         snap: &A11ySnapshot,
         id_map: &NodeIdMap,
         focused: NodeId,
+        offsets: &Offsets,
     ) -> Option<(NodeId, Rect)> {
         let live_sheet = id_map.resolve_live(self.id);
         if !self.open || self.geom.viewport_rect.h <= 0.0 {
@@ -123,7 +127,7 @@ impl DialogSheet {
         let id = active
             .filter(|&a| snap.node(a).is_some())
             .unwrap_or(focused);
-        let bounds = snap.node(id)?.bounds;
+        let bounds = offsets.bounds(snap, snap.node(id)?);
         let vp = self.geom.viewport_rect.translate(self.window_origin.get());
         let y = bounds.y - vp.y + self.scroll_y;
         Some((id, Rect::new(0.0, y, bounds.w, bounds.h)))

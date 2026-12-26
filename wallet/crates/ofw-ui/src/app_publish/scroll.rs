@@ -1,58 +1,79 @@
 use super::*;
+use crate::app_focus::Resolution;
+use crate::FocusManager;
+
 impl App {
+    /// Return whether a live capture still owes the focused stop a reveal.
     pub(super) fn reveal_focus(
         &mut self,
         next: &mut A11ySnapshot,
         order: &mut Vec<NodeId>,
         change: &Change,
-        moved: bool,
-        prev: crate::FocusManager,
+        result: &mut Resolution,
+        prev: &FocusManager,
     ) -> bool {
-        if next.locked || self.keeps_live_capture(change.started_capture, prev.current()) {
+        if next.locked {
             return false;
         }
-        let rebuilt = self.reveal(next, moved, change.wheel, change.scroll_target);
-        if rebuilt {
-            *order = self.build.focus_order(next);
-            if self.focus.current().is_some_and(|id| !order.contains(&id)) {
-                // The rebuild invalidated the move. Count only the published clear.
-                self.focus = prev;
-                self.focus.set(None, order);
-            }
+        let entered = prev.current() != self.focus.current() || result.decision.modal_reset;
+        let pending = self.history.pending_post_capture_reveal && !change.wheel;
+        if self.keeps_live_capture(change.started_capture, prev.current()) {
+            self.track_offset(next);
+            return !change.wheel && (pending || entered);
         }
-        rebuilt
+        let turn = Turn::new(next, &self.id_map, &self.build, order);
+        if (entered || pending) && turn.reveal_composite(self.root.as_mut(), self.focus.current()) {
+            self.rebuild(next, order, result, prev);
+        }
+        let force = entered || pending || change.scroll_focus || result.decision.modal_reset;
+        if !next.locked && self.reveal(next, force, change) {
+            self.rebuild(next, order, result, prev);
+        }
+        if change.scroll_target.is_some() && !next.locked {
+            self.track_offset(next);
+        }
+        false
     }
 
-    /// `reveal` keeps the focus target of each dialog in view, as `reveal` decides,
-    /// and rebuilds when a dialog scrolled.
-    pub(super) fn reveal(
+    fn rebuild(
         &mut self,
         next: &mut A11ySnapshot,
-        moved: bool,
-        wheel: bool,
-        target: Option<NodeId>,
-    ) -> bool {
-        let reveal = Reveal::for_publish(moved || target.is_some(), wheel);
-        let focused = target.or(self.focus.current());
-        let rebuilt =
-            scroll_focused_dialog(self.root.as_mut(), next, &self.id_map, focused, reveal);
-        if rebuilt {
-            self.layout_tree();
-            *next = self.build_raw_next();
-        }
-        if target.is_some() {
-            // Track keyboard focus at the new offset so a later publish keeps the requested view.
-            scroll_focused_dialog(
-                self.root.as_mut(),
-                next,
-                &self.id_map,
-                self.focus.current(),
-                Reveal::Hold,
-            );
-        }
-        rebuilt
+        order: &mut Vec<NodeId>,
+        result: &mut Resolution,
+        prev: &FocusManager,
+    ) {
+        self.layout_tree();
+        *next = self.build_raw_next();
+        *order = self.build.focus_order(next);
+        let turn = Turn::new(next, &self.id_map, &self.build, order);
+        result.recheck(
+            self.root.as_mut(),
+            &turn,
+            &self.history,
+            &mut self.focus,
+            prev,
+        );
+    }
+
+    fn reveal(&mut self, next: &A11ySnapshot, force: bool, change: &Change) -> bool {
+        let mode = Reveal::for_publish(force || change.scroll_target.is_some(), change.wheel);
+        let focused = change.scroll_target.or(self.focus.current());
+        scroll_focused_dialog(self.root.as_mut(), next, &self.id_map, focused, mode)
+    }
+
+    // Remember the current bounds so later tracking respects an intervening
+    // wheel or an accessibility scroll that left keyboard focus elsewhere.
+    fn track_offset(&mut self, next: &A11ySnapshot) {
+        scroll_focused_dialog(
+            self.root.as_mut(),
+            next,
+            &self.id_map,
+            self.focus.current(),
+            Reveal::Hold,
+        );
     }
 }
+
 pub(super) fn target(
     next: &A11ySnapshot,
     id: NodeId,

@@ -178,9 +178,6 @@ impl App {
             self.size,
             revision,
         );
-        if !next.locked {
-            self.clean_records = Some(build.records.clone());
-        }
         self.retire_secure(&build.secure_widgets);
         self.build = build;
         next
@@ -196,15 +193,12 @@ impl App {
         let queued = change.intents.tab.is_some();
         let turn = Turn::new(&next, &self.id_map, &self.build, &order);
         let intents = std::mem::take(&mut change.intents);
-        let result = self
+        let mut result = self
             .history
             .apply(self.root.as_mut(), &mut self.focus, &turn, intents);
-        let moved = prev.current() != self.focus.current()
-            || change.scroll_focus
-            || result.decision.modal_reset;
-        let rebuilt = self.reveal_focus(&mut next, &mut order, &change, moved, prev);
+        let deferred = self.reveal_focus(&mut next, &mut order, &change, &mut result, &prev);
         apply_focus_to_snapshot(&mut next, self.focus.current());
-        self.commit_focus(next, &order, change, result, rebuilt, queued)
+        self.commit_focus(next, &order, change, result, deferred, queued)
     }
 
     fn commit_focus(
@@ -213,14 +207,17 @@ impl App {
         order: &[NodeId],
         change: Change,
         result: crate::app_focus::Resolution,
-        rebuilt: bool,
+        deferred: bool,
         queued: bool,
     ) -> Published {
+        if !next.locked {
+            self.clean_records = Some(self.build.records.clone());
+        }
         let traversed = result.decision.traversed && self.snapshot.focus != next.focus;
         let turn = Turn::new(&next, &self.id_map, &self.build, order);
         let modal_changed = self
             .history
-            .commit(self.root.as_mut(), &turn, result, rebuilt);
+            .commit(self.root.as_mut(), &turn, result, deferred);
         let tab_handled =
             queued && (traversed || !next.locked && !self.history.prev_modals.is_empty());
         let changed = self.finish_snapshot(next, change, modal_changed);

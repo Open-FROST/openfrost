@@ -1,6 +1,8 @@
 //! One ordered focus decision per publish, after sealing and modal isolation.
 
+mod composite;
 mod intents;
+mod rebuild;
 mod restore;
 pub(crate) use intents::{Explicit, Intents, Queued, TabMove};
 
@@ -46,6 +48,7 @@ pub(crate) struct FocusHistory {
     /// Keep the published owner through any intermediate scroll build.
     pub(crate) prev_focus: Option<(NodeId, NodeId)>,
     pub(crate) explicit_clear: bool,
+    pub(crate) pending_post_capture_reveal: bool,
     /// Only panic recovery may finish a traversal interrupted before the focus decision.
     pub(crate) interrupted_tab: Option<TabMove>,
 }
@@ -87,12 +90,20 @@ impl<'a> Turn<'a> {
 #[derive(Default)]
 pub(crate) struct Decision {
     target: Option<NodeId>,
+    restore: Option<RestoreTarget>,
     clear: bool,
     pub(crate) modal_reset: bool,
     pub(crate) traversed: bool,
 }
 
 impl Decision {
+    fn entry(id: NodeId) -> Self {
+        Self {
+            modal_reset: true,
+            ..Self::focus(id)
+        }
+    }
+
     fn clear() -> Self {
         Self {
             clear: true,
@@ -154,15 +165,15 @@ impl FocusHistory {
         let mut clear = false;
         for target in self.returns(overlays, turn.ids) {
             if let Some(id) = turn.restore(target) {
-                return Decision::focus(id);
+                return Decision {
+                    restore: Some(target),
+                    ..Decision::focus(id)
+                };
             }
             clear |= target == RestoreTarget::ExplicitClear;
         }
-        if let Some(id) = overlays.entry {
-            return Decision {
-                modal_reset: true,
-                ..Decision::focus(id)
-            };
+        if let Some(id) = overlays.entry.filter(|_| overlays.pending) {
+            return Decision::entry(id);
         }
         if clear && overlays.top().is_none() {
             return Decision::default();
@@ -187,20 +198,17 @@ impl FocusHistory {
         if same && self.explicit_clear {
             return Decision::clear();
         }
-        if turn.order.is_empty() || active.is_none_or(|m| m.gen == 0) {
+        let Some(entry) = overlays.entry else {
             return Decision::default();
-        }
+        };
+        // Only a lost control in an uninterrupted opening has a successor.
         let heading = overlays.heading;
-        if same {
-            return self
-                .survivor(turn, current, heading)
-                .map_or_else(Decision::default, Decision::focus);
+        if same && current.is_some() && current != heading {
+            let successor = self.survivor(turn, current, heading);
+            let first = turn.order.iter().copied().find(|&id| Some(id) != heading);
+            return Decision::focus(successor.or(first).unwrap_or(entry));
         }
-        // A quiet dialog has exactly one destination when its cover leaves.
-        if turn.order.len() == 1 && heading == turn.order.first().copied() {
-            return Decision::focus(turn.order[0]);
-        }
-        Decision::default()
+        Decision::entry(entry)
     }
 
     fn survivor(
@@ -209,8 +217,7 @@ impl FocusHistory {
         current: Option<NodeId>,
         heading: Option<NodeId>,
     ) -> Option<NodeId> {
-        let previous = current.filter(|id| Some(*id) != heading)?;
-        let pos = self.prev_order.iter().position(|&id| id == previous)?;
+        let pos = self.prev_order.iter().position(|&id| Some(id) == current)?;
         self.prev_order[pos + 1..]
             .iter()
             .filter_map(|&id| turn.valid(id))
@@ -221,15 +228,12 @@ impl FocusHistory {
         &mut self,
         root: &mut dyn Widget,
         turn: &Turn<'_>,
-        mut result: Resolution,
-        rebuilt: bool,
+        result: Resolution,
+        deferred: bool,
     ) -> bool {
-        if rebuilt {
-            result.overlays = Overlays::collect(root, turn);
-        }
-        let top = result.overlays.top();
-        let active = top.filter(|m| is_active_modal(turn.snapshot, m.id));
-        let consumed = active.filter(|&m| result.consumed(m, turn));
+        self.pending_post_capture_reveal = deferred && turn.snapshot.focus.is_some();
+        let active = result.active;
+        let consumed = active.filter(|_| result.decision.clear || turn.snapshot.focus.is_some());
         let overlays = result.overlays;
         overlays.commit(root, turn, consumed, self);
         let modal_changed = match (self.prev_modal, active) {
@@ -245,13 +249,5 @@ impl FocusHistory {
             self.prev_order.extend_from_slice(turn.order);
         }
         modal_changed
-    }
-}
-
-impl Resolution {
-    fn consumed(&self, m: ModalInstance, turn: &Turn<'_>) -> bool {
-        self.active
-            .is_some_and(|a| same_modal_instance(a, m, turn.ids))
-            && (self.decision.clear || turn.snapshot.focus.is_some())
     }
 }

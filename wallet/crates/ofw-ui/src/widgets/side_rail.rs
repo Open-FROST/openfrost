@@ -214,6 +214,7 @@ impl Widget for SideRail {
             .min(self.max_width)
             .min(limit);
         let max_h = non_neg(max.h);
+        let keep_visible = self.size.h <= 0.0 || self.active_visible();
         self.item_height = (non_neg(cx.line_height(TextStyle::Strong)) + ITEM_PAD_Y * 2.0)
             .ceil()
             .max(DEFAULT_TARGET_SIZE);
@@ -224,8 +225,7 @@ impl Widget for SideRail {
         } else {
             max_h
         };
-        self.size = Size::new(w, h);
-        self.ensure_active_visible();
+        self.finish_layout(Size::new(w, h), keep_visible);
         self.size
     }
 
