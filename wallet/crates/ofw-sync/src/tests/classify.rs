@@ -2,7 +2,7 @@ use super::fixtures::*;
 use crate::{Calls, CoreLimits, SyncError};
 use bitcoin::{OutPoint, ScriptBuf};
 use ofw_core_rpc::TxCategory;
-use ofw_wallet::{VerifiedTx, WalletError, MAX_MONEY};
+use ofw_wallet::{StoredTx, VerifiedTx, WalletError, MAX_MONEY};
 
 fn first(tx: &VerifiedTx) -> OutPoint {
     OutPoint::new(tx.txid(), 0)
@@ -110,12 +110,10 @@ fn c4_orphan_coinbase_after_restore_is_history_only() {
     assert!(r.live.utxos().is_empty());
 }
 
-fn rejected(txs: &[VerifiedTx], reward: bool) {
+fn rejected(txs: &[VerifiedTx]) {
     let mut r = Run::new(wallet(), client(5));
-    for (n, tx) in txs.iter().enumerate() {
-        r.sync
-            .backend
-            .add(tx, (reward && n == 0).then_some((1, hash(1))));
+    for tx in txs {
+        r.sync.backend.add(tx, None);
     }
     let before = r.store.0.clone();
     assert!(matches!(
@@ -127,21 +125,26 @@ fn rejected(txs: &[VerifiedTx], reward: bool) {
 
 #[test]
 fn c4_rejects_live_mempool_coinbase() {
-    rejected(&[payment(&[OutPoint::null()], 100, own(), 0)], false);
+    rejected(&[payment(&[OutPoint::null()], 100, own(), 0)]);
 }
 
 #[test]
-fn c4_rejects_immature_reward_spend() {
+fn c4_holds_back_a_fresh_immature_reward_spend() {
     let coin = payment(&[OutPoint::null()], 100, own(), 0);
     let b = payment(&[first(&coin)], 90, own(), 0);
-    rejected(&[coin, b], true);
+    let mut r = Run::new(wallet(), client(5));
+    r.sync.backend.add(&coin, Some((1, hash(1))));
+    r.sync.backend.add(&b, None);
+    apply(&mut r).unwrap();
+    assert_eq!(r.live.txs()[&b.txid()], StoredTx::conflicted(b.clone()));
+    assert_eq!(r.live.balance().spendable_sats, 0);
 }
 
 #[test]
 fn c4_rejects_invalid_input_index() {
     let a = received(1);
     let b = payment(&[OutPoint::new(a.txid(), 1)], 90, own(), 0);
-    rejected(&[a, b], false);
+    rejected(&[a, b]);
 }
 
 #[test]
@@ -149,14 +152,14 @@ fn c4_rejects_input_sum_above_max_money() {
     let a = payment(&[prev(1)], MAX_MONEY, ScriptBuf::new(), 0);
     let b = payment(&[prev(2)], 1, ScriptBuf::new(), 0);
     let c = payment(&[first(&a), first(&b)], 1, own(), 0);
-    rejected(&[a, b, c], false);
+    rejected(&[a, b, c]);
 }
 
 #[test]
 fn c4_checks_foreign_parent_before_filtering() {
     let a = payment(&[prev(1)], 1, ScriptBuf::new(), 0);
     let b = payment(&[first(&a)], 90, own(), 0);
-    rejected(&[a, b], false);
+    rejected(&[a, b]);
 }
 #[test]
 fn c4_missing_pending_spend_frees_confirmed_input() {

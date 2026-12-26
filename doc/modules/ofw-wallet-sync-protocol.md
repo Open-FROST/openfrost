@@ -217,6 +217,12 @@ coinbase or has not dropped the payment. Leave the coinbase conflicted and send 
 descendant as conflicted, whether the wallet already stores it or not. The value stays out of
 the balance. Once Core confirms a descendant, it implies the coinbase and both leave the conflict.
 
+A lower fork can also leave a coinbase confirmed but immature. Core then drops an unconfirmed
+spend from its mempool and keeps listing it. The engine derives `Immature` for a stored spend and
+refuses a fresh one (`I7`), which would stop every sync until maturity. So send a fresh spend of an
+immature coinbase, and its listed descendants, as conflicted. The next sync finds them stored
+and sends them as pending. They don't count in the balance before maturity.
+
 ### Electrum polling commit rule (`E1` to `E5`)
 
 | Step | Rule | Calls and checks |

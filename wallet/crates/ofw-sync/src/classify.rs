@@ -122,7 +122,7 @@ impl Round {
 
     pub(crate) fn classify(mut self, w: &WalletState) -> Result<SyncUpdate, SyncError> {
         let common = self.fork.unwrap_or(w.tip().0);
-        self.conflict_lost_rewards(w, common);
+        self.conflict_reward_spends(w, common);
         let evidence = self.evidence()?;
         let listed: BTreeMap<_, _> = self
             .transactions

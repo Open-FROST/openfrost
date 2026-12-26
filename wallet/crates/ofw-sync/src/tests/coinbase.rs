@@ -56,7 +56,6 @@ fn check_fork(mut r: Run, height: u8, reward: &VerifiedTx, child: &VerifiedTx) {
         r.live.txs()[&child.txid()],
         StoredTx::conflicted(child.clone())
     );
-
     let next = height + 1;
     let mut c = branch(next);
     c.add(child, Some((next.into(), hash(BRANCH + next))));

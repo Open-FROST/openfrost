@@ -115,7 +115,11 @@ the observations and starts another attempt within the same call and byte limits
    Leave other foreign conflicts intact.
    A coinbase can never be pending. If neither its own block nor a confirmed descendant
    proves it, report every listed descendant as conflicted until Core confirms one.
-   `rewards.rs` applies this to stored and listed coinbases alike.
+   After a lower fork, a confirmed coinbase can be immature again. Core drops its spend from the
+   mempool but still lists it. The wallet holds back such a spend if it already stores it. Report
+   a spend that the wallet has never stored as conflicted, with its listed descendants. The next
+   sync finds it stored and reports it as pending.
+   `rewards.rs` applies both rules.
 5. **C5.** Call `apply_sync_update` once on a private clone. Use `SyncUpdate::core` when
    every known block remains active. Otherwise pass the highest match to
    `SyncUpdate::core_reorg`. The wallet disconnects all higher anchors before applying

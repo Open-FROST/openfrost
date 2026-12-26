@@ -1,44 +1,54 @@
 //! A coinbase exists only in its block, so nothing pending can depend on one that lost it.
+//! A spend that is new to the wallet can't enter before its coinbase matures either.
 
 use crate::scan::Round;
 use bitcoin::Txid;
-use ofw_wallet::{VerifiedTx, WalletState};
+use ofw_wallet::{VerifiedTx, WalletState, COINBASE_MATURITY};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Each transaction with whether an active block holds it.
-type Known<'a> = BTreeMap<Txid, (&'a VerifiedTx, bool)>;
+/// Each transaction with the height of the active block that holds it.
+type Known<'a> = BTreeMap<Txid, (&'a VerifiedTx, Option<u64>)>;
 type Links = BTreeMap<Txid, Vec<Txid>>;
 
 impl Round {
-    /// Core can list a spend of a coinbase that only the wallet knows to be disconnected.
-    pub(crate) fn conflict_lost_rewards(&mut self, w: &WalletState, common: u64) {
-        for id in self.lost_reward_spends(w, common) {
+    /// Core can list a spend of a coinbase that a fork disconnected or made immature again.
+    pub(crate) fn conflict_reward_spends(&mut self, w: &WalletState, common: u64) {
+        for id in self.blocked_reward_spends(w, common) {
             if let Some(tx) = self.transactions.get_mut(&id) {
                 tx.status.conflicted = true;
             }
         }
     }
 
-    fn lost_reward_spends(&self, w: &WalletState, common: u64) -> BTreeSet<Txid> {
+    fn blocked_reward_spends(&self, w: &WalletState, common: u64) -> BTreeSet<Txid> {
+        let known = self.known(w, common);
+        let (parents, children) = links(&known);
+        let anchored = known.iter().filter(|(_, tx)| tx.1.is_some());
+        // A confirmed spend proves its ancestors, even without their own anchor.
+        let confirmed = reach(anchored.map(|(&id, _)| id).collect(), &parents);
+        let mut blocked = Vec::new();
+        for (id, (_, height)) in known.iter().filter(|(_, tx)| tx.0.is_coinbase()) {
+            let lost = !confirmed.contains(id);
+            let immature =
+                height.is_some_and(|h| (self.tip.0 + 1).saturating_sub(h) < COINBASE_MATURITY);
+            // The wallet itself holds back a spend that it already stores.
+            let spends = children.get(id).into_iter().flatten().copied();
+            blocked.extend(spends.filter(|id| lost || immature && !w.txs().contains_key(id)));
+        }
+        reach(blocked, &children)
+    }
+
+    /// Core's current reports replace the stored ones.
+    fn known<'a>(&'a self, w: &'a WalletState, common: u64) -> Known<'a> {
         let stored = w.txs().iter().map(|(&id, t)| {
-            let anchored = t.anchor().is_some_and(|a| a.height <= common);
-            (id, (t.verified(), anchored))
+            let height = t.anchor().map(|a| a.height).filter(|&h| h <= common);
+            (id, (t.verified(), height))
         });
         let listed = self
             .transactions
             .iter()
-            .map(|(&id, t)| (id, (&t.verified, t.anchor.is_some())));
-        // Core's current reports replace the stored ones.
-        let known: Known = stored.chain(listed).collect();
-        let (parents, children) = links(&known);
-        let anchored = known.iter().filter(|(_, tx)| tx.1).map(|(&id, _)| id);
-        // A confirmed spend proves its ancestors, even without their own anchor.
-        let confirmed = reach(anchored.collect(), &parents);
-        let lost = known
-            .iter()
-            .filter(|(id, (tx, _))| tx.is_coinbase() && !confirmed.contains(*id))
-            .flat_map(|(id, _)| children.get(id).into_iter().flatten().copied());
-        reach(lost.collect(), &children)
+            .map(|(&id, t)| (id, (&t.verified, t.anchor.map(|a| a.0))));
+        stored.chain(listed).collect()
     }
 }
 
