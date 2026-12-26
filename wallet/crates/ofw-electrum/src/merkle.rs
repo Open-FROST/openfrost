@@ -30,12 +30,13 @@ pub struct MerkleProof {
 /// or genesis block before trusting this proof. A hostile server can otherwise forge a
 /// self-consistent header and branch pair.
 ///
-/// [`merkle_root`] checks the branch depth and the position and refuses duplicate subtrees.
+/// [`merkle_root`] checks the branch depth and the position. It refuses duplicate subtrees and any
+/// tree node that has the shape of a 64-byte transaction.
 ///
 /// # Errors
 ///
-/// Any branch depth overflow, out-of-range position, duplicate-hash violation or root mismatch
-/// gives [`ElectrumError::InvalidMerkleProof`].
+/// Any branch depth overflow, out-of-range position, duplicate-hash violation, node with the shape
+/// of a 64-byte transaction or root mismatch gives [`ElectrumError::InvalidMerkleProof`].
 pub fn verify_merkle_root(
     txid: &Txid,
     proof: &MerkleProof,

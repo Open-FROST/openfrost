@@ -294,7 +294,7 @@ The wallet checks these points before it changes anything.
 | Check | Error |
 | --- | --- |
 | The checkpoint of `chain` is on the wallet's network | `WrongNetwork` |
-| It is lower than the committed checkpoint | `InvalidCheckpoint` |
+| It is lower than the committed checkpoint, not equal to it | `InvalidCheckpoint` |
 | `chain` holds the committed tip, so a rescan never follows a fork | `InsufficientChainWork` |
 | `chain` holds the committed checkpoint | `BrokenHeaderChain` |
 | Every new anchor has a proof in `chain` | `InvalidTransaction` |
@@ -309,8 +309,7 @@ headers there, and the rescan repairs it in the same way.
   balance, and a coin that it spent comes back. A confirmed descendant still implies it (`I7`).
 - An omitted reward becomes an orphan.
 - The transaction loses the protection of a confirmation (`I8`). Its address stays used.
-- An anchor in the right block stays, also if the batch omits it. If a proof places that transaction in
-  another block, the commit fails.
+- An anchor in the right block stays, also if the batch omits it.
 - The wallet can't check an anchor below the earlier checkpoint. It stays, unless `chain` has its
   block at another height. An earlier rescan can check it.
 
@@ -319,8 +318,8 @@ the balance can change. The app compares the history before and after the rescan
 transaction that lost its confirmation.
 
 **Forks below the checkpoint.** A rescan can't recover from a fork below the committed checkpoint,
-because `chain` must hold that checkpoint. The user needs a new wallet from a trusted checkpoint below the
-fork, with the same descriptor and the old labels, and a complete sync.
+because `chain` must hold that checkpoint. The user needs a new wallet with the same descriptor and
+the old labels. It starts at a trusted checkpoint below the fork and needs a complete sync.
 
 The adapter keeps these duties.
 
@@ -364,7 +363,7 @@ The adapter keeps these duties.
 5. **Disconnected history under storage pressure.** A fork removes the anchor that protects a
    transaction. If the unprotected records then exceed the raw byte budget, `I8` can evict it in the
    same commit, unless a label, a broadcast or local trust protects it. The report counts it in
-   `EvictedUntrusted`. This applies to header forks and Core forks. Core reads the full wallet
+   `EvictedUntrusted`. This applies to header forks, Core forks and rescans. Core reads the full wallet
    history on each sync and can recover the payment when the node confirms it again.
 6. **Core history in one reply.** Each `listsinceblock` and `listunspent` reply must fit
    64 MiB and 2,097,152 JSON values. In `ofw-core-rpc/tests/history_limits.rs`, a compact
