@@ -760,9 +760,9 @@ The tip, headers, transaction history, derivation cursors and labels describe on
 one point in time. Saving them separately could leave a new tip paired with old history after
 a crash. The wallet encodes them together in one canonical snapshot. `WalletStore` replaces
 the previous snapshot in one atomic commit. A failed save keeps the previous snapshot or
-reports an uncertain commit, after which a reopen returns the new snapshot. After an
-uncertain commit, the caller reopens and reloads before saving again, because its live state
-can be older. Balances and spendable outputs are rebuilt on restore.
+reports an uncertain commit. A reopen then returns the new snapshot, or the old one if a
+power loss came first. After an uncertain commit, the caller reopens and reloads before saving
+again, because its live state can be older. Balances and spendable outputs are rebuilt on restore.
 
 Rewriting the whole snapshot costs more as history grows. The wallet caps the encoded bytes
 at 16 MiB before sealing. Sync measures the complete candidate before publishing it.

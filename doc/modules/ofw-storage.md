@@ -329,7 +329,7 @@ through `WalletSnapshotStore`.
   succeed. A post-rename directory sync failure aligns memory with disk and returns
   `StorageError::Poisoned`, reporting an uncertain commit. Further `load` and `save` calls fail
   with `StorageError::Poisoned` until reopen. Reopen syncs `state` and its directory and returns
-  the new snapshot. After an uncertain commit, the caller must reopen and reload before saving
+  the new snapshot, or the old one if a power loss came first. After an uncertain commit, the caller must reopen and reload before saving
   again, because its live state can be older than the stored snapshot.
   Rolling back the folder to an earlier keyring generation refuses open with
   `StorageError::BelowFloor` when a Keychain floor exists. With a real keychain and an absent
