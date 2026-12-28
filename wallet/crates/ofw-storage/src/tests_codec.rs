@@ -15,7 +15,7 @@ use crate::{FormatError, StorageError};
 
 fn sample_data() -> WalletData {
     let mut data = WalletData::new(RekeyClock::at_rekey(1_750_000_000, 20_254));
-    data.snapshot = Some((1, b"snapshot-payload".to_vec()));
+    data.snapshot = Some((1, Secret::from_bytes(b"snapshot-payload")));
     let t1 = PinTarget::new(ServerName::parse("electrum.example").unwrap(), 50002);
     let t2 = PinTarget::new(ServerName::parse("[::1]").unwrap(), 50001);
     data.pins
@@ -57,7 +57,10 @@ fn round_trip_all_record_kinds_and_deterministic_reencode() {
     let sealed = seal_state(&data, None, 7, &key, [0x44u8; 12]).expect("seal");
     let decoded = unseal_state(&sealed, 7, &key).expect("unseal");
     assert_eq!(decoded.rekey_clock, data.rekey_clock);
-    assert_eq!(decoded.snapshot, data.snapshot);
+    assert_eq!(
+        decoded.snapshot.as_ref().map(|(s, b)| (*s, b.as_bytes())),
+        data.snapshot.as_ref().map(|(s, b)| (*s, b.as_bytes())),
+    );
     assert_eq!(decoded.pins, data.pins);
     assert_eq!(decoded.configs, data.configs);
     assert_eq!(decoded.events, data.events);
@@ -166,7 +169,7 @@ fn decode_rejects_bad_headers_clock_trailing_and_oversized_count() {
 #[test]
 fn decode_rejects_duplicate_snapshots() {
     let mut data = WalletData::new(RekeyClock::at_rekey(10, 0));
-    data.snapshot = Some((1, b"a".to_vec()));
+    data.snapshot = Some((1, Secret::from_bytes(b"a")));
     data.next_seq = 2;
     let len = measure_plaintext(&data, None).unwrap();
     let mut pt = Secret::try_with_capacity(len).unwrap();

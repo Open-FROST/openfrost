@@ -16,6 +16,7 @@ pub const MAX_RECORD_KEY_LEN: usize = 64;
 
 /// Maximum canonical wallet snapshot size in bytes (16 MiB, matching `ofw-wallet`).
 pub const MAX_SNAPSHOT_BYTES: usize = 16 * 1024 * 1024;
+const _: () = assert!(MAX_SNAPSHOT_BYTES == ofw_wallet::MAX_SNAPSHOT_BYTES);
 
 /// Maximum number of recorded TLS certificate pins.
 pub const MAX_TLS_PINS: usize = 256;
@@ -120,7 +121,7 @@ impl fmt::Debug for AppendedEvent {
 pub(crate) struct WalletData {
     pub(crate) rekey_clock: RekeyClock,
     pub(crate) next_seq: u64,
-    pub(crate) snapshot: Option<(u64, Vec<u8>)>,
+    pub(crate) snapshot: Option<(u64, Secret)>,
     pub(crate) pins: BTreeMap<PinTarget, CertPin>,
     pub(crate) pin_seqs: BTreeMap<PinTarget, u64>,
     pub(crate) secrets: BTreeMap<RecordKey, (u64, Secret)>,

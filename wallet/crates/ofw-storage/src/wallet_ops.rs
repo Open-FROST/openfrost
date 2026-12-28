@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 
 use ofw_keyslot::RekeyClock;
+use ofw_secret::Secret;
 use ofw_tls::{CertPin, PinTarget};
 
 use crate::pins::WalletPinStore;
@@ -60,7 +61,7 @@ impl OpenedWallet {
             .data
             .snapshot
             .as_ref()
-            .map(|(_, b)| b.as_slice())
+            .map(|(_, s)| s.as_bytes())
     }
 
     /// Atomically persists a canonical wallet snapshot (`<= 16 MiB`) and observes `now_unix`.
@@ -69,13 +70,15 @@ impl OpenedWallet {
         if bytes.len() > MAX_SNAPSHOT_BYTES {
             return Err(FormatError::LimitExceeded.into());
         }
+        let mut next = Secret::try_with_capacity(bytes.len()).map_err(|_| FormatError::Capacity)?;
+        next.push_bytes(bytes).map_err(|_| FormatError::Capacity)?;
         let (prev_clock, prev_next) = (self.states.data.rekey_clock, self.states.data.next_seq);
         let seq = self.states.data.alloc_seq()?;
         self.states
             .data
             .rekey_clock
             .observe(unix_to_clock(now_unix).0);
-        let prev = self.states.data.snapshot.replace((seq, bytes.to_vec()));
+        let prev = self.states.data.snapshot.replace((seq, next));
         match self.states.commit_live() {
             Ok(()) => Ok(()),
             Err(LiveWriteErr::PreRename(err)) => {
