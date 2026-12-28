@@ -155,3 +155,24 @@ fn different_non_empty_foreign_final_script_sig_gets_no_own_output_exemption() {
         Some(Error::RetiredAddress(0))
     );
 }
+
+#[test]
+fn synced_payment_recheck_requires_its_own_spent_wallet_inputs() {
+    let (data, reviewed, mut snapshot) = super::snapshot::observed();
+    let bytes = reviewed.psbt().serialize();
+    assert!(data.reader(&snapshot).parse(&bytes).is_ok());
+    assert_eq!(
+        data.reader(&snapshot[2..]).parse(&bytes).err(),
+        Some(Error::UnknownCoin(0))
+    );
+    let missing_second = [snapshot[0], snapshot[2], snapshot[3]];
+    assert_eq!(
+        data.reader(&missing_second).parse(&bytes).err(),
+        Some(Error::UnknownCoin(1))
+    );
+    snapshot[0].coin.frozen = true;
+    assert_eq!(
+        data.reader(&snapshot).parse(&bytes).err(),
+        Some(Error::Frozen(0))
+    );
+}

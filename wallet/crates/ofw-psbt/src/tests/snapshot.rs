@@ -156,7 +156,7 @@ fn first_import_reports_retirement_before_reuse_of_an_issued_index() {
     assert_eq!(data.wallet.highest_revealed(External), Some(index));
 }
 
-fn observed() -> (Fixture, crate::Reviewed, Vec<WalletCoin>) {
+pub(super) fn observed() -> (Fixture, crate::Reviewed, Vec<WalletCoin>) {
     use bitcoin::hashes::Hash;
     let mut data = fixture(&finalize::signing_wallet(SIGNER), Some(CHANGE));
     let mut p = finalize::packet(SIGNER);

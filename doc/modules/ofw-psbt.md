@@ -52,11 +52,12 @@ Use `Outside` for the first review of a new payment from another app.
 Use `Import` for local drafts, returned packets and replacements. Both
 take a complete snapshot of unspent wallet coins, including frozen ones.
 Keep the reviewed transaction's own outputs in the snapshot after sync.
-For a verified replacement, include the original wallet inputs spent only
-by the conflicting payment. Leave out outputs of the versions being
-replaced. They cannot survive the replacement. Verify each coin's outpoint,
-amount, descriptor location and current freeze status independently.
-Include each coin once. Never populate the snapshot from the incoming packet.
+For a synced payment recheck or a verified replacement, include the wallet
+inputs spent only by this payment or its conflicting versions. Leave out
+outputs of the versions being replaced. They cannot survive the replacement.
+Verify each coin's outpoint, amount, descriptor location and current freeze
+status independently. Include each coin once. Never populate the snapshot
+from the incoming packet.
 
 Supply the expected lock time, current `DerivationState` and
 `AddressHistory`. For `Import` also supply the draft's change reservation,
