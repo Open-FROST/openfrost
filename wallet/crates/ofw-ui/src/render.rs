@@ -127,7 +127,7 @@ impl<'a> PaintCx<'a> {
         let Some(focused) = focused.filter(|&f| f == id_map.resolve_live(id)) else {
             return false;
         };
-        let owner = records.owner(focused);
+        let owner = records.focus_target(focused);
         record
             .zip(owner)
             .is_some_and(|(record, owner)| records.holds(record, owner))

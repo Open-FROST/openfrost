@@ -28,7 +28,7 @@ fn wrap_mode<'a>(
     binding: Option<&'a BindingAnswer>,
 ) -> WrapMode<'a> {
     match binding {
-        Some(binding) => WrapMode::Phone {
+        Some(binding) => WrapMode::Bound {
             binding,
             binding_id: header.binding_id,
             slot_id,

@@ -14,13 +14,23 @@ pub(crate) struct Outpoint {
     size: Size,
 }
 
-pub(crate) fn validated(raw: &str) -> &str {
-    let valid = raw.split_once(':').is_some_and(|(txid, index)| {
+fn valid(raw: &str) -> bool {
+    raw.split_once(':').is_some_and(|(txid, index)| {
         txid.len() == TXID
             && txid.bytes().all(|b| b.is_ascii_hexdigit())
             && index.parse::<u32>().is_ok_and(|n| n.to_string() == index)
-    });
-    if valid {
+    })
+}
+
+// Keep malformed identifiers distinct so a refresh cannot reuse their controls.
+pub(crate) fn normalize(raw: &mut str) {
+    if valid(raw) {
+        raw.make_ascii_lowercase();
+    }
+}
+
+pub(crate) fn validated(raw: &str) -> &str {
+    if valid(raw) {
         raw
     } else {
         "Invalid outpoint"

@@ -45,7 +45,9 @@ pub enum WsError {
     /// The connection is closed, because a close frame went out or came in, or because of an
     /// earlier error.
     Closed,
-    /// Reading or writing the stream failed, the OS gave no random bytes, or a buffer for the
+    /// The random source failed to fill the handshake key or a frame mask.
+    Entropy,
+    /// Reading or writing the stream failed, or a buffer for the
     /// server's data couldn't be allocated.
     Io(io::Error),
     /// The stream ended in the middle of the handshake or a frame.
@@ -72,6 +74,7 @@ impl WsError {
             Self::Handshake(_)
             | Self::BadAccept
             | Self::Closed
+            | Self::Entropy
             | Self::Io(_)
             | Self::UnexpectedEof => None,
         }
@@ -96,6 +99,7 @@ impl fmt::Display for WsError {
             Self::InvalidUtf8 => f.write_str("a text message or close reason isn't valid UTF-8"),
             Self::BadClose => f.write_str("a close frame is malformed or has a reserved code"),
             Self::Closed => f.write_str("the WebSocket connection is closed"),
+            Self::Entropy => f.write_str("WebSocket randomness unavailable"),
             Self::Io(error) => write!(f, "the WebSocket connection failed ({error})"),
             Self::UnexpectedEof => {
                 f.write_str("the stream ended in the middle of the handshake or a frame")

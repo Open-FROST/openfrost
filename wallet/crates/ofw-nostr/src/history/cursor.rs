@@ -5,10 +5,9 @@ use crate::{
     relay::{Client, Filter, Hints, Reason, Relay},
     Error, Result,
 };
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 
 const PAGE: u32 = 500;
-const SINGLETON_PROBE: u32 = 1 + 1;
 const MAX_PROBE: u32 = MAX_EVENTS as u32 + 1;
 // Allow the original page, the overlap and all five doubling probes,
 // plus one additional batch of headroom for unrelated traffic.
@@ -30,10 +29,7 @@ pub(super) struct Cursor {
     received: u32,
     scan_left: usize,
     oldest: Option<u64>,
-    ids: BTreeMap<Id, u32>,
-    repeated: bool,
-    largest_page: u32,
-    expect_empty: bool,
+    ids: BTreeSet<Id>,
     fresh: bool,
     more: bool,
 }
@@ -52,10 +48,7 @@ impl Cursor {
             received: 0,
             scan_left: MAX_SCAN_BYTES,
             oldest: None,
-            ids: BTreeMap::new(),
-            repeated: false,
-            largest_page: 0,
-            expect_empty: false,
+            ids: BTreeSet::new(),
             fresh: false,
             more: false,
         }
@@ -76,7 +69,6 @@ impl Cursor {
         self.query = Query::Page { until, limit };
         self.received = 0;
         self.fresh = false;
-        self.repeated = false;
     }
 
     pub fn request<'a>(&'a self, channel: &'a Channel) -> Option<Client<'a>> {
@@ -152,13 +144,15 @@ impl Cursor {
             .ok_or(Fault::Limit)?;
         self.received += 1;
         let time = event.draft().created_at;
-        if until.is_some_and(|end| time > end) || self.oldest.is_some_and(|last| time > last) {
+        if until.is_some_and(|end| time > end) {
             return Err(Fault::Newer);
         }
         channel.check_envelope(event).map_err(|_| Fault::Filter)?;
-        if self.expect_empty {
-            // The preceding short probe also covered all older seconds.
-            return Err(Fault::Unchecked);
+        if self.oldest.is_some_and(|last| time > last) {
+            // The relay broke page order. This matching envelope can
+            // still establish a creation in the incomplete batch.
+            self.status = Status::Failed(Fault::Newer);
+            return Ok(());
         }
         self.boundary(time, event.id())
     }
@@ -170,14 +164,10 @@ impl Cursor {
             self.oldest = Some(time);
             self.ids.clear();
         }
-        if self.ids.len() >= MAX_EVENTS && !self.ids.contains_key(&id) {
+        if self.ids.len() >= MAX_EVENTS && !self.ids.contains(&id) {
             return Err(Fault::Limit);
         }
-        match self.ids.insert(id, self.pages) {
-            None => self.fresh = true,
-            Some(page) if page == self.pages => self.repeated = true,
-            _ => {}
-        }
+        self.fresh |= self.ids.insert(id);
         Ok(())
     }
 
@@ -198,40 +188,14 @@ impl Cursor {
             self.status = Status::Full;
             return;
         };
-        if !self.repeated {
-            self.largest_page = self.largest_page.max(self.received);
-        }
         if self.oldest != until {
             self.page(Some(second), PAGE);
-        } else if self.short_repeat(limit) {
-            self.check_short(second, limit);
-        } else if limit < MAX_PROBE && (limit == PAGE || limit > PAGE && self.fresh) {
+        } else if limit < MAX_PROBE && (limit == PAGE || self.fresh) {
             let longer = (limit * 2).max(self.ids.len() as u32 + 1).min(MAX_PROBE);
             self.page(Some(second), longer);
         } else {
-            self.request_count(second);
-        }
-    }
-
-    fn short_repeat(&self, limit: u32) -> bool {
-        limit != PAGE
-            && !self.more
-            && self.received < limit
-            && !self.repeated
-            && !self.fresh
-            && self.received as usize == self.ids.len()
-    }
-
-    fn check_short(&mut self, second: u64, limit: u32) {
-        // A cap can fall between any two probe sizes. Only trust a short
-        // larger page below both the base limit and demonstrated capacity.
-        if limit == SINGLETON_PROBE || self.received < PAGE.min(self.largest_page) {
-            self.expect_empty = true;
-            self.advance(second);
-        } else if self.received == 1 {
-            // A one-event history can never demonstrate a larger capacity.
-            self.page(Some(second), SINGLETON_PROBE);
-        } else {
+            // Even a single repeated match can fill a new, smaller
+            // relay cap. Earlier page sizes cannot prove this second.
             self.request_count(second);
         }
     }

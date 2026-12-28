@@ -1,12 +1,11 @@
 //! A wallet directory locked for creation under create's erase record, and the rollback that a
 //! failed create runs.
 //!
-//! Create writes the record after its entry check, mode fix and backup exclusion, and deletes the
-//! record as its last step. Before the record's `rename`, no record exists and a failure after the
-//! lock only removes a made directory. From the record's `rename` through its `unlink`, failures
-//! erase what create wrote under the record (except a failed record read after a failed record
-//! write, which leaves the directory to the probe with `ErasePending`). A crash between the
-//! record's `rename` and its `unlink` leaves the record, and the next erase finishes the rollback.
+//! Create writes the record after its entry check, mode fix and backup exclusion. Before rename,
+//! a failed create may remove only a directory it made and locked. The record becomes visible at
+//! rename and durable at the next directory sync. Enrollment waits for that sync. Failures under
+//! the record attempt rollback. If the record write and follow-up read both fail, the probe
+//! decides what survived. Only a finished create or rollback removes the record.
 
 #![forbid(unsafe_code)]
 

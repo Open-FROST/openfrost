@@ -51,16 +51,30 @@ pub fn accept_key(key: &str) -> String {
 ///
 /// A host or path a request can't carry, or a response that isn't a WebSocket upgrade, gives
 /// [`WsError::Handshake`]. A missing or wrong accept gives [`WsError::BadAccept`]. A failed read
-/// or write, a timeout included, gives [`WsError::Io`].
+/// or write, a timeout included, gives [`WsError::Io`]. If the key cannot be drawn,
+/// [`WsError::Entropy`] is returned before sending the request.
 pub fn connect<S: Read + Write>(
-    mut stream: S,
+    stream: S,
     host: &str,
     path: &str,
     limits: Limits,
 ) -> Result<WebSocket<S>, WsError> {
+    connect_with_random(stream, host, path, limits, ofw_os::random_bytes)
+}
+
+/// Run [`connect`] with a fallible CSPRNG for the handshake and every mask.
+/// The source must fill the entire slice on success. Use an independent
+/// source for retry jitter. A failed draw ends the connection.
+pub fn connect_with_random<S: Read + Write, R: FnMut(&mut [u8]) -> std::io::Result<()>>(
+    mut stream: S,
+    host: &str,
+    path: &str,
+    limits: Limits,
+    mut random: R,
+) -> Result<WebSocket<S, R>, WsError> {
     check_target(host, path)?;
     let mut nonce = [0; KEY_BYTES];
-    ofw_os::random_bytes(&mut nonce).map_err(WsError::Io)?;
+    random(&mut nonce).map_err(|_| WsError::Entropy)?;
     let key = ofw_codec::base64::encode(&nonce);
     let request = format!(
         "GET {path} HTTP/1.1\r\nHost: {host}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
@@ -70,7 +84,7 @@ pub fn connect<S: Read + Write>(
     stream.flush().map_err(WsError::Io)?;
     let head = read_head(&mut stream)?;
     check_response(&head, &accept_key(&key))?;
-    Ok(WebSocket::from_upgraded(stream, limits))
+    Ok(WebSocket::from_upgraded_with_random(stream, limits, random))
 }
 
 /// `failed` is a handshake error, for `reason`.

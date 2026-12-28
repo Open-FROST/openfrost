@@ -59,8 +59,8 @@ fn check_outcome(
 }
 
 /// Names the calls whose one failure create survives. A failed exclusion becomes a backup
-/// warning, and a failed staging deletion becomes a cleanup issue.
-const NON_FATAL: [&str; 2] = ["setxattr", "kc.delete.staging"];
+/// warning, and a failed staging cleanup becomes a cleanup issue.
+const NON_FATAL: [&str; 3] = ["setxattr", "kc.delete.staging", "kc.has.staging"];
 
 /// Checks that a create that reported success belongs to a succeeding scenario, survived at most
 /// a non-fatal failure and left a whole wallet. No crash run succeeds, because a crash also fails
@@ -90,7 +90,7 @@ fn baseline(s: Scenario) -> Vec<Call> {
 
 /// Runs a create whose call `target` fails. A failed sync in `required` interrupts the rollback,
 /// so create keeps its record and reports `ErasePending`.
-fn run_create(s: Scenario, target: (usize, Mode), required: &BTreeSet<usize>) {
+fn run_create(s: Scenario, target: (usize, Mode), required: &BTreeSet<usize>) -> Vec<Call> {
     let mut case = s.case();
     let (result, calls) = planned(Some(target), &mut case, |case| create(case, s.kind));
     let trace = describe(&format!("{s:?}"), target, &calls);
@@ -109,6 +109,7 @@ fn run_create(s: Scenario, target: (usize, Mode), required: &BTreeSet<usize>) {
     expect_committed_floor(&mut case, &trace);
     recover(&mut case, s.kind.password().as_ref(), &trace);
     assert_clean(&case, &trace);
+    calls
 }
 
 /// Checks that a rollback's baseline deletes the seeded orphan and the live item.
@@ -125,7 +126,7 @@ fn sweep_from(kind: Create, dir: Dir, first: impl Fn(&[Call]) -> usize) {
     let s = Scenario { kind, dir };
     let calls = baseline(s);
     let required = declare_create_syncs(&calls, kind, &format!("{s:?}"));
-    every_target(first(&calls)..calls.len(), |target| {
+    every_target(&calls, first(&calls), |target| {
         run_create(s, target, &required)
     });
 }
@@ -183,4 +184,41 @@ fn every_call_of_a_failed_password_create() {
 #[ignore = "full crash sweep: cargo test -p ofw-storage -- --include-ignored every_call_of"]
 fn every_call_of_a_failed_keychain_create() {
     every_call_of(Create::FloorUnreadable, Dir::New);
+}
+
+#[test]
+#[should_panic(expected = "sync targets")]
+fn a_wallet_sync_cannot_replace_the_adoption_sync() {
+    let mut calls = baseline(Scenario {
+        kind: Create::Keychain,
+        dir: Dir::New,
+    });
+    let commit = calls.iter().rposition(|call| call.op == "rename").unwrap();
+    let wallet = commit + 1;
+    let adopt = calls
+        .iter()
+        .rposition(|call| call.op == "sync" && call.recorded)
+        .unwrap();
+    assert_ne!(wallet, adopt);
+    calls[adopt] = calls[wallet].clone();
+    declare_create_syncs(&calls, Create::Keychain, "wrong folder");
+}
+
+/// Check every declaration even when the long fault sweeps are disabled.
+#[test]
+fn every_create_baseline_syncs_the_expected_objects() {
+    for kind in [
+        Create::Keychain,
+        Create::Password,
+        Create::Fallback,
+        Create::Rollback,
+        Create::PasswordMismatch,
+        Create::FloorUnreadable,
+    ] {
+        let calls = baseline(Scenario {
+            kind,
+            dir: Dir::New,
+        });
+        declare_create_syncs(&calls, kind, &format!("{kind:?}"));
+    }
 }

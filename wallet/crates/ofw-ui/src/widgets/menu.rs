@@ -4,6 +4,7 @@ mod a11y;
 mod a11y_nodes;
 mod actions;
 mod layer;
+mod layer_settle;
 mod layer_state;
 mod nav;
 mod paint;
@@ -48,8 +49,6 @@ pub struct Menu {
     hidden: Cell<bool>,
     modal_popup: Cell<bool>,
     size: Size,
-    last_layout_max: Size,
-    last_item_h: f32,
     item_height: f32,
     panels: Vec<PanelLayout>,
     scroll_ys: Vec<f32>,
@@ -78,8 +77,6 @@ impl Menu {
             hidden: Cell::new(false),
             modal_popup: Cell::new(false),
             size: Size::ZERO,
-            last_layout_max: Size::ZERO,
-            last_item_h: 0.0,
             item_height: MIN_TARGET_SIZE,
             panels: Vec::new(),
             scroll_ys: Vec::new(),
@@ -158,10 +155,6 @@ impl Menu {
 
     fn set_modal_popup(&self, modal_popup: bool) {
         self.modal_popup.set(modal_popup);
-    }
-
-    fn set_pending_focus(&mut self, focus: Option<Option<NodeId>>) {
-        self.pending_focus = focus;
     }
 
     fn take_command(&mut self) -> Option<MenuCommandOut> {

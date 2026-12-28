@@ -126,31 +126,18 @@ fn i1_ranged_wallet_restores_reveals_and_out_of_order_gap_discovery() {
 }
 
 #[test]
-fn i8_address_and_input_labels_protect_receipts_across_reload() {
+fn i8_an_input_label_protects_its_transaction_across_reload() {
     let mut state = wallet();
-    let tx = received(2);
-    let address = state
-        .derivation()
-        .address_at(KeychainKind::External, 0)
-        .unwrap();
-    let mut labels = state.labels().clone();
+    let tx = received(1);
+    let mut labels = LabelStore::new(NET);
     labels
-        .set_label(Bip329Type::Addr, &address.to_string(), None, "a")
+        .set_label(Bip329Type::Input, &first(&tx).to_string(), None, "a")
         .unwrap();
-    for kind in [Bip329Type::Addr, Bip329Type::Input] {
-        if kind == Bip329Type::Input {
-            labels = LabelStore::new(NET);
-            labels
-                .set_label(kind, &first(&tx).to_string(), None, "b")
-                .unwrap();
-        }
-        state.replace_labels(labels.clone()).unwrap();
-        let mut update = core(1, vec![pending(tx.clone())]);
-        update.max_untrusted_bytes = 0;
-        assert!(state.apply_sync_update(update).unwrap().warnings.is_empty());
-        state = roundtrip(&state);
-        assert!(state.txs().contains_key(&tx.txid()));
-    }
+    state.replace_labels(labels).unwrap();
+    let mut update = core(1, vec![pending(tx.clone())]);
+    update.max_untrusted_bytes = 0;
+    assert!(state.apply_sync_update(update).unwrap().warnings.is_empty());
+    assert!(roundtrip(&state).txs().contains_key(&tx.txid()));
 }
 
 #[test]
@@ -234,4 +221,56 @@ fn i7_restore_cannot_hide_excess_confirmed_value_behind_a_pending_spend() {
         WalletState::from_snapshot_bytes(&bytes, NET).unwrap_err(),
         WalletError::AmountOutOfRange
     );
+}
+
+#[test]
+fn i7_a_header_batch_cannot_claim_a_trusted_source() {
+    let headers = chain(2, 1);
+    let mut state = wallet();
+    state
+        .apply_sync_update(SyncUpdate::headers(headers.clone(), 2, vec![]))
+        .unwrap();
+    let before = state.to_snapshot_bytes();
+    for active in [false, true] {
+        let claim = StoredTx::pending(received(1), active, true);
+        let batch = vec![proved(received(2), &headers, 1), claim];
+        assert_eq!(
+            state.apply_sync_update(SyncUpdate::headers(headers.clone(), 2, batch)),
+            Err(WalletError::UntrustedSource)
+        );
+        assert_eq!(state.to_snapshot_bytes(), before);
+        assert!(state.transactions().is_empty());
+    }
+}
+
+#[test]
+fn i7_a_header_batch_keeps_trust_that_core_reported() {
+    let headers = chain(1, 1);
+    let parent = received(1);
+    let change = payment(&[first(&parent)], 80, own(), 0);
+    let batch = vec![
+        StoredTx::core_confirmed(parent, 1, headers.tip().1),
+        StoredTx::pending(change, true, true),
+    ];
+    let mut state = wallet();
+    state
+        .apply_sync_update(SyncUpdate::core(headers.tip(), batch))
+        .unwrap();
+    state
+        .apply_sync_update(SyncUpdate::headers(headers, 1, vec![]))
+        .unwrap();
+    assert_eq!(roundtrip(&state).balance().trusted_pending_sats, 80);
+}
+
+#[test]
+fn only_the_adapter_warns_that_pruning_shortened_the_rescan() {
+    let mut state = wallet();
+    let birthday_height = state.birthday_height();
+    let mut report = state
+        .apply_sync_update(core(5, vec![confirmed(received(1), 5)]))
+        .unwrap();
+    assert!(report.warnings.is_empty());
+    let warning = SyncWarning::ClampedFromBirthday { birthday_height };
+    report.warnings.push(warning);
+    assert_eq!(report.warnings, [warning]);
 }

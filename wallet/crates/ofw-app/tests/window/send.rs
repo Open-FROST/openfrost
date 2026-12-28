@@ -256,3 +256,31 @@ mod responses;
 
 #[path = "send/funding.rs"]
 mod funding;
+
+#[path = "send/composition.rs"]
+mod composition;
+
+#[path = "send/continuity.rs"]
+mod continuity;
+
+#[path = "send/coin_refresh.rs"]
+mod coin_refresh;
+
+#[path = "send/pending.rs"]
+mod pending;
+
+#[path = "send/warnings.rs"]
+mod warnings;
+
+#[cfg(target_os = "macos")]
+#[path = "send/pointer.rs"]
+mod pointer;
+
+#[path = "send/answers.rs"]
+mod answers;
+
+#[path = "send/focus.rs"]
+mod focus;
+
+#[path = "send/identity.rs"]
+mod identity;

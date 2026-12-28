@@ -114,7 +114,7 @@ fn run_key_down(this: Id, event: Id) {
 
 fn interpret_key_down(this: Id, event: Id, mut key_ev: WipeOptEvent) {
     crate::app_host::reconcile_secure_input();
-    if !app_ime::begin_key_down() {
+    if !app_ime::begin_key_down(key_ev.0.as_ref()) {
         return;
     }
     // SAFETY: `this` and `event` are non-null, and `NSArray.arrayWithObject:` wraps `event` for

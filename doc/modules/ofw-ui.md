@@ -33,20 +33,37 @@ and draw nothing.
 - `Key` covers letters, digits and punctuation through `Key::Char`, plus `Tab`, `Enter`, `Escape`,
   `Space`, the four arrow keys, `Home`, `End`, `PageUp`, `PageDown`, `Backspace`, `Delete`, `Menu`
   and `F1` through `F12`. A widget that handles `Key::Char` gets no `Text` for that key press.
-- `App::with_single_press_buttons()` consumes repeated Enter or Space key-downs on
-  focused buttons and check boxes until key-up or window focus loss. Hosts must send both
-  key directions and window focus events. Text entry and accessibility presses stay
-  independent of this check.
+- `App::with_single_press_buttons()` consumes repeated Enter or Space key-downs
+  for controls until key-up or window focus loss. A field can still type spaces
+  and let an input method interpret Enter. A repeated Enter cannot submit a
+  dialog through the field. Hosts must send both key directions and window
+  focus events. Call `App::allow_key_down` before interpreting a press and
+  `App::allow_key_equivalent` for a menu shortcut. A fresh press clears a hold
+  whose release the input method consumed. Accessibility presses stay independent.
+- `App::ime_text` gives the input method the focused ordinary field's raw UTF-8
+  and scalar positions. `ImeText` takes its character bounds from the displayed
+  cells and wipes its own text on drop. `ImeText::visible_bounds` limits point
+  queries to the field's text area and the enclosing clip. Secure fields and
+  locked windows return no document.
 - Native hosts can call `App::refuse_ime_edit` before they buffer an insertion or change
   marked text. Pass the complete insertion and any replacement range in composed scalar
-  coordinates. The app follows the focused owner's published path to its field.
+  coordinates. The app looks up the field that published the focused node,
+  even if a wrapper declared the focus stop.
   Apply the returned effects and discard the native composition on refusal.
   An accepted preview leaves the edit to normal dispatch. `TextField::committed_preedit`
-  distinguishes an explicit commit of unchanged text from a cancelled composition.
+  distinguishes an explicit commit of unchanged text from a cancelled composition. The end of a
+  composition always requests a layout, so a form can rebuild its drafts and hints.
 - `Event::Paste` carries pasted text separately from typed `Event::Text`, so widgets distinguish a
   paste from individual keystrokes.
 - `Event::MenuCommand` carries the chosen item identifier from a context menu opened through
   `AppEffect::ShowMenu`.
+- `Event::ImePreeditRange` carries the selection within the new mark and an
+  optional replacement range in the composed document. Both use scalar offsets.
+  Without a replacement range, the edit covers the current mark or selection.
+  The field limits both endpoints to the part of the mark it kept.
+  It keeps the full provisional document separate
+  from the committed value and selection. Another range can cross the old mark.
+  Cancelling or refusing the edit drops the entire provisional document.
 - `Event::ImeReplace` replaces a Unicode scalar `(start, end)` range in the focused field's text
   for input-method replacement and reconversion.
 - `MenuSpec` describes menus, check items, radio items, separators and nested submenus in a
@@ -88,7 +105,7 @@ and draw nothing.
   never enters that child, so those effects and queries fail closed. `EventCx` uses a `Drop`
   guard around every entry to restore the entered stack and origin when a child panics.
 - `event_wipe.rs` provides `wipe_string`, `Event::take_text` and `Event::wipe_text` to volatile-zero
-  string buffers on `Text`, `Paste`, `ImeCommit`, `ImePreedit` and `ImeReplace` events.
+  string buffers on `Text`, `Paste`, `ImeCommit`, `ImePreedit`, `ImePreeditRange` and `ImeReplace` events.
   `Event::wipe_text` also replaces the character of a `Key::Char` or `Key::Space` key event with
   `Key::Char('\0')` and clears its modifiers, as a best effort: this crate forbids `unsafe`, so
   those stores are plain, and the compiler may remove them. `ofw-mac` overwrites the same fields
@@ -125,6 +142,53 @@ and draw nothing.
 ## Focus
 
 `focus.rs` holds `FocusManager`, tree-order focus collection and focus-ring rendering.
+`App` chooses focus once per publish in `app_focus.rs`, after the build seals the tree, isolates
+the top modal and offers fallback headings. The same rules apply on the first build.
+
+1. A locked publish clears focus and drops that turn's requests. It preserves the last unlocked
+   order and modal stack. An overlay that stays open keeps its return target, even when a dialog
+   replaces its content. Closing during a lock spends the return. Closing on unlock can still use
+   it. After a close and reopen, a new return requires an unlocked publish.
+2. Try direct `App::set_focus` and accessibility focus first. Only the action publisher can
+   supply the latter's direct stop. Next try callbacks in reverse call order, then pre-layout
+   widget requests in reverse tree order. Unhandled Tab traversal follows. Post-layout widget
+   requests run last, also in reverse tree order. Skip an invalid target and try the next one.
+3. Walk closes above the surviving top modal, highest first. A new top blocks all old returns.
+   Only a return bound to that exact top opening can take priority over its entry. With no
+   modal left, consider the full old stack, including unbound returns. A dialog without an
+   opener queues no return. A dialog that closes after a header has hidden it can still
+   restore its visible opener on a plain screen, after the stacked returns.
+4. Give a pending dialog or popup its entry stop when one is available.
+5. Honor a popup's named clear only on a plain screen, after trying all valid returns.
+6. Keep a surviving stop. If a focused control disappears inside the same dialog, try the next
+   surviving control in the previous order, then the first control, then the heading.
+   After a cover, lock, hidden turn, empty order or withdrawn heading, a dialog or popup
+   without focus tries its entry again. A deliberate clear holds in the same active opening.
+   Drop stale focus when no rule supplies a stop. Custom modal hosts choose their own child focus.
+
+A return stays unbound until the first unlocked publish with a modal beneath the dialog or
+popup. Record all openings beneath it then. Use the last unlocked generation where known,
+since the same update may replace a covered review. If the previous focus order identifies
+the stop's modal, only that opening qualifies. A close and reopen or a different target starts
+a new binding. Hiding an open dialog or calling `set_content` preserves its own binding.
+The new content gets a new generation, so an overlay above it cannot return to the new
+review's approval button by reusing an id.
+
+`EventCx` checks the running caller and its keyboard reach at the call. A valid callback request
+survives removal of its source during layout. `Widget::take_focus_request` still returns
+`Option<Option<NodeId>>`. The outer `None` means no request. The inner `None` requests a clear.
+Each drain checks the widget's completed placement and keyboard reach in the corresponding build.
+Pre-layout requests use the published build. Post-layout requests use the new build. A pre-turn
+clear cannot suppress entry into a different modal.
+
+A [focus reveal](../design/focus.md#scroll-reveal) starts at the widget that published the
+stop. If a menu, rail or table scrolls, rebuild the bounds before measuring its
+containers. Reveal nested panes and dialogs from the inside out, then rebuild once if any
+container scrolled. Each rebuild checks the lock, top opening, focus order and return owner
+again. A new modal can take its own entry. Only the final tree contributes focus events,
+the focus change count and the history of openings.
+
+### Traversal and input
 
 - `Tab` and `Shift+Tab` walk focusable widgets in tree order with wraparound, skipping disabled and
   inaccessible nodes. `Widget::focus_stops` lets one widget expose ordered stops, such as a table
@@ -137,6 +201,11 @@ and draw nothing.
   in the tree takes its keys. A widget's stops take focus only while the widget takes keys, as the
   next bullets describe, so a stop never holds focus that takes no keys. When a modal node carries
   `States::MODAL`, traversal stays inside that modal subtree and the nodes it owns.
+  Unhandled Tab steps through the order after layout. If its starting stop vanished, it scans
+  the previous order in the requested direction for a survivor. With no starting point it takes
+  the first stop forward or the last stop backward. A pending Tab never enters a different
+  top modal, even one uncovered during layout. The top modal traps Tab even when disabled
+  or left with no stops.
 - The widget that owns the focused node receives keyboard, text, paste, menu-command, IME and
   window-focus events first, and unhandled events bubble up its ancestor chain. Each widget receives
   the window origin of its first published node, except for popup menus and modal dialog sheets.
@@ -179,14 +248,20 @@ and draw nothing.
 - A widget that queues work through `take_effects`, `take_a11y_events` or `take_focus_request`
   stays reachable through `children_mut` until `App` drains its queues. A closed dialog that
   queues the focus return to its opener therefore stays among its host's children.
-- `App::focus_changes` counts focus changes. The count grows each time focus moves or clears, and
-  each time a published snapshot turns secure focus on or off. `A11ySnapshot::is_secure_focus` holds
-  while the focused node is a `SecureTextField` or the snapshot is locked. A lock and an unlock
-  therefore each count, even without focus. A move between two focus stops of one widget counts too,
-  and so does a focused stop that leaves the focus order. A platform layer compares the count before
-  and after a dispatch, so focus that leaves and comes back still counts.
+  The separate overlay walk reaches closed dialog content and hidden header actions. When
+  either hides a published popup, the popup closes and offers its return in that publish.
+  A hidden child still takes no input and contributes no ordinary widget requests.
+- `App::focus_changes` counts focus moves and clears, including moves between two stops of one
+  widget and the loss of a stop that leaves the focus order. `A11ySnapshot::is_secure_focus` holds
+  while the focused node is a `SecureTextField` or the snapshot is locked. A change in secure
+  focus counts even when the focused id stays the same. Opening, closing or replacing the active
+  modal on the same secure focus id counts even without a focus event. A lock and an unlock
+  each count, even without focus. Changes that coincide in one publish count once. A platform
+  layer compares the count before and after a dispatch, so focus that leaves and comes back
+  across publishes still counts.
 - Composite widgets keep keyboard focus on the container and name the active child through
-  `relations.active_descendant`.
+  `relations.active_descendant`. A table refresh that preserves the active row key keeps focus
+  silent. Removing that key can emit `ActiveDescendantChanged` while the table keeps focus.
 - `paint_focus_ring` draws a 2-point outer ring and 1-point inner separation ring on top of the
   painted tree, using navy and white on light surfaces or glacier and navy on the side rail.
   `PaintCx::is_focused` agrees with `EventCx::is_focused`: the focused node's keys must go to the
@@ -360,8 +435,9 @@ and `TextInfo`, so selections and character bounds keep their offsets.
   `FocusChanged` on the node that gained it, or on the window when focus clears. Reparenting a
   surviving node emits `Reordered` on both containers. A table whose logical row or column count
   changes also emits `Reordered`, so a bridge can post its row-count notification. `App` derives
-  `CompositionCommitted` only while it handles `Event::ImeCommit`, because a cleared marked range
-  alone can't tell a commit from a cancel that restores the replaced text. Only the core emits
+  `CompositionCommitted` only while it handles `Event::ImeCommit` or `Event::ImeUnmark`, because a
+  cleared marked range alone can't tell an accepted mark from a cancel that restores the replaced
+  text. Only the core emits
   `Created`, `Destroyed`, `FocusChanged` and `ActiveDescendantChanged`, so `App` drops those
   events when a widget emits them. A change to a description, the actions, the relations or the
   geometry advances the revision without an event, and a bridge reads those from the snapshot.
@@ -523,16 +599,20 @@ scale, focus state, `GlyphCache`, `Canvas` and published `A11ySnapshot`.
   present, enabled, accessible and inside any open modal.
 - **Composition cancel.** `App::cancel_composition` ends a composition the input method discarded.
   It sends an empty `Event::ImePreedit` to the widget that owns the composing node in the published
-  build. The node's id resolves to its live id first, so a field that returned on a new id, or
+  build. When a wrapper declares a field's focus stop, the field paints focus,
+  accepts forwarded edits and receives the cancel directly. The node's id
+  resolves to its live id first, so a field that returned on a new id, or
   rebuilt under the lock, still gets the cancel. Duplicate node ids clear ownership under the lock,
   so a colliding sibling never takes the cancel. `App` then locates the pre-lock owner by slot
   path, concrete type and widget id. The cancel passes a modal, a disabled node and the
   lock, so no field keeps stale marked text. It carries no text, so it hands no widget anything to
   keep. Its effects pass the clipboard guard like those of any event, so a write during a lock still
   drops.
-- `App::republish` refreshes layout and the snapshot after a caught panic. It also takes the default
-  cursor as current, because the panic may have dropped a cursor change. It marks the host's cursor
-  stale, apart from any reset raised during an event. The next effects therefore always carry a
+- `App::republish` refreshes layout and the snapshot after a caught panic. If the panic
+  interrupted a queued Tab before the focus decision, recovery finishes that traversal once.
+  This lets the host reconcile secure input with the recovered focus. The app also takes the
+  default cursor as current, because the panic may have dropped a cursor change. It marks the
+  host's cursor stale, apart from any reset raised during an event. The next effects always carry a
   `SetCursor`, even when the cursor did not change. It names the cursor a widget chose during that
   event, or else `Cursor::Default`. A widget that chooses `Cursor::Default` itself still sends it.
 
@@ -560,15 +640,19 @@ implement the basic controls alongside `widgets/table.rs`.
   `Button::event` gates on `EventCx::runs_for(self)`. Disabled buttons show a dashed navy border
   with full-opacity navy text and expose no actions.
 - **TextField.** `TextField` stores raw valid UTF-8 in `widgets/text_field/buffer.rs` and maps
-  every scalar 1:1 through `display_safe` for painting and `TextInfo`. New fields default to 4,096
+  every scalar 1:1 through `display_safe` for painting and accessibility. New fields default to 4,096
   characters and clamp explicit `max_chars` limits at 65,536 characters. Plain `Key::Char` and
   `Key::Space` presses return `Handled::No` so the platform delivers `Event::Text`. The field
   handles selection, word jumps, pointer drag, `Cmd+A/C/X`, visible-slice painting, combining-mark
-  hit testing, `ImePreedit`, `ImeCommit`, `ImeReplace` and text accessibility actions in composed
-  coordinates. A painted accent shares the base character's rectangle in `TextInfo`.
+  hit testing, `ImePreedit`, `ImePreeditRange`, `ImeCommit`, `ImeUnmark`, `ImeReplace` and text
+  accessibility actions in composed coordinates. A painted accent shares the base
+  character's rectangle in `TextInfo`.
+  `ImeUnmark` validates and commits the provisional document while keeping its selection.
   `Tab` clears active preedit and unfocused fields hide preedit underlines. Every
   event or accessibility action that ends a composition counts as an edit, also when the committed
-  text stays the same, so state tied to the composition clears. Selected
+  text stays the same, so state tied to the composition clears. A replacement
+  wipes both old buffers and calls `on_change` only if the final committed
+  value differs from the previous committed value. Selected
   ranges paint glacier with a 1-point navy border and navy text.
 - **Field validation.** `TextField::with_validator` installs an optional check that returns
   a short static error. `with_decoders` registers functions that each read the original
@@ -659,24 +743,27 @@ implement the basic controls alongside `widgets/table.rs`.
   rows inside the viewport clip. Header titles, cells and status text pass through `display_safe`
   and `ellipsize` inside device-pixel clips, with a 512-character paint cap. Scroll position stays
   exact as a row index plus an `f64` sub-row offset, so million-row tables avoid rounding rows
-  under the header and `usize::MAX` rows still paint at `End`. Layout keeps the user's wheel
-  scroll unless the sort changed (scrolling the active row into view), the row height or table
-  size changed (keeping the top visible row at the top, or keeping the active row in view when
-  the active row was visible before the change) or the model revision changed while the active row
-  was visible. Keyboard moves, clicks and accessibility actions still scroll their target row into
-  view. When the body is shorter than one row, scrolling aligns the row top with the body top
-  without flipping on repeat calls. Focused headers and active rows draw an inset navy and white
-  focus mark, even when unselected. When the body holds focus while the active row is off-screen,
-  the focus mark paints around the whole body. When the active header falls outside the table,
-  the mark moves to the corresponding left or right edge. The table never records a
-  zero focus rectangle without painting a mark. Selected rows draw a glacier fill, a 2-point navy
-  border and a navy check mark.
+  under the header and `usize::MAX` rows still paint at `End`. Entering the body reveals the
+  active row and publishes the new visible cells in the same turn. A click on a fully visible
+  row leaves the offset alone. If a wheel moves the active row out of view, a background
+  update, sort or model refresh preserves the offset within the scroll range. Sorting,
+  refreshing and resizing keep a previously visible active row in view. When row height
+  changes, layout starts from the previous top row.
+  Keyboard moves, clicks and accessibility row actions reveal their target. When the body
+  is shorter than one row, scrolling aligns the row top with the body top without flipping
+  on repeat calls. Focused headers and active rows draw an inset navy and white focus mark,
+  even when unselected. If the user wheels the active row offscreen while the body holds
+  focus, the mark spans the whole body. When the active header falls outside the table,
+  the mark moves to the corresponding left or right edge. The table never records a zero
+  focus rectangle without painting a mark. Selected rows draw a glacier fill, a 2-point
+  navy border and a navy check mark.
 - **Horizontal scrolling.** `Table::scrollable_columns` opts into measured floors. Layout
   reserves space for the scaled minimum, the header and `TableModel::column_sample`.
   The specified column expands into spare space until manually resized. Resizing preserves
-  the measured floors. A horizontal wheel gesture pans the viewport. Header navigation
-  scrolls the active column into view. An oversized right-aligned column starts at its
-  trailing edge. Shift+Left and Shift+Right pan half a viewport inside an oversized
+  the measured floors. A horizontal wheel gesture pans the viewport. Header entry and
+  navigation reveal the active column without moving the body vertically.
+  An oversized right-aligned column starts at its trailing edge.
+  Shift+Left and Shift+Right pan half a viewport inside an oversized
   column while the header has focus. `Table::column` exposes the measured column and
   `set_header_width_request` connects an existing table to the numeric editor.
 - **Sorting and resizing.** Clicking a sortable header toggles ascending and descending order.
@@ -777,12 +864,16 @@ chrome widgets.
   focused control leaves the keys unused. `overlapping_pages()` changes the keyboard
   step from a full viewport to half. `ScrollPane::intrinsic` measures the full height
   of fixed content. With `reveal_groups()` a focus move reveals the immediate parent
-  group when it fits. It also reveals an invalid field's linked error when both fit. The pane restricts pointer input to the viewport. Both the pane and
-  dialog ignore subpixel rounding when deciding whether to reveal a moved focus target.
+  group when it fits. It also reveals an invalid field's linked error when both fit.
+  An outer pane measures those bounds after accounting for inner scrolling. The pane
+  restricts pointer input to the viewport. Both the pane and dialog ignore subpixel rounding
+  when deciding whether to reveal a moved focus target.
 - **SideRail.** `widgets/side_rail.rs` implements a navy (`#102F3B`) `Role::Navigation` landmark
   with `RailItem` buttons and `active_descendant`. `SideRail::set_badge` updates or
   removes an entry's alert and spoken reason. `Tab` crosses the rail in one stop, and arrow
-  keys move across enabled items and scroll the active item into view. The open destination keeps
+  keys move across enabled items. Focus entry and arrow keys reveal the active item.
+  Layout shows the initial destination and keeps a visible item visible through reflow.
+  When a wheel hides it, layout preserves the offset within the new range. The open destination keeps
   `CURRENT | SELECTED` as the keyboard highlight moves. `Enter`, `Space` or clicks
   invoke `on_select(&SideRail, usize, &mut EventCx)` for enabled items only. Disabled items never
   become current. Accessibility actions use the publisher's placement origin.
@@ -941,14 +1032,18 @@ chrome widgets.
   modal sheet child that publishes `States::MODAL` only while open. Every child inside the open
   sheet sits inside the modal node, so opening and closing never lock the window. Closing an already
   closed dialog is a no-op. Reopening a dialog in the turn that closed it drops the queued focus
-  return. Initial focus resolves after layout so `focus_heading_first` and layout-dependent children
-  land cleanly. The heading becomes a focus stop when the focus order holds no stop inside the open
-  sheet. `widgets/dialog/heading.rs` asks the order itself after each build, once the seal, alias
-  resolution and reach are done. So a wrapper that declares its secure field's stop, a stop the seal
-  removes, and a field rebuilt on a retired id each leave the heading to take focus. Only a dialog
-  whose heading is inside the open modal's scope offers it. A dialog that a popup menu or a second
-  dialog covers offers none. Neither does a dialog with an open dialog in its own sheet, because the
-  inner sheet is then the open modal. Modal isolation made the covered heading inaccessible, and an
+  return. A fresh opening or `set_content` on an open sheet requests entry, even on reused ids.
+  The top eligible dialog tries its heading first when configured, then its first control, then
+  its fallback heading. A covered or locked sheet waits without forcing the upper dialog to
+  scroll. A sheet with no available stop keeps its pending entry. An explicit request from
+  `on_cancel` can override the return to the opener. The heading becomes a focus stop when
+  the focus order holds no stop inside the open sheet. `widgets/dialog/heading.rs` asks the order
+  itself after each build, once the seal, alias resolution and reach are done. So a wrapper that
+  declares its secure field's stop, a stop the seal removes, and a field rebuilt on a retired id
+  each leave the heading to take focus. Only a dialog whose heading is inside the open modal's
+  scope offers it. A dialog that a popup menu or a second dialog covers offers none. Neither
+  does a dialog with an open dialog in its own sheet. The inner sheet is then the open modal.
+  Modal isolation made the covered heading inaccessible, and an
   inaccessible node exposes no action. The dialog offers its heading again once the covering modal
   closes. The entire card interior scrolls vertically and keeps focused controls visible across
   `Tab`, `Shift+Tab` and `A11yAction::Focus`. The focus target is the focused node, or the active
@@ -960,14 +1055,19 @@ chrome widgets.
   the same publish still reveals the target. The reveal keeps a margin of up to 6 points around the
   target, shrunk to the room the viewport has, so a target that fits is never clipped. The sheet
   clips off-screen focus rings and pauses wheel, paging and focus scrolling during live pointer
-  captures. Unhandled text-producing keys return `Handled::No` so macOS delivers paired text events
-  into dialog fields. Unhandled text and paste events also return `Handled::No` so `App` wipes
+  captures. Release reveals a pending focus move once. A wheel, focus clear or lock cancels
+  that reveal. Tab, accessibility focus, resize and theme changes can bring the same control
+  back into view without a focus event. Unhandled text-producing keys return `Handled::No`
+  so macOS delivers paired text events into dialog fields. Unhandled text and paste
+  events also return `Handled::No` so `App` wipes
   secret buffers while modal reach blocks background widgets. `ColumnWidthDialog` validates ASCII
   integers across its configured range (default `16` to `4096` points) and syncs live field and
   preedit text. It clears invalid state on edit and when a composition ends by any path, links
   errors through `described_by`, wraps narrow layouts and passes the entered caller into callbacks.
 - **Menu and MenuLayer.** `widgets/menu.rs` implements a keyboard and pointer `Role::Menu` with
-  check items, radio items, separators and submenus. It supports shortcut labels and matching.
+  check items, radio items, separators and submenus. Focus entry reveals each active row
+  along the open path. Reflow keeps a visible row in view and preserves a wheel offset that
+  hid it, clamped to the new range. The menu supports shortcut labels and matching.
   Call `MenuSpec::with_submenu_id` on each nested specification to give the opener a persistent ID.
   Give sibling openers distinct IDs. The key stays with the opener across edits and reorders,
   even when two openers have identical titles and command trees.
@@ -1001,9 +1101,22 @@ chrome widgets.
   whether two openings name one opener: their ids are equal, resolve to one live id, or belong to
   one key. So a keyed widget's held and live ids count as one, also while its key has no live id, as
   when the opener leaves the tree and returns in the update that refreshes the popup. A reopening
-  holds the old stop until the check can resolve ids, which every layout does first, whatever path
-  runs it, the app's first layout included. That step then records the focus stop that a newly
-  opened popup returns to.
+  holds the old stop until the check can resolve ids. The layer replays all opens and closes
+  in order. A different opener or a plain opening without an opener breaks the chain, even
+  when the original opener comes back in the same update. The layer processes menu dismissals
+  before learning the focused stop from the previous publish. It settles before widget drains
+  and on both sides of layout, including the first layout. Only the active popup takes initial
+  focus, after explicit requests and returns. A covered or locked popup waits. On close, the
+  layer passes the last published return to `App` separately from widget focus requests.
+  Refreshing a popup for B and closing before the next unlocked publish still returns to A
+  if the popup was last published for A. Closing first and reopening starts a fresh opening.
+  The raw stop preview from `close()` can differ from the return the window accepts. An
+  implicit stop must belong to the opener as its owner or publisher. A named stop needs only
+  a valid live destination in the permitted scope. It can be behind several closing overlays.
+  Replacing the hosted menu or naming the same stop through an alias keeps the
+  [return binding](#focus).
+  A plain opening with no opener requests no return. A named `None` requests a clear on a plain
+  screen.
 
 ## Tests
 
@@ -1035,6 +1148,14 @@ chrome widgets.
   accessibility menu origin translation and toolkit disabled, inaccessible and sealed gating on
   keyboard-routed events. The rest cover composite `active_descendant`, modal focus restoration
   and pixel-exact focus rings including window edges.
+- `src/app_focus_tests.rs` and `tests/focus_rules_entry.rs` check priority, authorization,
+  locks, traversal and replacement of a review or secure prompt. `tests/focus_rules_popup.rs`
+  checks submenu cancellation, opener changes, nested closes, header reflow and replacement
+  of a menu or review. `tests/focus_rules_restore.rs` covers lost controls, hidden closes,
+  interrupted entry, fallback headings, custom modals and background refreshes.
+  `tests/focus_rules_scroll.rs` and `tests/dialog_behind_modal.rs` cover wheel positions,
+  covered sheets, composite entry, nested panes, live capture and changes during a rebuild.
+  The focus suites share fixtures in `tests/focus_support/` for these cases.
 - `tests/focus_change_stops.rs` checks the focus change count as `Tab` moves between a table's
   header and body stops. It also checks a focused body stop that leaves the focus order.
 - `tests/window_focus.rs` checks that `Event::FocusWindow` reaches the focused widget, so it learns

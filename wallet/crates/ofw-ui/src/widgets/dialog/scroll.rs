@@ -65,31 +65,6 @@ pub(super) fn first_focus_stop(widget: &dyn Widget) -> Option<NodeId> {
     None
 }
 
-pub(crate) fn resolve_dialog_initial_focus(
-    widget: &mut dyn Widget,
-    snap: &A11ySnapshot,
-    id_map: &NodeIdMap,
-    order: &[NodeId],
-) -> (Option<Option<NodeId>>, bool) {
-    let mut focus = None;
-    let mut any_reset = false;
-    if let Some(dlg) = (widget as &mut dyn Any).downcast_mut::<Dialog>() {
-        let (req, reset) = dlg.resolve_initial_focus(snap, id_map, order);
-        if req.is_some() {
-            focus = req;
-        }
-        any_reset |= reset;
-    }
-    for child in widget.children_mut() {
-        let (req, reset) = resolve_dialog_initial_focus(child, snap, id_map, order);
-        if req.is_some() {
-            focus = req;
-        }
-        any_reset |= reset;
-    }
-    (focus, any_reset)
-}
-
 /// `scroll_dialogs_for_focus` lets every dialog keep the focus target in view, as
 /// `DialogSheet::ensure_focused_visible` decides with `reveal`. It reports whether any scrolled.
 pub(crate) fn scroll_dialogs_for_focus(
@@ -99,21 +74,54 @@ pub(crate) fn scroll_dialogs_for_focus(
     focused: NodeId,
     reveal: Reveal,
 ) -> bool {
-    let mut moved = false;
-    for child in widget.children_mut() {
-        if scroll_dialogs_for_focus(child, snap, id_map, focused, reveal) {
-            moved = true;
+    let mut offsets = Offsets::default();
+    offsets.reveal(widget, snap, id_map, focused, reveal);
+    !offsets.0.is_empty()
+}
+
+/// The snapshot still has the old geometry. Move only descendants of
+/// scrolled containers, since the viewport and adjacent hints can stay put.
+#[derive(Default)]
+pub(super) struct Offsets(Vec<(NodeId, f32)>);
+
+impl Offsets {
+    fn reveal(
+        &mut self,
+        widget: &mut dyn Widget,
+        snap: &A11ySnapshot,
+        ids: &NodeIdMap,
+        focused: NodeId,
+        mode: Reveal,
+    ) {
+        for child in widget.children_mut() {
+            self.reveal(child, snap, ids, focused, mode);
+        }
+        if let Some(d) = (widget as &mut dyn Any).downcast_mut::<Dialog>() {
+            let before = d.scroll_offset();
+            if d.sheet
+                .ensure_focused_visible(snap, ids, focused, mode, self)
+            {
+                self.0
+                    .push((ids.resolve_live(d.sheet.id), before - d.scroll_offset()));
+            }
+        }
+        if let Some(pane) = (widget as &mut dyn Any).downcast_mut::<super::ScrollPane>() {
+            let shift = pane.reveal(snap, ids, focused, mode, self);
+            if shift != 0.0 {
+                self.0.push((ids.resolve_live(pane.id()), shift));
+            }
         }
     }
-    if let Some(dlg) = (widget as &mut dyn Any).downcast_mut::<Dialog>() {
-        if dlg.ensure_focused_visible(snap, id_map, focused, reveal) {
-            moved = true;
+
+    pub(super) fn bounds(&self, snap: &A11ySnapshot, node: &crate::A11yNode) -> Rect {
+        let mut rect = node.bounds;
+        for &(container, shift) in &self.0 {
+            if container != node.id && is_descendant_or_self(snap, node.id, container) {
+                rect.y += shift;
+            }
         }
+        rect
     }
-    if let Some(pane) = (widget as &mut dyn Any).downcast_mut::<super::ScrollPane>() {
-        moved |= pane.reveal(snap, id_map, focused, reveal);
-    }
-    moved
 }
 
 pub(super) fn is_descendant_or_self(snap: &A11ySnapshot, mut node_id: NodeId, anc: NodeId) -> bool {

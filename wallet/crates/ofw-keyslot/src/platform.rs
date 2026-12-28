@@ -1,9 +1,14 @@
 //! This module defines platform traits, canonical naming helpers and the environment bundle.
 
-use core::fmt;
+mod errors;
+mod key_error;
+
 use std::io;
 
-use crate::format::FactorKind;
+pub use errors::{FloorError, IoError, StateError};
+pub use key_error::KeyError;
+
+use crate::format::{FactorKind, Platform};
 use crate::keys::{BindingId, Salt, SlotId, StateKey, StoreId};
 
 /// This prefix starts every sealed state directory name under the store root.
@@ -59,95 +64,6 @@ pub enum KeyRole {
     Fingerprint,
 }
 
-mod key_error;
-pub use key_error::KeyError;
-
-/// This error describes a [`Root`] filesystem failure without carrying paths or secrets.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct IoError {
-    op: &'static str,
-    kind: io::ErrorKind,
-}
-
-impl IoError {
-    /// Creates an [`IoError`] naming the failing operation and I/O error kind.
-    pub const fn new(op: &'static str, kind: io::ErrorKind) -> Self {
-        Self { op, kind }
-    }
-
-    /// Returns the static operation name that failed.
-    pub const fn op(self) -> &'static str {
-        self.op
-    }
-
-    /// Returns the underlying [`io::ErrorKind`].
-    pub const fn kind(self) -> io::ErrorKind {
-        self.kind
-    }
-
-    /// Returns whether another session already holds the store root's exclusive lock.
-    pub const fn is_in_use(self) -> bool {
-        matches!(
-            (self.op.as_bytes(), self.kind),
-            (b"lock", io::ErrorKind::WouldBlock)
-        )
-    }
-}
-
-impl fmt::Display for IoError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.is_in_use() {
-            return f.write_str("the store is in use");
-        }
-        write!(f, "root storage failed during {}", self.op)
-    }
-}
-
-impl std::error::Error for IoError {}
-
-/// This enum describes a [`States`] failure on the caller's sealed state directory.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum StateError {
-    /// Underlying storage I/O failed while writing, checking or adopting state.
-    Io,
-    /// Sealed state failed integrity or decryption checks under the state key.
-    Corrupt,
-    /// The state directory backend is unavailable.
-    Unavailable,
-}
-
-impl fmt::Display for StateError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            StateError::Io => "state directory storage failed",
-            StateError::Corrupt => "state directory failed authentication or integrity checks",
-            StateError::Unavailable => "state directory backend is unavailable",
-        })
-    }
-}
-
-impl std::error::Error for StateError {}
-
-/// This enum describes a desktop [`VersionFloor`] read or update failure.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum FloorError {
-    /// The OS keychain floor store is unavailable.
-    Unavailable,
-    /// Reading or updating the floor item failed.
-    Io,
-}
-
-impl fmt::Display for FloorError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            FloorError::Unavailable => "the version floor store is unavailable",
-            FloorError::Io => "reading or updating the version floor failed",
-        })
-    }
-}
-
-impl std::error::Error for FloorError {}
-
 /// Supplies phone HMAC operations or a desktop keychain. Unsupported operations fail closed.
 ///
 /// Phone adapters must implement every hardware operation, including cleanup.
@@ -157,6 +73,16 @@ impl std::error::Error for FloorError {}
 /// impl ofw_keyslot::Keystore for IncompletePhone {}
 /// ```
 pub trait Keystore {
+    /// Returns the caller's CTAP 2.1 client when configured.
+    fn security_key(&mut self) -> Option<&mut dyn crate::SecurityKey> {
+        None
+    }
+
+    /// Returns the caller's Secure Enclave adapter when configured.
+    fn enclave(&mut self) -> Option<&mut dyn crate::SecureEnclave> {
+        None
+    }
+
     /// Returns the caller's desktop factor adapter when configured.
     fn keychain(&mut self) -> Option<&mut dyn crate::Keychain> {
         None
@@ -200,7 +126,8 @@ impl Keystore for NoKeystore {
     }
 }
 
-/// This trait manages the store root holding `keyring`, `keyring.tmp` and `state-*` entries.
+/// This trait manages the store root holding `keyring`, `keyring.tmp`, `enclave-pending` and
+/// `state-*` entries.
 ///
 /// Every implementation must hold the store root's exclusive lock for its whole life, releasing
 /// that lock only when dropped. The caller must keep one `Root` instance for the whole session,
@@ -238,6 +165,25 @@ pub trait Root {
 
     /// Returns the newest session recorded on this root, or zero before the first session.
     fn session(&self) -> u64;
+
+    /// Reads at most `MAX_PENDING_LEN + 1` bytes of `enclave-pending`, or `Ok(None)` when absent.
+    fn read_pending(&mut self) -> Result<Option<Vec<u8>>, IoError> {
+        Ok(None)
+    }
+
+    /// Writes `bytes` durably to `enclave-pending` through `enclave-pending.tmp` (`0600`), file
+    /// sync, atomic rename and root directory sync.
+    ///
+    /// Returns `Ok(())` only once the new record is durable. The default refuses writes so a root
+    /// without Enclave pending-record storage blocks every Enclave change before creating any key.
+    fn write_pending(&mut self, _bytes: &[u8]) -> Result<(), IoError> {
+        Err(IoError::new("write_pending", io::ErrorKind::Unsupported))
+    }
+
+    /// Removes `enclave-pending` and `enclave-pending.tmp` and syncs the root; absent is success.
+    fn delete_pending(&mut self) -> Result<(), IoError> {
+        Ok(())
+    }
 }
 
 /// This trait manages the caller's sealed state (`signer-core` on phone, logs on desktop).
@@ -274,6 +220,39 @@ pub struct Env<'a> {
     pub keystore: &'a mut dyn Keystore,
     /// This field holds the sealed state directory backend.
     pub states: &'a mut dyn States,
-    /// This field holds the optional desktop version floor backend.
+    /// This field holds the version floor backend. The Mac signer requires one. The desktop wallet
+    /// can run without it, and the phone never reads it.
     pub floor: Option<&'a mut dyn VersionFloor>,
+}
+
+impl<'a> Env<'a> {
+    /// Returns the floor backend that `platform` must consult, if any.
+    ///
+    /// Without a floor, a restored older keyring opens on the Mac signer, so a missing backend is
+    /// an error there.
+    pub(crate) fn floor_for(
+        &mut self,
+        platform: Platform,
+    ) -> Result<Option<&mut (dyn VersionFloor + 'a)>, FloorError> {
+        if !platform.uses_floor() {
+            return Ok(None);
+        }
+        match self.floor.as_deref_mut() {
+            None if platform != Platform::Desktop => Err(FloorError::Unavailable),
+            floor => Ok(floor),
+        }
+    }
+
+    /// Raises the floor of `store` where [`Env::floor_for`] names a backend.
+    pub(crate) fn raise_floor(
+        &mut self,
+        platform: Platform,
+        store: &StoreId,
+        generation: u64,
+    ) -> Result<(), FloorError> {
+        match self.floor_for(platform)? {
+            Some(floor) => floor.raise(store, generation),
+            None => Ok(()),
+        }
+    }
 }

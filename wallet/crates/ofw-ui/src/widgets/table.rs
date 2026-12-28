@@ -59,7 +59,6 @@ pub struct Table {
     horizontal: horizontal::Horizontal,
     model: Box<dyn TableModel>,
     sort: Option<(usize, SortDirection)>,
-    last_layout_sort: Option<(usize, SortDirection)>,
     last_layout_rev: u64,
     rev_active_in_view: Cell<Option<bool>>,
     selection: RefCell<SelectionState>,
@@ -92,7 +91,6 @@ impl Table {
             selection: RefCell::new(SelectionState::new(model.as_ref())),
             model,
             sort: None,
-            last_layout_sort: None,
             last_layout_rev: initial_rev,
             rev_active_in_view: Cell::new(None),
             scroll: ScrollPos::ZERO,
@@ -169,7 +167,7 @@ impl Widget for Table {
 
     fn layout(&mut self, cx: &mut LayoutCx, max: Size) -> Size {
         let prev_geom = (self.size, self.header_height, self.row_height);
-        let active_in_view = self.active_in_view_before_layout();
+        let active_in_view = self.active_was_visible();
         let top_row = self.scroll.row;
         self.header_height = (cx.line_height(TextStyle::Strong) + HEADER_VERTICAL_PAD)
             .ceil()
@@ -191,7 +189,6 @@ impl Widget for Table {
             self.shrink_columns_to_fit();
         }
         self.apply_layout_scroll(prev_geom, active_in_view, top_row);
-        self.last_layout_sort = self.sort;
         self.last_layout_rev = self.model.revision();
         self.size
     }

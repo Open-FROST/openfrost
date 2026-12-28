@@ -1,4 +1,4 @@
-//! Tests for wallet creation, probing, unlock fallback, staging recovery and version floor.
+//! Tests for wallet creation, probing, unlock fallback, leftover staging cleanup and version floor.
 
 #![forbid(unsafe_code)]
 

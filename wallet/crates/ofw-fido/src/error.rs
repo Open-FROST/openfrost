@@ -7,12 +7,15 @@ use crate::ctap::{
     ERR_NO_CREDENTIALS, ERR_PIN_AUTH_BLOCKED, ERR_PIN_AUTH_INVALID, ERR_PIN_BLOCKED,
     ERR_PIN_INVALID, ERR_PIN_POLICY_VIOLATION, ERR_UV_BLOCKED, ERR_UV_INVALID,
 };
+use crate::info::PinRetries;
 use crate::pin::PinError;
 
 /// This enum names a CTAP status that a security key answered instead of success.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Status {
     /// `CTAP2_ERR_PIN_INVALID` (0x31): the PIN was wrong, and the key has tries left.
+    /// [`KeyslotClient`](crate::KeyslotClient) reports [`FidoError::WrongPin`] instead when it can
+    /// read the counter.
     PinInvalid,
     /// `CTAP2_ERR_PIN_BLOCKED` (0x32): no tries are left, and only a reset of the key helps.
     PinBlocked,
@@ -56,6 +59,13 @@ pub enum FidoError {
     Entropy,
     /// The key answered with an error status.
     Status(Status),
+    /// The PIN was wrong, and the key then gave its retry counter.
+    WrongPin(PinRetries),
+    /// Built-in user verification didn't recognize the user.
+    FailedUv {
+        /// Tries left before the key locks its built-in verification.
+        tries: u64,
+    },
     /// A response broke CTAP 2.1's canonical CBOR.
     Cbor(CborError),
     /// A response field is missing, or has the wrong type or length.
@@ -145,6 +155,15 @@ impl fmt::Display for FidoError {
             FidoError::Cbor(error) => write!(f, "the security key's answer is invalid: {error}"),
             FidoError::Malformed(field) => write!(f, "the security key's {field} is invalid"),
             FidoError::Pin(error) => write!(f, "{error}"),
+            FidoError::WrongPin(left) => {
+                write!(f, "the PIN is wrong; tries left: {}", left.retries)
+            }
+            FidoError::FailedUv { tries } => {
+                write!(
+                    f,
+                    "the security key didn't recognize you; tries left: {tries}"
+                )
+            }
             FidoError::Entropy => f.write_str("the entropy source failed"),
             FidoError::ResponseTooLong => f.write_str("the security key's answer is too long"),
             FidoError::RequestTooLarge => {

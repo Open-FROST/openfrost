@@ -7,7 +7,7 @@ use ofw_secret::Secret;
 use subtle::ConstantTimeEq;
 
 use crate::entropy::{draw_unlock_secret, OsEntropy};
-use crate::keychain::{KeychainBackend, KeychainDomain};
+use crate::keychain::{delete_unlock_verified, KeychainBackend, KeychainDomain};
 use crate::unlock::secret_32_to_password;
 use crate::{KeychainError, StorageError};
 
@@ -42,7 +42,7 @@ pub(crate) fn stage_unlock_secret(
             retyped,
         }),
         Err(err) => {
-            let _ = kc.delete(KeychainDomain::UnlockSecret, &account);
+            let _ = delete_unlock_verified(kc, &account);
             Err(err)
         }
     }
@@ -55,9 +55,22 @@ fn read_back_password(kc: &dyn KeychainBackend, account: &str) -> Result<Passwor
     secret_32_to_password(&read)
 }
 
-/// Writes `secret` to the `promoted` item and reads the item back. It deletes the `staging` item
-/// only when both agree, so the staging item stays the recovery path until the promoted item
-/// works. Returns the failure of that deletion, which leaves a second copy of the secret behind.
+/// Checks visibility while the record still protects rollback. A read cannot force a disk flush.
+pub(crate) fn verify_live(
+    kc: &dyn KeychainBackend,
+    account: &str,
+    secret: &Secret,
+) -> Result<(), KeychainError> {
+    let read = kc
+        .get(KeychainDomain::UnlockSecret, account)?
+        .ok_or(KeychainError::NotFound)?;
+    if !bool::from(read.as_bytes().ct_eq(secret.as_bytes())) {
+        return Err(KeychainError::InvalidData);
+    }
+    Ok(())
+}
+
+/// Verify promotion before attempting staging cleanup. Rollback handles a failed promotion.
 pub(crate) fn promote_verified(
     kc: &mut dyn KeychainBackend,
     promoted: &str,
@@ -65,9 +78,6 @@ pub(crate) fn promote_verified(
     secret: &Secret,
 ) -> Result<Option<KeychainError>, KeychainError> {
     kc.set(KeychainDomain::UnlockSecret, promoted, secret.as_bytes())?;
-    let read = (kc.get(KeychainDomain::UnlockSecret, promoted)?).ok_or(KeychainError::NotFound)?;
-    if !bool::from(read.as_bytes().ct_eq(secret.as_bytes())) {
-        return Err(KeychainError::InvalidData);
-    }
-    Ok(kc.delete(KeychainDomain::UnlockSecret, staging).err())
+    verify_live(kc, promoted, secret)?;
+    Ok(delete_unlock_verified(kc, staging).err())
 }

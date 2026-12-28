@@ -150,3 +150,33 @@ fn create_stops_in_a_parent_that_it_cannot_read() {
     assert_eq!((mode(&found), names(&found).len()), (0o750, 0));
     assert!(!made.exists());
 }
+
+#[test]
+fn a_regular_file_at_a_generation_name_needs_a_wipe() {
+    use std::io::Read;
+
+    let dir = TestDir::new("generation-file");
+    let wdir = private_dir(&dir.wallet());
+    let record = wdir.join(ERASE_FILE);
+    file_with_mode(&record, crate::layout::ERASE_RECORD, 0o600);
+    let file = wdir.join("state-00000000000000aa");
+    let secret = b"written";
+    file_with_mode(&file, secret, 0o400);
+    let mut kc = MemoryKeychain::new();
+    assert_eq!(
+        erase_wallet(&wdir, &mut kc),
+        Err(StorageError::Io(
+            "erase_wallet",
+            ErrorKind::PermissionDenied
+        ))
+    );
+    assert!(record.exists());
+    assert_eq!(fs::read(&file).unwrap(), secret);
+    set_mode(&file, 0o600);
+    let mut held = fs::File::open(&file).unwrap();
+    erase_wallet(&wdir, &mut kc).unwrap();
+    assert!(names(&wdir).is_empty());
+    let mut after = Vec::new();
+    held.read_to_end(&mut after).unwrap();
+    assert_eq!(after, vec![0; secret.len()]);
+}

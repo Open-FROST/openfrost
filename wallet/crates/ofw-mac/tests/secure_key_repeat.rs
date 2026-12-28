@@ -189,7 +189,58 @@ mod mac {
         );
     }
 
+    fn from_text_field(
+        check: ofw_ui::NodeId,
+        selected: std::rc::Rc<std::cell::Cell<bool>>,
+    ) -> HeadlessA11y {
+        use ofw_ui::{App, Column, NodeId, SignerTile, TextField, Theme};
+        let field = NodeId::next();
+        let tile = SignerTile::choice(
+            1,
+            "Desk",
+            Column::new(),
+            check,
+            false,
+            move |_, checked, _| selected.set(checked),
+        );
+        let root = Column::new()
+            .push(TextField::new().with_id(field))
+            .push(tile);
+        let app = App::new(Box::new(root), Theme::light()).with_single_press_buttons();
+        let mut host = HeadlessA11y::new(app);
+        focus(&mut host, field);
+        host.dispatch_event(ofw_ui::Event::Key {
+            key: Key::Space,
+            mods: ofw_ui::Mods::NONE,
+            down: true,
+        });
+        host
+    }
+
+    fn space_held_in_a_text_field_cannot_toggle_a_signer() {
+        use std::{cell::Cell, rc::Rc};
+        const SPACE: KeyCap = KeyCap {
+            code: 49,
+            chars: " ",
+            flags: 0,
+        };
+        let selected = Rc::new(Cell::new(false));
+        let check = ofw_ui::NodeId::next();
+        let mut host = from_text_field(check, selected.clone());
+        focus(&mut host, check);
+        press(&host, SPACE, true);
+        assert!(!selected.get());
+        // A fresh press still works if the input method consumed the release.
+        press(&host, SPACE, false);
+        assert!(selected.get());
+        release(&host, SPACE);
+    }
+
     const TESTS: &[(&str, fn())] = &[
+        (
+            "space_held_in_a_text_field_cannot_toggle_a_signer",
+            space_held_in_a_text_field_cannot_toggle_a_signer,
+        ),
         (
             "held_secure_key_stays_dropped_after_panic_recovery",
             held_secure_key_stays_dropped_after_panic_recovery,

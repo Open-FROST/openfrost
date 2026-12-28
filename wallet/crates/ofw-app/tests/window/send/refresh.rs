@@ -260,3 +260,27 @@ fn the_choice_group_and_remaining_action_follow_the_slot() {
     assert_eq!(status.parent, Some(slot));
     assert_eq!(app.focus(), Some(status.id));
 }
+
+#[test]
+fn resuming_a_draft_keeps_an_input_label_typed_without_any_other_entry() {
+    let mut app = example();
+    open(&mut app, "Save draft");
+    for name in ["Fill example", "Send max", "Review", "Continue"] {
+        open(&mut app, name);
+    }
+    let snap = app.a11y_snapshot();
+    let mut names = snap.nodes.iter().map(|n| n.name.to_string());
+    let input = names
+        .find(|n| n.starts_with("Input ") && n.ends_with(" label"))
+        .unwrap();
+    fill(&mut app, &input, "Old coin");
+    open(&mut app, "Edit payment");
+    super::composition::set_field(&mut app, "Address 1", "");
+    super::composition::set_field(&mut app, "Amount 1 in sats", "");
+    open(&mut app, "Resume draft 1");
+    open(&mut app, "Resume draft 1");
+    for name in ["Fill example", "Send max", "Review", "Continue"] {
+        open(&mut app, name);
+    }
+    assert!(text(&app, "Old coin"));
+}

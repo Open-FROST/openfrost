@@ -35,9 +35,12 @@ impl WalletState {
         &self,
         mut update: SyncUpdate,
     ) -> Result<(Self, SyncReport), WalletError> {
+        let spv = update.headers.is_some();
+        if spv && update.txs.iter().any(StoredTx::source_trusted) {
+            return Err(WalletError::UntrustedSource);
+        }
         let mut next = self.clone();
         next.stage_chain(&update)?;
-        let spv = update.headers.is_some();
         next.tip = update.tip;
         next.merge(std::mem::take(&mut update.txs), spv)?;
         if let Some(chain) = update.headers.take() {
@@ -45,7 +48,9 @@ impl WalletState {
         }
         next.check_batch(self)?;
         if spv {
-            next.headers.compact(update.max_reorg_depth)?;
+            // A rescan never leaves the checkpoint lower than it was.
+            let floor = self.headers.checkpoint().height();
+            next.headers.compact(update.max_reorg_depth, floor)?;
         } else {
             next.headers = HeaderChain::new(next.headers.checkpoint());
         }
@@ -53,13 +58,24 @@ impl WalletState {
         Ok((next, report))
     }
 
-    fn stage_chain(&mut self, update: &SyncUpdate) -> Result<(), WalletError> {
-        let (height, hash) = update.tip;
+    fn check_tip_height(&self, height: u64) -> Result<(), WalletError> {
         if height < self.headers.checkpoint().height() {
             return Err(WalletError::ReorgBelowCheckpoint);
         }
         if height == u64::MAX {
             return Err(WalletError::InvalidHeader);
+        }
+        Ok(())
+    }
+
+    fn stage_chain(&mut self, update: &SyncUpdate) -> Result<(), WalletError> {
+        if let Some(chain) = update.headers.as_ref().filter(|_| update.rescan) {
+            return self.stage_rescan(chain);
+        }
+        let (height, hash) = update.tip;
+        self.check_tip_height(height)?;
+        if let Some(common) = update.core_fork {
+            return self.stage_core_fork(update, common);
         }
         if let Some(chain) = &update.headers {
             let fork = chain.fork_from(&self.headers)?;
@@ -82,9 +98,13 @@ impl WalletState {
         Ok(())
     }
 
-    fn clear_disconnected(&mut self, common: u64) {
+    pub(super) fn clear_disconnected(&mut self, common: u64) {
+        self.disconnect_where(|a| a.height > common);
+    }
+
+    pub(super) fn disconnect_where(&mut self, lost: impl Fn(TxAnchor) -> bool) {
         for entry in self.txs.values_mut() {
-            if entry.anchor.is_some_and(|a| a.height > common) {
+            if entry.anchor.is_some_and(&lost) {
                 entry.disconnect();
             }
         }
@@ -103,8 +123,10 @@ impl WalletState {
             let old = previous.and_then(|t| t.anchor);
             if let Some(anchor) = old {
                 preserve_anchor(anchor, &mut record, self.headers.checkpoint().height())?;
-                // A txid commits to the base transaction only. Keep the first anchored witness.
-                record.verified = self.txs[&id].verified.clone();
+            }
+            if let Some(prev) = previous.filter(|_| old.is_some() || record.anchor.is_none()) {
+                // Keep stored bytes until an anchor arrives, and keep the first anchored witness.
+                record.verified = prev.verified.clone();
             }
             if let Some(anchor) = record.anchor {
                 let proof = matches!(anchor.provenance, AnchorProvenance::SpvVerified { .. });

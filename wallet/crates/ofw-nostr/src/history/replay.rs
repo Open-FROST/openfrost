@@ -65,14 +65,26 @@ impl<'a> Replay<'a> {
     /// Signal that all retained events from this attempt have been processed.
     pub fn processed(&mut self, batch: &Batch, now: Duration) -> Result<()> {
         self.rounds.finish(self.channel, batch)?;
+        self.advance(batch.complete(), now);
+        Ok(())
+    }
+
+    /// Report a lost batch once, using the round passed to `start`.
+    /// This consumes one incomplete attempt. A late batch is stale.
+    pub fn lost(&mut self, round: u64, now: Duration) -> Result<()> {
+        self.rounds.retire(round)?;
+        self.advance(false, now);
+        Ok(())
+    }
+
+    fn advance(&mut self, complete: bool, now: Duration) {
         self.phase = match RETRIES.get(self.retries) {
-            Some(&seconds) if !batch.complete() => {
+            Some(&seconds) if !complete => {
                 self.retries += 1;
                 Phase::Ready(now.saturating_add(Duration::from_secs(seconds)))
             }
             _ => Phase::Done,
         };
-        Ok(())
     }
 
     pub(crate) fn matches(&self, channel: &Channel) -> bool {

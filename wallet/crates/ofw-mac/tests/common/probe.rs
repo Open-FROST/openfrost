@@ -1,11 +1,13 @@
 //! `Probe` is a focusable text field that logs every event and runs scripted reactions.
 
+#[path = "../../examples/window/mark.rs"]
+mod mark;
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use ofw_ui::{
     A11yAction, A11yBuilder, A11yNode, A11yResult, A11yValue, Event, EventCx, Handled, LayoutCx,
-    MenuEntry, MenuSpec, NodeId, PaintCx, Point, Role, Size, States, TextInfo, Widget,
+    MenuEntry, MenuSpec, NodeId, PaintCx, Point, Role, Size, States, Widget,
 };
 
 const PROBE_SIZE: Size = Size::new(160.0, 32.0);
@@ -34,6 +36,8 @@ pub enum Act {
     Focus(NodeId),
     /// The probe opens a one-item context menu.
     OpenMenu,
+    /// The probe switches its published role to a secure field.
+    TurnSecure,
     /// The probe panics.
     Panic,
     /// The probe copies the text this function makes to the clipboard.
@@ -72,9 +76,9 @@ impl ProbeHandle {
 
 fn trigger(ev: &Event) -> Option<On> {
     match ev {
-        Event::ImeReplace { .. } => Some(On::Replace),
+        Event::ImePreeditRange { .. } | Event::ImeReplace { .. } => Some(On::Replace),
         Event::ImePreedit { text, .. } if text.is_empty() => Some(On::Cancel),
-        Event::ImeCommit(_) => Some(On::Commit),
+        Event::ImeCommit(_) | Event::ImeUnmark => Some(On::Commit),
         Event::Key { down: true, .. } => Some(On::KeyDown),
         Event::MenuCommand(_) => Some(On::Menu),
         _ => None,
@@ -84,6 +88,7 @@ fn trigger(ev: &Event) -> Option<On> {
 /// `Probe` declines keys and takes text, composition and menu events.
 pub struct Probe {
     handle: ProbeHandle,
+    mark: mark::Mark,
 }
 
 impl Probe {
@@ -99,33 +104,31 @@ impl Probe {
         };
         let probe = Probe {
             handle: handle.clone(),
+            mark: mark::Mark::default(),
         };
         (probe, handle)
     }
 
-    fn apply(&self, ev: &Event) -> Handled {
+    fn apply(&mut self, ev: &Event) -> Handled {
         let h = &self.handle;
         match ev {
             Event::Text(s) => h.text.borrow_mut().push_str(s),
-            Event::ImePreedit { text, .. } => *h.preedit.borrow_mut() = text.clone(),
-            Event::ImeCommit(s) => {
-                h.preedit.borrow_mut().clear();
-                h.text.borrow_mut().push_str(s);
-            }
-            Event::ImeReplace { range, text } => {
-                let cur = h.text.borrow().clone();
-                let pre: String = cur.chars().take(range.0).collect();
-                let suf: String = cur.chars().skip(range.1).collect();
-                *h.text.borrow_mut() = format!("{pre}{text}{suf}");
-            }
             Event::MenuCommand(_) => {}
+            _ if self.mark.edit(&mut h.text.borrow_mut(), ev) => {
+                *h.preedit.borrow_mut() = match ev {
+                    Event::ImePreeditRange { text, .. } | Event::ImePreedit { text, .. } => {
+                        text.clone()
+                    }
+                    _ => String::new(),
+                };
+            }
             _ => return Handled::No,
         }
         Handled::Yes
     }
 }
 
-fn run(caller: &dyn Widget, act: Act, cx: &mut EventCx) {
+fn run(caller: &Probe, act: Act, cx: &mut EventCx) {
     match act {
         Act::Focus(id) => cx.request_focus(caller, Some(id)),
         Act::OpenMenu => {
@@ -137,6 +140,7 @@ fn run(caller: &dyn Widget, act: Act, cx: &mut EventCx) {
             };
             cx.show_menu(caller, MenuSpec { items: vec![item] }, Point::ZERO);
         }
+        Act::TurnSecure => *caller.handle.role.borrow_mut() = Role::SecureTextField,
         Act::Panic => panic!("probe panic"),
         Act::Copy(make) => cx.set_clipboard(caller, make()),
     }
@@ -166,12 +170,7 @@ impl Widget for Probe {
         let role = *self.handle.role.borrow();
         let mut node = A11yNode::new(self.handle.id, role, "Probe", b.bounds(PROBE_SIZE));
         node.states = States::FOCUSABLE | States::EDITABLE;
-        let text = self.handle.text.borrow().clone();
-        node.text = Some(TextInfo {
-            caret: text.chars().count(),
-            value: text,
-            ..TextInfo::default()
-        });
+        node.text = Some(self.mark.document(&self.handle.text.borrow()));
         Some(b.add_leaf(node))
     }
     fn perform_a11y(&mut self, _id: NodeId, _a: A11yAction, _v: Option<A11yValue>) -> A11yResult {

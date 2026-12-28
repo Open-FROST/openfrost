@@ -31,9 +31,11 @@ impl SecureTextField {
             } => self.on_key_down(cx, *key, *mods),
             Event::Text(text) => self.on_text(cx, text),
             Event::Paste(text) => self.on_paste(cx, text),
-            Event::ImePreedit { .. } | Event::ImeCommit(_) | Event::ImeReplace { .. } => {
-                Handled::Yes
-            }
+            Event::ImePreedit { .. }
+            | Event::ImeCommit(_)
+            | Event::ImeUnmark
+            | Event::ImePreeditRange { .. }
+            | Event::ImeReplace { .. } => Handled::Yes,
             _ => Handled::No,
         }
     }
@@ -200,7 +202,9 @@ fn is_text_event(ev: &Event) -> bool {
         Event::Text(_)
             | Event::Paste(_)
             | Event::ImeCommit(_)
+            | Event::ImeUnmark
             | Event::ImePreedit { .. }
+            | Event::ImePreeditRange { .. }
             | Event::ImeReplace { .. }
     )
 }

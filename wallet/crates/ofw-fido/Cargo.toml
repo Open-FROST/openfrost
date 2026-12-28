@@ -6,6 +6,11 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+default = []
+# Lets the client serve the Mac signer's keyrings, as the same feature of ofw-keyslot does.
+mac-signer = ["ofw-keyslot/mac-signer"]
+
 [dependencies]
 # aes and cbc make PIN protocol 2's AES-256-CBC. Their zeroize features wipe the key schedule and
 # the chaining block on drop.

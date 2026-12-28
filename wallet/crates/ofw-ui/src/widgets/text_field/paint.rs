@@ -57,6 +57,11 @@ impl TextField {
         self.scroll_x = self.scroll_x.clamp(0.0, max_scroll);
     }
 
+    pub(crate) fn text_clip(&self, mut bounds: Rect) -> Rect {
+        bounds.h = self.validation.field_height;
+        bounds.inset(BORDER_INVALID)
+    }
+
     pub(super) fn paint_field(&self, cx: &mut PaintCx) {
         if self.size.is_empty() {
             return;
@@ -65,7 +70,7 @@ impl TextField {
         bounds.h = self.validation.field_height;
         self.paint_error(cx);
         self.paint_box(cx, bounds);
-        let clip = bounds.inset(BORDER_INVALID);
+        let clip = self.text_clip(bounds);
         if clip.is_empty() {
             return;
         }

@@ -82,14 +82,41 @@ pub enum Platform {
     Phone,
     /// Desktop wallet (platform code 2).
     Desktop,
+    /// Mac signer (platform code 3), pending hardware validation.
+    #[cfg(feature = "mac-signer")]
+    MacSigner,
 }
 
 impl Platform {
+    pub(crate) fn max_factors(self) -> usize {
+        #[cfg(feature = "mac-signer")]
+        if self == Self::MacSigner {
+            return MAX_SECURITY_KEYS_PER_SLOT + 2;
+        }
+        MAX_FACTORS
+    }
+
+    pub(crate) fn uses_floor(self) -> bool {
+        self != Self::Phone
+    }
+
+    /// Signer profiles use the signer RP id and bind every wrap to the chip.
+    pub const fn is_signer(self) -> bool {
+        match self {
+            Self::Phone => true,
+            #[cfg(feature = "mac-signer")]
+            Self::MacSigner => true,
+            Self::Desktop => false,
+        }
+    }
+
     /// Wire byte representing this platform in the header.
     pub const fn code(self) -> u8 {
         match self {
             Platform::Phone => 1,
             Platform::Desktop => 2,
+            #[cfg(feature = "mac-signer")]
+            Platform::MacSigner => 3,
         }
     }
 
@@ -97,6 +124,8 @@ impl Platform {
         match code {
             1 => Some(Platform::Phone),
             2 => Some(Platform::Desktop),
+            #[cfg(feature = "mac-signer")]
+            3 => Some(Platform::MacSigner),
             _ => None,
         }
     }

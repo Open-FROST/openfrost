@@ -22,15 +22,14 @@ pub use crate::text_input_pair::{
 };
 pub use crate::text_input_query::{
     character_index_from_snapshot, first_rect_from_snapshot, marked_range_from_snapshot,
-    selected_range_from_snapshot, substring_from_snapshot, with_substring,
+    selected_range_from_snapshot, substring_from_snapshot, with_substring, ImeSource,
 };
-use crate::text_input_query::{clamp_replacement_range_with_widths, focused_node};
+use crate::text_input_query::{focused_node, replacement_range};
 use crate::text_input_sync::plain_key_events;
 pub use crate::text_input_utf16::{
     scalar_offset_to_utf16, scalar_range_to_utf16, slice_utf16_range, utf16_offset_to_scalar,
     utf16_range_to_scalars, Utf16Range, NS_NOT_FOUND,
 };
-use crate::text_input_widths::PlainUtf16Widths;
 use crate::wipe::{wipe_opt_string, WipeOptEvent};
 
 struct Redacted;
@@ -54,6 +53,7 @@ pub struct ImeState {
     pub(crate) marked: Option<String>,
     pub(crate) composing_node: Option<NodeId>,
     pub(crate) committing_owner: Option<NodeId>,
+    pub(crate) pending_cancel: Option<DiscardedComposition>,
     pub(crate) saw_published_marked: bool,
     pub(crate) in_key_down: bool,
     pub(crate) key_down_origin: Option<NodeId>,
@@ -61,8 +61,9 @@ pub struct ImeState {
     pub(crate) had_marked_before_key: bool,
     pub(crate) handled_by_ime: bool,
     pub(crate) saw_command: bool,
+    pub(crate) shortcut: bool,
     pub(crate) pending_insert: Option<String>,
-    pub(crate) plain_widths: PlainUtf16Widths,
+    pub(crate) budget: crate::text_input_key_down::InsertBudget,
     pub(crate) epoch: u64,
 }
 
@@ -109,18 +110,22 @@ impl ImeState {
         self.had_marked_before_key = false;
         self.handled_by_ime = false;
         self.saw_command = false;
+        self.shortcut = false;
+        self.budget = Default::default();
         wipe_opt_string(&mut self.pending_insert);
     }
 
     /// `take_composition` wipes and drops any active composition and returns its previous owner.
     pub fn take_composition(&mut self) -> Option<DiscardedComposition> {
+        if self.pending_cancel.is_some() {
+            return self.pending_cancel.take();
+        }
         let had = self.marked.is_some();
         wipe_opt_string(&mut self.marked);
         let owner = self.composing_node.take();
         self.committing_owner = None;
         self.saw_published_marked = false;
         if had {
-            self.plain_widths.cancel_mark();
             self.advance_epoch();
         }
         had.then_some(DiscardedComposition { owner })
@@ -131,12 +136,15 @@ impl ImeState {
         self.take_composition().is_some()
     }
 
-    /// `sync_focus` drops any active composition when focus moves away from its owning node.
+    /// `sync_focus` collects an outstanding cancellation or drops a mark on focus loss.
+    /// Use `sync_snapshot` instead when the host needs the previous owner.
     pub fn sync_focus(&mut self, current_focus: Option<NodeId>) -> bool {
         if self.in_key_down && current_focus != self.key_down_origin {
             self.abort_key_down();
         }
-        if self.marked.is_some() && self.composing_node != current_focus {
+        if self.pending_cancel.is_some()
+            || (self.marked.is_some() && self.composing_node != current_focus)
+        {
             self.clear_composition()
         } else {
             false
@@ -144,14 +152,16 @@ impl ImeState {
     }
 
     /// `sync_snapshot` drops any active composition when focus moves, turns secure or the owning
-    /// widget clears or materializes its published marked range.
+    /// widget clears or materializes its published marked range. Call this after
+    /// a low-level callback to collect any cancellation it detected. Deliver
+    /// the cancellation to the returned owner before sending more input.
     pub fn sync_snapshot(&mut self, snapshot: &A11ySnapshot) -> Option<DiscardedComposition> {
         let secure = is_secure_focus(snapshot);
         if self.in_key_down && (snapshot.focus != self.key_down_origin || secure) {
             self.abort_key_down();
         }
-        if secure {
-            self.plain_widths.clear();
+        if self.pending_cancel.is_some() {
+            return self.pending_cancel.take();
         }
         let wrong_node = self.composing_node != snapshot.focus;
         if self.marked.is_some() && (wrong_node || secure) {
@@ -160,23 +170,24 @@ impl ImeState {
         self.sync_same_node_marked(snapshot)
     }
 
-    /// `begin_key_down` records `focus` and prepares per-keystroke tracking before
-    /// `interpretKeyEvents:`.
-    pub fn begin_key_down(&mut self, focus: Option<NodeId>) {
-        let had_marked = self.marked.is_some();
-        self.reset_key_down();
-        self.in_key_down = true;
-        self.key_down_origin = focus;
-        self.had_marked_before_key = had_marked;
-    }
-
     /// `set_marked_text` updates active composition text and returns ordered toolkit events.
     pub fn set_marked_text(
         &mut self,
         snapshot: &A11ySnapshot,
-        mut text: String,
+        text: String,
         selected: Utf16Range,
         replacement: Utf16Range,
+    ) -> Vec<Event> {
+        let range = replacement_range(snapshot, replacement);
+        self.mark_at(snapshot, text, selected, range)
+    }
+
+    pub(crate) fn mark_at(
+        &mut self,
+        snapshot: &A11ySnapshot,
+        mut text: String,
+        selected: Utf16Range,
+        rep: Option<(usize, usize)>,
     ) -> Vec<Event> {
         if self.blocks_callback(snapshot) {
             wipe_string(&mut text);
@@ -185,30 +196,20 @@ impl ImeState {
         let mut out = Vec::new();
         self.flush_pending_insert(&mut out);
         self.handled_by_ime = true;
-        let rep = self.clamp_replacement(snapshot, replacement);
-        if let Some(range) = rep {
-            out.push(Event::ImeReplace {
-                range,
-                text: String::new(),
-            });
-        }
-        self.plain_widths.record_mark(snapshot, rep, &text);
-        let caret = self.store_marked(&text, selected.location, snapshot.focus);
-        out.push(Event::ImePreedit { text, caret });
+        let selection = self.store_marked(&text, selected, snapshot.focus);
+        out.push(if rep.is_none() && selection.0 == selection.1 {
+            Event::ImePreedit {
+                text,
+                caret: selection.1,
+            }
+        } else {
+            Event::ImePreeditRange {
+                range: rep,
+                text,
+                selection,
+            }
+        });
         out
-    }
-
-    pub(crate) fn clamp_replacement(
-        &self,
-        snapshot: &A11ySnapshot,
-        replacement: Utf16Range,
-    ) -> Option<(usize, usize)> {
-        clamp_replacement_range_with_widths(
-            snapshot,
-            &self.plain_widths,
-            self.marked.as_deref(),
-            replacement,
-        )
     }
 
     /// `unmark_text` commits active marked text when present.
@@ -218,14 +219,7 @@ impl ImeState {
         }
         let mut out = Vec::new();
         self.flush_pending_insert(&mut out);
-        if let Some(marked) = self.marked.take() {
-            self.plain_widths.commit_mark();
-            self.advance_epoch();
-            self.committing_owner = self.composing_node.take();
-            self.saw_published_marked = false;
-            self.handled_by_ime = true;
-            out.push(Event::ImeCommit(marked));
-        }
+        self.accept_mark(&mut out);
         out
     }
 
@@ -241,27 +235,38 @@ impl ImeState {
         mut text: String,
         replacement: Utf16Range,
     ) -> Vec<Event> {
+        if !self.admit_insert(replacement, text.len()) {
+            wipe_string(&mut text);
+            return Vec::new();
+        }
+        let range = replacement_range(snapshot, replacement);
+        self.insert_at(snapshot, text, replacement, range)
+    }
+
+    pub(crate) fn insert_at(
+        &mut self,
+        snapshot: &A11ySnapshot,
+        mut text: String,
+        replacement: Utf16Range,
+        range: Option<(usize, usize)>,
+    ) -> Vec<Event> {
         if self.blocks_callback(snapshot) {
             wipe_string(&mut text);
             return Vec::new();
         }
         if self.replaces_text(snapshot, replacement) {
-            return self.insert_replacement(snapshot, text, replacement);
+            return self.insert_replacement(text, range);
         }
         if self.marked.is_some() {
             wipe_opt_string(&mut self.marked);
-            self.plain_widths.record_insert(snapshot, None, &text);
             return self.commit_marked(text);
         }
-        if self.in_key_down && !self.handled_by_ime && !self.had_marked_before_key {
+        if self.buffers_plain_text() {
             self.buffer_pending_insert(text);
             return Vec::new();
         }
         let cleaned = clean_typed_text(&text);
         wipe_string(&mut text);
-        if let Some(ref s) = cleaned {
-            self.plain_widths.record_insert(snapshot, None, s);
-        }
         cleaned.map(Event::Text).into_iter().collect()
     }
 
@@ -270,8 +275,8 @@ impl ImeState {
     /// range commits instead. Any other range there names nothing and inserts nothing.
     fn replaces_text(&self, snapshot: &A11ySnapshot, replacement: Utf16Range) -> bool {
         let bare = focused_node(snapshot).is_some_and(|n| n.text.is_none());
-        let marked = marked_range_from_snapshot(snapshot, self);
-        replacement.location != NS_NOT_FOUND && !(bare && replacement == marked)
+        replacement.location != NS_NOT_FOUND
+            && !(bare && replacement == marked_range_from_snapshot(snapshot, self))
     }
 
     /// `finish_key_down` returns any buffered plain key and text events and resets `keyDown:`

@@ -36,7 +36,11 @@ pub(crate) enum AtomicWriteError {
 }
 
 /// Reads up to `cap` bytes from a `0600` regular single-link file, or `Ok(None)` when absent.
-pub(crate) fn read_capped(path: &Path, cap: usize) -> Result<Option<Vec<u8>>, ErrorKind> {
+/// Keeps the descriptor so callers can sync the exact bytes they validated.
+pub(crate) fn read_capped_with_file(
+    path: &Path,
+    cap: usize,
+) -> Result<Option<(File, Vec<u8>)>, ErrorKind> {
     fault::point("read").map_err(|err| err.kind())?;
     let file = match open_file_read_hardened(path) {
         Ok(file) => file,
@@ -44,10 +48,11 @@ pub(crate) fn read_capped(path: &Path, cap: usize) -> Result<Option<Vec<u8>>, Er
         Err(err) => return Err(err.kind()),
     };
     let mut buf = Vec::new();
-    file.take(cap as u64)
+    (&file)
+        .take(cap as u64)
         .read_to_end(&mut buf)
         .map_err(|err| err.kind())?;
-    Ok(Some(buf))
+    Ok(Some((file, buf)))
 }
 
 /// Atomically writes `bytes` to `temp` (mode `0600`), syncs file and dir, renames and syncs dir.
@@ -95,14 +100,15 @@ fn entry_name(path: &Path) -> io::Result<&str> {
 /// Creates a new `0600` temp file, writes `bytes` and calls `sync_all`.
 pub(crate) fn write_temp_and_sync(temp: &Path, bytes: &[u8]) -> io::Result<()> {
     let mut file = create_file_0600_new(temp)?;
-    fault::point("write")?;
+    fault::change("write", &file, false)?;
     file.write_all(bytes)?;
     sync(&file)
 }
 
 /// Syncs `file` to stable storage.
 pub(crate) fn sync(file: &File) -> io::Result<()> {
-    fault::point("sync")?;
+    #[cfg(test)]
+    fault::plan::hit("sync", false, Some(file))?;
     file.sync_all()
 }
 
@@ -118,7 +124,7 @@ fn write_zero_chunks_and_sync(file: &mut File, mut remaining: u64) -> io::Result
     let zeros = [0u8; WIPE_CHUNK_LEN];
     while remaining > 0 {
         let chunk = usize::try_from(remaining.min(WIPE_CHUNK_LEN as u64)).unwrap_or(WIPE_CHUNK_LEN);
-        fault::point("wipe")?;
+        fault::change("wipe", file, false)?;
         file.write_all(&zeros[..chunk])?;
         remaining -= chunk as u64;
     }
@@ -131,7 +137,7 @@ fn zero_wipe_fd(mut file: File, len: u64) -> io::Result<()> {
 }
 
 /// Overwrites a keyring descriptor by zeroing and syncing the magic before wiping the remaining
-/// bytes. Because writes before `fsync` may persist in any order down to one sector, syncing the
+/// bytes. Because writes before `fsync` can tear within the magic, syncing the
 /// magic first ensures later sectors never persist zeroed while `OFKR` stays intact.
 fn zero_wipe_keyring_fd(mut file: File, len: u64) -> io::Result<()> {
     let total = len.min(MAX_WIPE_BYTES);
@@ -141,7 +147,7 @@ fn zero_wipe_keyring_fd(mut file: File, len: u64) -> io::Result<()> {
     }
     let zeros = [0u8; KEYRING_MAGIC.len()];
     let head_len = usize::try_from(head).unwrap_or(KEYRING_MAGIC.len());
-    fault::point("wipe")?;
+    fault::change("wipe", &file, false)?;
     file.write_all(&zeros[..head_len])?;
     sync(&file)?;
     let rest = total - head;
@@ -171,8 +177,8 @@ pub(crate) fn wipe_and_unlink_at(dir_fd: &File, name: &str) -> io::Result<()> {
 
 /// Erases `root_fd/<name>` by wiping its `state` and `state.tmp` and removing the then-empty
 /// directory. An owned directory without all owner bits goes with `rmdir` alone, which fails
-/// unless the directory is empty. The call unlinks a symlink or file at `name` without following
-/// the entry. Any other content makes the final `unlinkat` fail, so the erase never descends
+/// unless the directory is empty. A file in place of the directory gets the same wipe checks as
+/// its children would. Any other content makes the final `unlinkat` fail, so erase never descends
 /// below the state directory.
 pub(crate) fn erase_state_dir_at(root_fd: &File, name: &str) -> io::Result<()> {
     if dir_lacks_owner_bits_at(root_fd, name)? {
@@ -182,7 +188,7 @@ pub(crate) fn erase_state_dir_at(root_fd: &File, name: &str) -> io::Result<()> {
         Ok(fd) => fd,
         Err(err) if err.kind() == ErrorKind::NotFound => return Ok(()),
         Err(err) if matches!(err.raw_os_error(), Some(libc::ENOTDIR | libc::ELOOP)) => {
-            return unlink_at(root_fd, name, false);
+            return wipe_and_unlink_at(root_fd, name);
         }
         Err(err) => return Err(err),
     };
@@ -193,20 +199,28 @@ pub(crate) fn erase_state_dir_at(root_fd: &File, name: &str) -> io::Result<()> {
     unlink_at(root_fd, name, true)
 }
 
+/// Bound both the scan and the names held for sorting, even for unrelated entries.
+const MAX_WALLET_ENTRIES: usize = 4096;
+
+pub(crate) fn list_state_names(root: &Path, matches: fn(&str) -> bool) -> io::Result<Vec<String>> {
+    let mut names = Vec::new();
+    for (index, entry) in std::fs::read_dir(root)?.enumerate() {
+        if index == MAX_WALLET_ENTRIES {
+            return Err(ErrorKind::InvalidData.into());
+        }
+        if let Some(name) = entry?.file_name().to_str().filter(|name| matches(name)) {
+            names.push(name.to_owned());
+        }
+    }
+    names.sort();
+    Ok(names)
+}
+
 /// Erases only allowlisted wallet files (`state-*/{state,state.tmp}`, `keyring.tmp`, `keyring` and
 /// `erase.tmp`) via `*at` descriptors anchored to the locked `root_fd`. The erase record stays.
 pub(crate) fn erase_wallet_dir_entries(root_path: &Path, root_fd: &File) -> io::Result<()> {
-    let mut state_dirs = Vec::new();
     fault::point("readdir.erase")?;
-    for entry in std::fs::read_dir(root_path)? {
-        if let Some(name) = entry?.file_name().to_str() {
-            if is_hex_state_dir(name) {
-                state_dirs.push(name.to_owned());
-            }
-        }
-    }
-    state_dirs.sort();
-    for name in &state_dirs {
+    for name in &list_state_names(root_path, is_hex_state_dir)? {
         erase_state_dir_at(root_fd, name)?;
     }
     wipe_and_unlink_at(root_fd, KEYRING_TEMP_FILE)?;

@@ -164,3 +164,34 @@ fn header_sort_and_unhandled_keys_preserve_the_pan_position() {
         assert_eq!(node(&app, Role::ColumnHeader, "Amount").bounds, before);
     }
 }
+
+#[test]
+fn held_enter_cannot_apply_a_new_column_width_dialog() {
+    for native in [false, true] {
+        let mut app = on_coins(fixtures::normal());
+        let headers = node(&app, Role::Row, "Column headers").id;
+        act(&mut app, headers, A11yAction::Focus);
+        let enter = |down| Event::Key {
+            key: Key::Enter,
+            down,
+            mods: Mods::NONE,
+        };
+        if !native {
+            app.handle(enter(true));
+        }
+        let label = node(&app, Role::ColumnHeader, "Label").id;
+        act(
+            &mut app,
+            label,
+            A11yAction::Custom(SET_COLUMN_WIDTH_ACTION.into()),
+        );
+        let id = node(&app, Role::Dialog, "Set column width").id;
+        if !native || app.allow_key_down(Key::Enter, true) {
+            app.handle(enter(true));
+        }
+        assert_eq!(node(&app, Role::Dialog, "Set column width").id, id);
+        app.handle(enter(false));
+        press(&mut app, Key::Enter);
+        assert!(app.a11y_snapshot().node(id).is_none());
+    }
+}

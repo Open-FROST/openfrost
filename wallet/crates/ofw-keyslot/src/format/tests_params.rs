@@ -212,7 +212,7 @@ fn rejects_bad_fido_cred_len_touch_id_and_slot_set_len() {
     );
 }
 
-const ALL_FORMAT_ERRORS: [FormatError; 33] = [
+const ALL_FORMAT_ERRORS: &[FormatError] = &[
     FormatError::FileTooLarge,
     FormatError::TruncatedHeader,
     FormatError::BadMagic,
@@ -224,6 +224,8 @@ const ALL_FORMAT_ERRORS: [FormatError; 33] = [
     FormatError::ZeroStateGen,
     FormatError::StateGenAboveGeneration,
     FormatError::NonZeroDesktopBindingId,
+    #[cfg(feature = "mac-signer")]
+    FormatError::ZeroMacBindingId,
     FormatError::BadSlotCount,
     FormatError::TruncatedSlot,
     FormatError::SlotOrder,

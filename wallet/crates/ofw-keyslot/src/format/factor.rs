@@ -84,6 +84,10 @@ impl FactorKind {
     /// Returns whether this factor kind may appear in a keyring for `platform`.
     pub const fn allowed_on(self, platform: Platform) -> bool {
         match platform {
+            #[cfg(feature = "mac-signer")]
+            Platform::MacSigner => {
+                matches!(self, Self::Password | Self::SecurityKey | Self::TouchId)
+            }
             Platform::Phone => !matches!(self, FactorKind::TouchId | FactorKind::Keychain),
             Platform::Desktop => !matches!(self, FactorKind::PhonePin | FactorKind::Fingerprint),
         }

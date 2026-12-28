@@ -57,6 +57,7 @@ pub struct StoredTx {
 
 impl StoredTx {
     /// Records a pending transaction. Trust also requires active, trusted wallet inputs.
+    /// Set `source_trusted` only for a report from the user's own Core node.
     pub fn pending(verified: VerifiedTx, active_mempool: bool, source_trusted: bool) -> Self {
         Self {
             verified,
@@ -111,7 +112,8 @@ impl StoredTx {
         self.disproved
     }
 
-    /// Reports a backend conflict or a conflict preserved during eviction.
+    /// Reports a backend conflict, disconnection or lost non-canonical ancestor.
+    /// A confirmed descendant overrides it.
     pub fn server_conflicted(&self) -> bool {
         self.server_conflicted
     }

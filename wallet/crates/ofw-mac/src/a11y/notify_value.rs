@@ -46,7 +46,10 @@ pub(super) fn value_key(node: &A11yNode) -> Option<ValueKey> {
         }),
         description: value_description(node).map(|text| ofw_ui::spoken_text(text).into_owned()),
         limits: range_limits(node).map(|limit| limit.map(f64::to_bits)),
-        text: node.text.as_ref().map(|info| info.value.clone()),
+        text: node
+            .text
+            .as_ref()
+            .map(|info| ofw_ui::display_safe(&info.value, usize::MAX)),
     };
     (key != ValueKey::default()).then_some(key)
 }

@@ -33,7 +33,9 @@ mod app;
 mod app_a11y;
 mod app_a11y_gate;
 mod app_dispatch;
+mod app_focus;
 mod app_keyboard;
+mod app_overlay;
 mod app_queues;
 mod app_reach;
 mod app_route;
@@ -64,7 +66,7 @@ pub use access::{
     States, TableInfo, TextAttributeRun, TextInfo, MAX_LIVE_ARG_CHARS,
 };
 pub use access_escape::{is_label_content, presentation_label, spoken_text, A11yText};
-pub use app::App;
+pub use app::{App, ImeText};
 pub use event::{
     wipe_string, AppEffect, Cursor, Event, Handled, Key, MenuEntry, MenuSpec, Mods, MouseButton,
 };

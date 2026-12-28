@@ -159,7 +159,8 @@ fn enrollment_round_trip_does_not_consult_floor() {
     };
     world
         .with_env(true, |e| {
-            Store::open_without_floor(e, store.keyring(), store.slot_ids()[0], &inp)
+            let (id, binding) = (store.slot_ids()[0], store.binding_key());
+            Store::open_without_floor(e, store.keyring(), id, &inp, binding)
         })
         .expect("enrollment round trip skips floor");
     assert!(!world.calls().contains(&"floor.read"));

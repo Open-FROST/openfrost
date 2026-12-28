@@ -197,3 +197,22 @@ fn the_scanner_fails_a_test_holding_more_secrets_than_it_tracks() {
         drop(secrets);
     });
 }
+
+#[test]
+fn exceeding_the_press_budget_wipes_the_pending_and_incoming_text() {
+    const CALLBACK_LIMIT: usize = 64;
+    let id = NodeId::next();
+    let mut host = ProbeHost::with_root(Box::new(Sink(id)), id);
+    assert!(host.app.set_focus(None).0);
+    let leaked = frees_unwiped_secret(|| {
+        buffer_secret(&mut host);
+        for _ in 1..CALLBACK_LIMIT {
+            drive_ime_insert_text(&mut host, String::new(), Utf16Range::NOT_FOUND);
+        }
+        assert!(secret_is_live());
+        insert_secret(&mut host);
+        assert!(!secret_is_live());
+        assert!(host.ime.finish_key_down(None).is_empty());
+    });
+    assert!(!leaked);
+}

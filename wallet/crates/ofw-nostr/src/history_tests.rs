@@ -10,6 +10,7 @@ use crate::{
 use std::time::Duration;
 
 mod busy;
+mod caps;
 mod pages;
 mod replay;
 

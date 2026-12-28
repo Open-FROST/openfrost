@@ -39,6 +39,12 @@ impl Event {
             | Event::Paste(text)
             | Event::ImeCommit(text)
             | Event::ImeReplace { text, .. } => wipe_string(text),
+            Event::ImePreeditRange {
+                text, selection, ..
+            } => {
+                wipe_string(text);
+                *selection = (0, 0);
+            }
             Event::ImePreedit { text, caret } => {
                 wipe_string(text);
                 *caret = 0;
@@ -49,6 +55,7 @@ impl Event {
             | Event::MouseMove { .. }
             | Event::Scroll { .. }
             | Event::MenuCommand(_)
+            | Event::ImeUnmark
             | Event::FocusWindow(_) => {}
         }
     }

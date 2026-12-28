@@ -136,7 +136,33 @@ mod mac {
         assert_eq!((actual.location, actual.length), (1, 3));
     }
 
+    fn native_substring_reads_hidden_scalars_from_the_field() {
+        const RAW: &str = "A\u{E0100}BC";
+        let field = ofw_ui::TextField::new().with_value(RAW);
+        let mut host = HeadlessA11y::new(App::new(Box::new(field), Theme::light()));
+        host.with_app(|app| {
+            let id = app.root().id();
+            assert!(app.set_focus(Some(id)).0);
+            let snapshot = app.a11y_snapshot();
+            assert_eq!(
+                snapshot.node(id).unwrap().text.as_ref().unwrap().value,
+                "A◊BC"
+            );
+        });
+        let half = Range2 {
+            location: 2,
+            length: 2,
+        };
+        let (text, actual) = substring(host.view(), half);
+        assert_eq!(text.as_deref(), Some("\u{E0100}B"));
+        assert_eq!((actual.location, actual.length), (1, 3));
+    }
+
     const TESTS: &[(&str, fn())] = &[
+        (
+            "native_substring_reads_hidden_scalars_from_the_field",
+            native_substring_reads_hidden_scalars_from_the_field,
+        ),
         (
             "substring_query_returns_the_lent_text",
             substring_query_returns_the_lent_text,

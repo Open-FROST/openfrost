@@ -69,6 +69,9 @@ impl Widget for PreeditBox {
         match ev {
             Event::Text(s) | Event::Paste(s) => self.text.borrow_mut().push_str(s),
             Event::ImePreedit { text, .. } => *self.preedit.borrow_mut() = text.clone(),
+            Event::ImeUnmark => {
+                self.text.borrow_mut().push_str(&self.preedit.take());
+            }
             Event::ImeCommit(s) => {
                 self.preedit.borrow_mut().clear();
                 self.text.borrow_mut().push_str(s);

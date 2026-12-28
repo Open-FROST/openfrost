@@ -15,6 +15,10 @@ impl<H: TextInputHost> TextInputHost for PairHost<'_, H> {
         self.0.refuse_ime_edit(text, range, marked)
     }
 
+    fn ime_text(&self) -> Option<ofw_ui::ImeText> {
+        self.0.ime_text()
+    }
+
     fn snapshot(&self) -> A11ySnapshot {
         self.0.snapshot()
     }
@@ -112,4 +116,75 @@ pub fn drive_menu_bar_command(
     clipboard_text: Option<String>,
 ) {
     drive_ime_menu_bar_command(&mut PairHost(host, ime), command_id, clipboard_text);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PairHost;
+    use crate::text_input::*;
+    use crate::text_input_drive::document;
+    use ofw_ui::{A11yAction, App, Event, Key, Mods, NodeId, TextField, Theme};
+
+    fn pending() -> (App, ImeState) {
+        let id = NodeId::next();
+        let field = TextField::new().with_id(id).with_value("AB");
+        let mut app = App::new(Box::new(field), Theme::light());
+        assert!(app.set_focus(Some(id)).0);
+        app.perform_a11y(id, A11yAction::SetCaret(0), None);
+        let mut ime = ImeState::new();
+        assert!(drive_begin_key_down(&mut app, &mut ime));
+        drive_insert_text(&mut app, &mut ime, "😀".into(), Utf16Range::NOT_FOUND);
+        (app, ime)
+    }
+
+    #[test]
+    fn query_and_replacement_use_the_same_document() {
+        let (mut app, mut ime) = pending();
+        let doc = document(&mut PairHost(&mut app, &mut ime)).unwrap();
+        let first = Utf16Range::new(0, 1);
+        let (text, actual) = substring_from_snapshot(&*doc, first).unwrap();
+        assert_eq!(text, "😀");
+        assert_eq!(actual, Utf16Range::new(0, 2));
+        assert_eq!(first_rect_from_snapshot(&*doc, first).1, actual);
+        drive_insert_text(&mut app, &mut ime, "Z".into(), actual);
+        drive_finish_key_down(&mut app, &mut ime, None);
+        assert_eq!(app.ime_text().unwrap().info().value, "ZAB");
+    }
+
+    #[test]
+    fn querying_a_pending_insert_delivers_it_only_once() {
+        let (mut app, mut ime) = pending();
+        for _ in 0..2 {
+            let doc = document(&mut PairHost(&mut app, &mut ime)).unwrap();
+            assert_eq!(selected_range_from_snapshot(&*doc), Utf16Range::new(2, 0));
+        }
+        let key = Event::Key {
+            key: Key::Backspace,
+            down: true,
+            mods: Mods::NONE,
+        };
+        drive_finish_key_down(&mut app, &mut ime, Some(key));
+        assert_eq!(app.ime_text().unwrap().info().value, "😀AB");
+    }
+
+    #[test]
+    fn queries_keep_shortcuts_and_control_keys_out_of_the_text() {
+        for (text, shortcut) in [("x", true), ("\r", false)] {
+            let (mut app, mut ime) = pending();
+            assert!(drive_begin_key_down(&mut app, &mut ime));
+            ime.shortcut = shortcut;
+            drive_insert_text(&mut app, &mut ime, text.into(), Utf16Range::NOT_FOUND);
+            let doc = document(&mut PairHost(&mut app, &mut ime)).unwrap();
+            assert_eq!(doc.text().unwrap().value, "AB");
+            let key = Event::Key {
+                key: Key::Right,
+                down: true,
+                mods: Mods::NONE,
+            };
+            drive_finish_key_down(&mut app, &mut ime, Some(key));
+            let doc = app.ime_text().unwrap();
+            assert_eq!(doc.info().value, "AB");
+            assert_eq!(doc.info().caret, 1);
+        }
+    }
 }

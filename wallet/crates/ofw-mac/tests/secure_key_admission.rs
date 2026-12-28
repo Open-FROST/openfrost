@@ -108,7 +108,39 @@ mod mac {
         );
     }
 
+    fn activation_menu_keys_require_a_new_press() {
+        use super::common::ns_keys::KeyCap;
+        use super::common::probe::Probe;
+        use ofw_ui::{App, Role, Theme};
+        const RETURN: KeyCap = KeyCap {
+            code: 36,
+            chars: "\r",
+            flags: 0,
+        };
+        const SPACE: KeyCap = KeyCap {
+            code: 49,
+            chars: " ",
+            flags: 0,
+        };
+        for key in [SPACE, RETURN] {
+            let (widget, probe) = Probe::new(Role::TextField, "");
+            let app = App::new(Box::new(widget), Theme::light()).with_single_press_buttons();
+            let mut host = HeadlessA11y::new(app);
+            focus(&mut host, probe.id);
+            for repeat in [false, true] {
+                let event = key_down_event(key, repeat);
+                // SAFETY: The key event is live in this headless host's autorelease pool.
+                unsafe { host.choose_menu_item(event, MenuBar(CMD_SELECT_ALL)) };
+            }
+            assert_eq!(presses_of(&probe, Key::Char('a')), 1);
+        }
+    }
+
     const TESTS: &[(&str, fn())] = &[
+        (
+            "activation_menu_keys_require_a_new_press",
+            activation_menu_keys_require_a_new_press,
+        ),
         (
             "a_refused_secure_press_stays_refused_after_carbon_confirms",
             a_refused_secure_press_stays_refused_after_carbon_confirms,

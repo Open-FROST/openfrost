@@ -101,3 +101,43 @@ fn pay(app: &mut App) {
     }
     assert!(text(app, "Demo only. Nothing was broadcast."));
 }
+
+#[test]
+fn duplicate_outpoints_invalidate_the_balance_on_load_and_refresh() {
+    for same_category in [true, false] {
+        let mut w = fixtures::normal();
+        let mut copy = w.coins[1].clone();
+        assert!(copy.confirmations > 0);
+        if same_category {
+            w.balance.confirmed += copy.amount;
+        } else {
+            copy.confirmations = 0;
+            copy.outpoint.make_ascii_uppercase();
+            w.balance.unconfirmed += copy.amount;
+        }
+        w.coins.push(copy);
+        invalid(&wallet(w.clone()));
+        let mut app = wallet(fixtures::normal());
+        open(&mut app, "Send");
+        let _ = ofw_app::replace_snapshot(&mut app, w);
+        invalid(&app);
+    }
+}
+
+#[test]
+fn malformed_outpoints_invalidate_an_otherwise_matching_balance() {
+    let mut w = fixtures::normal();
+    let mut copy = w.coins[1].clone();
+    let txid = "ab".repeat(32);
+    w.coins[1].outpoint = format!("{txid}:0");
+    copy.outpoint = format!("{txid}:00");
+    w.balance.confirmed += copy.amount;
+    w.coins.push(copy);
+    invalid(&wallet(w));
+
+    let mut app = wallet(fixtures::normal());
+    let mut w = fixtures::normal();
+    w.coins[0].outpoint = "invalid:1".into();
+    let _ = ofw_app::replace_snapshot(&mut app, w);
+    invalid(&app);
+}

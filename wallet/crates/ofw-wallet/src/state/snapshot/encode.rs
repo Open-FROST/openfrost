@@ -39,6 +39,15 @@ impl WalletState {
     }
 }
 
+impl StoredTx {
+    // The record count has fixed width; eviction accounts for any survivor status change.
+    pub(in crate::state) fn snapshot_len(&self) -> usize {
+        let mut size = Encoder::default();
+        size.record(self);
+        size.len
+    }
+}
+
 impl Encoder {
     fn put(&mut self, bytes: &[u8]) {
         self.len += bytes.len();
@@ -103,6 +112,8 @@ impl Encoder {
     }
 
     fn record(&mut self, tx: &StoredTx) {
+        #[cfg(test)]
+        crate::state::bound_tests::visit();
         self.put(tx.verified.txid().as_byte_array());
         self.field(tx.verified.raw_bytes());
         let Some(anchor) = tx.anchor else {

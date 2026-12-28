@@ -1,6 +1,7 @@
 //! A vertically scrollable page with the same focus reveal rules as a sheet.
 use super::scroll::{
-    is_descendant_or_self, paint_scrollbar, reflowed, scroll_to_keep_visible, Reveal, EDGE_SLACK,
+    is_descendant_or_self, paint_scrollbar, reflowed, scroll_to_keep_visible, Offsets, Reveal,
+    EDGE_SLACK,
 };
 use crate::access::{A11ySnapshot, NodeIdMap};
 use crate::{
@@ -78,30 +79,39 @@ impl ScrollPane {
         ids: &NodeIdMap,
         id: NodeId,
         reveal: Reveal,
-    ) -> bool {
+        offsets: &Offsets,
+    ) -> f32 {
         let pane = ids.resolve_live(self.id);
         if !is_descendant_or_self(snap, id, pane) {
             self.seen = None;
-            return false;
+            return 0.0;
         }
         let target = snap
             .node(id)
             .and_then(|n| n.relations.active_descendant)
             .unwrap_or(id);
         let (Some(node), Some(page)) = (snap.node(target), snap.node(pane)) else {
-            return false;
+            return 0.0;
         };
         let context = node
             .parent
             .filter(|&p| self.groups && p != pane)
             .and_then(|p| snap.node(p))
             .filter(|p| p.role == Role::Group && p.bounds.h <= self.viewport.h);
-        let bounds = self.with_error(snap, pane, node, context.unwrap_or(node).bounds);
+        let area = offsets.bounds(snap, context.unwrap_or(node));
+        let bounds = self.with_error(snap, pane, node, area, offsets);
         let rect = bounds.translate(Point::new(0.0, self.offset - page.bounds.y));
         self.scroll_to(target, rect, reveal)
     }
     // Keep an adjacent error in view along with its invalid field.
-    fn with_error(&self, snap: &A11ySnapshot, pane: NodeId, node: &A11yNode, bounds: Rect) -> Rect {
+    fn with_error(
+        &self,
+        snap: &A11ySnapshot,
+        pane: NodeId,
+        node: &A11yNode,
+        bounds: Rect,
+        offsets: &Offsets,
+    ) -> Rect {
         if !self.groups || !node.states.contains(crate::States::INVALID) {
             return bounds;
         }
@@ -111,11 +121,11 @@ impl ScrollPane {
             .copied()
             .filter(|&id| is_descendant_or_self(snap, id, pane))
             .filter_map(|id| snap.node(id))
-            .map(|hint| bounds.union(hint.bounds))
+            .map(|hint| bounds.union(offsets.bounds(snap, hint)))
             .find(|area| area.h <= self.viewport.h)
             .unwrap_or(bounds)
     }
-    fn scroll_to(&mut self, target: NodeId, rect: Rect, reveal: Reveal) -> bool {
+    fn scroll_to(&mut self, target: NodeId, rect: Rect, reveal: Reveal) -> f32 {
         let fresh = self.seen.is_none_or(|p| p.0 != target);
         let reflow = self.seen.is_some_and(|p| p.2 && reflowed(p.1, rect));
         let before = self.offset;
@@ -125,7 +135,7 @@ impl ScrollPane {
         let shown = rect.y >= self.offset - EDGE_SLACK
             && rect.bottom() <= self.offset + self.viewport.h + EDGE_SLACK;
         self.seen = Some((target, rect, shown));
-        self.offset != before
+        before - self.offset
     }
 }
 

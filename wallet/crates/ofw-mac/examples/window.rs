@@ -1,9 +1,12 @@
 //! Minimal example window showing coloured boxes and one focusable text box through `ofw-mac`.
 
+#[path = "window/mark.rs"]
+mod mark;
+use mark::Mark;
 use ofw_ui::{
     A11yAction, A11yBuilder, A11yNode, A11yResult, A11yValue, Actions, App, Color, Cursor, Event,
     EventCx, Handled, Key, LayoutCx, MenuEntry, MenuSpec, MouseButton, NodeId, Padding, PaintCx,
-    Point, Rect, Role, Row, Size, States, TextInfo, TextStyle, Theme, Widget,
+    Point, Rect, Role, Row, Size, States, TextStyle, Theme, Widget,
 };
 
 const MIN_WIDTH: f32 = 480.0;
@@ -73,7 +76,7 @@ struct FocusBox {
     id: NodeId,
     size: Size,
     text: String,
-    preedit: String,
+    mark: Mark,
     presses: u32,
 }
 
@@ -83,22 +86,24 @@ impl FocusBox {
             id: NodeId::next(),
             size: Size::ZERO,
             text: String::new(),
-            preedit: String::new(),
+            mark: Mark::default(),
             presses: 0,
         }
     }
 
     fn display_text(&self) -> String {
-        if self.text.is_empty() && self.preedit.is_empty() {
+        let doc = self.mark.document(&self.text);
+        if doc.value.is_empty() {
             format!("Focus me ({})", self.presses)
         } else {
-            ofw_ui::display_safe(&format!("{}{}", self.text, self.preedit), usize::MAX)
+            ofw_ui::display_safe(&doc.value, usize::MAX)
         }
     }
 
     fn handle_key(&mut self, cx: &mut EventCx, key: Key, mods: ofw_ui::Mods) -> Handled {
         match key {
             Key::Backspace => {
+                self.mark = Mark::default();
                 self.text.pop();
             }
             Key::Enter | Key::Space if !mods.any() => self.presses = self.presses.saturating_add(1),
@@ -128,18 +133,11 @@ impl FocusBox {
         match ev {
             Event::Text(text) | Event::Paste(text) => self.text.push_str(text),
             Event::MenuCommand(CTX_COPY) => cx.set_clipboard(self, self.display_text()),
-            Event::MenuCommand(CTX_CLEAR) => self.text.clear(),
-            Event::ImePreedit { text, .. } => self.preedit = text.clone(),
-            Event::ImeCommit(text) => {
-                self.preedit.clear();
-                self.text.push_str(text);
+            Event::MenuCommand(CTX_CLEAR) => {
+                self.mark = Mark::default();
+                ofw_ui::wipe_string(&mut self.text);
             }
-            Event::ImeReplace { range, text } => {
-                let pre: String = self.text.chars().take(range.0).collect();
-                let suf: String = self.text.chars().skip(range.1).collect();
-                self.preedit.clear();
-                self.text = format!("{pre}{text}{suf}");
-            }
+            _ if self.mark.edit(&mut self.text, ev) => {}
             _ => return Handled::No,
         }
         cx.request_redraw(self);
@@ -216,22 +214,15 @@ impl Widget for FocusBox {
             "Sample input",
             builder.bounds(self.size),
         );
-        let value = ofw_ui::display_safe(&format!("{}{}", self.text, self.preedit), usize::MAX);
-        let len = value.chars().count();
+        let mut doc = self.mark.document(&self.text);
+        doc.value = ofw_ui::display_safe(&doc.value, usize::MAX);
         node.states = States::FOCUSABLE | States::EDITABLE;
         node.actions = Actions {
             focus: true,
             ..Actions::default()
         };
-        node.value = Some(A11yValue::Text(value.clone().into()));
-        node.text = Some(TextInfo {
-            value,
-            selection: (len, len),
-            caret: len,
-            marked_range: (!self.preedit.is_empty()).then_some((self.text.chars().count(), len)),
-            attributes: Vec::new(),
-            char_bounds: Vec::new(),
-        });
+        node.value = Some(A11yValue::Text(doc.value.clone().into()));
+        node.text = Some(doc);
         Some(builder.add_leaf(node))
     }
     fn perform_a11y(
@@ -266,4 +257,33 @@ fn main() {
         .push(FocusBox::new());
     let app = App::new(Box::new(root), theme);
     ofw_mac::run(app, "OpenFROST Wallet", Size::new(MIN_WIDTH, MIN_HEIGHT));
+}
+
+#[test]
+fn accent_mark_replaces_the_original_character_only_on_commit() {
+    use ofw_mac::text_input::*;
+    let field = FocusBox::new();
+    let id = field.id();
+    let mut app = App::new(Box::new(field), Theme::light());
+    assert!(app.set_focus(Some(id)).0);
+    let mut ime = ImeState::new();
+    let value = |app: &App| {
+        let snapshot = app.a11y_snapshot();
+        let node = snapshot.node(id).unwrap();
+        node.text.as_ref().unwrap().value.clone()
+    };
+    let span = Utf16Range::new(0, 1);
+    let caret = Utf16Range::new(1, 0);
+    app.handle(Event::Text("e".into()));
+    for commit in [false, true] {
+        drive_set_marked_text(&mut app, &mut ime, "é".into(), caret, span);
+        assert_eq!(value(&app), "é");
+        if commit {
+            drive_unmark_text(&mut app, &mut ime);
+            assert_eq!(value(&app), "é");
+        } else {
+            drive_discard_composition(&mut app, &mut ime);
+            assert_eq!(value(&app), "e");
+        }
+    }
 }
