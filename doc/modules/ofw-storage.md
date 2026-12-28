@@ -153,8 +153,9 @@ Each generation directory holds one `OFWS` v1 envelope rewritten whole on every 
 - **Outer envelope (`OFWS` v1).** Bytes are `OFWS` (4 bytes), version `1` (1 byte), a non-zero
   random 12-byte nonce, ciphertext and a 16-byte Poly1305 tag. The overhead is 33 bytes. The 19-byte
   AEAD associated data holds `OFWS\x01state\x00` followed by `state_gen` as little-endian `u64`.
-  `StateKey` binds `store_id` and `state_gen`, so cross-store and post-re-key `state` swaps fail
-  authentication. Adding a slot raises `keyring.generation` and the floor, but keeps `state_gen`
+  `StateKey` derives from `store_id` and the master key, which a re-key replaces. The associated
+  data binds `state_gen`. Cross-store and post-re-key `state` swaps therefore fail authentication.
+  Adding a slot raises `keyring.generation` and the floor, but keeps `state_gen`
   and `StateKey`. A local writer with directory access can revert `state` until the next re-key
   rotates `state_gen` and `StateKey`.
 - **Inner log (`OFWL` v1).** The decrypted plaintext starts with `OFWL` (4 bytes), version `1`
@@ -396,10 +397,10 @@ that this crate cannot safely wipe.
   test traces the draws. `FaultyKeychain` wraps
   `MemoryKeychain` and fails, drops or replaces single calls, so tests reach every create, erase
   and sweep failure path. `FloorRace` lets another copy change the floor item before a floor
-  read. The crash harness in `tests_crash.rs`, `tests_crash_erase.rs` and `tests_crash_syncs.rs`
-  compares each synced descriptor against the expected file or folder, including on
+  read. The crash sweeps are in `tests_crash.rs`, `tests_crash_erase.rs`, `tests_crash_session.rs`
+  and `tests_snapshot_crash.rs`. The harness compares each synced descriptor against the expected file or folder, including on
   cleanup paths after an injected failure. It fails or crashes every
-  numbered call of create, rollback, open, live write, repair and erase, as
+  numbered call of create, rollback, open, live write, snapshot save, repair and erase, as
   [ofw-storage-protocol.md](ofw-storage-protocol.md) describes. Each sweep runs in one thread.
   The default run sweeps nine representative operations, including standalone open and
   `WalletStore` saves. Run

@@ -67,7 +67,7 @@ impl OpenedWallet {
 
     /// Atomically persists raw snapshot bytes (`<= 16 MiB`) and observes `now_unix`.
     ///
-    /// This crate-internal helper checks no wallet identity; callers must enforce identity
+    /// This crate-internal helper checks no wallet identity. Callers must enforce identity
     /// through [`WalletSnapshotStore`] before writing.
     pub(crate) fn save_snapshot(
         &mut self,

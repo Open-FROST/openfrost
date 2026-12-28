@@ -100,9 +100,9 @@ fn check_same_wallet(existing: &[u8], incoming: &[u8]) -> Result<(), StorageErro
 
 /// Persists canonical [`WalletState`] snapshots inside an [`OpenedWallet`]'s sealed state file.
 ///
-/// Once a folder holds a snapshot, [`WalletStore::save`] encodes the incoming wallet once into a
-/// wiped buffer and compares its canonical `(network, descriptor)` bytes against the stored header
-/// before mutating memory or disk. [`WalletStore::load`] returns `Ok(None)` only for an unlocked,
+/// [`WalletStore::save`] encodes the incoming wallet once into a wiped buffer. If the folder holds
+/// a snapshot, the store compares both canonical `(network, descriptor)` byte pairs before it
+/// changes memory or disk. [`WalletStore::load`] returns `Ok(None)` only for an unlocked,
 /// unpoisoned folder that has never saved a snapshot.
 pub struct WalletSnapshotStore<'a> {
     wallet: &'a mut OpenedWallet,
