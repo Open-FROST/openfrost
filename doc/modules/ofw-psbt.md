@@ -137,7 +137,8 @@ Both readers check this range before classifying PSBT or raw outputs.
 If the cache falls short, review returns `DeriveFurther { keychain, through }`
 before reserving any addresses. Update used indexes from trusted records
 with `mark_used`, restore issuance and retry once the cache covers `through`.
-Stop if the derivation cap prevents full coverage.
+The required index clamps at the wallet's derivation cap, so a full cache
+always covers that branch.
 
 The reader looks up each output's exact script in the cache and records the
 match in `Payment::wallet_location`. PSBT key origins cannot create or erase it.

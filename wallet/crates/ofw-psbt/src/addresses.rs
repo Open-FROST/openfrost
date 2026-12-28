@@ -239,7 +239,9 @@ fn check_lookahead(wallet: &DerivationState, coins: &[WalletCoin]) -> Result<()>
             }
             continue;
         }
-        let through = index + wallet.gap_limit();
+        let through = index
+            .saturating_add(wallet.gap_limit())
+            .min(ofw_wallet::MAX_DERIVED_PER_KEYCHAIN - 1);
         if count <= through {
             return Err(Error::DeriveFurther { keychain, through });
         }

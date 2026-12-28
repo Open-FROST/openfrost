@@ -30,6 +30,52 @@ fn refuse_all(data: &mut Fixture, coins: &[WalletCoin], p: &Psbt, error: Error) 
     assert_eq!(data.history.reserved_change, None);
 }
 
+fn accept_all(data: &mut Fixture, coins: &[WalletCoin], p: &Psbt) {
+    let bytes = p.serialize();
+    let tx = &p.unsigned_tx;
+    let results = [
+        data.reader(coins).parse(&bytes).err(),
+        data.reader(coins).check_outputs(tx).err(),
+        outside(data, coins).parse(&bytes).err(),
+        outside(data, coins).check_outputs(tx).err(),
+    ];
+    assert_eq!(results, [None; 4]);
+}
+
+fn blank(wallet: DerivationState) -> Fixture {
+    Fixture {
+        wallet,
+        history: crate::AddressHistory::default(),
+        change: None,
+    }
+}
+
+#[test]
+fn lookahead_clamps_at_the_derivation_cap_across_all_review_paths() {
+    let cap = ofw_wallet::MAX_DERIVED_PER_KEYCHAIN;
+    let mut short = fixture(&wallet(), None);
+    let gap = short.wallet.gap_limit();
+    short.wallet.mark_used(External, cap - gap - 2).unwrap();
+    assert_eq!(short.wallet.derived_count(External), cap - 1);
+    let p = payment(payee());
+    let through = cap - 1;
+    let err = Error::DeriveFurther {
+        keychain: External,
+        through,
+    };
+    for highest in [cap - gap - 1, cap - gap, cap - 1] {
+        let snapshot = [coins()[0], coins()[1], deposit(highest)];
+        let mut full = blank(short.wallet.clone());
+        full.wallet.mark_used(External, highest).unwrap();
+        assert_eq!(full.wallet.derived_count(External), cap);
+        accept_all(&mut full, &snapshot, &p);
+        let mut lagging = blank(short.wallet.clone());
+        refuse_all(&mut lagging, &snapshot, &p, err);
+        lagging.wallet.mark_used(External, through).unwrap();
+        accept_all(&mut lagging, &snapshot, &p);
+    }
+}
+
 #[test]
 fn snapshot_coin_past_the_cursor_widens_the_required_cache() {
     let mut data = fixture(&wallet(), None);
