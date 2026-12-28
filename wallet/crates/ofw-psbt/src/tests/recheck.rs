@@ -1,4 +1,6 @@
+use super::outside::outside;
 use super::*;
+use crate::Error;
 use bitcoin::hashes::Hash;
 use bitcoin::{Amount, Psbt, Transaction, TxOut, Witness};
 use ofw_wallet::KeychainKind::{External, Internal};
@@ -83,4 +85,31 @@ fn mixed_p2sh_p2wpkh_recheck_accepts_own_outputs_on_psbt_and_raw() {
     let raw = reader.check_outputs(&extracted).err();
     let psbt = reader.parse(&signed_psbt.serialize()).err();
     assert_eq!([raw, psbt], [None, None]);
+}
+
+#[test]
+fn duplicate_snapshot_outpoint_fails_on_all_four_review_paths() {
+    let mut data = fixture(&wallet(), None);
+    let mut p = proposal();
+    p.outputs.pop();
+    p.unsigned_tx.output.pop();
+    p.unsigned_tx.output[0].script_pubkey = payee();
+    let duplicate = [coins()[0], coins()[1], coins()[0]];
+    let bytes = p.serialize();
+    let tx = &p.unsigned_tx;
+    let results = [
+        data.reader(&duplicate).parse(&bytes).err(),
+        data.reader(&duplicate).check_outputs(tx).err(),
+        outside(&mut data, &duplicate).parse(&bytes).err(),
+        outside(&mut data, &duplicate).check_outputs(tx).err(),
+    ];
+    assert_eq!(results, [Some(Error::DuplicateCoin); 4]);
+    let mut fresh = p.unsigned_tx.clone();
+    fresh.output[0].script_pubkey = data.wallet.script_at(External, RECEIVE).unwrap();
+    assert_eq!(
+        outside(&mut data, &duplicate).check_outputs(&fresh).err(),
+        Some(Error::DuplicateCoin)
+    );
+    assert_eq!(data.wallet.highest_revealed(External), None);
+    assert!(data.history.reserved_receives.is_empty());
 }

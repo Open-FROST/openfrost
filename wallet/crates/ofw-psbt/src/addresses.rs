@@ -202,6 +202,7 @@ pub(crate) fn snapshot_scripts<'a>(
     coins: &[WalletCoin],
     own: Option<Txid>,
 ) -> Result<BTreeSet<&'a Script>> {
+    crate::inventory(coins)?;
     check_lookahead(wallet, coins)?;
     // Filter coins before collecting scripts. A second payment to the same
     // script still retires it when we recheck our own transaction.
