@@ -122,6 +122,8 @@ mod tests_restore;
 #[cfg(all(test, unix))]
 mod tests_snapshot;
 #[cfg(all(test, unix))]
+mod tests_snapshot_crash;
+#[cfg(all(test, unix))]
 mod tests_snapshot_limits;
 #[cfg(all(test, unix))]
 mod tests_state_errors;
