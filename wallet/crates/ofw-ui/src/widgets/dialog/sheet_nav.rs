@@ -3,12 +3,15 @@
 
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 
-use super::scroll::{is_descendant_or_self, reflowed, scroll_to_keep_visible, Reveal, EDGE_SLACK};
+use super::scroll::{
+    is_descendant_or_self, reflowed, scroll_to_keep_visible, Offsets, Reveal, EDGE_SLACK,
+};
 use super::sheet::DialogSheet;
 use crate::access::{A11ySnapshot, NodeId, NodeIdMap};
 use crate::action_scope::run_with_action_cx;
 use crate::event::{Event, Handled, Key, Mods};
 use crate::event_cx::Entry;
+use crate::focus::is_active_modal;
 use crate::geometry::{Point, Rect};
 use crate::widget::EventCx;
 
@@ -46,26 +49,24 @@ impl DialogSheet {
     }
 
     pub(super) fn resolve_initial_focus(
-        &mut self,
+        &self,
         snap: &A11ySnapshot,
         id_map: &NodeIdMap,
         order: &[NodeId],
-    ) -> (Option<Option<NodeId>>, bool) {
-        if !self.open || !self.needs_initial_focus {
-            return (None, false);
-        }
-        self.needs_initial_focus = false;
+    ) -> Option<NodeId> {
         let live_sheet = id_map.resolve_live(self.id);
+        if !self.open || !is_active_modal(snap, live_sheet) {
+            return None;
+        }
         let live_heading = id_map.resolve_live(self.heading_id);
         if self.focus_heading_first && order.contains(&live_heading) {
-            return (Some(Some(live_heading)), true);
+            return Some(live_heading);
         }
         let first = order
             .iter()
             .copied()
             .find(|&id| id != live_heading && is_descendant_or_self(snap, id, live_sheet));
-        let target = first.or_else(|| order.contains(&live_heading).then_some(live_heading));
-        (target.map(Some), true)
+        first.or_else(|| order.contains(&live_heading).then_some(live_heading))
     }
 
     /// `ensure_focused_visible` keeps the focus target in the viewport: the focused node, or the
@@ -78,8 +79,9 @@ impl DialogSheet {
         id_map: &NodeIdMap,
         focused: NodeId,
         reveal: Reveal,
+        offsets: &Offsets,
     ) -> bool {
-        let Some((id, target)) = self.focus_target(snap, id_map, focused) else {
+        let Some((id, target)) = self.focus_target(snap, id_map, focused, offsets) else {
             self.focus_seen = None;
             return false;
         };
@@ -107,6 +109,7 @@ impl DialogSheet {
         snap: &A11ySnapshot,
         id_map: &NodeIdMap,
         focused: NodeId,
+        offsets: &Offsets,
     ) -> Option<(NodeId, Rect)> {
         let live_sheet = id_map.resolve_live(self.id);
         if !self.open || self.geom.viewport_rect.h <= 0.0 {
@@ -124,7 +127,7 @@ impl DialogSheet {
         let id = active
             .filter(|&a| snap.node(a).is_some())
             .unwrap_or(focused);
-        let bounds = snap.node(id)?.bounds;
+        let bounds = offsets.bounds(snap, snap.node(id)?);
         let vp = self.geom.viewport_rect.translate(self.window_origin.get());
         let y = bounds.y - vp.y + self.scroll_y;
         Some((id, Rect::new(0.0, y, bounds.w, bounds.h)))
@@ -165,9 +168,7 @@ impl DialogSheet {
     }
 
     pub(super) fn cancel_in_event(&mut self, cx: &mut EventCx) {
-        self.clear_open_geom();
-        let opener = self.opener.take();
-        cx.request_focus(self, opener);
+        let _ = self.close();
         if let Some(mut cb) = self.on_cancel.take() {
             let res = catch_unwind(AssertUnwindSafe(|| cb(self, cx)));
             self.on_cancel = Some(cb);
@@ -179,8 +180,7 @@ impl DialogSheet {
     }
 
     pub(super) fn cancel_from_a11y(&mut self) {
-        self.clear_open_geom();
-        self.pending_focus = Some(self.opener.take());
+        let _ = self.close();
         let Some(mut cb) = self.on_cancel.take() else {
             return;
         };
@@ -194,7 +194,7 @@ impl DialogSheet {
                 self.pending_effects
                     .extend(out.effects.into_iter().map(|t| t.effect));
                 self.pending_a11y.extend(out.a11y_events);
-                if let Some(req) = out.focus_request {
+                if let Some(req) = out.callbacks.last().map(|r| r.0) {
                     self.pending_focus = Some(req);
                 }
             }

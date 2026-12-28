@@ -39,8 +39,8 @@ pub(crate) type SuiteKem = HpkeKem;
 
 /// Platform-specific HPKE authentication inputs preventing mismatched modes at compile time.
 pub(crate) enum WrapMode<'a> {
-    /// Phone mode (`mode_auth_psk`) with the chip-binding answer as PSK.
-    Phone {
+    /// Signer mode (`mode_auth_psk`) with the chip-binding answer as PSK.
+    Bound {
         binding: &'a BindingAnswer,
         binding_id: BindingId,
         slot_id: SlotId,
@@ -99,7 +99,7 @@ fn wrap_aad(header: &[u8; HEADER_LEN], transcript: &[u8; TRANSCRIPT_LEN]) -> [u8
 fn mode_psk<'a>(mode: WrapMode<'a>, pid_buf: &'a mut [u8; PSK_ID_LEN]) -> RawPsk<'a> {
     match mode {
         WrapMode::Desktop => RawPsk::None,
-        WrapMode::Phone {
+        WrapMode::Bound {
             binding,
             binding_id,
             slot_id,

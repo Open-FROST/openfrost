@@ -33,8 +33,15 @@ stay compatible with Bitcoin Core 24.0 through 27.0, including the older `next` 
   `TcpConnector` enforces separate connect and aggregate exchange deadlines.
 - `send_rpc_once` rejects batches, missing or mismatched `id` values, `method` fields, and mixed
   `result` and `error` replies. RPC error text filters down to 160 printable ASCII bytes.
-- `RpcLimits::DEFAULT` caps response headers at 16 KiB, bodies at 10 MiB, 262,144 JSON values, and
-  depth 32. `RpcLimits::SMALL` caps scalar and status calls at 64 KiB, 2,048 values, and depth 16.
+- `RpcLimits::DEFAULT` lets each method use its full budget. Headers are limited to 16 KiB.
+  Only `listsinceblock` and `listunspent` use `RpcLimits::HISTORY` (64 MiB, 2,097,152 JSON
+  values, depth 32). Ordinary calls use `RpcLimits::STANDARD` (10 MiB, 262,144 values,
+  depth 32). `RpcLimits::SMALL` caps scalar and status calls at 64 KiB, 2,048 values and depth 16.
+- The client takes the smaller of each method limit and the matching field passed to
+  `CoreRpcClient::new`. To keep the old ceilings on all calls, pass `RpcLimits::STANDARD`.
+  For a custom cap, start with `RpcLimits::DEFAULT` and lower the fields you need, such as
+  `http.max_body_bytes`, `json.max_bytes` or `json.max_values`. Larger fields cannot raise a
+  method's budget.
 - `encode_wallet_path` percent-encodes wallet names up to 64 bytes and refuses empty names, `.`,
   and `..`.
 - `parse_sats_u64`, `parse_sats_i64`, and `parse_feerate_sat_per_kvb` parse exact decimal and
@@ -67,7 +74,7 @@ stay compatible with Bitcoin Core 24.0 through 27.0, including the older `next` 
   client `RpcLimits`.
 - `list_since_block` calls `listsinceblock` with `blockhash` (`null` for `None`),
   `target_confirmations` (`1..=i32::MAX`), `include_watchonly: true`, `include_removed`, and
-  `include_change`. It shares client `RpcLimits` and strict `WalletTxEntry` parsing with
+  `include_change`. It shares strict `WalletTxEntry` parsing with
   `list_transactions`.
   - Bitcoin Core lists transactions after the cursor block or the common ancestor of a detached
     block and the tip. At the tip, the reply can still include unconfirmed transactions.
@@ -98,6 +105,8 @@ stay compatible with Bitcoin Core 24.0 through 27.0, including the older `next` 
 
 ## Tests
 
+- `tests/history_limits.rs` measures compact history entries and checks both list calls
+  with 20,000 entries, stricter caller limits and oversized replies.
 - Unit tests in `src/auth_tests.rs` verify `.cookie` and `RpcAuth` wipe behavior through
   `ofw-secret`'s test drop hook.
 - Integration tests in `tests/amounts.rs`, `tests/auth_wipe.rs`, `tests/rpc_framing.rs`,

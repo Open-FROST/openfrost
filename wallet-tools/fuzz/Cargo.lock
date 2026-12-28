@@ -512,9 +512,12 @@ dependencies = [
  "ofw-http",
  "ofw-json",
  "ofw-keyslot",
+ "ofw-merkle",
  "ofw-nostr",
+ "ofw-nostr-net",
  "ofw-psbt",
  "ofw-qr",
+ "ofw-script-policy",
  "ofw-secret",
  "ofw-serial",
  "ofw-storage",
@@ -547,11 +550,19 @@ dependencies = [
  "hpke",
  "ofw-codec",
  "ofw-secret",
+ "p256",
  "poly1305",
  "rand_core 0.9.5",
  "sha2",
  "subtle",
  "zeroize",
+]
+
+[[package]]
+name = "ofw-merkle"
+version = "0.1.0"
+dependencies = [
+ "sha2",
 ]
 
 [[package]]
@@ -566,6 +577,15 @@ dependencies = [
  "ofw-secret",
  "secp256k1",
  "sha2",
+]
+
+[[package]]
+name = "ofw-nostr-net"
+version = "0.1.0"
+dependencies = [
+ "ofw-nostr",
+ "ofw-tls",
+ "ofw-ws",
 ]
 
 [[package]]
@@ -597,6 +617,10 @@ version = "0.1.0"
 dependencies = [
  "ofw-secret",
 ]
+
+[[package]]
+name = "ofw-script-policy"
+version = "0.1.0"
 
 [[package]]
 name = "ofw-secret"
@@ -647,6 +671,8 @@ dependencies = [
  "bitcoin",
  "ofw-codec",
  "ofw-json",
+ "ofw-merkle",
+ "ofw-script-policy",
  "ofw-secret",
  "sha2",
 ]

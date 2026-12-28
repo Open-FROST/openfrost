@@ -61,9 +61,13 @@ mod tests_crash_recover;
 #[cfg(all(test, unix))]
 mod tests_crash_scenario;
 #[cfg(all(test, unix))]
+mod tests_crash_session;
+#[cfg(all(test, unix))]
 mod tests_crash_support;
 #[cfg(all(test, unix))]
 mod tests_crash_syncs;
+#[cfg(all(test, unix))]
+mod tests_crash_targets;
 #[cfg(all(test, unix))]
 mod tests_create;
 #[cfg(all(test, unix))]
@@ -76,6 +80,8 @@ mod tests_create_keychain;
 mod tests_create_modes;
 #[cfg(all(test, unix))]
 mod tests_draws;
+#[cfg(all(test, unix))]
+mod tests_duplicates;
 #[cfg(all(test, unix))]
 mod tests_erase;
 #[cfg(all(test, unix))]
@@ -110,6 +116,8 @@ mod tests_permissions;
 mod tests_planned_keychain;
 #[cfg(all(test, unix))]
 mod tests_probe;
+#[cfg(all(test, unix))]
+mod tests_restore;
 #[cfg(all(test, unix))]
 mod tests_state_errors;
 #[cfg(all(test, unix))]

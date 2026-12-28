@@ -11,6 +11,9 @@ mod menu;
 mod publish;
 #[path = "app_screen.rs"]
 mod screen;
+pub use screen::ImeText;
+#[path = "app_speech.rs"]
+mod speech;
 #[path = "app_state.rs"]
 mod state;
 #[path = "app_wipe.rs"]
@@ -55,13 +58,14 @@ pub struct App {
     size: Size,
     scale: f32,
     focus: FocusManager,
+    history: crate::app_focus::FocusHistory,
     id_map: NodeIdMap,
     snapshot: A11ySnapshot,
     /// This record holds the secure widgets and the publications of the build of `snapshot`. It
     /// goes with `snapshot`, so the clipboard guard, the keyboard gate and accessibility actions
     /// read the same publish.
     build: BuildRecord,
-    speech: state::LiveSpeech,
+    speech: speech::LiveSpeech,
     /// These records come from the last clean publish of the current root tree, so a composition
     /// cancel under a duplicate-id lock still finds its pre-lock owner widget.
     clean_records: Option<Records>,
@@ -89,8 +93,7 @@ impl App {
         let theme = theme.with_text_scale(theme.text_scale);
         let size = Size::new(DEFAULT_WIDTH, DEFAULT_HEIGHT);
         let fonts = Fonts::bundled();
-        let (focus, snapshot, build) =
-            initial_focus_and_snapshot(root.as_mut(), &theme, &fonts, &mut id_map, size);
+        let first = initial_focus_and_snapshot(root.as_mut(), &theme, &fonts, &mut id_map, size);
         App {
             root,
             theme,
@@ -100,13 +103,14 @@ impl App {
             canvas: allocate_canvas(size, DEFAULT_SCALE),
             size,
             scale: DEFAULT_SCALE,
-            focus,
+            focus: first.focus,
+            history: first.history,
             id_map,
-            clean_records: (!snapshot.locked).then(|| build.records.clone()),
-            snapshot,
+            clean_records: (!first.snapshot.locked).then(|| first.build.records.clone()),
+            snapshot: first.snapshot,
             retired_secure: BTreeSet::new(),
-            speech: state::LiveSpeech::new(&build.records),
-            build,
+            speech: speech::LiveSpeech::new(&first.build.records),
+            build: first.build,
             pointer_capture: None,
             held_activation: None,
             held_buttons: Vec::new(),
@@ -125,8 +129,9 @@ impl App {
     /// `set_title` names the synthetic window root and publishes any semantic change. When the
     /// root widget publishes its own `Window` node, that node's name stands.
     pub fn set_title(&mut self, title: impl Into<String>) {
+        self.settle_overlays();
         self.title = crate::access_escape::a11y_label(&title.into(), DEFAULT_TITLE);
-        self.publish_a11y(Vec::new(), false);
+        self.publish_a11y(None, false);
     }
 
     /// `resize` updates the logical viewport `size` and display `scale`, re-laying out the tree.
@@ -135,7 +140,7 @@ impl App {
         self.size = clamp_viewport(size, self.scale);
         self.canvas = allocate_canvas(self.size, self.scale);
         self.layout_tree();
-        self.publish_a11y(Vec::new(), true);
+        self.publish_a11y(None, true);
     }
 
     /// `handle` routes one input event through focus and widgets, returning platform effects.
@@ -156,8 +161,9 @@ impl App {
     }
 
     /// `cancel_composition` ends the composition the input method discarded on the node `owner`.
-    /// It sends an empty `Event::ImePreedit` to the widget that owns the node in the published
-    /// build. `owner` resolves to its live id first, so a field that returned on a new id since
+    /// It sends an empty `Event::ImePreedit` directly to a publishing text field, even when a
+    /// wrapper declared its focus stop. Other nodes receive the cancel through their owner.
+    /// `owner` resolves to its live id first, so a field that returned on a new id since
     /// the composition, or rebuilt under the lock, still gets the cancel. The cancel reaches that
     /// widget behind a modal, on a disabled node and while the window is locked, so no field keeps
     /// stale marked text. It carries no text, and its effects pass the clipboard guard like those
@@ -169,11 +175,10 @@ impl App {
             text: String::new(),
             caret: 0,
         };
-        let prev_focus = self.focus.current();
         let (_, out) = self.dispatch_along(|root, snap, cx| {
             target.and_then(|index| dispatch_cancel(root, index, snap, cx, &cancel))
         });
-        self.finish_handle_event(&cancel, out, prev_focus)
+        self.finish_handle_event(&cancel, out).0
     }
 
     /// `dispatch_along` runs `send` from the root in a fresh event context and gives its outcome.
@@ -196,7 +201,7 @@ impl App {
     /// `dispatch_input` routes `ev` to the widgets. While the window is locked, no event reaches a
     /// widget. The app still handles a window event itself after this call.
     fn dispatch_input(&mut self, ev: &Event) -> (Handled, EventOutcome) {
-        if self.repeat_on_button(ev) {
+        if self.repeated_activation(ev) {
             return (Handled::Yes, EventOutcome::default());
         }
         if self.is_locked() {
@@ -212,7 +217,6 @@ impl App {
         );
         let handled = route_event(
             self.root.as_mut(),
-            &mut self.focus,
             &self.snapshot,
             self.pointer_capture,
             &mut cx,
@@ -273,3 +277,7 @@ impl App {
         std::mem::take(&mut self.snapshot.events)
     }
 }
+
+#[cfg(test)]
+#[path = "app_focus_tests.rs"]
+mod focus_tests;

@@ -7,7 +7,6 @@ use crate::app_route::{along, child_of, root_record};
 use crate::app_secure::{is_secure_node, secure_focus_stops, stops_at_secure_field};
 use crate::event::{Event, Handled, Key};
 use crate::event_cx::Entry;
-use crate::focus::FocusManager;
 use crate::widget::{EventCx, Widget};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -20,7 +19,6 @@ enum Dispatch {
 
 pub(crate) fn route_keyboard_event(
     root: &mut dyn Widget,
-    focus: &mut FocusManager,
     snapshot: &A11ySnapshot,
     cx: &mut EventCx,
     ev: &Event,
@@ -30,17 +28,17 @@ pub(crate) fn route_keyboard_event(
             dispatch_innermost(root, index, snapshot, cx, ev)
         });
     }
-    let outcome = focus.current().map_or(Dispatch::NotFound, |id| {
+    let outcome = snapshot.focus.map_or(Dispatch::NotFound, |id| {
         dispatch_focused(root, id, snapshot, cx, ev)
     });
     if outcome == Dispatch::Handled {
         return Handled::Yes;
     }
-    if let Some(tab_handled) = try_tab_focus(focus, snapshot, cx, ev) {
-        return tab_handled;
+    if queue_tab(cx, ev) {
+        return Handled::No;
     }
     match (outcome, root_record(root, cx)) {
-        (Dispatch::NotFound, Some(index)) if !secure_focus_stops(focus.current(), snapshot, ev) => {
+        (Dispatch::NotFound, Some(index)) if !secure_focus_stops(snapshot.focus, snapshot, ev) => {
             dispatch_with_origin(root, index, snapshot, cx, ev)
         }
         _ => Handled::No,
@@ -58,32 +56,20 @@ fn is_escape_press(ev: &Event) -> bool {
     )
 }
 
-fn try_tab_focus(
-    focus: &mut FocusManager,
-    snapshot: &A11ySnapshot,
-    cx: &mut EventCx,
-    ev: &Event,
-) -> Option<Handled> {
+fn queue_tab(cx: &mut EventCx, ev: &Event) -> bool {
     let Event::Key {
         key: Key::Tab,
         mods,
         down: true,
     } = ev
     else {
-        return None;
+        return false;
     };
     if mods.ctrl || mods.alt || mods.cmd {
-        return None;
+        return false;
     }
-    let order = cx.focus_order(snapshot);
-    if focus.advance(&order, mods.shift) {
-        cx.request_redraw_internal();
-        Some(Handled::Yes)
-    } else if crate::focus::modal_scope(snapshot).is_some() {
-        Some(Handled::Yes)
-    } else {
-        Some(Handled::No)
-    }
+    cx.queue_tab(mods.shift);
+    true
 }
 
 /// `dispatch_focused` sends `ev` to the widget that owns the focused node `target`, then bubbles

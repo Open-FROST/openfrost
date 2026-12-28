@@ -13,7 +13,7 @@ use crate::tests_crash_support::Case;
 /// are every keychain call, wipe and `unlink`. The removal of a temporary file is exempt. So is
 /// every `rmdir`, which removes only an empty directory.
 pub(crate) fn record_guard(calls: &[Call], index: usize) -> bool {
-    let call = calls[index];
+    let call = &calls[index];
     match call.op {
         "wipe" => true,
         "unlink" => !call.temp,
@@ -82,6 +82,8 @@ mod tests {
 
     fn call(op: &'static str, recorded: bool, committed: bool, temp: bool) -> Call {
         Call {
+            synced: None,
+            changed: None,
             op,
             recorded,
             committed,
@@ -133,5 +135,17 @@ mod tests {
             call("sync", false, false, false),
         ];
         let _ = declare_wipe_syncs(&calls, 0, 6, "single-pass keyring wipe");
+    }
+
+    #[test]
+    #[should_panic(expected = "step 2 keyring")]
+    fn omitting_the_keyring_sync_fails_erase_declaration() {
+        let calls = vec![
+            call("flock", true, true, false),
+            call("read", true, true, false),
+            call("read", true, true, false),
+            call("readdir.erase", true, true, false),
+        ];
+        let _ = crate::tests_crash_syncs::declare_erase_syncs(&calls, "missing keyring sync");
     }
 }

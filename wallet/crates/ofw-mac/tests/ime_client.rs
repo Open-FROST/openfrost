@@ -90,7 +90,7 @@ fn mark_ni(ime: &mut ImeState, snap: &A11ySnapshot) {
 
 #[test]
 fn focus_change_drops_composition_and_sends_nothing_to_new_node() {
-    let (snap_a, _id_a) = snap_with(Some(TextInfo::default()));
+    let (snap_a, id_a) = snap_with(Some(TextInfo::default()));
     let (snap_b, _id_b) = snap_with(Some(TextInfo::default()));
     let mut ime = ImeState::new();
     mark_ni(&mut ime, &snap_a);
@@ -98,6 +98,8 @@ fn focus_change_drops_composition_and_sends_nothing_to_new_node() {
         .insert_text(&snap_b, "你".into(), Utf16Range::NOT_FOUND)
         .is_empty());
     assert!(!ime.has_marked_text());
+    assert_eq!(ime.sync_snapshot(&snap_b).and_then(|d| d.owner), Some(id_a));
+    assert!(ime.sync_snapshot(&snap_b).is_none());
 
     mark_ni(&mut ime, &snap_a);
     let hao = ime.set_marked_text(
@@ -107,9 +109,11 @@ fn focus_change_drops_composition_and_sends_nothing_to_new_node() {
         Utf16Range::NOT_FOUND,
     );
     assert!(hao.is_empty() && !ime.has_marked_text());
+    assert_eq!(ime.sync_snapshot(&snap_b).and_then(|d| d.owner), Some(id_a));
 
     mark_ni(&mut ime, &snap_a);
     assert!(ime.unmark_text(&snap_b).is_empty());
+    assert_eq!(ime.take_composition().and_then(|d| d.owner), Some(id_a));
 }
 
 #[test]
@@ -185,7 +189,7 @@ fn replacement_range_emits_ime_replace_clamps_and_skips_missing_text() {
 }
 
 #[test]
-fn set_marked_text_with_replacement_range_replaces_empty_then_preedits() {
+fn a_mark_with_a_range_is_one_provisional_edit() {
     let snap = text_snap("e", 1, None, Vec::new());
     let mut ime = ImeState::new();
     assert_eq!(
@@ -195,16 +199,11 @@ fn set_marked_text_with_replacement_range_replaces_empty_then_preedits() {
             Utf16Range::new(1, 0),
             Utf16Range::new(0, 1)
         ),
-        vec![
-            Event::ImeReplace {
-                range: (0, 1),
-                text: String::new(),
-            },
-            Event::ImePreedit {
-                text: "é".into(),
-                caret: 1,
-            },
-        ]
+        vec![Event::ImePreeditRange {
+            range: Some((0, 1)),
+            text: "é".into(),
+            selection: (1, 1),
+        }]
     );
 }
 

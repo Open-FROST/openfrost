@@ -1,11 +1,11 @@
 //! This module drains widget queues and reservations for [`crate::App`].
 
-use std::any::Any;
-
-use crate::access::{A11yAction, A11yEvent, A11yResult, A11ySnapshot, NodeId, NodeIdMap};
+use crate::access::{A11yEvent, A11ySnapshot, NodeId, NodeIdMap};
 use crate::app::{DEFAULT_TITLE, INITIAL_REVISION};
 use crate::app_a11y::{build_raw_snapshot, BuildRecord};
-use crate::app_a11y_gate::{apply_focus_to_snapshot, resolve_a11y_focus_target};
+use crate::app_a11y_gate::apply_focus_to_snapshot;
+use crate::app_focus::{Explicit, FocusHistory, Intents, Queued, Turn};
+use crate::app_overlay::settle_overlays;
 use crate::app_secure::TaggedEffect;
 use crate::event::AppEffect;
 use crate::focus::FocusManager;
@@ -14,8 +14,7 @@ use crate::render::Fonts;
 use crate::theme::Theme;
 use crate::viewport::DEFAULT_SCALE;
 use crate::widget::{subtree_ids, LayoutCx, Widget};
-use crate::widgets::dialog::{resolve_dialog_initial_focus, scroll_dialogs_for_focus, Reveal};
-use crate::widgets::MenuLayer;
+use crate::widgets::dialog::{scroll_dialogs_for_focus, Reveal};
 
 /// `reserve_widget_ids` reserves every id the tree under `widget` answers: each widget's id, focus
 /// stops and published ids. `App` runs it before layout and again right before each build,
@@ -38,55 +37,61 @@ fn reserve_and_build(
     build_raw_snapshot(root, id_map, &DEFAULT_TITLE.into(), size, INITIAL_REVISION)
 }
 
-/// `drain_widget_queues` takes the effects, accessibility events and focus request each widget
-/// under `widget` queued on itself. It tags each effect with the widget's chain and slots, so the
-/// clipboard guard can tell whether the published build placed that widget.
+/// Both drains use the same path, including widgets that publish no node.
+/// Recovery and layout-only passes leave other effects in the widget.
 pub(crate) fn drain_widget_queues(
     widget: &mut dyn Widget,
     effects: &mut Vec<TaggedEffect>,
     events: &mut Vec<A11yEvent>,
-    focus_request: &mut Option<Option<NodeId>>,
-) {
+) -> Vec<Queued> {
     let mut drain = Drain {
-        chain: Vec::new(),
-        slots: Vec::new(),
-        effects,
-        events,
-        focus_request,
+        other: Some((effects, events)),
+        ..Drain::default()
     };
     drain.walk(widget);
+    drain.focus
 }
 
-/// `Drain` is one walk that takes the widgets' queues. `chain` and `slots` name the widget it is
-/// at: the raw ids from the root down, and each one's slot among its parent's children.
+pub(crate) fn drain_focus_requests(widget: &mut dyn Widget) -> Vec<Queued> {
+    let mut drain = Drain::default();
+    drain.walk(widget);
+    drain.focus
+}
+
+#[derive(Default)]
 struct Drain<'q> {
     chain: Vec<NodeId>,
     slots: Vec<usize>,
-    effects: &'q mut Vec<TaggedEffect>,
-    events: &'q mut Vec<A11yEvent>,
-    focus_request: &'q mut Option<Option<NodeId>>,
+    other: Option<(&'q mut Vec<TaggedEffect>, &'q mut Vec<A11yEvent>)>,
+    focus: Vec<Queued>,
 }
 
 impl Drain<'_> {
     fn walk(&mut self, widget: &mut dyn Widget) {
         self.chain.push(widget.id());
-        for effect in widget.take_effects() {
-            self.effects.push(TaggedEffect {
-                stack: self.chain.clone(),
-                slots: Some(self.slots.clone()),
-                effect: stamp_menu_opener(effect, widget.id()),
-            });
+        if let Some((effects, events)) = &mut self.other {
+            for effect in widget.take_effects() {
+                effects.push(TaggedEffect {
+                    stack: self.chain.clone(),
+                    slots: Some(self.slots.clone()),
+                    effect: stamp_menu_opener(effect, widget.id()),
+                });
+            }
+            events.extend(widget.take_a11y_events());
         }
-        self.events.extend(widget.take_a11y_events());
-        if let Some(req) = widget.take_focus_request() {
-            *self.focus_request = Some(req);
+        if let Some(target) = widget.take_focus_request() {
+            self.focus.push(Queued {
+                stack: self.chain.clone(),
+                slots: self.slots.clone(),
+                intent: Explicit(target),
+            });
         }
         for (slot, child) in widget.children_mut().into_iter().enumerate() {
             self.slots.push(slot);
             self.walk(child);
-            let _ = self.slots.pop();
+            self.slots.pop();
         }
-        let _ = self.chain.pop();
+        self.chain.pop();
     }
 }
 
@@ -117,11 +122,10 @@ pub(crate) fn push_redraw(effects: &mut Vec<AppEffect>) {
 
 pub(crate) fn drain_root(
     root: &mut dyn Widget,
-) -> (Vec<TaggedEffect>, Vec<A11yEvent>, Option<Option<NodeId>>) {
+) -> (Vec<TaggedEffect>, Vec<A11yEvent>, Vec<Queued>) {
     let mut effects = Vec::new();
     let mut a11y_events = Vec::new();
-    let mut focus_request = None;
-    drain_widget_queues(root, &mut effects, &mut a11y_events, &mut focus_request);
+    let focus_request = drain_widget_queues(root, &mut effects, &mut a11y_events);
     (effects, a11y_events, focus_request)
 }
 
@@ -134,63 +138,6 @@ pub(crate) fn clean_explicit_events(
         ev.remap_ids(|id| id_map.resolve_live(id));
     }
     explicit
-}
-
-pub(crate) fn resolve_focus_action(
-    id: NodeId,
-    action: &A11yAction,
-    result: A11yResult,
-    next: &A11ySnapshot,
-    order: &[NodeId],
-    id_map: &NodeIdMap,
-    focus_request: &mut Option<Option<NodeId>>,
-) -> A11yResult {
-    if *action != A11yAction::Focus || result == A11yResult::Rejected {
-        return result;
-    }
-    let resolved = focus_request.map(|t| t.map(|x| id_map.resolve_live(x)));
-    match resolve_a11y_focus_target(id, result, resolved, next, order) {
-        Some(target) => {
-            *focus_request = Some(target);
-            A11yResult::Handled
-        }
-        None => A11yResult::Rejected,
-    }
-}
-
-pub(crate) fn drain_focus_requests(widget: &mut dyn Widget) -> Option<Option<NodeId>> {
-    let mut focus = widget.take_focus_request();
-    for child in widget.children_mut() {
-        if let Some(req) = drain_focus_requests(child) {
-            focus = Some(req);
-        }
-    }
-    focus
-}
-
-pub(crate) fn apply_focus_pair(
-    focus: &mut FocusManager,
-    id_map: &NodeIdMap,
-    order: &[NodeId],
-    primary: Option<Option<NodeId>>,
-    fallback: Option<Option<NodeId>>,
-) -> bool {
-    let mut moved = false;
-    let mut accepted = false;
-    if let Some(req) = primary {
-        let resolved = req.map(|id| id_map.resolve_live(id));
-        if resolved.is_none_or(|id| order.contains(&id)) {
-            moved |= focus.set(resolved, order);
-            accepted = true;
-        }
-    }
-    if !accepted {
-        if let Some(req) = fallback {
-            let resolved = req.map(|id| id_map.resolve_live(id));
-            moved |= focus.set(resolved, order);
-        }
-    }
-    focus.reconcile(order) || moved
 }
 
 /// `scroll_focused_dialog` keeps the focus target of each dialog in view, as `reveal` decides.
@@ -207,47 +154,72 @@ pub(crate) fn scroll_focused_dialog(
     scroll_dialogs_for_focus(root, snapshot, id_map, id, reveal)
 }
 
+pub(crate) struct Initial {
+    pub(crate) focus: FocusManager,
+    pub(crate) history: FocusHistory,
+    pub(crate) snapshot: A11ySnapshot,
+    pub(crate) build: BuildRecord,
+}
+
 pub(crate) fn initial_focus_and_snapshot(
     root: &mut dyn Widget,
     theme: &Theme,
     fonts: &Fonts,
     id_map: &mut NodeIdMap,
     size: Size,
-) -> (FocusManager, A11ySnapshot, BuildRecord) {
+) -> Initial {
     reserve_widget_ids(root, id_map);
-    sync_menu_layer_restore_focus(root, None, &BuildRecord::default(), id_map);
     let mut layout_cx = LayoutCx::new(theme, fonts, DEFAULT_SCALE);
-    let _ = root.layout(&mut layout_cx, size);
-    let initial_req = drain_focus_requests(root);
-    let (mut snapshot, mut build) = reserve_and_build(root, id_map, size);
-    let mut focus = FocusManager::new();
-    let order = build.focus_order(&snapshot);
-    let (dlg_req, _) = resolve_dialog_initial_focus(root, &snapshot, id_map, &order);
-    let _ = apply_focus_pair(&mut focus, id_map, &order, initial_req, dlg_req);
-    if scroll_focused_dialog(root, &snapshot, id_map, focus.current(), Reveal::Force) {
-        let _ = root.layout(&mut layout_cx, size);
-        (snapshot, build) = reserve_and_build(root, id_map, size);
-    }
-    apply_focus_to_snapshot(&mut snapshot, focus.current());
-    (focus, snapshot, build)
+    initial_layout(root, id_map, size, &mut layout_cx);
+    let intents = Intents::after_layout(drain_focus_requests(root));
+    let (snapshot, build) = reserve_and_build(root, id_map, size);
+    let mut first = Initial {
+        focus: FocusManager::new(),
+        history: FocusHistory::default(),
+        snapshot,
+        build,
+    };
+    first.resolve(root, id_map, intents, |root, ids| {
+        initial_layout(root, ids, size, &mut layout_cx);
+        reserve_and_build(root, ids, size)
+    });
+    first
 }
 
-pub(crate) fn sync_menu_layer_restore_focus(
-    widget: &mut dyn Widget,
-    prev_focus: Option<NodeId>,
-    build: &BuildRecord,
-    id_map: &NodeIdMap,
-) {
-    let owner = prev_focus.and_then(|pf| build.records.owner(pf).map(|index| (pf, index)));
-    let focus = owner.and_then(|(pf, index)| build.records.get(index).map(|rec| (pf, rec.raw)));
-    walk_menu_layers(widget, focus, id_map);
+fn initial_layout(root: &mut dyn Widget, ids: &NodeIdMap, size: Size, cx: &mut LayoutCx) {
+    settle_overlays(root, None, ids);
+    let _ = root.layout(cx, size);
+    settle_overlays(root, None, ids);
 }
 
-fn walk_menu_layers(widget: &mut dyn Widget, focus: Option<(NodeId, NodeId)>, id_map: &NodeIdMap) {
-    if let Some(layer) = (widget as &mut dyn Any).downcast_mut::<MenuLayer>() {
-        layer.sync_restore(focus, id_map);
-    }
-    for child in widget.children_mut() {
-        walk_menu_layers(child, focus, id_map);
+impl Initial {
+    fn resolve(
+        &mut self,
+        root: &mut dyn Widget,
+        ids: &mut NodeIdMap,
+        intents: Intents,
+        mut rebuild: impl FnMut(&mut dyn Widget, &mut NodeIdMap) -> (A11ySnapshot, BuildRecord),
+    ) {
+        let mut order = self.build.focus_order(&self.snapshot);
+        let turn = Turn::new(&self.snapshot, ids, &self.build, &order);
+        let mut result = self.history.apply(root, &mut self.focus, &turn, intents);
+        let composite = turn.reveal_composite(root, self.focus.current());
+        let original = FocusManager::new();
+        let mut refresh = |first: &mut Self, root: &mut dyn Widget, ids: &mut NodeIdMap| {
+            (first.snapshot, first.build) = rebuild(root, ids);
+            order = first.build.focus_order(&first.snapshot);
+            let turn = Turn::new(&first.snapshot, ids, &first.build, &order);
+            result.recheck(root, &turn, &first.history, &mut first.focus, &original);
+        };
+        if composite {
+            refresh(self, root, ids);
+        }
+        let stop = self.focus.current();
+        if scroll_focused_dialog(root, &self.snapshot, ids, stop, Reveal::Force) {
+            refresh(self, root, ids);
+        }
+        apply_focus_to_snapshot(&mut self.snapshot, self.focus.current());
+        let turn = Turn::new(&self.snapshot, ids, &self.build, &order);
+        self.history.commit(root, &turn, result, false);
     }
 }

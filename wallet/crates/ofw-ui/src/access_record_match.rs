@@ -43,14 +43,31 @@ impl Records {
             .position(|record| id_map.resolve_live(record.raw) == live)
     }
 
-    /// `owner_live` names the widget that owns a node resolving to `live`.
-    pub(crate) fn owner_live(&self, live: NodeId, id_map: &NodeIdMap) -> Option<usize> {
+    // A wrapper can declare a stop for the field that publishes it. The
+    // wrapper routes keys, but the field paints and owns the composition.
+    pub(crate) fn focus_target(&self, live: NodeId) -> Option<usize> {
+        self.field_publisher(self.publisher(live))
+            .or_else(|| self.owner(live))
+    }
+
+    fn field_publisher(&self, publisher: Option<usize>) -> Option<usize> {
+        publisher.filter(|&index| {
+            self.get(index)
+                .is_some_and(|record| record.type_id == std::any::TypeId::of::<crate::TextField>())
+        })
+    }
+
+    /// Resolve the composition target across changes of live id under a lock.
+    pub(crate) fn focus_target_live(&self, live: NodeId, id_map: &NodeIdMap) -> Option<usize> {
         let hit = |map: &BTreeMap<NodeId, usize>| {
             map.iter()
                 .find(|(&id, _)| id_map.resolve_live(id) == live)
                 .map(|(_, &index)| index)
         };
-        hit(&self.declarer).or_else(|| hit(&self.publisher))
+        let publisher = hit(&self.publisher);
+        self.field_publisher(publisher)
+            .or_else(|| hit(&self.declarer))
+            .or(publisher)
     }
 
     /// `match_from` locates the widget `target` names in `other` by slot path, concrete type and

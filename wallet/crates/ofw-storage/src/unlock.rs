@@ -16,7 +16,7 @@ use sha2::{Digest, Sha256};
 
 use crate::entropy::UNLOCK_SECRET_LEN;
 use crate::floor::KeychainFloor;
-use crate::keychain::{pwslot_prefix, KeychainBackend, KeychainDomain};
+use crate::keychain::{delete_unlock_verified, pwslot_prefix, KeychainBackend, KeychainDomain};
 use crate::root::HardenedRoot;
 use crate::states::WalletStates;
 use crate::{KeychainError, StorageError};
@@ -24,8 +24,10 @@ use crate::{KeychainError, StorageError};
 /// Unauthenticated summary returned by [`crate::probe_wallet`] before unlock.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WalletProbe {
-    /// The directory is absent or holds no `keyring` file yet.
+    /// The directory is absent or has no keyring, staged keyring or generation folder.
     Empty,
+    /// Wallet fragments exist without a keyring or erase record. Restore the matching keyring.
+    NeedsRecovery,
     /// An erase record is present, so the wallet refuses everything but [`crate::erase_wallet`].
     ErasePending,
     /// A format 1 desktop `keyring` exists and is ready to unlock.
@@ -232,9 +234,7 @@ pub(crate) fn sweep_orphan_unlock_items(
     if !keychain.supports_floor() {
         return None;
     }
-    let mut first = keychain
-        .delete(KeychainDomain::UnlockSecret, staging_acct)
-        .err();
+    let mut first = delete_unlock_verified(keychain, staging_acct).err();
     let accounts = match keychain.list_accounts(KeychainDomain::UnlockSecret) {
         Ok(accounts) => accounts,
         Err(err) => return first.or(Some(err)),
@@ -245,7 +245,7 @@ pub(crate) fn sweep_orphan_unlock_items(
             continue;
         };
         if !live_slots.iter().any(|id| id.to_hex() == slot_hex) {
-            let deleted = keychain.delete(KeychainDomain::UnlockSecret, &acct);
+            let deleted = delete_unlock_verified(keychain, &acct);
             first = first.or(deleted.err());
         }
     }

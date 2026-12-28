@@ -62,7 +62,7 @@ impl SlotId {
     }
 }
 
-/// Random 16-byte identifier of the phone's chip-binding key, or all zeros on the desktop.
+/// Random 16-byte identifier of a signer's chip-binding key, or all zeros on the desktop.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BindingId([u8; ID_LEN]);
 
@@ -209,7 +209,7 @@ impl FactorOutput {
 
 secret_newtype!(
     pub struct BindingAnswer(KEY_LEN),
-    "32-byte secret answer from the phone's chip-binding key, wiped on drop."
+    "32-byte secret answer from a signer's chip-binding key, wiped on drop."
 );
 
 impl BindingAnswer {
@@ -218,7 +218,7 @@ impl BindingAnswer {
         Self::alloc_zeroed()
     }
 
-    /// Lends the 32-byte buffer so the phone keystore can write the binding answer in place.
+    /// Lends the 32-byte buffer so the platform can write the binding answer in place.
     pub fn as_mut_bytes(&mut self) -> &mut [u8] {
         self.bytes_mut()
     }

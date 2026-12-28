@@ -1,21 +1,40 @@
 //! Durable wallet data and views rebuilt from the transaction index.
 
 mod apply;
+#[cfg(test)]
+mod bound_tests;
 mod canonical;
 #[cfg(test)]
 mod canonical_tests;
 mod eviction;
+#[cfg(test)]
+mod eviction_evidence_tests;
+#[cfg(test)]
+mod evidence_tests;
+mod fork;
+#[cfg(test)]
+mod fork_replay_tests;
 mod history;
 mod index;
 mod positions;
 #[cfg(test)]
+mod pressure_tests;
+#[cfg(test)]
 mod property_tests;
 mod relations;
+#[cfg(test)]
+mod replay_tests;
+mod rescan;
+#[cfg(test)]
+mod reward_tests;
 mod snapshot;
+mod spv;
 #[cfg(test)]
 mod tests;
 mod tx;
 mod value;
+#[cfg(test)]
+mod walk_tests;
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -26,6 +45,7 @@ use crate::{Checkpoint, DerivationState, HeaderChain, LabelStore, WalletError, W
 
 pub use canonical::NonCanonicalReason;
 pub use snapshot::{WalletStore, MAX_SNAPSHOT_BYTES, SNAPSHOT_VERSION};
+pub use spv::SpvProof;
 pub use tx::{AnchorProvenance, StoredTx, TxAnchor};
 
 /// Satoshi totals over the active unspent outputs.

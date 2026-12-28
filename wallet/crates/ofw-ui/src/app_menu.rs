@@ -37,11 +37,10 @@ impl App {
             guard.wipe = sec_before || self.is_locked() || has_sec_before;
             return (Handled::No, Vec::new());
         };
-        let prev_focus = self.focus.current();
         let (handled, out) = self
             .dispatch_along(|root, snap, cx| dispatch_to_record(root, index, snap, cx, guard.ev));
         let wipe_req = out.wipe_event;
-        let effects = self.finish_handle_event(guard.ev, out, prev_focus);
+        let (effects, _) = self.finish_handle_event(guard.ev, out);
         let sec_after = self.targets_secure(opener);
         let has_sec_after = !self.build.secure_widgets.is_empty();
         let unhandled_on_sec = handled == Handled::No && (has_sec_before || has_sec_after);

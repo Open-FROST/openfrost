@@ -139,7 +139,7 @@ impl Button {
                 self.pending_effects
                     .extend(out.effects.into_iter().map(|t| t.effect));
                 self.pending_a11y.extend(out.a11y_events);
-                if let Some(req) = out.focus_request {
+                if let Some(req) = out.callbacks.last().map(|r| r.0) {
                     self.pending_focus = Some(req);
                 }
             }

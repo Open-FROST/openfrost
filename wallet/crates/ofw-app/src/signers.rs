@@ -1,5 +1,6 @@
 mod details;
 mod model;
+pub(crate) use model::Line as DeviceLine;
 mod refresh;
 use crate::{Signer, SignerState, SignerTransport};
 use details::{Details, Page};

@@ -209,19 +209,14 @@ impl Widget for Workspace {
     }
 
     fn take_effects(&mut self) -> Vec<ofw_ui::AppEffect> {
-        if self.current == Some(Page::Send) {
-            self.send_command();
-        } else if self.current == Some(Page::Settings) {
-            self.settings_command();
-        }
-        // A field edit may only redraw. Clear a corrected error before
-        // publishing even if this event does not trigger layout.
-        if self.current == Some(Page::Receive) {
-            self.receive.prepare_form(self.layer.background_mut());
-        }
-        if self.current == Some(Page::Addresses) {
-            let book = &self.receive.book;
-            self.lookup.announcement = self.lookup.command(&mut self.layer, book);
+        match self.current {
+            Some(Page::Send) => self.send_command(),
+            Some(Page::Settings) => self.settings_command(),
+            Some(Page::Receive) => self.receive.prepare_form(self.layer.background_mut()),
+            Some(Page::Addresses) => {
+                self.lookup.announcement = self.lookup.command(&mut self.layer, &self.receive.book);
+            }
+            _ => {}
         }
         self.receive
             .announcement
@@ -254,6 +249,9 @@ impl Widget for Workspace {
     fn event(&mut self, cx: &mut EventCx, ev: &Event) -> Handled {
         if self.move_picker(cx, ev) {
             return Handled::Yes;
+        }
+        if self.current == Some(Page::Send) {
+            return self.send_event(cx, ev);
         }
         cx.dispatch_child(self.bounds(), &mut self.layer, ev)
     }

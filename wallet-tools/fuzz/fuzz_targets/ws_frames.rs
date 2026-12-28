@@ -192,9 +192,8 @@ fn check_error(error: &WsError, saw_close: bool) {
         WsError::Handshake(_) | WsError::BadAccept | WsError::Closed => {
             panic!("WebSocket::read returned {error:?} for a frame");
         }
-        // The stream never fails, but an automatic pong takes its mask from the OS's randomness,
-        // and a failure there is a valid end of the read.
-        WsError::Io(_) => {}
+        // A buffer allocation or a mask draw for a control frame can fail.
+        WsError::Io(_) | WsError::Entropy => {}
     }
 }
 

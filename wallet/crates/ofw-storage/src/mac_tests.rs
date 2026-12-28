@@ -17,6 +17,10 @@ extern "C" {
     static kSecAttrSynchronizable: CfTypeRef;
     static kSecAttrAccessible: CfTypeRef;
     static kSecAttrAccessibleWhenUnlockedThisDeviceOnly: CfTypeRef;
+    static kSecMatchLimit: CfTypeRef;
+    static kSecMatchLimitAll: CfTypeRef;
+    static kSecAttrAccount: CfTypeRef;
+    static kSecAttrService: CfTypeRef;
     static kSecReturnData: CfTypeRef;
 }
 
@@ -90,12 +94,12 @@ fn all_sec_item_dictionaries_pin_non_sync_and_accessible_attrs() {
 
     let add = build_sec_dict(&svc, Some(&acct), SecQueryKind::Add(&data)).unwrap();
     let get = build_sec_dict(&svc, Some(&acct), SecQueryKind::Get).unwrap();
-    let upd_del = build_sec_dict(&svc, Some(&acct), SecQueryKind::UpdateOrDelete).unwrap();
+    let update = build_sec_dict(&svc, Some(&acct), SecQueryKind::Update).unwrap();
     let list = build_sec_dict(&svc, None, SecQueryKind::List).unwrap();
     let exists = build_sec_dict(&svc, Some(&acct), SecQueryKind::Exists).unwrap();
     let upd_attrs = build_update_attrs(&data).unwrap();
 
-    for dict in [&add, &get, &upd_del, &list, &exists] {
+    for dict in [&add, &get, &update, &list, &exists] {
         assert_sync_false(dict);
     }
     // SAFETY: `exists` is a live `CFDictionaryRef` and `kSecReturnData` is immortal.
@@ -191,4 +195,27 @@ fn live_mac_keychain_round_trip_isolated() {
     guard.kc.delete(dom, acct).unwrap();
     assert!(guard.kc.get(dom, acct).unwrap().is_none());
     assert!(!guard.kc.contains(dom, acct).unwrap());
+}
+
+#[test]
+fn deletion_matches_all_items_for_only_the_requested_service_and_account() {
+    let svc = cf_string_from_str("org.openfrost.wallet.unlock").unwrap();
+    let acct = cf_string_from_str("pwslot.00.11").unwrap();
+    let q = build_sec_dict(&svc, Some(&acct), SecQueryKind::Delete).unwrap();
+    assert_sync_false(&q);
+    // SAFETY: The dictionary and strings are live. All keys and the limit are immortal.
+    unsafe {
+        assert_eq!(
+            cf_dict_get_checked(q.as_ptr(), kSecAttrService),
+            Some(svc.as_ptr())
+        );
+        assert_eq!(
+            cf_dict_get_checked(q.as_ptr(), kSecAttrAccount),
+            Some(acct.as_ptr())
+        );
+        assert_eq!(
+            cf_dict_get_checked(q.as_ptr(), kSecMatchLimit),
+            Some(kSecMatchLimitAll)
+        );
+    }
 }

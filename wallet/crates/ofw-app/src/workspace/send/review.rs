@@ -1,7 +1,7 @@
 use super::*;
 
 impl Flow {
-    pub(super) fn warning(&self, theme: &Theme) -> Column {
+    pub(super) fn warning(&mut self, theme: &Theme) -> Column {
         self.page("Check the recipient")
             .push(
                 Label::new("Recipient address reused")
@@ -22,25 +22,23 @@ impl Flow {
         let Some(plan) = self.plan.as_ref() else {
             return Column::new();
         };
-        let mut page = Column::new()
-            .gap(GAP)
-            .padding(Padding::xy(MARGIN, GAP))
-            .push(Marker::heading());
-        let diagram = TxDiagram::new(plan.diagram().clone());
+        let model = plan.diagram().clone();
+        let diagram = self.diagram.take().unwrap_or_else(|| self.diagram(model));
+        let mut page = self.page("Review payment");
         page = self
             .hint(page, None, theme)
             .push(self.button("Payment details", Act::Details))
             .push(diagram);
         page = self.fees(page);
-        let label = self.field(Field::Label, "Transaction label", self.draft.label.clone());
+        let label = self.field(Field::Label, "Transaction label", |d| &d.label);
         page = page
             .push(Label::new("Transaction label · Required").style(TextStyle::Strong))
-            .push(label.placeholder("Private to this wallet"));
+            .push(editor(label.placeholder("Private to this wallet")));
         page = self.hint(page, Some(Field::Label), theme);
         page = self.notes(page, theme);
         self.review_controls(page)
     }
-    fn review_controls(&self, page: Column) -> Column {
+    fn review_controls(&mut self, page: Column) -> Column {
         page.push(
             Row::new()
                 .gap(GAP)
@@ -69,11 +67,12 @@ impl Flow {
             .collect();
         for (i, point) in missing {
             let title = format!("Input {} label", i + 1);
-            let value = self.draft.notes.get(&point).cloned().unwrap_or_default();
-            let field = self.field(Field::Note(i), &title, value);
+            let field = self.field(Field::Note(i), &title, |d| {
+                d.notes.get(&point).map_or("", String::as_str)
+            });
             page = page
                 .push(Label::new(format!("{title} · Optional")))
-                .push(field);
+                .push(editor(field));
             page = self.hint(page, Some(Field::Note(i)), theme);
         }
         page
@@ -89,20 +88,18 @@ impl Flow {
             .push(Label::new(format!("Target rate {rate} sat/vB")).whole())
     }
 
-    pub(super) fn validate(&mut self, signers: &[crate::Signer]) {
-        let Some(plan) = &self.plan else {
-            return;
-        };
-        if let Err(problem) = plan.labelled(&self.draft.label) {
-            return self.refuse(problem);
-        }
+    pub(super) fn valid_threshold(&self, signers: &[crate::Signer]) -> bool {
         let (need, total) = self.threshold;
-        if need == 0 || need > total || usize::from(total) != signers.len() {
-            self.error = Some((None, "Check the wallet signer threshold.".into()));
-            return;
+        need > 0 && need <= total && usize::from(total) == signers.len()
+    }
+
+    pub(super) fn validate(&mut self, signers: &[crate::Signer]) -> bool {
+        if self.plan.is_none() || self.review_problem(signers).is_some() {
+            return false;
         }
         self.stage = Stage::Pick;
         self.checks = signers.iter().map(|s| (s.slot, Slot::new())).collect();
+        true
     }
 
     pub(super) fn labelled(&self) -> Option<ofw_ui::TxModel> {

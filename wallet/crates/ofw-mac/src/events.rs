@@ -73,9 +73,7 @@ pub fn translate_key(key_code: u16, chars_ignoring_mods: Option<&str>) -> Option
 
 fn first_printable_key_char(text: &str) -> Option<char> {
     let ch = text.chars().next()?;
-    let scalar = ch as u32;
-    let is_pua = (APPKIT_FUNCTION_KEY_START..=APPKIT_FUNCTION_KEY_END).contains(&scalar);
-    if ch.is_control() || is_pua {
+    if ch.is_control() || is_function_key(ch) {
         return None;
     }
     Some(ch)
@@ -222,15 +220,15 @@ pub fn is_control_only(text: &str) -> bool {
     text.chars().all(|ch| ch.is_ascii_control())
 }
 
+pub(crate) fn is_function_key(ch: char) -> bool {
+    (APPKIT_FUNCTION_KEY_START..=APPKIT_FUNCTION_KEY_END).contains(&(ch as u32))
+}
+
 /// `clean_typed_text` strips AppKit function-key scalars and drops control-only strings.
 pub fn clean_typed_text(text: &str) -> Option<String> {
     // The copy is sized up front, so no growing buffer frees part of the text unwiped.
     let mut cleaned = String::with_capacity(text.len());
-    let function_keys = APPKIT_FUNCTION_KEY_START..=APPKIT_FUNCTION_KEY_END;
-    let kept = text
-        .chars()
-        .filter(|&ch| !function_keys.contains(&(ch as u32)));
-    cleaned.extend(kept);
+    cleaned.extend(text.chars().filter(|&ch| !is_function_key(ch)));
     if cleaned.is_empty() || cleaned.chars().all(char::is_control) {
         wipe_string(&mut cleaned);
         None

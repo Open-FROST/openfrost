@@ -1,0 +1,12 @@
+[package]
+name = "ofw-sync"
+description = "Bitcoin Core synchronization for the watch-only wallet"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+bitcoin = { version = "0.32.8", default-features = false, features = ["std"] }
+ofw-core-rpc = { path = "../ofw-core-rpc" }
+ofw-wallet = { path = "../ofw-wallet" }

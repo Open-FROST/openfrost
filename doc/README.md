@@ -117,16 +117,21 @@ These docs are for developers who work on this repository's code.
   and lays out text, and gives the bundled font's source.
 - [modules/ofw-http.md](modules/ofw-http.md) describes the HTTP client and how it keeps Basic auth
   credentials out of plain strings.
+- [modules/ofw-merkle.md](modules/ofw-merkle.md) describes the Merkle walk that the Electrum client and
+  the wallet share.
 - [modules/ofw-json.md](modules/ofw-json.md) describes bounded JSON parsing and the lifetime of
   extracted string fragments.
 - [modules/ofw-keyslot.md](modules/ofw-keyslot.md) describes the keyring format, the HPKE wraps,
   each slot change and its cleanup, and the audit of every secret copy.
 - [modules/ofw-nostr.md](modules/ofw-nostr.md) covers coordination links, encrypted events,
   message encoding and the checks a wallet must make during replay.
+- [modules/ofw-nostr-net.md](modules/ofw-nostr-net.md) describes verified relay connections and their deadlines.
 - [modules/ofw-psbt.md](modules/ofw-psbt.md) covers Taproot PSBT building, wallet review,
   signature verification, finalization and export.
 - [modules/ofw-qr.md](modules/ofw-qr.md) describes the shared UR codec, QR encoder and camera-frame
   QR reader with their limits and fuzz targets.
+- [modules/ofw-script-policy.md](modules/ofw-script-policy.md) lists the payment outputs and
+  disclosed spending scripts the wallet accepts and explains each refusal.
 - [modules/ofw-secret.md](modules/ofw-secret.md) describes the wallet's buffer for secrets and its
   limits.
 - [modules/ofw-select.md](modules/ofw-select.md) describes manual and automatic coin selection,
@@ -139,6 +144,8 @@ These docs are for developers who work on this repository's code.
   desktop wallet's create, create rollback and erase, with the state after a crash at each step.
 - [modules/ofw-app.md](modules/ofw-app.md) describes the wallet window, its demo data and
   the keyboard commands for Transactions and Coins.
+- [modules/ofw-tls.md](modules/ofw-tls.md) describes the TLS streams, certificate trust, pins and
+  deadlines.
 - [modules/ofw-ui.md](modules/ofw-ui.md) describes the wallet's headless widget core, layout,
   events, focus, theme, widgets and accessibility tree.
 - [modules/ofw-mac.md](modules/ofw-mac.md) describes the macOS AppKit window layer, input

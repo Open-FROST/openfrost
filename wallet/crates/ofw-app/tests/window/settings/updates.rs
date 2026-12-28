@@ -269,3 +269,20 @@ fn a_single_incompatible_label_leaves_a_recoverable_export() {
     assert!(result.contains("Garden") && result.contains("Project deposit"));
     assert!(!result.contains("SkippedRent"));
 }
+
+#[test]
+fn header_and_status_stay_connected_after_retaining_a_card() {
+    let mut app = section(fixtures::normal(), "Wallet");
+    click(&mut app, "Export wallet card");
+    click(&mut app, "Show text");
+    let mut w = fixtures::normal();
+    w.signers[0].state = ofw_app::SignerState::Offline;
+    let _ = replace_snapshot(&mut app, w);
+    click(&mut app, "Done");
+    open(&mut app, "Name");
+    node(&app, Role::Dialog, "Wallet name");
+    open(&mut app, "Done");
+    let status = node(&app, Role::StatusBar, "Wallet status").id;
+    act(&mut app, status, A11yAction::Press);
+    node(&app, Role::Dialog, "Wallet status");
+}

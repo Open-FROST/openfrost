@@ -110,7 +110,8 @@ fn keychain_missing_adapter_fails_closed_on_create_and_open() {
         err,
         ChangeError::NotCommitted(ChangeCause::Keystore(KeyError::Unavailable))
     );
-    assert_wiped(1);
+    assert!(rng.log().is_empty());
+    assert_wiped(0);
     let (world, _, kr) = setup();
     let err = world
         .with_env(true, |e| {

@@ -213,3 +213,18 @@ fn gaining_or_losing_text_posts_a_value_change_without_an_event() {
     let posts = prev.plan_posts(&[], &snap, false, false);
     assert!(!posts_value_change(&posts, field));
 }
+
+#[test]
+fn same_filtered_range_text_does_not_post_a_value_change() {
+    let (root, field) = (NodeId::next(), NodeId::next());
+    let mut snap = field_snapshot(root, field, "Summary");
+    let mut prev = PrevA11yState::default();
+    for ch in ["\u{202e}", "\u{200b}", "\n"] {
+        snap.nodes[1].text = Some(TextInfo {
+            value: ch.into(),
+            ..TextInfo::default()
+        });
+        let posts = prev.plan_posts(&[], &snap, false, false);
+        assert!(!posts_value_change(&posts, field));
+    }
+}

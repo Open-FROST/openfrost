@@ -72,7 +72,7 @@ fn prior_future_change_and_paid_held_receive_are_never_offered() {
             .change(),
         Some(next)
     );
-    d.fresh(0, &mut w.issuance).unwrap();
+    d.fresh(0, &mut w.issuance, &w.coins).unwrap();
     w.issuance.record_payee(&d.payees[0].address).unwrap();
     assert!(matches!(
         d.review(&mut w.issuance, &w.coins, &[]),

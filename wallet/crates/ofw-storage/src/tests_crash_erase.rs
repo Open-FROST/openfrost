@@ -43,9 +43,11 @@ fn start_case(start: Erase) -> Case {
 /// Runs an erase from `start` without a fault, checks the run and returns its calls.
 fn baseline(start: Erase) -> Vec<Call> {
     let mut case = start_case(start);
+    let targets = crate::tests_crash_targets::erase_targets(&case);
     let (result, calls) = planned(None, &mut case, erase);
     let name = format!("{start:?} erase");
     result.unwrap_or_else(|e| panic!("{name}: baseline {e:?}"));
+    crate::tests_crash_targets::check(&calls, &targets, &name);
     assert_record_guards(&calls, record_guard, &name);
     assert_obsolete_state_wiped(start, &calls, &name);
     assert_lists_and_stats(start, &calls, &name);
@@ -56,7 +58,7 @@ fn baseline(start: Erase) -> Vec<Call> {
 
 /// Runs an erase from `start` whose call `target` fails. A failed sync in `required` must stop
 /// the erase, which then keeps its record.
-fn run_erase(start: Erase, target: (usize, Mode), required: &BTreeSet<usize>) {
+fn run_erase(start: Erase, target: (usize, Mode), required: &BTreeSet<usize>) -> Vec<Call> {
     let mut case = start_case(start);
     let before = Before {
         items: case.own_accounts(KeychainDomain::UnlockSecret),
@@ -79,6 +81,7 @@ fn run_erase(start: Erase, target: (usize, Mode), required: &BTreeSet<usize>) {
     assert_same_dir(&case, &trace);
     recover(&mut case, None, &trace);
     assert_clean(&case, &trace);
+    calls
 }
 
 /// Checks that a fresh erase numbers the listings and the `fstatat` reads that pick what the
@@ -122,7 +125,7 @@ fn assert_temp_wipes(start: Erase, calls: &[Call], trace: &str) {
 fn every_call_of(start: Erase) {
     let calls = baseline(start);
     let required = declare_erase_syncs(&calls, &format!("{start:?} erase"));
-    every_target(0..calls.len(), |target| run_erase(start, target, &required));
+    every_target(&calls, 0, |target| run_erase(start, target, &required));
 }
 
 /// Returns the crash points after the record, after the last keychain deletion, after the
@@ -214,4 +217,23 @@ fn every_call_of_an_erase_of_an_interrupted_create_with_temp_files() {
 #[ignore = "full crash sweep: cargo test -p ofw-storage -- --include-ignored every_call_of"]
 fn every_call_of_an_erase_resumed_with_temp_files() {
     every_call_of(Erase::ResumedWithTemps);
+}
+
+#[test]
+fn every_erase_baseline_syncs_the_expected_objects() {
+    let fresh = baseline(Erase::Fresh);
+    let resumed = resume_points(&fresh).map(Erase::ResumedAt);
+    let starts = [
+        Erase::Fresh,
+        Erase::NoFloor,
+        Erase::NotOwned,
+        Erase::Moved,
+        Erase::BelowFloor,
+        Erase::InterruptedCreateTemps,
+        Erase::ResumedWithTemps,
+    ];
+    for start in starts.into_iter().chain(resumed) {
+        let calls = baseline(start);
+        declare_erase_syncs(&calls, &format!("{start:?}"));
+    }
 }

@@ -26,6 +26,8 @@ pub struct HardenedRoot {
     dir_fd: Arc<File>,
     dev_ino: (u64, u64),
     session: u64,
+    /// A partial restore can have a valid slot but lack its matching state.
+    pub(crate) preserve_generations: bool,
     backup_warning: Option<BackupWarning>,
     /// Notes that a umask cleared an owner bit of a new `keyring.tmp`.
     umask_refused: bool,
@@ -47,6 +49,7 @@ impl HardenedRoot {
             dir_fd: Arc::new(dir),
             dev_ino,
             session: 0,
+            preserve_generations: false,
             backup_warning: None,
             umask_refused: false,
         }

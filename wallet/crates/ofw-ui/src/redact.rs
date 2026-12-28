@@ -62,7 +62,11 @@ impl fmt::Debug for Event {
             Event::MenuCommand(id) => f.debug_tuple("MenuCommand").field(id).finish(),
             // The caret goes too, because it often gives the length of the text.
             Event::ImePreedit { .. } => f.debug_struct("ImePreedit").finish_non_exhaustive(),
+            Event::ImeUnmark => f.write_str("ImeUnmark"),
             Event::ImeCommit(_) => f.debug_tuple("ImeCommit").field(&Redacted).finish(),
+            Event::ImePreeditRange { .. } => {
+                f.debug_struct("ImePreeditRange").finish_non_exhaustive()
+            }
             Event::ImeReplace { range, .. } => {
                 fmt_struct(f, "ImeReplace", &[("range", range), ("text", &Redacted)])
             }

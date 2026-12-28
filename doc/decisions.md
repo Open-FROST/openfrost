@@ -516,22 +516,26 @@ recommendation. [modules/ofw-storage-protocol.md](modules/ofw-storage-protocol.m
 resulting rules step by step.
 
 Review rounds 5 to 7 then found 14, 14 and 9 Important issues, so the fix loop didn't converge.
-Most issues came from three rule sets: the folder registry, create on a found folder, and mode
-repairs. On 2026-12-14 Dan accepted the smaller rules of decision section 10, option 1. Erase
+Most issues concerned the folder registry, create on a found folder and mode repairs. On
+2026-12-14 Dan accepted the smaller rules of decision section 10, option 1. Erase
 became plain, create takes only an absent or empty folder, create refuses a narrowing umask, and
 storage no longer repairs owner bits. Each smaller rule removes a class of findings with its code.
 
+A desktop open reads the keyring under the lock. It skips the shared startup cleanup.
+A missing keyring beside generation folders or `keyring.tmp` can mean an incomplete restore.
+Probe and open report `NeedsRecovery` and preserve those entries. Only a recorded rollback or
+erase may wipe such a folder. Ordinary open also preserves other generations when a slot opens.
+A valid slot alone says nothing about whether the matching state survived.
+
 Create takes only an absent or empty folder. A regular `erase.tmp` from a crashed record write
 passes too. Create checks the entries, fixes the mode and sets the Time Machine exclusion. It then
-writes the erase record, and it deletes the record as its last step. Before the record's `rename`,
-no record exists: a crash leaves the folder empty (or with `erase.tmp`), and a failure after the
-lock only removes a made folder. From the record's `rename` through its `unlink`, failures roll the
-new wallet back under the record, except that a failed record write followed by a failed record
-read skips rollback and returns `ErasePending`, leaving the folder (possibly without a record,
-holding at most `erase.tmp`) for the probe to pick the next call. A crash between the record's
-`rename` and its `unlink` leaves the record, and the next erase removes the new wallet, which held
-nothing yet. Create hands out the
-wallet only after the record's removal is durable. Otherwise a power loss could bring the record
+writes the erase record and deletes it last. Before rename, a crash can leave `erase.tmp`.
+Until the directory sync after rename, power loss can leave either name. No enrollment starts
+until that sync succeeds. Once create publishes the record, failures attempt rollback under it.
+If both the record write and follow-up read fail, create leaves the folder for probe and returns
+`ErasePending`. Cleanup attempts to remove a newly made directory. A failed removal can leave
+the directory behind. Create hands out the wallet only after the record's removal is durable.
+Otherwise a power loss could bring the record
 back over a wallet that the user had filled. A failed sync after the removal returns
 `CreateNotDurable` and writes nothing more. The folder then holds the record or the whole wallet,
 and the probe tells the two apart. An earlier fix wrote the record back, and each failure order of
@@ -541,16 +545,23 @@ outcomes that the app had to tell apart. A failed create that rolls back now kee
 empty, at `0700` and, once the exclusion succeeded, out of backups. Of the reported failures, only
 `CreateNotDurable` leaves the whole wallet.
 
-The protocol page states the ten-rule durability model that governs every step table: atomic
-renames, file-byte `fsync`, arbitrary partial persistence by sector before `fsync`, directory
-`fsync` for entries and metadata (`fchmod` and `fsetxattr`), cross-object ordering barriers,
-unknown state after a failed sync and keychain durability on return. Under that model, the keyring
-wipe zeroes and syncs its 4-byte `OFKR` magic before overwriting the remaining bytes so partial
-sector persistence cannot strand a resumed erase; `adopt_state` always syncs the active state
-directory so reopening after a poisoned live write makes the renamed state durable;
-`repair_wallet_permissions` syncs the wallet directory after `fchmod`; and the crash harness
-declares every step's required syncs independently from the durability model rather than deriving
-them from the implementation's trace.
+The protocol assumes atomic renames. Writes can tear before a file sync. Directory syncs
+persist entries, modes and extended attributes. Changes to different objects need ordering
+barriers. A failed sync leaves persistence unknown. Create verifies the live
+secret on promotion and again just before removing the record. These reads establish visibility.
+Power-loss safety still depends on the backend persisting writes and deletions on return.
+The macOS adapter cannot verify that assumption. Under these rules, the keyring
+wipe zeroes and syncs its four-byte magic before overwriting the rest. Under an erase record,
+a torn wipe must have at least one zero and each other byte must match its position in `OFKR`.
+An intact magic still requires a parseable keyring. `adopt_state` always syncs the descriptor that
+supplied the active `state` file and then the active state directory so opening a restored folder
+or reopening after a poisoned live write makes both the state bytes and the renamed entry durable
+before handing out the wallet.
+`repair_wallet_permissions` syncs the wallet directory after `fchmod`. The crash harness
+checks the device and inode of each synced descriptor against expected paths. It derives the
+baseline wipe targets from the starting fixture. It checks the trace through each fault and
+checks later syncs against the operations that ran during cleanup. The sweeps include ordinary
+open, repair and live writes.
 
 Create, slot changes and state writes refuse a umask that clears an owner bit of a new entry,
 with `RestrictiveUmask`. An owner guard's error, such as `BelowFloor`, wins over that report. New
@@ -560,17 +571,31 @@ mode fixes ran after each new entry, so a crash before a fix left an entry that 
 couldn't read. Two crash sweeps under a restrictive umask tested those fixes, and both sweeps
 are gone.
 
-Erase is plain. It deletes the store's `pwslot` items once a live item opens the keyring at or
-above the floor. It always deletes the folder's own staging item, and never another folder's
-staging item. Erase keeps no registry of folders. Every copy of a store shares the store's
-items, so erasing one copy costs every other copy its keychain unlock. A copy without a fallback
-password then no longer opens. `WalletProbe::erase_warning` names this loss, and the app shows the
-warning before the erase. Open never promotes a leftover `staging` item (and probe never counts it
-as keychain unlock), because create always writes and verifies the live `pwslot` item under its
-erase record before removing the record. Erasing one copy therefore keeps keychain unlock gone on
-every other copy even when staging deletion failed at create. The registry that kept the items for
-other copies had two races, and a moved folder defeated the registry. Plain erase removes the
-registry with both residuals.
+Erase deletes the store's `pwslot` items once a live item opens the keyring at or
+above the floor. The macOS delete query requests every exact match across the search list.
+Erase syncs the descriptor that supplied the `keyring` bytes before it writes or syncs its record.
+A resumed erase does this for a half-wiped keyring too. Without that barrier, a power loss on a
+copied or restored folder could persist a torn keyring. It could be a damaged body under an intact
+`OFKR` magic, or fewer than four bytes of a half-wiped file. If it no longer parses, it blocks every
+retry. If it still parses, erase finishes but leaves the store's keychain items. A fresh erase then writes the record and syncs the directory after publishing it. Until then,
+power loss can leave a locked wallet without a record. A resumed erase instead syncs the validated
+record file and then the directory, because a copied record can still have unsynced bytes. All of
+these syncs come before ownership proof, keychain deletions and file wipes.
+Erase and rollback check each deletion by name
+before the final file wipe. They retain the record if a match remains or the check fails. Erase
+deletes only its own folder's staging item.
+Erase and rollback sync the folder after wiping wallet entries. The last sync after record
+removal is best effort. Power loss can restore the record in an otherwise empty folder.
+
+Every copy shares the store's items. Erasing one copy can cost every other copy its keychain
+unlock. A copy without a fallback password can become inaccessible. The app shows
+`WalletProbe::erase_warning` before asking for consent. Every pending record gets the warning.
+A snapshot taken after promotion can revoke the original wallet's only credential on resume.
+
+Current readers never promote a leftover staging item. Create verifies the live item under
+the record and probe ignores staging. An older reader that promotes staging can recreate
+a deleted live item from the original folder. Revocation depends on all readers following
+the current rule. The earlier folder registry had two races and lost track of moved folders.
 
 Erase keeps `floor.<store>`, so a restored archive of an erased store can't open below its last
 generation. A rolled-back create keeps its floor item too, and the item holds no secret. Each
@@ -602,8 +627,8 @@ Design 24 still describes the older keychain schema. A proposed amendment brings
 cleanup and erase rules to this schema. Dan reviews the amendment and commits the amendment in the
 studio repository, because the phone-signer machine shares that design.
 
-A moved folder's staging item survives an erase of the moved folder. Open never promotes a staging
-item, so the surviving item can never unlock the store, even from its old path.
+A moved folder can leave a staging item at the old path. It still contains a slot password.
+Treat it as a secret even though current readers ignore it during unlock.
 
 ## 50. Focus moves by one ordered rule set
 
@@ -740,31 +765,211 @@ Balances and spendable outputs are rebuilt on restore.
 Rewriting the whole snapshot costs more as history grows. The wallet caps the encoded bytes
 at 16 MiB before sealing. Sync measures the complete candidate before publishing it.
 A server can send enough untrusted unconfirmed transactions to fill that space. Sync therefore
-limits their eligible raw bytes to 2 MiB by default. It considers eligible roots in ascending
-txid order and removes each with its descendants. Decision 55 explains which evidence must
-stay. The wallet reports the total number of records removed.
+limits their eligible raw bytes to 2 MiB by default. A server can supply both a receipt and its
+spend or attach foreign funding to a wallet spend. It can also invent large spends of trusted
+wallet outputs, so those spends are preferred but not protected. Confirmations, local trust,
+broadcasts, transaction and input or output labels, and output flags protect records and their
+wallet funding. An unverified foreign parent still counts. A value exclusion gives its support
+no special protection. Anyone can send to a labeled address, so an address label only affects
+order.
+
+Sync counts raw and encoded bytes once. It visits eligible value exclusions first, then
+ordinary roots, then payments to labeled addresses, then spends funded only by trusted wallet
+outputs. The last group starts with the largest. The others use ascending txid order.
+It removes each root with its eligible descendants and subtracts each removed record once
+using the snapshot encoder. Removal stops at a protected child.
+The record count has fixed width. Decision 55 explains how the survivors determine the
+new balance. The wallet reports the total number of records removed.
 
 If protected history alone exceeds the cap, sync returns `SnapshotFull` and keeps the last
 committed wallet. The [sync protocol](modules/ofw-wallet-sync-protocol.md) specifies which
 records survive eviction. The [roadmap](roadmap.md) tracks separate storage for raw transactions
 so larger wallets can keep their history.
 
+## 54. Input methods read the field's real text
+
+An ordinary field can display a hidden character as a lozenge. Both occupy
+one scalar position, but the original character can take two UTF-16 units.
+A separate record of those widths can go stale when a field accepts only
+part of a keystroke, materializes a mark or replaces text of the same length.
+A later replacement can then change the wrong character.
+
+The input method reads the ordinary field's actual text, including any
+provisional mark. Substrings, selection, hit testing and replacements use
+UTF-16 offsets in that document. Painting and accessibility keep their safe
+display text. This means the input method can read hidden characters in an
+ordinary field. Secure fields stay outside this channel.
+
+A marked replacement is one provisional edit. The field keeps its committed
+text and selection until the edit succeeds. Refusal ends composition and
+wipes the provisional text. A form waiting for a commit cannot act on a
+temporary deletion.
+
 ## 55. Wallet conflicts use a greedy canonical order
 
 A child can outrank a transaction competing with its parent. Sorting by both parent order and
 spend priority can then create a cycle. Breaking that cycle can change the winner on another
-input. The wallet uses the same model as BDK's canonicalization. It visits transactions in
-rank order and admits each with all the stored ancestors it still needs. Each pass decides
+input. The wallet uses a model close to BDK's canonicalization. It visits transactions in
+rank order and settles the stored ancestors each one still needs before it. Each pass decides
 each record once. No priority edges can form cycles.
 
-A confirmed child implies confirmation of its stored parents. The wallet derives the latest
-height each could have used. It keeps local disproof separate from the server's report.
-If pending receipts push the balance over the money limit, the wallet excludes one untrusted
-gain and runs selection again. These exclusions depend on the current evidence and stay
-out of the snapshot.
+A transaction can lose because its own ancestry spends an input twice. An earlier version then
+left the ancestors undecided. Many such children made the wallet read the inputs of a wide
+parent again and again, and a limit of 128 transactions per package did not bound that. Now the
+visit still settles every ancestor that it can reach without passing a lost record, so the wallet reads each record's inputs a fixed number of
+times and needs no limit. The cost is that an impossible child still lends its rank to
+those ancestors. No honest backend reports such a child, and a hostile one could report a possible
+child with the same effect.
 
-Eviction must preserve the result for every retained transaction. It removes a transaction
-with its descendants. A protected descendant keeps all of its funding. When an evicted
-child gave an ancestor priority, a retained rival must stay conflicted. The wallet checks
-that removing evidence cannot revive a value-excluded receipt. These checks cost extra
-work under storage pressure. They let a reload reproduce the same spend decisions.
+A confirmed child implies confirmation of its stored parents. The wallet derives the latest
+height each could have used. Every confirmed coinbase needs its own block at position zero.
+Anchors reserve their blocks first, and genesis can hold no wallet reward. The wallet checks
+that the remaining rewards fit by their maturity deadlines without recording any inferred
+positions.
+
+A confirmation overrides a conflicting server report for as long as the proof survives.
+The wallet keeps the report so it can apply again on a fork.
+Only impossible input indices or amounts give lasting disproof. The wallet checks pending
+spends of coinbase outputs against the current tip on every rebuild.
+
+If pending receipts push the balance over the money limit, the wallet excludes the
+largest untrusted net gains first. It subtracts whole branches, including any debits,
+then repeats selection once to let rivals compete for released inputs. A server could
+supply a long sequence of oversized rivals. If the new winners still exceed the limit,
+the wallet reserves room for positive pending gains in ascending order and makes one
+final selection. This conservative fallback can exclude a payment that would fit if
+another claim lost. It bounds work even on restore. All exclusions stay out of the
+snapshot.
+
+Eviction removes evidence. If a kept transaction was not canonical and loses an ancestor, the
+wallet marks it as conflicted until a new report arrives. Without the mark, the loss could make
+it canonical and hide a confirmed coin. Every other surviving report stays intact. The wallet
+runs selection again on the remaining records, exactly as on restore. A rival can win when a
+strong child disappears. A receipt can fit once another receipt leaves. Neither decision should
+persist as a server conflict.
+
+## 56. Give the Mac signer a separate, chip-bound keyring profile
+
+The Mac signer must bind even a password-only slot to the device. A desktop
+wallet uses platform 2 and has no binding key. Format 1 therefore reserves
+platform 3 for the Mac signer. The `mac-signer` feature in `ofw-keyslot`
+is off by default until signed hardware tests confirm the binding lifecycle.
+A default build refuses this platform.
+
+Each generation of the binding key uses a fresh nonzero binding id and a
+non-biometric Secure Enclave P-256 key. Each wrap uses HPKE AuthPSK with
+the same PSK id encoding as the phone. The PSK is the raw ECDH x-coordinate
+for a peer derived from `store_id || binding_id || slot_id` with RFC 9380
+`P256_XMD:SHA-256_SSWU_RO_`. The exact domain tag is
+`openfrost/keyslot/v1/bind-peer` with no trailing zero. Touch ID uses its
+own key and domain tag. A change to enrolled fingerprints should invalidate
+only the Touch ID factor.
+
+The signer accepts passwords, security keys and Touch ID. The role selects
+the CTAP RP id. Both signers use `openfrost:signer`. The wallet keeps
+`openfrost:wallet`. The Mac signer uses the version floor and the monthly
+re-key schedule. Verified retirement of the old binding key cuts off file-only
+copies. A captured binding answer can still open its old wrap with the factors.
+
+Pending Enclave keys live in a small record in the store root, on the Mac signer and on the
+desktop. The crate never lists Enclave tags. Copies of a wallet share a tag prefix, and a Mac
+signer can start from a wrong or empty root, so a sweep by prefix could delete a live key. The
+record names each key before the crate creates or retires it. Only an authenticated keyring, a
+create that never committed or the caller's erase permits a deletion. A missing keyring doesn't.
+
+See [the keyslot profile](modules/ofw-keyslot.md#mac-signer-platform-3).
+
+## 57. Sync adapters live in ofw-sync, outside the wallet engine
+
+Each network client has its own view of confirmations and missing transactions.
+An adapter in [`ofw-sync`](modules/ofw-sync.md) checks those claims and converts client
+types to wallet types. It keeps unfinished network work in memory, bound to one wallet.
+This keeps credentials and retry policy out of snapshots.
+
+The engine in `ofw-wallet` checks every batch against the same transaction graph and
+snapshot limits. The adapter applies a batch to a private wallet and asks `WalletStore`
+to save it atomically. Only a successful save publishes the wallet and its caches.
+This order lets a caller retry a failed save with the same live state.
+
+## 58. The top modal bounds traversal and return focus
+
+The last modal node in the published stack traps Tab and cuts off returns from covered
+overlays. A disabled modal can still have an enabled child. Treating the screen as plain
+would let a covered popup clear that child's focus. Only an enabled, accessible top modal
+can choose automatic entry or recover focus. Custom hosts keep their own entry policy.
+
+A Tab or clear queued before a different modal takes over cannot skip that modal's entry
+policy. A return can land in the top modal only if it is bound to that exact opening.
+Otherwise the modal chooses its own entry. Reusing an approval button's id on a new
+review cannot carry focus past the heading.
+
+A dialog or popup return stays unbound until the first unlocked publish with a modal
+beneath the overlay. Record every opening beneath it then, using the last unlocked
+generation where known. If the previous focus order identifies the stop's modal, only
+that opening qualifies. Only a close and reopen or a different target starts a new binding.
+A plain screen can accept a return without a binding.
+
+For an implicit popup return, accept the stop's owner or its publisher. A container may
+declare a button's stop while the button itself opened the menu.
+
+This refines [decision 50](#50-focus-moves-by-one-ordered-rule-set). See the
+[focus rules](design/focus.md#rules).
+
+## 59. Pay only to recognized scripts
+
+A valid address can encode a witness program with no signature check. The wallet accepts
+payments only to P2PKH, P2SH, SegWit v0 key and script hashes, and native Taproot.
+Disclosed scripts have their own closed lists. An unrecognized form stops the payment
+with a reason the caller can show. There is no override.
+
+Use [one policy](modules/ofw-script-policy.md) for the wallet, Nostr and signers. It
+reads byte slices and has no dependencies, so the wire decoder can stay independent of
+the Bitcoin library and signers can stay independent of the wallet. Callers verify
+the commitment to any disclosed script before applying the policy. Callers of
+`check_tapleaf` must also validate each 32-byte key as an x-only secp256k1 public key.
+`check_payable` does not yet refuse a Taproot output whose 32 bytes fail to encode
+a valid x-only key.
+
+Keep permission to pay separate from decoding. History, address ownership checks and
+labels must still work for destinations we refuse to fund. A BIP-21 request names a
+payment destination, so both constructors check it after checking the network.
+
+## 60. The Send form computes its warnings and remembers no command
+
+An input method can commit text just before a paste. A waiting command
+could review the earlier amount and lose the paste. Send refuses the press
+while any field has marked text. Only **Cancel draft** can proceed.
+The user must press again after editing. A mouse press moves focus to the
+button, and the host then cancels the mark and restores the old text before
+the release. Send therefore refuses the whole press on the way down. The
+mark, its text and the focus stay.
+
+A button keeps its ID while it means the same action on the same item. Every
+recipient and saved draft has its own identity, and a press looks up the
+position. A removed item takes its button IDs with it. **Pick** and
+**Unfreeze and pick** are two actions. A refresh that freezes or unfreezes a
+coin renews the IDs of the buttons that unfreeze it, so an old press can never
+unfreeze a coin that froze again. One review keeps one ID for its heading and one for its diagram.
+A press that empties the form starts new button IDs, except for saved drafts.
+
+One rule moves focus. After a press, focus goes to the warned field, else to
+the stop that the command names, else to the heading if a general warning
+shows, else it stays on a stop that is still there, else to the heading. A
+render without a press leaves focus alone. If the focused stop has gone, focus
+goes to the heading and never to a command. Every page of the form starts with
+a heading that can take focus.
+
+Rules that clear a stored warning on a coin change can hide a real shortfall.
+Send checks the committed draft, fee rate, picks, coins and signers again.
+A new form stays quiet until a failed check sets `asked`.
+Successful validation, reset, save or resume clears the flag.
+An answer takes priority. `Finish` lasts until all marks end.
+An expired review gives `Changed`. A failure outside the draft checks gives
+`Refused`. Both last until the next press or committed text change. They
+survive leaving Send. `Finish` goes with the fields of the page.
+
+A valid field can handle an edit with only a redraw. Its focus owner forwards
+the event and requests layout on a committed change. `Workspace::event` also
+checks edits after child dispatch. The effect drain cannot request layout.
+`sync_send` checks during layout because accessibility edits bypass event dispatch.
+`adopt_send` checks each wallet refresh and announces a new or changed warning once.

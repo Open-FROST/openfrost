@@ -97,7 +97,7 @@ impl fmt::Debug for Request {
 /// OpenSSH's `ssh:`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RpId {
-    /// `openfrost:signer`, for the phone signer.
+    /// `openfrost:signer`, for the phone and Mac signers.
     Signer,
     /// `openfrost:wallet`, for the desktop wallet.
     Wallet,

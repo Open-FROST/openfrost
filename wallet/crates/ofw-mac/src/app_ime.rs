@@ -15,7 +15,7 @@ use crate::text_input::{
     first_rect_from_snapshot, marked_range_from_snapshot, with_substring, EventBatch,
     ImeDriverHost, ImeState, TextInputHost, Utf16Range, NS_NOT_FOUND,
 };
-use crate::text_input_query::selected_range_with_ime;
+use crate::text_input::{selected_range_from_snapshot, ImeSource};
 use crate::view;
 use crate::wipe::{WipeOptEvent, WipeString};
 
@@ -66,6 +66,10 @@ impl TextInputHost for MacTextInputHost {
         let Some(step) = step else { return false };
         crate::app_host::finish_host_step(Some(step));
         true
+    }
+
+    fn ime_text(&self) -> Option<ofw_ui::ImeText> {
+        with_state(|s| s.app.ime_text()).flatten()
     }
 
     fn snapshot(&self) -> A11ySnapshot {
@@ -159,8 +163,13 @@ pub fn key_down(run: impl FnOnce()) {
     }
 }
 
-pub fn begin_key_down() -> bool {
-    is_window_open() && drive_ime_begin_key_down(&mut MacTextInputHost)
+pub fn begin_key_down(key: Option<&Event>) -> bool {
+    if !is_window_open() || !drive_ime_begin_key_down(&mut MacTextInputHost) {
+        return false;
+    }
+    // A document query can flush plain text before finish_key_down sees the key.
+    with_state_mut(|s| s.ime.shortcut = crate::text_input_sync::is_shortcut(key));
+    true
 }
 
 pub fn finish_key_down(key_event: Option<Event>) {
@@ -202,49 +211,39 @@ pub fn has_marked_text() -> bool {
     try_with_state(|state| state.window_open && state.ime.has_marked_text()).unwrap_or(false)
 }
 
+// Take the document out of STATE before any callback can re-enter AppKit.
+fn document() -> Option<Box<dyn ImeSource>> {
+    if !app::try_with_state_mut(|s| s.window_open)? {
+        return None;
+    }
+    crate::text_input_drive::document(&mut MacTextInputHost).filter(|_| is_window_open())
+}
+
 pub fn selected_range() -> Utf16Range {
-    try_with_state(|state| {
-        state
-            .window_open
-            .then(|| selected_range_with_ime(&state.app.a11y_snapshot(), &state.ime))
+    document().map_or(Utf16Range::NOT_FOUND, |doc| {
+        selected_range_from_snapshot(&*doc)
     })
-    .flatten()
-    .unwrap_or(Utf16Range::NOT_FOUND)
 }
 
 pub fn marked_range() -> Utf16Range {
-    try_with_state(|state| {
-        state
-            .window_open
-            .then(|| marked_range_from_snapshot(&state.app.a11y_snapshot(), &state.ime))
-    })
-    .flatten()
-    .unwrap_or(Utf16Range::NOT_FOUND)
+    let Some(doc) = document() else {
+        return Utf16Range::NOT_FOUND;
+    };
+    try_with_state(|s| marked_range_from_snapshot(&*doc, &s.ime)).unwrap_or(Utf16Range::NOT_FOUND)
 }
 
-/// `substring` lends `f` the focused text in `proposed` from a snapshot taken out of `STATE`, so
-/// `f` may message Objective-C and the text is never copied.
 pub fn substring<R>(proposed: Utf16Range, f: impl FnOnce(&str, Utf16Range) -> R) -> Option<R> {
-    let snapshot = try_with_state(|s| s.window_open.then(|| s.app.a11y_snapshot())).flatten()?;
-    with_substring(&snapshot, proposed, f)
+    with_substring(&*document()?, proposed, f)
 }
 
 pub fn first_rect(proposed: Utf16Range) -> (Rect, Utf16Range) {
-    try_with_state(|state| {
-        state
-            .window_open
-            .then(|| first_rect_from_snapshot(&state.app.a11y_snapshot(), proposed))
+    document().map_or((Rect::ZERO, Utf16Range::NOT_FOUND), |doc| {
+        first_rect_from_snapshot(&*doc, proposed)
     })
-    .flatten()
-    .unwrap_or((Rect::ZERO, Utf16Range::NOT_FOUND))
 }
 
 pub fn character_index(point: ofw_ui::Point) -> usize {
-    try_with_state(|state| {
-        state
-            .window_open
-            .then(|| character_index_from_snapshot(&state.app.a11y_snapshot(), point))
+    document().map_or(NS_NOT_FOUND, |doc| {
+        character_index_from_snapshot(&*doc, point)
     })
-    .flatten()
-    .unwrap_or(NS_NOT_FOUND)
 }

@@ -105,3 +105,25 @@ fn irrelevant_accessibility_payloads_are_wiped() {
         );
     }));
 }
+
+#[test]
+fn refused_explicit_marks_wipe_the_whole_edit() {
+    let input = field();
+    let id = input.id();
+    let mut app = App::new(Box::new(input), Theme::light());
+    assert!(app.set_focus(Some(id)).0);
+    let mut ime = ImeState::new();
+    let leaked = frees_unwiped_secret(|| {
+        let none = Utf16Range::NOT_FOUND;
+        let range = Utf16Range::new(0, 0);
+        drive_set_marked_text(&mut app, &mut ime, secret_string(), none, range);
+        app.handle(Event::ImePreeditRange {
+            text: secret_string(),
+            range: Some((0, 0)),
+            selection: (0, 0),
+        });
+        assert!(!secret_is_live());
+    });
+    assert!(!ime.has_marked_text());
+    assert!(!leaked);
+}

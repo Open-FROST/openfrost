@@ -66,13 +66,13 @@ fn focused_body_with_offscreen_active_row_paints_body_focus_mark() {
     let mut app = make_app(Table::new(sample_columns(), Box::new(model)), VIEWPORT, 1.0);
     let (hh, rh) = (table_of(&app).header_height(), table_of(&app).row_height());
 
-    // Wheel active row 0 completely out of view, then Tab into the body.
+    // S-049. Enter the body first, then wheel active row 0 completely out of view.
+    focus_table_body(&mut app);
     app.handle(Event::Scroll {
         dx: 0.0,
         dy: rh * 8.0,
         at: Point::new(40.0, hh + 20.0),
     });
-    focus_table_body(&mut app);
 
     let canvas = app.render();
     assert_eq!(canvas.pixel(40, hh as u32), NAVY);

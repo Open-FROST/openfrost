@@ -215,6 +215,12 @@ impl Reuse {
 
 impl Balance {
     pub(crate) fn reconciled(&self, coins: &[Coin]) -> Option<u64> {
+        let mut seen = std::collections::BTreeSet::new();
+        for coin in coins {
+            if !seen.insert(crate::send::point(&coin.outpoint).ok()?) {
+                return None;
+            }
+        }
         let subtotal = |confirmed| {
             ofw_ui::checked_sum_sats(
                 coins

@@ -5,6 +5,7 @@ use crate::error::FidoError;
 const MAX_PIN_RETRIES: u64 = 8;
 const RESPONSE_PIN_RETRIES: i64 = 0x03;
 const RESPONSE_POWER_CYCLE: i64 = 0x04;
+const RESPONSE_UV_RETRIES: i64 = 0x05;
 
 /// The answer to `getPINRetries`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -43,9 +44,16 @@ impl PinRetries {
     }
 }
 
+/// Reads the built-in verification tries left from a `getUVRetries` response.
+pub(crate) fn uv_tries(response: &[u8]) -> Result<u64, FidoError> {
+    let body = ctap::response_map(response)?;
+    let tries = ctap::field(ctap::top(&body), RESPONSE_UV_RETRIES, "uvRetries")?;
+    ctap::uint(tries, "uvRetries")
+}
+
 #[cfg(test)]
 mod tests {
-    use super::PinRetries;
+    use super::{uv_tries, PinRetries};
     use crate::error::FidoError;
     use crate::testing::{hex, ok};
 
@@ -85,6 +93,14 @@ mod tests {
             PinRetries::parse(&ok(hex("a2 03 01 04 01"))),
             Err(FidoError::Malformed("powerCycleState"))
         );
+    }
+
+    #[test]
+    fn reads_uv_tries() {
+        assert_eq!(uv_tries(&ok(hex("a1 05 02"))), Ok(2));
+        let malformed = Err(FidoError::Malformed("uvRetries"));
+        assert_eq!(uv_tries(&ok(hex("a1 03 02"))), malformed);
+        assert_eq!(uv_tries(&ok(hex("a1 05 f5"))), malformed);
     }
 
     #[test]

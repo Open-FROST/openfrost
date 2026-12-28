@@ -99,6 +99,15 @@ impl Table {
         }
     }
 
+    pub(crate) fn reveal_body(&mut self) -> bool {
+        if !self.rows_actionable() {
+            return false;
+        }
+        let before = self.scroll;
+        self.scroll_active_into_view();
+        !self.scroll.eq_bits(before)
+    }
+
     pub(super) fn scroll_active_into_view(&mut self) {
         if let Some(row) = self.resolved_active_row() {
             self.scroll_row_into_view(row);
@@ -141,7 +150,7 @@ impl Table {
             .filter(|&row| row < self.model.rows())
     }
 
-    pub(super) fn active_in_view_before_layout(&self) -> bool {
+    pub(super) fn active_was_visible(&self) -> bool {
         let _ = self.reconcile_model();
         if let Some(in_view) = self.rev_active_in_view.take() {
             return in_view;
@@ -156,19 +165,18 @@ impl Table {
         active_in_view: bool,
         top_row: usize,
     ) {
-        let sort_changed = self.sort != self.last_layout_sort;
         let row_h_changed = prev_geom.2.to_bits() != self.row_height.to_bits();
         let size_changed =
             prev_geom.0 != self.size || prev_geom.1.to_bits() != self.header_height.to_bits();
         let rev_changed = self.model.revision() != self.last_layout_rev;
-        if row_h_changed && !sort_changed {
+        if row_h_changed {
             self.scroll = ScrollPos {
                 row: top_row,
                 sub_y: 0.0,
             };
         }
         self.scroll = self.scroll.clamp_to(self.max_scroll());
-        if sort_changed || ((row_h_changed || size_changed || rev_changed) && active_in_view) {
+        if active_in_view && (row_h_changed || size_changed || rev_changed) {
             self.scroll_active_into_view();
         }
     }

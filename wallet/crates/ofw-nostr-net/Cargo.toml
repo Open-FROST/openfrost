@@ -1,0 +1,15 @@
+[package]
+name = "ofw-nostr-net"
+description = "Connects the wallet's Nostr sessions to relays over verified WebSockets"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+fuzzing = []
+
+[dependencies]
+ofw-nostr = { path = "../ofw-nostr" }
+ofw-tls = { path = "../ofw-tls" }
+ofw-ws = { path = "../ofw-ws" }

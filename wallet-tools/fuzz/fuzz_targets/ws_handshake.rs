@@ -189,7 +189,7 @@ fn check_failure(stream: &HandshakeStream, error: &WsError) {
             assert!(reason.len() <= bound, "the reason quotes more than a line");
         }
         // The key comes from the OS's randomness, and a failure there is a valid end.
-        WsError::BadAccept | WsError::UnexpectedEof | WsError::Io(_) => {}
+        WsError::BadAccept | WsError::UnexpectedEof | WsError::Io(_) | WsError::Entropy => {}
         other => panic!("connect returned a frame error: {other:?}"),
     }
 }

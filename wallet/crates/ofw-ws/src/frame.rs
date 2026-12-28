@@ -182,9 +182,11 @@ pub(crate) fn write_frame<W: Write>(
     stream: &mut W,
     opcode: Opcode,
     payload: &[u8],
+    random: &mut impl FnMut(&mut [u8]) -> io::Result<()>,
 ) -> Result<(), WsError> {
-    let mut mask = [0; 4];
-    ofw_os::random_bytes(&mut mask).map_err(WsError::Io)?;
+    const MASK_BYTES: usize = 4;
+    let mut mask = [0; MASK_BYTES];
+    random(&mut mask).map_err(|_| WsError::Entropy)?;
     let mut frame = Vec::with_capacity(MAX_HEADER + payload.len());
     frame.push(FIN | opcode.bits());
     push_length(&mut frame, payload.len());
@@ -216,4 +218,21 @@ pub(crate) fn read_exact<R: Read>(stream: &mut R, buf: &mut [u8]) -> Result<(), 
         io::ErrorKind::UnexpectedEof => WsError::UnexpectedEof,
         _ => WsError::Io(error),
     })
+}
+
+/// Only the very first byte can time out without losing alignment.
+pub(crate) fn step_header<R: Read>(stream: &mut R) -> Result<Option<Header>, WsError> {
+    let mut first = [0];
+    match read_exact(stream, &mut first) {
+        Ok(()) => read_header(&mut first.as_slice().chain(stream)).map(Some),
+        Err(WsError::Io(e))
+            if matches!(
+                e.kind(),
+                io::ErrorKind::TimedOut | io::ErrorKind::WouldBlock
+            ) =>
+        {
+            Ok(None)
+        }
+        Err(e) => Err(e),
+    }
 }

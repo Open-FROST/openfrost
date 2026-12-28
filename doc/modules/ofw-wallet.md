@@ -44,7 +44,14 @@ order, recovery rules and fault tests.
   future timestamps. They also enforce `SetCompact` bounds, network retargets, Testnet4 BIP-94
   timewarp bounds, and Proof of Work. A batch that replaces stored headers commits only when its
   tip has strictly more cumulative work, and then returns `ReorgInfo`.
-- **`bip21/`.** `Bip21Uri` parses and encodes `bitcoin:` URIs for one network. Raw query names and
+- **`pay.rs`.** `check_payable` checks one output script against
+  [the payment rules](ofw-script-policy.md). `WalletError::PaymentRefused` holds only the
+  `PayRefusal` and displays its exact text. `refuse_unsafe_outputs` checks a transaction in
+  output order and returns the first refusal with its zero-based index. The crate re-exports
+  `ofw_script_policy` for callers with disclosed scripts. Address ownership, label imports
+  and raw transaction checks for history grant no permission to pay.
+- **`bip21/`.** `Bip21Uri` parses and encodes `bitcoin:` URIs for one network. Both `parse`
+  and `new` call `check_payable` after the secret scan and network check. Raw query names and
   values must hold only BIP-21 `qchar` bytes, so a raw `=` in a value or a non-ASCII byte fails. The
   parser decodes percent-encoded query keys before it checks `req-*` keys and duplicates. It refuses
   hidden controls, secrets, mixed-case Bech32, and encodings over `MAX_BIP21_LEN`. The secret scan
@@ -157,19 +164,31 @@ receives verified transaction bytes and the resulting statuses. A missing entry 
 leaves the stored entry alone unless a verified fork disconnected it. The adapter must reject
 a missing active confirmation in a server response before building this batch.
 
-- `state/apply.rs` stages changes on a clone. A header update must start at the same checkpoint.
+- `state/apply.rs` stages changes on a clone. A header update must start at the same checkpoint,
+  except for an [explicit rescan](#explicit-rescan).
   A fork must have strictly greater work and stay within the depth limit. A Core update can
-  extend the tip past the verified headers. Stage 1 refuses any Core rollback. The adapter will
-  need to establish a same-backend reorg before allowing one. On reconfirmation at the same
-  block, an SPV anchor keeps its transaction index.
+  extend the tip past the verified headers, but `SyncUpdate::core` refuses any rollback. A
+  header update that marks any
+  transaction as `source_trusted` fails with `UntrustedSource`, because only the user's own Core
+  node can vouch for a transaction. On reconfirmation at the same block, an SPV anchor keeps
+  its transaction index. A later report without an anchor keeps the first stored bytes,
+  because a txid does not commit to the witness.
+- `state/fork.rs` stages `SyncUpdate::core_reorg`, which can lower or replace the tip. The
+  adapter proves the active chain, the highest shared block and the same backend, as the
+  [sync protocol](ofw-wallet-sync-protocol.md#verified-core-fork) lists. The wallet refuses a
+  fork below the checkpoint or above either tip, and any contradiction with a block it knows.
+  It then disconnects the confirmations above the shared block in the same way as a header fork.
 - `state/index.rs` checks anchors and parent amounts before filtering unrelated transactions.
   It matches heights and hashes in both directions across the tip, headers and anchors.
   It follows newly derived scripts until no further output extends either branch. A disconnected
-  transaction loses its anchor, mempool status and trust. It stays conflicted unless the same
-  batch restores it.
+  transaction loses its anchor, mempool status and trust. A new report can replace that
+  conflict. A confirmed descendant overrides it for as long as the proof holds.
 - `state/positions.rs` checks that every proved position leaves enough distinct slots for
   its same-block ancestors. It starts with the earliest proved position and works back through
-  any Core confirmations. These temporary positions never enter the snapshot.
+  any Core confirmations. It checks that each implied coinbase can take position zero
+  in a distinct block before maturity, skipping genesis and blocks with anchored rewards.
+  A spend of an implied reward counts maturity from the first such block. These temporary positions never
+  enter the snapshot.
 - `state/relations.rs` indexes parents, children and input contenders. It filters only
   incoming components disconnected from both the wallet and stored records. Foreign
   evidence stays out of the wallet history view.
@@ -177,26 +196,55 @@ a missing active confirmation in a server response before building this batch.
   including the maturity delay for coinbases. A confirmation count for an implied parent
   is a lower bound. The wallet never fills in a missing anchor.
   The resolver visits records in descending order of confirmation, active mempool status,
-  source trust and txid. A candidate and its undecided ancestors enter together if they
-  can claim every input. A losing candidate takes its descendants out of contention.
-  A strong child can thus give a weaker parent priority.
+  source trust and txid. It settles the undecided ancestors of a candidate first, the
+  stronger of two parents before the weaker. A losing record takes its descendants out of
+  contention. A strong child thus gives a weaker parent priority, even if the child itself
+  loses. A walk does not read through a lost record, so the ancestors behind one keep their
+  own priority. A walk decides every record it reads, so no later walk repeats that work.
 - `state/history.rs` rebuilds balances and UTXOs from canonical records. The
   `TxSummary::reason` field is empty for a canonical transaction. Otherwise
   `NonCanonicalReason` identifies a competing spend, disproof, value exclusion,
-  server conflict or rejected ancestor. Pending change needs active mempool status,
+  server conflict, immature input or rejected ancestor. Pending change needs active mempool status,
   source trust and trusted wallet inputs. Frozen outputs and immature coinbases
   contribute no spendable value.
 - `state/value.rs` checks confirmed value independently of pending spends. If total value
-  exceeds `MAX_MONEY`, it excludes the largest positive untrusted pending net gain,
-  breaking ties by higher txid. It repeats canonical selection after each exclusion.
-  A rival can now claim a released input. Exclusions are derived on sync and restore.
-- `state/eviction.rs` protects confirmed and locally trusted history, live wallet spends,
-  broadcasts, labels, output flags and every funding ancestor. It removes eligible
-  transactions with all their descendants. When a winning package loses its priority,
-  retained rivals stay conflicted. A protected value exclusion keeps any evidence it needs.
-  The wallet measures whole snapshots with the encoder and checks retained decisions after
-  eviction. One `SyncWarning::EvictedUntrusted` counts every removal. If protected history
-  exceeds 16 MiB, `WalletError::SnapshotFull` leaves the committed wallet unchanged.
+  exceeds `MAX_MONEY`, it excludes the largest untrusted net gains first, breaking ties
+  by higher txid. It accounts for each excluded branch once and repeats selection to
+  release inputs to rivals. If the rivals also overflow, it reserves space for positive
+  pending gains from smallest to largest before a final selection. Sync and restore
+  derive these exclusions from the same evidence.
+- `state/eviction.rs` protects confirmed and locally trusted history, broadcasts, explicit
+  transaction, input and output labels, output flags and their wallet funding. All other
+  unconfirmed records share the raw byte budget. Sync visits eligible value exclusions
+  first, then ordinary roots, then payments to labeled addresses. Spends funded only by
+  trusted wallet outputs come last, the largest first. The other groups use ascending txid
+  order. Removal follows descendants up to a protected child and subtracts each removed
+  record's raw and encoded bytes once. The remaining evidence determines the new winners and
+  value exclusions. A kept non-canonical transaction that loses an ancestor is marked as
+  conflicted, so it cannot become canonical until a new report arrives. One
+  `SyncWarning::EvictedUntrusted` counts every removal. If protected history exceeds 16 MiB,
+  `WalletError::SnapshotFull` leaves the committed wallet unchanged.
+
+The Core adapter can add `SyncWarning::ClampedFromBirthday` to the report. The node pruned blocks
+after the wallet's birthday, so the app must tell the user that older payments can be missing and
+that only a node with all blocks since the birthday can find them. The wallet never creates it.
+
+### Proven confirmations
+
+`state/spv.rs` holds `StoredTx::spv_confirmed`. It takes a `VerifiedTx`, an `SpvProof` and the
+`HeaderChain` that must contain the block. The wallet checks the branch, the position and the header
+itself, so an adapter can't state a proven confirmation as a claim. The commit checks the block
+again against the chain of the batch. The [sync
+protocol](ofw-wallet-sync-protocol.md#proven-confirmation) lists what the adapter still has to do.
+
+### Explicit rescan
+
+`SyncUpdate::rescan` commits a header chain that starts at an earlier checkpoint, with the history
+found from there. `state/rescan.rs` requires that the chain passes the committed checkpoint and
+tip. It disconnects each stored confirmation that contradicts the new chain, as a fork does. A
+confirmation below the start of the chain usually can't be checked and stays. The commit keeps the
+rest of the wallet and compacts the headers again. The checkpoint never ends lower than before. The
+[sync protocol](ofw-wallet-sync-protocol.md#explicit-rescan-r1) lists each check and the adapter's duties.
 
 ## Snapshot format, version 1
 
@@ -218,8 +266,10 @@ The fields below occur once, in this order.
    A 32-bit header count precedes the contiguous 80-byte headers after the checkpoint.
 4. A 32-bit transaction count, then records in ascending `bitcoin::Txid` order. Each record has
    the txid, raw transaction byte field and one status byte. Status 0 adds active mempool and
-   source trust flags, each a byte of 0 or 1. Status 1 records a backend or preserved conflict.
-   Bit 2 (value 4) may be set on either status to persist a locally disproved input claim.
+   source trust flags, each a byte of 0 or 1. Status 1 records a backend conflict, a disconnection
+   or a non-canonical transaction that lost an ancestor to eviction.
+   Bit 2 (value 4) persists an impossible input index or amount on either status.
+   Temporary immaturity depends on the current tip and never sets this bit.
    Repeating the pending claim cannot clear that bit. Status 2 adds a
    Core-confirmed block reference. Status 3 adds a 64-bit SPV transaction index and the block
    reference.
@@ -239,7 +289,8 @@ The snapshot omits Merkle branches, session caches and unfinished work.
 
 `HeaderChain` retains the verified suffix. Only a complete wallet update can compact the wallet's
 chain. It keeps at least the larger of 2,016 blocks and the requested reorg depth when enough
-headers exist. It advances the checkpoint by whole difficulty periods, saves the ten preceding
+headers exist. A rescan never moves the checkpoint back, so fewer headers than the requested reorg
+depth can remain after it. It advances the checkpoint by whole difficulty periods, saves the ten preceding
 timestamps and measures work from the new checkpoint. Resetting the suffix for Core preserves the
 whole checkpoint.
 
@@ -252,12 +303,12 @@ BIP-113 window from stored headers and `prior_times`. It thus checks Median-Time
 header from `cp + 1` onward. Every Regtest header carries the bits `0x207fffff`, so a Regtest
 checkpoint with other bits fails with `InvalidCheckpoint`.
 
+A `HeaderChain` keeps raw header bytes only for a genesis checkpoint, because the `bitcoin` crate
+holds the genesis block. A proof in the block of a later checkpoint brings the raw header, and the
+wallet compares its hash with the checkpoint.
+
 ### Deferred
 
-- SPV Merkle inclusion proofs check transactions and report their indexes.
-- An SPV proof at a non-genesis checkpoint height needs the raw checkpoint header. `HeaderChain`
-  keeps raw header bytes only for the genesis checkpoint, because the `bitcoin` crate holds the
-  genesis block.
 - Fork staging holds streamed header downloads. `apply_headers` keeps the fork-work check.
 
 ## Network client boundary
@@ -453,7 +504,8 @@ In these lists, `XPUB` stands for the extended key of the example card. The test
   would also refuse ordinary labels, because many BIP-39 words are common English words. The BIP-38
   check costs only a `6P` prefix check and one bounded decode, so the scan covers BIP-38 keys.
 - **Proof tokens.** Only `verify_raw_tx` creates `VerifiedTx`, so a caller can't pass an
-  unverified transaction where the API needs a verified transaction.
+  unverified transaction where the API needs a verified transaction. Only
+  `StoredTx::spv_confirmed` and an authenticated snapshot create an SPV anchor.
 - **Checkpoints and difficulty.** `Checkpoint::default_for_birthday` returns genesis without
   hardcoded post-genesis hashes. A caller that starts at a recent birthday should pass a trusted
   2016-aligned checkpoint with its ten prior timestamps. `HeaderChain` never skips the BIP-113
@@ -496,7 +548,7 @@ their own buffers after refusal.
 
 This crate adds `bitcoin` `0.32.8` with default features off and `features = ["std"]`, together
 with its 14 transitive crates from the frostsnap closure. It also depends on the workspace crates
-`ofw-codec`, `ofw-json`, and `ofw-secret`, plus `sha2`. `ofw-json` parses label lines and wallet
+`ofw-codec`, `ofw-json`, `ofw-merkle`, `ofw-script-policy` and `ofw-secret`, plus `sha2`. `ofw-json` parses label lines and wallet
 cards under strict size and depth limits. It depends on no network client, so neither
 `ofw-core-rpc` nor `ofw-electrum` is in its dependency tree. No RNG implementation such as
 `rand` or `getrandom` enters `wallet/Cargo.lock`, and neither do `serde`, `rusqlite`,
