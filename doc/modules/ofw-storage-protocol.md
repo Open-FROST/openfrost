@@ -270,12 +270,14 @@ A failure in step 6 leaves the wallet open.
 Desktop storage re-keys only on an explicit change, such as a password replacement. Automatic
 monthly re-keys stay on the phone.
 
-Live state writes (`save_snapshot`, TLS pins, secrets, configs, events) stage into `state.tmp`,
-run `sync` on `state.tmp` (rule 2), `sync` on `state-<state_gen>` (rule 4), `rename` to `state`
-(rule 1) and `sync` on `state-<state_gen>` (rule 4). A failure before `rename` rolls back memory.
-A failed post-rename `sync` leaves the renamed state's durability unknown (rule 7), keeps memory
-aligned and poisons further writes (`StorageError::Poisoned`) until reopen. Reopening runs step 5's
-`sync` on `state` and `state-<state_gen>` before handing out the wallet.
+Live state writes (`WalletSnapshotStore::save`, TLS pins, secrets, configs, events) stage into
+`state.tmp` and run `sync` on `state.tmp` (rule 2). Next come pre-rename `sync` on
+`state-<state_gen>` (rule 4), `rename` to `state` (rule 1) and post-rename `sync` on
+`state-<state_gen>` (rule 4). A failure before `rename` rolls back memory. A failed post-rename
+`sync` leaves the renamed state's durability unknown (rule 7), keeps memory aligned and poisons
+further writes (`StorageError::Poisoned`) until reopen. Reopening runs step 5's `sync` on `state`
+and `state-<state_gen>` before handing out the wallet. After a poisoned snapshot save, the caller
+must reopen and reload before saving again.
 
 ## Probe and repair
 
@@ -416,11 +418,12 @@ record, and the next erase resumes again.
 
 ## Harness
 
-`src/tests_crash.rs`, `src/tests_crash_erase.rs` and `src/tests_crash_session.rs` run each
-operation once without faults and number its calls. They then run the operation again for every
-numbered call, once with a failure and once with a crash. Each sweep runs in one thread. The default run
-sweeps eight representative operations, including standalone open. The command
-`cargo test -p ofw-storage -- --include-ignored every_call_of` runs all 22 sweeps.
+`src/tests_crash.rs`, `src/tests_crash_erase.rs`, `src/tests_crash_session.rs` and
+`src/tests_snapshot_crash.rs` run each operation once without faults and number its calls. They
+then run the operation again for every numbered call, once with a failure and once with a crash.
+Each sweep runs in one thread. The default run sweeps nine representative operations, including
+standalone open and `WalletStore` saves. The command
+`cargo test -p ofw-storage -- --include-ignored every_call_of` runs all 23 sweeps.
 Standalone open starts with both temporary files present. Each trace checks the order of
 their removals, the exclusion attempt and the syncs on the active folder and wallet folder.
 A successful open must remove both temporary files.
@@ -492,7 +495,7 @@ checks, and `src/tests_crash_recover.rs` runs recovery. `src/tests_crash_scenari
 
 ### Operations
 
-- a permission repair, a standalone open and a live state write,
+- a permission repair, a standalone open, a live state write and a `WalletStore` snapshot save,
 - a keychain create in a new directory and in a found directory,
 - a create with a fallback password, and a create rollback after a fallback mismatch,
 - a password create, and a failed password create,
