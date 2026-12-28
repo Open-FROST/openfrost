@@ -89,7 +89,7 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 | `ofw-mac` | It runs `ofw-ui` inside a native macOS AppKit window with CoreGraphics blitting, IME, menus and clipboard. |
 | `ofw-keyslot` | It implements format 1 keyrings, HPKE wraps, slot changes, cleanup and the monthly re-key timer. |
 | [`ofw-fido`](modules/ofw-fido.md) | It builds and checks CTAP 2.1 messages for security key enrollment and unlock. |
-| `ofw-storage` | It seals the desktop wallet's state under a keyring and unlocks it through the macOS Keychain or a password. |
+| [`ofw-storage`](modules/ofw-storage.md) | It seals the desktop wallet's state under a keyring, unlocks it through the macOS Keychain or a password, and implements `WalletStore` and `PinStore`. |
 | [`ofw-select`](modules/ofw-select.md) | It selects Taproot inputs, calculates fees and change, and reports payment warnings. |
 | [`ofw-psbt`](modules/ofw-psbt.md) | It builds and reviews version 0 PSBTs, verifies wallet signatures and extracts transactions. |
 | [`ofw-sync`](modules/ofw-sync.md) | It checks Bitcoin Core wallet history and saves each complete update through the wallet store. |
