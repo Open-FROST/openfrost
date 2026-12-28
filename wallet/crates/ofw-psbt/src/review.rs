@@ -10,9 +10,9 @@ pub struct Import<'a> {
     /// Retired addresses, open requests and payee history for this draft.
     pub history: &'a AddressHistory,
     /// All unspent wallet coins, including frozen coins and this transaction's
-    /// own outputs. For a synced payment recheck or a verified replacement,
-    /// include the wallet inputs spent only by this payment or its conflicting
-    /// versions. Verify each coin and its current policy independently. For a
+    /// own outputs. For synced rechecks and verified replacements, include the
+    /// wallet inputs spent only by this payment or its conflicting versions.
+    /// Verify each coin and its current policy independently. For a
     /// replacement, omit outputs of the versions being replaced. Only a recheck
     /// matching [`AddressHistory::common_inputs`] exempts this transaction's
     /// own outputs from snapshot retirement.

@@ -116,6 +116,11 @@ fn duplicate_snapshot_outpoint_fails_on_all_four_review_paths() {
     );
     assert_eq!(data.wallet.highest_revealed(External), None);
     assert!(data.history.reserved_receives.is_empty());
+    data.wallet = DerivationState::new(wallet(), DEFAULT_GAP_LIMIT).unwrap();
+    assert_eq!(
+        data.reader(&duplicate).parse(&bytes).err(),
+        Some(Error::DuplicateCoin)
+    );
 }
 
 #[test]

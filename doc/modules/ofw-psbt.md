@@ -52,8 +52,8 @@ Use `Outside` for the first review of a new payment from another app.
 Use `Import` for local drafts, returned packets and replacements. Both
 take a complete snapshot of unspent wallet coins, including frozen ones.
 Keep the reviewed transaction's own outputs in the snapshot after sync.
-For a synced payment recheck or a verified replacement, include the wallet
-inputs spent only by this payment or its conflicting versions. Leave out
+For synced rechecks and verified replacements, include the wallet inputs
+spent only by this payment or its conflicting versions. Leave out
 outputs of the versions being replaced. They cannot survive the replacement.
 Verify each coin's outpoint, amount, descriptor location and current freeze
 status independently. Include each coin once. Never populate the snapshot
@@ -221,10 +221,11 @@ reservation returns `ReusedAddress`. Unreserved change returns `Change`.
 A coin from any other transaction at the same address still retires it,
 even if both transactions share an input.
 
-Repeat `Import::check_outputs` with current records on the reviewed
-transaction before signing and on the extracted transaction before
-broadcast. Stop on a refusal and show any new warnings. This method
-checks address use only. It also works on a decoded raw transaction.
+Before signing, parse the reviewed PSBT again with current records. Before
+broadcast, call `Import::check_outputs` on the extracted transaction. Stop
+on a refusal and show any new warnings. `check_outputs` checks address use
+only. It also works on a decoded raw transaction. Never pass it the unsigned
+transaction of a PSBT with a `final_script_sig`, because the txid differs.
 
 ### Fee and warnings
 

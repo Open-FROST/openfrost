@@ -71,9 +71,10 @@ impl ChangeReservation {
 }
 
 impl Import<'_> {
-    /// Recheck the address rules with current records before signing or raw
-    /// broadcast. Show the returned warnings. Input outpoints are used for
-    /// replacement conflicts and address reuse. This does not verify spends.
+    /// Recheck the address rules with current records before raw broadcast.
+    /// Before signing, parse the PSBT again. Show the returned warnings. Input
+    /// outpoints are used for replacement conflicts and address reuse. This does
+    /// not verify spends.
     pub fn check_outputs(&self, tx: &Transaction) -> Result<Vec<Warning>> {
         let own = self.check_binding(tx)?;
         let retired = snapshot_scripts(self.wallet, self.coins, own)?;

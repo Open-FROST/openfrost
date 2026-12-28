@@ -23,6 +23,7 @@ impl Import<'_> {
         let keys = Keys::new(self.wallet.descriptor())?;
         let mut review = Review::default();
         review.settings(&psbt, self.lock_time);
+        crate::inventory(self.coins)?;
         crate::addresses::check_lookahead(self.wallet, self.coins)?;
         let prevouts = review.inputs(&psbt, &keys, self)?;
         let total = prevouts
