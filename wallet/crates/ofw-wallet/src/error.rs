@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use crate::PayRefusal;
+
 /// This explains why a watch-only wallet operation failed.
 ///
 /// No variant stores private keys, descriptors, addresses, or user labels, so formatting an error
@@ -28,6 +30,8 @@ pub enum WalletError {
     InvalidGapLimit,
     /// A Bitcoin address string is malformed.
     InvalidAddress,
+    /// The destination script fails the payment policy.
+    PaymentRefused(PayRefusal),
     /// Address derivation reached the per-keychain safety ceiling.
     DerivationLimitReached,
     /// The wallet descriptor has no internal change keychain.
@@ -79,9 +83,11 @@ impl WalletError {
             .unwrap_or_else(|| self.engine_message())
     }
 
-    /// Returns the description of a snapshot, proof, sync source, BIP-21, BIP-329, or wallet card error.
+    /// Returns the description of a payment, snapshot, proof, sync source, BIP-21, BIP-329, or wallet
+    /// card error.
     fn format_message(&self) -> Option<&'static str> {
         Some(match self {
+            Self::PaymentRefused(refusal) => refusal.text(),
             Self::InvalidSnapshot => "the wallet snapshot isn't valid",
             Self::SnapshotFull => "the wallet exceeds the snapshot size limit",
             Self::InvalidMerkleProof => "the Merkle proof doesn't match the header chain",

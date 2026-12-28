@@ -72,6 +72,7 @@ impl VerifiedTx {
 
 /// `verify_raw_tx` decodes and validates `raw_tx` before wrapping it as [`VerifiedTx`].
 ///
+/// History uses this structure check even for outputs the wallet refuses to pay.
 /// The check requires exact consensus decoding without trailing bytes. It rejects a transaction
 /// whose non-witness `base_size()` equals 64 bytes (CVE-2017-12842). It refuses duplicate input
 /// outpoints and output sums above [`MAX_MONEY`], and it compares `tx.compute_txid()` with

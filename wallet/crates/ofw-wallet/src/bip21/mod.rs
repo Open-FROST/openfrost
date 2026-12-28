@@ -7,7 +7,7 @@ use std::str::FromStr;
 
 use bitcoin::Address;
 
-use crate::{format_btc, WalletError, WalletNetwork, MAX_MONEY};
+use crate::{check_payable, format_btc, WalletError, WalletNetwork, MAX_MONEY};
 use query::{parse_query, push_encoded_param};
 
 /// Maximum accepted BIP-21 URI length in bytes.
@@ -15,6 +15,7 @@ pub const MAX_BIP21_LEN: usize = 8_192;
 
 /// This holds a validated BIP-21 payment request bound to one [`WalletNetwork`].
 ///
+/// Both constructors check that the destination passes [`check_payable`].
 /// Its [`fmt::Debug`] omits the address, label, and message so payment metadata never enters logs.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Bip21Uri {
@@ -177,9 +178,11 @@ fn parse_network_address(addr: &str, expected: WalletNetwork) -> Result<Address,
     if !unchecked.is_valid_for_network(btc_net) {
         return Err(WalletError::WrongNetwork);
     }
-    unchecked
+    let address = unchecked
         .require_network(btc_net)
-        .map_err(|_| WalletError::InvalidAddress)
+        .map_err(|_| WalletError::InvalidAddress)?;
+    check_payable(&address.script_pubkey())?;
+    Ok(address)
 }
 
 fn is_mixed_case_bech32(addr: &str) -> bool {

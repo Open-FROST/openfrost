@@ -603,6 +603,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "ofw-script-policy"
+version = "0.1.0"
+
+[[package]]
 name = "ofw-secret"
 version = "0.1.0"
 dependencies = [
@@ -674,6 +678,7 @@ dependencies = [
  "ofw-codec",
  "ofw-json",
  "ofw-merkle",
+ "ofw-script-policy",
  "ofw-secret",
  "sha2",
 ]
