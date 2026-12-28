@@ -6,6 +6,7 @@ mod import;
 mod metadata;
 mod mixed;
 mod outside;
+mod recheck;
 mod reservations;
 mod reuse;
 mod snapshot;

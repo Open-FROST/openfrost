@@ -208,10 +208,13 @@ draft with fresh addresses. Exclude only this same conflicting payment
 from history for the check, including its own change. Keep the full
 retirement record in storage.
 
-On recheck, `Import` computes the txid from the unsigned PSBT transaction
-or the decoded raw transaction. If an input matches `common_inputs`,
-the transaction's own coins do not retire its addresses. The reader
-identifies these coins by matching the txid in each trusted outpoint.
+On recheck, `Import` computes the txid from the decoded raw transaction or
+from the PSBT transaction with each input's `final_script_sig` applied.
+That keeps one txid across a PSBT and its extracted transaction, including
+mixed payments with finalized legacy or P2SH foreign inputs.
+Signature hashes still use the unsigned transaction. If an input matches
+`common_inputs`, the transaction's own coins do not retire its addresses.
+The reader identifies these coins by matching the txid in each trusted outpoint.
 They still count toward the required gap. A receive output without its
 reservation returns `ReusedAddress`. Unreserved change returns `Change`.
 A coin from any other transaction at the same address still retires it,
