@@ -9,6 +9,7 @@ use ofw_keyslot::MissingFloor;
 use ofw_wallet::{WalletNetwork, WalletState, WalletStore};
 
 use crate::fault::plan::{Call, Mode};
+use crate::keychain::{floor_account, KeychainBackend, KeychainDomain};
 use crate::layout::{KEYRING_FILE, STATE_FILE};
 use crate::tests_crash_support::{describe, every_target, planned, Case};
 use crate::tests_crash_targets::{check, ACTIVE, STATE, TEMP};
@@ -196,4 +197,60 @@ fn same_generation_state_rollback_still_authenticates_until_rekey() {
         reopened.wallet_store(T0 + 3).load().unwrap().unwrap(),
         v1.to_snapshot_bytes()
     );
+}
+
+#[test]
+fn state_rollback_across_password_slot_add_still_opens_older_snapshot() {
+    let dir = TestDir::new("ws-rollback-slot-add");
+    let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
+    let (p1, p2) = (pw(PASS1), pw(PASS2));
+    let auth = CreateAuth::Password {
+        typed: &p1,
+        retyped: &p1,
+    };
+    let mut w = create_wallet(&wdir, auth, &mut kc, T0).unwrap();
+    let (v1, v2) = (v1_state(), v2_state());
+    w.wallet_store(T0 + 1).save(&v1).unwrap();
+    let old_state = fs::read(wdir.join(STATE)).unwrap();
+
+    w.add_password_slot(Reauth::Password(&p1), &p2, &p2, &mut kc)
+        .unwrap();
+    assert_eq!((w.generation(), w.state_gen()), (Some(2), Some(1)));
+    w.wallet_store(T0 + 2).save(&v2).unwrap();
+    drop(w);
+
+    private_file(&wdir.join(STATE), &old_state);
+    let mut reopened = open_with_password(&wdir, &p1, &mut kc, MissingFloor::Refuse).unwrap();
+    assert_eq!(
+        reopened.wallet_store(T0 + 3).load().unwrap().unwrap(),
+        v1.to_snapshot_bytes()
+    );
+}
+
+#[test]
+fn folder_rollback_with_missing_floor_accept_opens_and_writes_floor() {
+    let dir = TestDir::new("ws-rollback-accept");
+    let mut kc = MemoryKeychain::new();
+    let (v1, _) = setup_two_generations(&dir, &mut kc);
+    let old = dir.0.join("old-gen1");
+    let p1 = pw(PASS1);
+    let mut empty_kc = MemoryKeychain::new();
+
+    assert_eq!(
+        open_with_password(&old, &p1, &mut empty_kc, MissingFloor::Refuse).unwrap_err(),
+        StorageError::MissingFloor
+    );
+    assert!(empty_kc.is_empty());
+
+    let mut opened = open_with_password(&old, &p1, &mut empty_kc, MissingFloor::Accept).unwrap();
+    assert_eq!(
+        opened.wallet_store(T0 + 21).load().unwrap().unwrap(),
+        v1.to_snapshot_bytes()
+    );
+    let acct = floor_account(opened.store_id());
+    let written = empty_kc
+        .get(KeychainDomain::VersionFloor, &acct)
+        .unwrap()
+        .expect("floor written on MissingFloor::Accept");
+    assert_eq!(written.as_bytes(), &1u64.to_le_bytes());
 }

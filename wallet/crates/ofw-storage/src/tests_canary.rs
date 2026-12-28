@@ -185,8 +185,8 @@ fn error_display_and_debug_never_embed_paths_or_secrets() {
     assert!(!warn.to_string().contains('/'));
 }
 
-fn snapshot_canaries(label: &str) -> (ofw_wallet::WalletState, Vec<Vec<u8>>) {
-    let state = state_with_label(WalletNetwork::Signet, DESC_A, Some(label));
+fn snapshot_canaries(desc_text: &str, label: &str) -> (ofw_wallet::WalletState, Vec<Vec<u8>>) {
+    let state = state_with_label(WalletNetwork::Signet, desc_text, Some(label));
     let addr = state
         .derivation()
         .address_at(KeychainKind::External, 0)
@@ -205,16 +205,18 @@ fn snapshot_canaries(label: &str) -> (ofw_wallet::WalletState, Vec<Vec<u8>>) {
 fn wallet_snapshot_store_redacts_descriptor_address_and_label_everywhere() {
     let tmp = CanaryDir::new();
     let (wdir, mut kc) = (tmp.0.join("wallet"), MemoryKeychain::new());
-    let (state, canaries) = snapshot_canaries("CANARY-BIP329-LABEL-7e4a");
+    let (state, mut canaries) = snapshot_canaries(DESC_A, "CANARY-BIP329-LABEL-7e4a");
+    let (wrong, wrong_canaries) = snapshot_canaries(DESC_B, "CANARY-WRONG-LABEL-9c1b");
+    canaries.extend(wrong_canaries);
     let mut opened = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap();
     let mut store = opened.wallet_store(T0 + 1);
     store.save(&state).unwrap();
     let store_dbg = format!("{store:?}");
-    let wrong = state_with_label(WalletNetwork::Signet, DESC_B, Some("other"));
     let mismatch = store.save(&wrong).unwrap_err();
     for (name, text) in [
         ("WalletSnapshotStore Debug", store_dbg),
         ("OpenedWallet Debug", format!("{opened:?}")),
+        ("WalletData Debug", format!("{:?}", opened.states.data)),
         ("WalletMismatch Display", mismatch.to_string()),
         ("WalletMismatch Debug", format!("{mismatch:?}")),
     ] {

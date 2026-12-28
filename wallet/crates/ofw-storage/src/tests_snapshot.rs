@@ -153,19 +153,20 @@ fn wrong_clocks_keep_rekey_clock_monotone_and_reopen_cleanly() {
     let v1 = state_with_label(WalletNetwork::Signet, DESC_A, Some("c1"));
     let v2 = state_with_label(WalletNetwork::Signet, DESC_A, Some("c2"));
     let v3 = state_with_label(WalletNetwork::Signet, DESC_A, Some("c3"));
-
-    {
-        let mut store = opened.wallet_store(0);
-        store.save(&v1).unwrap();
-        store.set_now_unix(T0 - 100);
-        store.save(&v2).unwrap();
-    }
+    let mut store = opened.wallet_store(0);
+    store.save(&v1).unwrap();
+    store.set_now_unix(T0 - 100);
+    store.save(&v2).unwrap();
     assert_eq!(opened.rekey_clock().unwrap().latest_clock, T0 as i64);
-
-    opened.wallet_store(u64::MAX).save(&v3).unwrap();
+    let mut store = opened.wallet_store(0);
+    store.set_now_unix(T0 + 50);
+    store.save(&v2).unwrap();
+    assert_eq!(opened.rekey_clock().unwrap().latest_clock, (T0 + 50) as i64);
+    let mut store = opened.wallet_store(0);
+    store.set_now_unix(u64::MAX);
+    store.save(&v3).unwrap();
     assert_eq!(opened.rekey_clock().unwrap().latest_clock, i64::MAX);
     drop(opened);
-
     let mut reopened = open_with_keychain(&wdir, &mut kc, MissingFloor::Refuse).unwrap();
     assert_eq!(reopened.rekey_clock().unwrap().latest_clock, i64::MAX);
     assert_eq!(

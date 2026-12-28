@@ -7,6 +7,7 @@ use std::fs;
 use ofw_keyslot::{MissingFloor, RekeyClock};
 use ofw_secret::Secret;
 use ofw_tls::{CertPin, PinTarget, ServerName};
+use ofw_wallet::{WalletNetwork, WalletStore};
 
 use crate::record::{
     AppendedEvent, RecordKey, WalletData, MAX_CONFIGS_SECTION_BYTES, MAX_CONFIG_VALUE_BYTES,
@@ -15,8 +16,10 @@ use crate::record::{
     SEALED_ENVELOPE_OVERHEAD,
 };
 use crate::seal::{seal_state, unseal_state};
+use crate::snapshot::take_wiped_vecs;
 use crate::tests_crash_targets::STATE;
 use crate::tests_lifecycle::{TestDir, T0};
+use crate::tests_snapshot::{state_with_label, DESC_A, DESC_B};
 use crate::{
     create_wallet, open_with_keychain, CreateAuth, FormatError, MemoryKeychain, OpenedWallet,
     StorageError,
@@ -119,13 +122,62 @@ fn stored_snapshot_wipes_on_overwrite_pre_rename_failure_and_lock() {
     w.save_snapshot(b"CANARY-SNAP-V2", T0 + 2).unwrap();
     assert_zeroed(v1_hook);
 
+    ofw_secret::watch::take();
     w.states.set_fail_next_pre_sync(true);
     assert!(w.save_snapshot(b"CANARY-SNAP-V3", T0 + 3).is_err());
+    let watched = ofw_secret::watch::take();
+    let rejected = watched
+        .iter()
+        .find(|entry| entry.before() == b"CANARY-SNAP-V3")
+        .expect("rejected snapshot watched");
+    let after = rejected.after();
+    assert_eq!(after.len, 0);
+    assert_eq!(after.bytes, vec![0u8; b"CANARY-SNAP-V3".len()]);
     assert_eq!(w.snapshot(), Some(&b"CANARY-SNAP-V2"[..]));
 
     let v2_hook = snapshot_hook(&mut w);
     w.lock();
     assert_zeroed(v2_hook);
+}
+
+#[test]
+fn dropping_unlocked_wallet_wipes_stored_snapshot_without_lock() {
+    let dir = TestDir::new("snap-drop-wipe");
+    let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
+    let mut w = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap();
+    let state = state_with_label(WalletNetwork::Signet, DESC_A, Some("drop-wipe"));
+    w.wallet_store(T0 + 1).save(&state).unwrap();
+
+    let hook = snapshot_hook(&mut w);
+    drop(w);
+    assert_zeroed(hook);
+}
+
+#[test]
+fn save_encoding_buffer_wipes_on_success_and_mismatch() {
+    let dir = TestDir::new("snap-encode-wipe");
+    let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
+    let mut w = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap();
+    let first = state_with_label(WalletNetwork::Signet, DESC_A, Some("wipe-encode-a"));
+    let other = state_with_label(WalletNetwork::Signet, DESC_B, Some("wipe-encode-b"));
+    let expected_first = first.to_snapshot_bytes();
+    let expected_other = other.to_snapshot_bytes();
+
+    take_wiped_vecs();
+    w.wallet_store(T0 + 1).save(&first).unwrap();
+    let wiped = take_wiped_vecs();
+    assert_eq!(wiped.len(), 1);
+    assert_eq!(wiped[0].0.as_bytes(), expected_first.as_slice());
+    assert_eq!((wiped[0].1, wiped[0].2), (expected_first.len(), true));
+
+    assert_eq!(
+        w.wallet_store(T0 + 2).save(&other),
+        Err(StorageError::WalletMismatch)
+    );
+    let wiped = take_wiped_vecs();
+    assert_eq!(wiped.len(), 1);
+    assert_eq!(wiped[0].0.as_bytes(), expected_other.as_slice());
+    assert_eq!((wiped[0].1, wiped[0].2), (expected_other.len(), true));
 }
 
 #[test]

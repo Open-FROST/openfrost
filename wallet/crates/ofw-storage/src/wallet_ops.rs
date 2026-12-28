@@ -80,19 +80,15 @@ impl OpenedWallet {
         }
         let mut next = Secret::try_with_capacity(bytes.len()).map_err(|_| FormatError::Capacity)?;
         next.push_bytes(bytes).map_err(|_| FormatError::Capacity)?;
-        let (prev_clock, prev_next) = (self.states.data.rekey_clock, self.states.data.next_seq);
-        let seq = self.states.data.alloc_seq()?;
-        self.states
-            .data
-            .rekey_clock
-            .observe(unix_to_clock(now_unix).0);
+        #[cfg(test)]
+        ofw_secret::watch::watch(&mut next);
+        let (prev_clock, prev_next, seq) = self.begin_seq_write(now_unix)?;
         let prev = self.states.data.snapshot.replace((seq, next));
         match self.states.commit_live() {
             Ok(()) => Ok(()),
             Err(LiveWriteErr::PreRename(err)) => {
                 self.states.data.snapshot = prev;
-                self.states.data.rekey_clock = prev_clock;
-                self.states.data.next_seq = prev_next;
+                self.rollback_seq_meta(prev_clock, prev_next);
                 Err(err)
             }
             Err(LiveWriteErr::PostRename) => Err(StorageError::Poisoned),

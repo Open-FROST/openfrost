@@ -22,9 +22,27 @@ const MIN_SNAPSHOT_HEADER_BYTES: usize = SNAPSHOT_MAGIC.len() + U32_FIELD_BYTES;
 /// Owns a temporary plaintext byte vector and wipes it on drop, including during unwinds.
 struct WipingVec(Vec<u8>);
 
+#[cfg(test)]
+std::thread_local! {
+    static WIPED_VECS: std::cell::RefCell<Vec<(ofw_secret::Secret, usize, bool)>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+#[cfg(test)]
+pub(crate) fn take_wiped_vecs() -> Vec<(ofw_secret::Secret, usize, bool)> {
+    WIPED_VECS.with(|record| record.take())
+}
+
 impl Drop for WipingVec {
     fn drop(&mut self) {
+        #[cfg(test)]
+        let before = ofw_secret::Secret::from_bytes(&self.0);
         ofw_secret::wipe(&mut self.0);
+        #[cfg(test)]
+        WIPED_VECS.with(|record| {
+            let zeroed = self.0.iter().all(|&byte| byte == 0);
+            record.borrow_mut().push((before, self.0.len(), zeroed));
+        });
     }
 }
 
