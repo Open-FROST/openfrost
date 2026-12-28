@@ -9,6 +9,13 @@ pub enum Error {
     Selection,
     /// The trusted snapshot lists an outpoint twice.
     DuplicateCoin,
+    /// Extend the descriptor cache through this child before retrying review.
+    DeriveFurther {
+        /// Branch with incomplete lookahead.
+        keychain: ofw_wallet::KeychainKind,
+        /// Last required index, inclusive.
+        through: u32,
+    },
     /// The raw transaction fails wallet validation.
     Transaction,
     /// A money total is out of range or outputs exceed inputs.

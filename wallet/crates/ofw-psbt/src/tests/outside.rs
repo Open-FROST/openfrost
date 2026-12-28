@@ -2,7 +2,7 @@ use super::*;
 use crate::{AddressHistory, ChangeReservation, Error, Outside};
 use ofw_wallet::KeychainKind::{External, Internal};
 
-fn outside<'a>(data: &'a mut Fixture, coins: &'a [WalletCoin]) -> Outside<'a> {
+pub(super) fn outside<'a>(data: &'a mut Fixture, coins: &'a [WalletCoin]) -> Outside<'a> {
     Outside {
         wallet: &mut data.wallet,
         history: &mut data.history,

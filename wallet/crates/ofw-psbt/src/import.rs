@@ -3,7 +3,7 @@ mod outputs;
 mod weight;
 
 use bitcoin::absolute::LockTime;
-use bitcoin::{transaction::Version, Psbt, Sequence};
+use bitcoin::{transaction::Version, Psbt, Sequence, Transaction};
 
 use crate::{add, keys::Keys, wire, Error, Import, Result, Review, Reviewed, Warning};
 use ofw_select::HIGH_FEE_PERCENT;
@@ -23,14 +23,15 @@ impl Import<'_> {
         let keys = Keys::new(self.wallet.descriptor())?;
         let mut review = Review::default();
         review.settings(&psbt, self.lock_time);
+        crate::inventory(self.coins)?;
+        crate::addresses::check_lookahead(self.wallet, self.coins)?;
         let prevouts = review.inputs(&psbt, &keys, self)?;
         let total = prevouts
             .iter()
             .try_fold(0, |sum, prev| add(sum, prev.value.to_sat()))?;
         review.fee = total.checked_sub(spent).ok_or(Error::Amount)?;
-        review
-            .warnings
-            .extend(self.check_outputs(&psbt.unsigned_tx)?);
+        let tx = tx_with_final_script_sigs(&psbt);
+        review.warnings.extend(self.check_outputs(&tx)?);
         review.outputs(&psbt, &keys, self)?;
         review.rate(&psbt, &prevouts)?;
         let reviewed = Reviewed {
@@ -46,6 +47,16 @@ impl Import<'_> {
     pub fn parse_base64(&self, text: &str) -> Result<Reviewed> {
         self.parse(&wire::clipboard(text)?)
     }
+}
+
+fn tx_with_final_script_sigs(psbt: &Psbt) -> Transaction {
+    let mut tx = psbt.unsigned_tx.clone();
+    for (input, map) in tx.input.iter_mut().zip(&psbt.inputs) {
+        if let Some(script_sig) = &map.final_script_sig {
+            input.script_sig = script_sig.clone();
+        }
+    }
+    tx
 }
 
 impl Review {

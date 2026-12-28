@@ -51,10 +51,13 @@ index zero only.
 Use `Outside` for the first review of a new payment from another app.
 Use `Import` for local drafts, returned packets and replacements. Both
 take a complete snapshot of unspent wallet coins, including frozen ones.
-For a verified replacement, also include the original wallet inputs
-spent only by the conflicting payment. Verify those outpoints, amounts,
-descriptor locations and current freeze status independently. Include each
-coin once. Never populate the snapshot from the incoming packet.
+Keep the reviewed transaction's own outputs in the snapshot after sync.
+For synced rechecks and verified replacements, include the wallet inputs
+spent only by this payment or its conflicting versions. Leave out
+outputs of the versions being replaced. They cannot survive the replacement.
+Verify each coin's outpoint, amount, descriptor location and current freeze
+status independently. Include each coin once. Never populate the snapshot
+from the incoming packet.
 
 Supply the expected lock time, current `DerivationState` and
 `AddressHistory`. For `Import` also supply the draft's change reservation,
@@ -126,10 +129,20 @@ the accepted change and `Import` for all subsequent checks.
 
 ### Addresses and change
 
-The caller maintains both branches of `DerivationState` through the highest
-issued or used child plus the configured gap. For every output the reader
-looks up the exact script in this descriptor cache. The match appears in
-`Payment::wallet_location`. PSBT key origins cannot create or erase a match.
+On each ranged branch, keep `DerivationState` current through the highest
+issued, used or snapshot coin index plus the configured gap. A coin at
+index 4 with a gap of 20 requires scripts through index 24, inclusive.
+Fixed keys have only index zero.
+
+Both readers check this range before classifying PSBT or raw outputs.
+If the cache falls short, review returns `DeriveFurther { keychain, through }`
+before reserving any addresses. Update used indexes from trusted records
+with `mark_used`, restore issuance and retry once the cache covers `through`.
+The required index clamps at the wallet's derivation cap, so a full cache
+always covers that branch.
+
+The reader looks up each output's exact script in the cache and records the
+match in `Payment::wallet_location`. PSBT key origins cannot create or erase it.
 Scripts beyond the cache can go unrecognized, so keep the issuance record
 current. A claimed change path outside the cache fails.
 
@@ -139,6 +152,7 @@ omits or contradicts wallet metadata.
 
 | Set or condition | Review result |
 | --- | --- |
+| Address of a snapshot coin, except the transaction's own outputs after a common input matches | Refuse with `RetiredAddress` |
 | `retired`, including spent, evicted and reorganized payments | Refuse with `RetiredAddress` |
 | `open_requests` | Refuse with `OpenRequest` |
 | Outside address in `paid_before` | Warn with `PaidBefore` |
@@ -146,7 +160,12 @@ omits or contradicts wallet metadata.
 | Multiple outputs pay one outside address | Warn with `DuplicatePayment` on each |
 | Receive index without an active reservation for this draft | Refuse with `ReusedAddress` |
 | Duplicate or previously paid wallet address, or another draft’s wallet address | Refuse with `ReusedAddress` or `Change` |
-| Address of a wallet coin spent here | Refuse with `RetiredAddress` |
+
+A snapshot coin proves prior use even when the transaction leaves it
+unspent and the wallet has yet to update `retired`. On first import,
+`Outside` checks retirement before issuance. An issued index with a
+snapshot coin returns `RetiredAddress`. If the index is neither retired
+nor reserved by an open request, issuance alone returns `ReusedAddress`.
 
 Address warnings and errors name the output position. A change mismatch
 can apply to the whole transaction. Include all retired and open addresses
@@ -190,10 +209,23 @@ draft with fresh addresses. Exclude only this same conflicting payment
 from history for the check, including its own change. Keep the full
 retirement record in storage.
 
-Repeat `Import::check_outputs` with current records on the reviewed
-transaction before signing and on the extracted transaction before
-broadcast. Stop on a refusal and show any new warnings. This method
-checks address use only. It also works on a decoded raw transaction.
+On recheck, `Import` computes the txid from the decoded raw transaction or
+from the PSBT transaction with each input's `final_script_sig` applied.
+That keeps one txid across a PSBT and its extracted transaction, including
+mixed payments with finalized legacy or P2SH foreign inputs.
+Signature hashes still use the unsigned transaction. If an input matches
+`common_inputs`, the transaction's own coins do not retire its addresses.
+The reader identifies these coins by matching the txid in each trusted outpoint.
+They still count toward the required gap. A receive output without its
+reservation returns `ReusedAddress`. Unreserved change returns `Change`.
+A coin from any other transaction at the same address still retires it,
+even if both transactions share an input.
+
+Before signing, parse the reviewed PSBT again with current records. Before
+broadcast, call `Import::check_outputs` on the extracted transaction. Stop
+on a refusal and show any new warnings. `check_outputs` checks address use
+only. It also works on a decoded raw transaction. Never pass it the unsigned
+transaction of a PSBT with a `final_script_sig`, because the txid differs.
 
 ### Fee and warnings
 

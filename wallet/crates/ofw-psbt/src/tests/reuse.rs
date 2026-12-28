@@ -35,13 +35,14 @@ fn unmarked_receive_outputs_match_the_issued_range_and_last_gap_child() {
     let mut p = proposal();
     data.wallet.mark_used(External, 40).unwrap();
     let (issued, _, _) = data.wallet.reveal_next(External).unwrap();
-    for index in [0, issued] {
+    let last = issued + data.wallet.gap_limit();
+    assert_eq!(data.wallet.derived_count(External), last + 1);
+    for index in [last, issued + 1, issued, 0] {
         p.unsigned_tx.output[0].script_pubkey = data.wallet.script_at(External, index).unwrap();
         refuse_both(&data, &p, Error::ReusedAddress(0));
     }
-    for index in [issued + 1, issued + data.wallet.gap_limit()] {
+    for index in [issued + 1, last] {
         p.unsigned_tx.output[0].script_pubkey = data.wallet.script_at(External, index).unwrap();
-        refuse_both(&data, &p, Error::ReusedAddress(0));
         while data.wallet.highest_revealed(External) < Some(index) {
             data.wallet.reveal_next(External).unwrap();
         }
@@ -161,8 +162,13 @@ fn duplicate_payments_to_a_fresh_wallet_address_are_refused() {
 fn spending_a_coin_retires_its_address_even_when_history_lags() {
     let mut data = fixture(&wallet(), Some(12));
     let mut p = proposal();
-    data.wallet = ofw_wallet::DerivationState::new(wallet(), 20).unwrap();
-    p.unsigned_tx.output[0].script_pubkey = data.wallet.script_at(External, 4).unwrap();
+    data.wallet =
+        ofw_wallet::DerivationState::new(wallet(), ofw_wallet::DEFAULT_GAP_LIMIT).unwrap();
+    let index = coins()[0].index;
+    for _ in 0..=index {
+        data.wallet.reveal_next(External).unwrap();
+    }
+    p.unsigned_tx.output[0].script_pubkey = data.wallet.script_at(External, index).unwrap();
     data.wallet.mark_used(Internal, 11).unwrap();
     data.wallet.reveal_next(Internal).unwrap();
     refuse_both(&data, &p, Error::RetiredAddress(0));

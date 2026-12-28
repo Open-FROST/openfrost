@@ -1,9 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use bitcoin::{Address, Script, ScriptBuf, Transaction};
+use bitcoin::{Address, Script, ScriptBuf, Transaction, Txid};
 use ofw_wallet::{DerivationState, KeychainKind};
 
-use crate::{Error, Import, Result, Warning};
+use crate::{Error, Import, Result, WalletCoin, Warning};
 
 /// Trusted issuance and payment records for one draft, independent of labels.
 /// Supply the complete sets for this draft, including spent and evicted payments.
@@ -71,24 +71,23 @@ impl ChangeReservation {
 }
 
 impl Import<'_> {
-    /// Recheck the address rules with current records before signing or raw
-    /// broadcast. Show the returned warnings. Input outpoints are used for
-    /// replacement conflicts and address reuse. This does not verify spends.
+    /// Recheck the address rules with current records before raw broadcast.
+    /// Before signing, parse the PSBT again. Show the returned warnings. Input
+    /// outpoints are used for replacement conflicts and address reuse. This does
+    /// not verify spends.
     pub fn check_outputs(&self, tx: &Transaction) -> Result<Vec<Warning>> {
-        self.check_binding(tx)?;
+        let own = self.check_binding(tx)?;
+        let retired = snapshot_scripts(self.wallet, self.coins, own)?;
         let mut counts = BTreeMap::new();
         for out in &tx.output {
             *counts.entry(&out.script_pubkey).or_insert(0usize) += 1;
         }
-        let spent = self.spent_scripts(tx)?;
         let mut warnings = Vec::new();
         let mut found_change = false;
         for (vout, out) in tx.output.iter().enumerate() {
             let script = &out.script_pubkey;
-            if spent.contains(script) {
-                return Err(Error::RetiredAddress(vout));
-            }
-            self.history.check(script, vout, &mut warnings)?;
+            self.history.check_address(script, vout, &retired)?;
+            self.history.warn(script, vout, &mut warnings);
             let duplicate = counts.get(script).is_some_and(|&n| n > 1);
             if let Some(location) = self.wallet.locate_script(script) {
                 self.check_wallet_output(location, script, vout, duplicate, &mut found_change)?;
@@ -102,7 +101,8 @@ impl Import<'_> {
         Ok(warnings)
     }
 
-    fn check_binding(&self, tx: &Transaction) -> Result<()> {
+    // Only a verified conflict can keep this live payment's reservations.
+    fn check_binding(&self, tx: &Transaction) -> Result<Option<Txid>> {
         if self.change.map(ChangeReservation::index) != self.history.reserved_change {
             return Err(Error::Change);
         }
@@ -110,22 +110,9 @@ impl Import<'_> {
             if !tx.input.iter().any(|i| shared.contains(&i.previous_output)) {
                 return Err(Error::Change);
             }
+            return Ok(Some(tx.compute_txid()));
         }
-        Ok(())
-    }
-
-    // The spent coin itself proves prior use even before sync updates history.
-    fn spent_scripts(&self, tx: &Transaction) -> Result<BTreeSet<ScriptBuf>> {
-        let points: BTreeSet<_> = tx.input.iter().map(|i| i.previous_output).collect();
-        self.coins
-            .iter()
-            .filter(|c| points.contains(&crate::outpoint(c.coin)))
-            .map(|c| {
-                self.wallet
-                    .script_at(c.keychain, c.index)
-                    .map_err(|_| Error::Descriptor)
-            })
-            .collect()
+        Ok(None)
     }
 
     fn check_wallet_output(
@@ -182,8 +169,13 @@ impl AddressHistory {
         eligible && issued(wallet, kind, index)
     }
 
-    pub(crate) fn check_address(&self, script: &Script, vout: usize) -> Result<()> {
-        if self.retired.contains(script) {
+    pub(crate) fn check_address(
+        &self,
+        script: &Script,
+        vout: usize,
+        snapshot: &BTreeSet<&Script>,
+    ) -> Result<()> {
+        if snapshot.contains(script) || self.retired.contains(script) {
             return Err(Error::RetiredAddress(vout));
         }
         if self.open_requests.contains(script) {
@@ -192,18 +184,69 @@ impl AddressHistory {
         Ok(())
     }
 
-    fn check(&self, script: &Script, vout: usize, warnings: &mut Vec<Warning>) -> Result<()> {
-        self.check_address(script, vout)?;
+    fn warn(&self, script: &Script, vout: usize, warnings: &mut Vec<Warning>) {
         if self.paid_before.contains(script) {
             warnings.push(Warning::PaidBefore(vout));
         }
         if self.other_drafts.contains(script) {
             warnings.push(Warning::OtherDraft(vout));
         }
-        Ok(())
     }
 }
 
 pub(crate) fn issued(wallet: &DerivationState, kind: KeychainKind, index: u32) -> bool {
     wallet.highest_revealed(kind).max(wallet.highest_used(kind)) >= Some(index)
+}
+
+pub(crate) fn snapshot_scripts<'a>(
+    wallet: &'a DerivationState,
+    coins: &[WalletCoin],
+    own: Option<Txid>,
+) -> Result<BTreeSet<&'a Script>> {
+    crate::inventory(coins)?;
+    check_lookahead(wallet, coins)?;
+    // Filter coins before collecting scripts. A second payment to the same
+    // script still retires it when we recheck our own transaction.
+    coins
+        .iter()
+        .filter(|coin| Some(crate::outpoint(coin.coin).txid) != own)
+        .map(|coin| {
+            wallet
+                .all_derived_scripts()
+                .get(&(coin.keychain, coin.index))
+                .map(ScriptBuf::as_script)
+                .ok_or(Error::Descriptor)
+        })
+        .collect()
+}
+
+// A coin can arrive before sync advances the used cursor on its branch.
+pub(crate) fn check_lookahead(wallet: &DerivationState, coins: &[WalletCoin]) -> Result<()> {
+    for keychain in [KeychainKind::External, KeychainKind::Internal] {
+        let highest = coins
+            .iter()
+            .filter(|coin| coin.keychain == keychain)
+            .map(|coin| coin.index)
+            .max()
+            .max(wallet.highest_revealed(keychain))
+            .max(wallet.highest_used(keychain));
+        let Some(index) = highest else { continue };
+        let count = wallet.derived_count(keychain);
+        if count == 0 || index >= ofw_wallet::MAX_DERIVED_PER_KEYCHAIN {
+            return Err(Error::Descriptor);
+        }
+        if !wallet.descriptor().is_ranged() {
+            if index != 0 {
+                return Err(Error::Descriptor);
+            }
+            continue;
+        }
+        let through = index
+            .saturating_add(wallet.gap_limit())
+            .min(ofw_wallet::MAX_DERIVED_PER_KEYCHAIN - 1);
+        if count <= through {
+            return Err(Error::DeriveFurther { keychain, through });
+        }
+    }
+    Ok(())
 }
