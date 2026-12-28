@@ -3,7 +3,11 @@ use super::*;
 use crate::Error;
 use bitcoin::hashes::Hash;
 use bitcoin::{Amount, Psbt, Transaction, TxOut, Witness};
-use ofw_wallet::KeychainKind::{External, Internal};
+use ofw_wallet::{
+    DerivationState,
+    KeychainKind::{External, Internal},
+    DEFAULT_GAP_LIMIT,
+};
 
 const RECEIVE: u32 = 5;
 const CHANGE: u32 = 12;
@@ -112,4 +116,42 @@ fn duplicate_snapshot_outpoint_fails_on_all_four_review_paths() {
     );
     assert_eq!(data.wallet.highest_revealed(External), None);
     assert!(data.history.reserved_receives.is_empty());
+}
+
+#[test]
+fn short_cache_gives_derive_further_before_classifying_frozen_input() {
+    let mut data = fixture(&wallet(), None);
+    let mut snapshot = coins();
+    snapshot[0].coin.frozen = true;
+    data.wallet = DerivationState::new(wallet(), DEFAULT_GAP_LIMIT).unwrap();
+    data.wallet.mark_used(Internal, snapshot[1].index).unwrap();
+    let mut p = proposal();
+    p.outputs.pop();
+    p.unsigned_tx.output.pop();
+    p.unsigned_tx.output[0].script_pubkey = payee();
+    assert_eq!(
+        data.reader(&snapshot).parse(&p.serialize()).err(),
+        Some(Error::DeriveFurther {
+            keychain: External,
+            through: 24,
+        })
+    );
+}
+
+#[test]
+fn different_non_empty_foreign_final_script_sig_gets_no_own_output_exemption() {
+    let (data, mut altered, _, snapshot) = observed_mixed_p2sh();
+    let mut other_redeem = payee().into_bytes();
+    *other_redeem.last_mut().unwrap() ^= 1;
+    let other_script = p2sh_p2wpkh_script_sig(Script::from_bytes(&other_redeem));
+    assert!(!other_script.is_empty());
+    assert_ne!(
+        altered.inputs[0].final_script_sig.as_ref(),
+        Some(&other_script)
+    );
+    altered.inputs[0].final_script_sig = Some(other_script);
+    assert_eq!(
+        data.reader(&snapshot).parse(&altered.serialize()).err(),
+        Some(Error::RetiredAddress(0))
+    );
 }

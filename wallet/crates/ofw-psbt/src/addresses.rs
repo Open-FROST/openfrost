@@ -220,7 +220,7 @@ pub(crate) fn snapshot_scripts<'a>(
 }
 
 // A coin can arrive before sync advances the used cursor on its branch.
-fn check_lookahead(wallet: &DerivationState, coins: &[WalletCoin]) -> Result<()> {
+pub(crate) fn check_lookahead(wallet: &DerivationState, coins: &[WalletCoin]) -> Result<()> {
     for keychain in [KeychainKind::External, KeychainKind::Internal] {
         let highest = coins
             .iter()
