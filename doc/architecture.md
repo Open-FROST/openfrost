@@ -92,6 +92,7 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 | [`ofw-storage`](modules/ofw-storage.md) | It seals the desktop wallet's state under a keyring, unlocks it through the macOS Keychain or a password, and implements `WalletStore` and `PinStore`. |
 | [`ofw-select`](modules/ofw-select.md) | It selects Taproot inputs, calculates fees and change, and reports payment warnings. |
 | [`ofw-psbt`](modules/ofw-psbt.md) | It builds and reviews version 0 PSBTs, verifies wallet signatures and extracts transactions. |
+| [`ofw-script-policy`](modules/ofw-script-policy.md) | It checks payment outputs and disclosed scripts against a closed list of byte patterns. |
 | [`ofw-sync`](modules/ofw-sync.md) | It checks Bitcoin Core wallet history and saves each complete update through the wallet store. |
 | [`ofw-wallet`](modules/ofw-wallet.md) | It holds the watch-only wallet state and checks and commits each sync batch. It parses descriptors, derives addresses and verifies raw transactions, Merkle proofs and Proof-of-Work header chains. It also reads and writes BIP-21 URIs, BIP-329 labels and public wallet cards. |
 
@@ -179,7 +180,8 @@ repository goes into `wallet/vendor/`. [design/wallet.md](design/wallet.md) has 
 - **Wallet engine.** `ofw-wallet` parses watch-only Taproot and P2WPKH descriptors and derives
   bounded BIP-32 addresses. It verifies raw transactions against CVE-2017-12842 and validates
   Proof-of-Work header chains. It reads and writes BIP-21 URIs, BIP-329 labels and public wallet
-  cards. It owns wallet state, checks sync batches and rebuilds balances from canonical
+  cards. BIP-21 requests must pass `ofw-script-policy`. Address lookup, labels and transaction
+  history can still read destinations the wallet refuses to pay. It owns wallet state, checks sync batches and rebuilds balances from canonical
   snapshots. It proves a confirmation from a Merkle branch and commits an explicit rescan from
   an earlier checkpoint. It makes no network calls. The Bitcoin Core adapter lives in `ofw-sync`.
 - **Storage.** `ofw-storage` keeps the desktop wallet in one locked `0700` directory under an

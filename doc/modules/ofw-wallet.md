@@ -44,7 +44,14 @@ order, recovery rules and fault tests.
   future timestamps. They also enforce `SetCompact` bounds, network retargets, Testnet4 BIP-94
   timewarp bounds, and Proof of Work. A batch that replaces stored headers commits only when its
   tip has strictly more cumulative work, and then returns `ReorgInfo`.
-- **`bip21/`.** `Bip21Uri` parses and encodes `bitcoin:` URIs for one network. Raw query names and
+- **`pay.rs`.** `check_payable` checks one output script against
+  [the payment rules](ofw-script-policy.md). `WalletError::PaymentRefused` holds only the
+  `PayRefusal` and displays its exact text. `refuse_unsafe_outputs` checks a transaction in
+  output order and returns the first refusal with its zero-based index. The crate re-exports
+  `ofw_script_policy` for callers with disclosed scripts. Address ownership, label imports
+  and raw transaction checks for history grant no permission to pay.
+- **`bip21/`.** `Bip21Uri` parses and encodes `bitcoin:` URIs for one network. Both `parse`
+  and `new` call `check_payable` after the secret scan and network check. Raw query names and
   values must hold only BIP-21 `qchar` bytes, so a raw `=` in a value or a non-ASCII byte fails. The
   parser decodes percent-encoded query keys before it checks `req-*` keys and duplicates. It refuses
   hidden controls, secrets, mixed-case Bech32, and encodings over `MAX_BIP21_LEN`. The secret scan
@@ -541,7 +548,7 @@ their own buffers after refusal.
 
 This crate adds `bitcoin` `0.32.8` with default features off and `features = ["std"]`, together
 with its 14 transitive crates from the frostsnap closure. It also depends on the workspace crates
-`ofw-codec`, `ofw-json`, `ofw-merkle`, and `ofw-secret`, plus `sha2`. `ofw-json` parses label lines and wallet
+`ofw-codec`, `ofw-json`, `ofw-merkle`, `ofw-script-policy` and `ofw-secret`, plus `sha2`. `ofw-json` parses label lines and wallet
 cards under strict size and depth limits. It depends on no network client, so neither
 `ofw-core-rpc` nor `ofw-electrum` is in its dependency tree. No RNG implementation such as
 `rand` or `getrandom` enters `wallet/Cargo.lock`, and neither do `serde`, `rusqlite`,

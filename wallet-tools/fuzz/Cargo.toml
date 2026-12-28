@@ -43,6 +43,7 @@ ofw-nostr = { path = "../../wallet/crates/ofw-nostr" }
 ofw-nostr-net = { path = "../../wallet/crates/ofw-nostr-net", features = ["fuzzing"] }
 ofw-psbt = { path = "../../wallet/crates/ofw-psbt" }
 ofw-qr = { path = "../../wallet/crates/ofw-qr" }
+ofw-script-policy = { path = "../../wallet/crates/ofw-script-policy" }
 ofw-secret = { path = "../../wallet/crates/ofw-secret" }
 ofw-serial = { path = "../../wallet/crates/ofw-serial", features = ["fuzzing"] }
 ofw-storage = { path = "../../wallet/crates/ofw-storage", features = ["fuzzing"] }
@@ -164,6 +165,13 @@ bench = false
 [[bin]]
 name = "address_check"
 path = "fuzz_targets/address_check.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "script_policy"
+path = "fuzz_targets/script_policy.rs"
 test = false
 doc = false
 bench = false

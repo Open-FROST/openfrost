@@ -32,6 +32,7 @@ mod descriptor;
 mod error;
 mod header_chain;
 mod network;
+mod pay;
 mod screen;
 mod state;
 mod sync;
@@ -58,6 +59,8 @@ pub use header_chain::{
     PRIOR_TIMES_LEN,
 };
 pub use network::WalletNetwork;
+pub use ofw_script_policy;
+pub use pay::{check_payable, refuse_unsafe_outputs, PayRefusal};
 pub use screen::{refuse_secret as screen_plain_input, screen_input, INPUT_DECODERS};
 pub use state::{
     AnchorProvenance, Balance, NonCanonicalReason, SpvProof, StoredTx, TxAnchor, TxSummary,

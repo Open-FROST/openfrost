@@ -917,6 +917,25 @@ declare a button's stop while the button itself opened the menu.
 This refines [decision 50](#50-focus-moves-by-one-ordered-rule-set). See the
 [focus rules](design/focus.md#rules).
 
+## 59. Pay only to recognized scripts
+
+A valid address can encode a witness program with no signature check. The wallet accepts
+payments only to P2PKH, P2SH, SegWit v0 key and script hashes, and native Taproot.
+Disclosed scripts have their own closed lists. An unrecognized form stops the payment
+with a reason the caller can show. There is no override.
+
+Use [one policy](modules/ofw-script-policy.md) for the wallet, Nostr and signers. It
+reads byte slices and has no dependencies, so the wire decoder can stay independent of
+the Bitcoin library and signers can stay independent of the wallet. Callers verify
+the commitment to any disclosed script before applying the policy. Callers of
+`check_tapleaf` must also validate each 32-byte key as an x-only secp256k1 public key.
+`check_payable` does not yet refuse a Taproot output whose 32 bytes fail to encode
+a valid x-only key.
+
+Keep permission to pay separate from decoding. History, address ownership checks and
+labels must still work for destinations we refuse to fund. A BIP-21 request names a
+payment destination, so both constructors check it after checking the network.
+
 ## 60. The Send form computes its warnings and remembers no command
 
 An input method can commit text just before a paste. A waiting command

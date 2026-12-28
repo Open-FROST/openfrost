@@ -167,6 +167,10 @@ and the tree schema. [design/focus.md](design/focus.md) sets out the ordered foc
   It verifies wallet signatures and exports files, base64 and animated QR codes.
   Finalized transactions with other inputs need a mempool acceptance test before
   broadcast. The wallet engine still needs to connect both crates to real payments.
+  BIP-21 requests now use [the payment script rules](modules/ofw-script-policy.md).
+  `check_payable` still needs to refuse Taproot outputs with invalid x-only keys.
+  PSBT review, the send screen, broadcast, Nostr signing requests and signer approval
+  still need to apply the same rules.
   The OpenFROST signing fields remain in draft.
 - **5, remote.** Phase 5 finishes the animated QR codes and wallet-side files for offline
   signers, if phase 3 leaves any of that work. Signatures use PSBTs, and setup and recovery use the

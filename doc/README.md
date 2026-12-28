@@ -130,6 +130,8 @@ These docs are for developers who work on this repository's code.
   signature verification, finalization and export.
 - [modules/ofw-qr.md](modules/ofw-qr.md) describes the shared UR codec, QR encoder and camera-frame
   QR reader with their limits and fuzz targets.
+- [modules/ofw-script-policy.md](modules/ofw-script-policy.md) lists the payment outputs and
+  disclosed spending scripts the wallet accepts and explains each refusal.
 - [modules/ofw-secret.md](modules/ofw-secret.md) describes the wallet's buffer for secrets and its
   limits.
 - [modules/ofw-select.md](modules/ofw-select.md) describes manual and automatic coin selection,
