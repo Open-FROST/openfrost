@@ -105,7 +105,7 @@ fn encode_keyed_payload(
 fn collect_ordered_records(data: &WalletData) -> Result<Vec<(u64, RecordRef<'_>)>, FormatError> {
     let mut items = Vec::new();
     if let Some((seq, bytes)) = &data.snapshot {
-        items.push((*seq, RecordRef::Snapshot(bytes)));
+        items.push((*seq, RecordRef::Snapshot(bytes.as_bytes())));
     }
     for (target, pin) in &data.pins {
         let seq = *data.pin_seqs.get(target).ok_or(FormatError::BadSequence)?;

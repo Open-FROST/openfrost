@@ -20,7 +20,10 @@ pub trait WalletStore {
     fn load(&mut self) -> Result<Option<Vec<u8>>, Self::Error>;
 
     /// Atomically replaces the old snapshot with the wallet's canonical bytes.
-    /// A failed save must leave the old snapshot intact.
+    /// A failed save keeps the old snapshot or reports an uncertain commit. A reopen
+    /// then returns the new snapshot, or the old one if a power loss came first.
+    /// After an uncertain commit, the caller must reopen and reload before saving
+    /// again, because its live state can be older than the stored one.
     fn save(&mut self, wallet: &WalletState) -> Result<(), Self::Error>;
 }
 

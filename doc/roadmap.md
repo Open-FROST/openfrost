@@ -147,7 +147,9 @@ and the tree schema. [design/focus.md](design/focus.md) sets out the ordered foc
   saves watch-only wallet updates. It warns when pruning cuts a rescan short and scans
   older blocks when they return. Each Core history list must fit in one bounded reply. The wallet
   engine proves a confirmation from a Merkle branch and commits an explicit rescan from an earlier
-  checkpoint. The Electrum adapter that uses both, with push notifications, remains open.
+  checkpoint. [`ofw-storage`](modules/ofw-storage.md) implements `WalletStore` to seal canonical
+  snapshots in the desktop wallet folder, checking wallet identity and refusing locked or poisoned
+  sessions. The Electrum adapter that uses both, with push notifications, remains open.
 - **3, signers.** Phase 3 connects Frostsnap devices over USB and phone signers by QR, with
   keygen, live signer checks and a restore from devices. [`ofw-serial`](modules/ofw-serial.md)
   finds USB serial ports, filters candidates by Frostsnap's USB ids and carries bytes on macOS

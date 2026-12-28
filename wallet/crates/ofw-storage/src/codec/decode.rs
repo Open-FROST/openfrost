@@ -161,7 +161,12 @@ fn decode_record(
             if payload.len() > MAX_SNAPSHOT_BYTES {
                 return Err(FormatError::LimitExceeded);
             }
-            data.snapshot = Some((seq, payload.to_vec()));
+            let mut secret =
+                Secret::try_with_capacity(payload.len()).map_err(|_| FormatError::Capacity)?;
+            secret
+                .push_bytes(payload)
+                .map_err(|_| FormatError::Capacity)?;
+            data.snapshot = Some((seq, secret));
             Ok(())
         }
         KIND_TLS_PIN => decode_pin_record(seq, payload, data),

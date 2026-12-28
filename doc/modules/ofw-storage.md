@@ -3,7 +3,7 @@
 This page covers the desktop wallet storage crate in `wallet/crates/ofw-storage`. The crate seals
 wallet state into one whole-file ChaCha20-Poly1305 log per generation directory under an
 `ofw-keyslot` format 1 keyring. It also implements macOS Keychain FFI, password and keychain
-unlock flows, and `ofw_tls::PinStore`.
+unlock flows, `ofw_wallet::WalletStore` and `ofw_tls::PinStore`.
 
 [ofw-storage-protocol.md](ofw-storage-protocol.md) lists every step of create, create rollback
 and erase, with the invariants that hold after a crash at any step.
@@ -153,9 +153,11 @@ Each generation directory holds one `OFWS` v1 envelope rewritten whole on every 
 - **Outer envelope (`OFWS` v1).** Bytes are `OFWS` (4 bytes), version `1` (1 byte), a non-zero
   random 12-byte nonce, ciphertext and a 16-byte Poly1305 tag. The overhead is 33 bytes. The 19-byte
   AEAD associated data holds `OFWS\x01state\x00` followed by `state_gen` as little-endian `u64`.
-  `StateKey` binds `store_id` inside `ofw-keyslot`, so cross-store and cross-generation swaps fail
-  authentication. `VersionFloor` tracks `keyring.generation`, so a local writer with directory
-  access can revert `state` within the same generation until the next re-key advances the floor.
+  `StateKey` derives from `store_id` and the master key, which a re-key replaces. The associated
+  data binds `state_gen`. Cross-store and post-re-key `state` swaps therefore fail authentication.
+  Adding a slot raises `keyring.generation` and the floor, but keeps `state_gen`
+  and `StateKey`. A local writer with directory access can revert `state` until the next re-key
+  rotates `state_gen` and `StateKey`.
 - **Inner log (`OFWL` v1).** The decrypted plaintext starts with `OFWL` (4 bytes), version `1`
   (1 byte), a 21-byte `RekeyClock`, `next_seq` (`u64 >= 1`) and `record_count` (`u32`).
   `unix_to_clock` derives both `latest_clock` seconds and UTC `confirmed_day` from `now_unix`.
@@ -164,9 +166,14 @@ Each generation directory holds one `OFWS` v1 envelope rewritten whole on every 
   length and payload bytes.
 - **Record kinds, section budgets and limits.** Total plaintext fits within 18 MiB
   (`MAX_PLAINTEXT_BYTES`), and the outer file fits within 18 MiB plus 33 bytes
-  (`MAX_SEALED_FILE_BYTES`). A compile-time assertion guarantees that worst-case valid `WalletData`
-  fits strictly inside 18 MiB.
-  - `0x01` (`Snapshot`) holds at most one canonical snapshot up to 16 MiB.
+  (`MAX_SEALED_FILE_BYTES`). A compile-time assertion checks that
+  `ofw_storage::MAX_SNAPSHOT_BYTES` equals `ofw_wallet::MAX_SNAPSHOT_BYTES` (16 MiB). Another
+  compile-time assertion confirms that worst-case valid `WalletData` fits inside 18 MiB. That
+  worst case combines a 16 MiB snapshot, 256 max-length TLS pins, 32 max-size secrets, 1 MiB of
+  configs and 768 KiB of events. It encodes to 18,823,411 plaintext bytes and 18,823,444 sealed
+  file bytes. Both stay 50,957 bytes below their caps.
+  - `0x01` (`Snapshot`) holds at most one canonical snapshot up to 16 MiB, decoded directly into
+    `ofw_secret::Secret`.
   - `0x02` (`TlsPin`) holds up to 256 unique pins with port, canonical `ServerName`, kind (`1`
     leaf or `2` SPKI) and 32-byte SHA-256 digest.
   - `0x04` (`ScopedSecret`) holds up to 32 unique keys with values up to 4 KiB decoded directly
@@ -290,6 +297,53 @@ locked or unavailable keychain fails closed rather than bypassing rollback check
   `ofw_tls::PinStore`. `record_first_use` refuses overwrites, commits atomically to `state` and
   rolls back memory on pre-rename disk errors.
 
+## Wallet snapshot store (`snapshot.rs`)
+
+`OpenedWallet::wallet_store(now_unix)` returns `WalletSnapshotStore`, implementing
+`ofw_wallet::WalletStore` with `Error = StorageError`. `set_now_unix` updates the timestamp
+across saves. `OpenedWallet::save_snapshot` is crate-internal, so external callers always save
+through `WalletSnapshotStore`.
+
+- **Locked, poisoned and erased sessions.** `load` returns `Ok(None)` only when the session is
+  unlocked, unpoisoned and has never saved a snapshot. Locked and poisoned sessions return
+  `StorageError::Locked` and `StorageError::Poisoned` on both `load` and `save`. Neither returns
+  `Ok(None)`, so an app never mistakes a failed session for a new wallet. An erased or
+  erase-pending folder refuses open with `StorageError::NotFound` or `StorageError::ErasePending`.
+- **Clock handling.** `WalletStore` passes no time, so the caller passes `now_unix` into
+  `wallet_store` or `set_now_unix`. Desktop wallets run no automatic monthly re-keys. A zero or
+  backward clock leaves `RekeyClock::latest_clock` unchanged. A far-future clock saturates at
+  `i64::MAX` and latches `latest_clock` until the next explicit slot replacement resets the clock.
+  Neither case breaks `save` or `load`.
+- **Wallet identity.** `ofw-storage` owns folder-to-wallet continuity on save. On each save,
+  `WalletSnapshotStore::save` encodes the incoming wallet once into a wiped `WipingVec` buffer.
+  When a snapshot already exists, it walks `OFWS`, pinned version `1` and the two length-prefixed
+  fields in both snapshots. It compares the network and descriptor bytes directly, without parsing
+  `WalletDescriptor` or making extra plaintext copies. Differing bytes fail with
+  `StorageError::WalletMismatch` before mutating memory or disk. A stored header that cannot be
+  walked fails closed with `FormatError`. A compile-time assertion pins
+  `ofw_wallet::SNAPSHOT_VERSION` to `1` so a future version requires a header reader for old
+  folders. On load, `WalletState::from_snapshot_bytes` in `ofw-wallet` checks the expected network,
+  descriptor grammar, headers, transactions, labels and canonical round-trip. The app owns binding
+  an empty folder on first save and checking any known descriptor after load.
+- **Faults and rollback.** Each `save` commits through the crate-internal `save_snapshot`. Any
+  fault before rename rolls back memory, keeps the previous snapshot intact and lets a later save
+  succeed. A post-rename directory sync failure aligns memory with disk and returns
+  `StorageError::Poisoned`, reporting an uncertain commit. Further `load` and `save` calls fail
+  with `StorageError::Poisoned` until reopen. Reopen syncs `state` and its directory and returns
+  the new snapshot, or the old one if a power loss came first. After an uncertain commit, the caller must reopen and reload before saving
+  again, because its live state can be older than the stored snapshot.
+  Rolling back the folder to an earlier keyring generation refuses open with
+  `StorageError::BelowFloor` when a Keychain floor exists. With a real keychain and an absent
+  floor, `MissingFloor::Refuse` refuses open with `StorageError::MissingFloor`.
+  `MissingFloor::Accept` opens the older folder and writes the floor at that generation. Without a
+  floor (`NoKeychain`), open loads the older snapshot silently.
+  The rollback line for the `state` file itself is a re-key (`replace_password_slot`), not
+  `keyring.generation`. Cross-re-key `state` swaps fail with `StorageError::AuthFailed` even
+  without a floor, because re-key rotates `state_gen` and `StateKey`. `add_password_slot` raises
+  `keyring.generation` and the floor, but keeps `state_gen` and `StateKey`. Reverting only `state`
+  within one `state_gen`, including across a slot add, still authenticates and loads the older
+  snapshot until a re-key.
+
 ## Secrets in memory
 
 Every secret type omits `Clone`, omits `Copy`, omits `Display` and redacts `Debug`. Error types
@@ -301,6 +355,8 @@ carry no file paths, account names, secret bytes or secret lengths.
 | Keychain hex password (`64` B) | `ofw_keyslot::Password` (`Secret`) | `Drop` after keyslot call | `ofw-keyslot` `password::tests` via `drop-hook` |
 | Active `StateKey` (`32` B) | `ofw_secret::Secret` in `WalletStates` | `lock()`, `adopt` and `Drop` | `tests_lifecycle_ops` (`lock()`) via `drop-hook` |
 | `OFWL` plaintext buffer | Exact-capacity `ofw_secret::Secret` | `Drop` right after in-place AEAD | `tests_codec` via `ofw_secret::watch` |
+| Stored wallet snapshot (`<= 16` MiB) | Exact-capacity `ofw_secret::Secret` in `WalletData` | Overwrite, pre-rename rollback, `lock()` and `Drop` | `tests_snapshot_limits` via `drop-hook` and `ofw_secret::watch` |
+| Snapshot save encoding buffer | `WipingVec` in `WalletSnapshotStore::save` | `ofw_secret::wipe` on `Drop` (return or unwind) | `tests_snapshot_limits` via `WipingVec` drop check |
 | `ScopedSecret` values (`<= 4` KiB) | `ofw_secret::Secret` in `BTreeMap` | Overwrite, remove, `lock()` and `Drop` | `tests_lifecycle_ops` (overwrite, `lock()`) via `drop-hook` |
 | `MemoryKeychain` stored items | `ofw_secret::Secret` in `BTreeMap` | Overwrite, delete and `Drop` | `floor::tests` (overwrite) via `drop-hook` |
 
@@ -324,6 +380,12 @@ that this crate cannot safely wipe.
   `chacha20poly1305`, `chacha20` and `poly1305` crates leave SIMD and round temporaries on the
   stack (see `doc/modules/ofw-keyslot.md`). `ofw-storage` enables `poly1305`'s `zeroize` feature so
   Poly1305 key and accumulator state wipe on drop.
+- **Snapshot copies outside `ofw-storage`.** `WalletState::to_snapshot_bytes` grows a plain `Vec<u8>`
+  internally inside `ofw-wallet`, so earlier heap allocations from vector growth are not wiped.
+  `WalletSnapshotStore::load` must return `Vec<u8>` to satisfy `ofw_wallet::WalletStore`, so that
+  returned buffer is owned by the caller and not wiped by `ofw-storage`. While unlocked, the app's
+  live `WalletState` also holds watch-only descriptors, addresses, amounts, transactions and labels
+  in plain heap memory.
 - **Keyslot crypto residuals.** Keyring creation, opening and re-keying delegate to `ofw-keyslot`,
   whose HPKE, P-256, HKDF, SHA-256 and Argon2id stack residuals appear in
   `doc/modules/ofw-keyslot.md`.
@@ -335,13 +397,14 @@ that this crate cannot safely wipe.
   test traces the draws. `FaultyKeychain` wraps
   `MemoryKeychain` and fails, drops or replaces single calls, so tests reach every create, erase
   and sweep failure path. `FloorRace` lets another copy change the floor item before a floor
-  read. The crash harness in `tests_crash.rs`, `tests_crash_erase.rs` and `tests_crash_syncs.rs`
-  compares each synced descriptor against the expected file or folder, including on
+  read. The crash sweeps are in `tests_crash.rs`, `tests_crash_erase.rs`, `tests_crash_session.rs`
+  and `tests_snapshot_crash.rs`. The harness compares each synced descriptor against the expected file or folder, including on
   cleanup paths after an injected failure. It fails or crashes every
-  numbered call of create, rollback, open, live write, repair and erase, as
+  numbered call of create, rollback, open, live write, snapshot save, repair and erase, as
   [ofw-storage-protocol.md](ofw-storage-protocol.md) describes. Each sweep runs in one thread.
-  The default run sweeps eight representative operations, including standalone open. Run
-  `cargo test -p ofw-storage -- --include-ignored every_call_of` for all 22 sweeps (including
+  The default run sweeps nine representative operations, including standalone open and
+  `WalletStore` saves. Run
+  `cargo test -p ofw-storage -- --include-ignored every_call_of` for all 23 sweeps (including
   resumed-erase fixtures with populated temporary files). `tests_erase_wipe.rs` tests partial
   persistence and all byte combinations of a torn keyring magic. Child
   processes run create and the slot changes of an open wallet under the umasks `0477`, `0277` and
@@ -354,6 +417,9 @@ that this crate cannot safely wipe.
   modes, `flock`, symlinks, hard links, FIFOs, sync faults, allowlisted erasure and Time Machine
   xattrs. Storage tests cover `OFWL`/`OFWS` round-trips, all-bit flips, section budgets, event
   pruning, `DropHook` wipes, staging locks, lifecycle flows, `PinStore` and canary redaction.
+  `WalletStore` tests cover fixed v1 headers, identity checks, 16 MiB boundaries, worst-case
+  sealing and buffer wipes. They also cover crash sweeps with retry and rollback across slot adds,
+  re-keys and floor modes.
 - **Isolated live macOS Keychain test.** `mac_tests::live_mac_keychain_round_trip_isolated` is
   marked `#[ignore]`. The smoke test uses an isolated service prefix from the process ID and the
   clock, and removes test items on `Drop`.

@@ -635,6 +635,7 @@ dependencies = [
  "ofw-os",
  "ofw-secret",
  "ofw-tls",
+ "ofw-wallet",
  "poly1305",
  "sha2",
  "subtle",

@@ -5,11 +5,13 @@
 use std::collections::BTreeMap;
 
 use ofw_keyslot::RekeyClock;
+use ofw_secret::Secret;
 use ofw_tls::{CertPin, PinTarget};
 
 use crate::pins::WalletPinStore;
 use crate::record::{unix_to_clock, MAX_SNAPSHOT_BYTES, MAX_TLS_PINS};
 use crate::root::HardenedRoot;
+use crate::snapshot::WalletSnapshotStore;
 use crate::states::LiveWriteErr;
 use crate::wallet_session::OpenedWallet;
 use crate::{FormatError, StorageError};
@@ -60,28 +62,33 @@ impl OpenedWallet {
             .data
             .snapshot
             .as_ref()
-            .map(|(_, b)| b.as_slice())
+            .map(|(_, s)| s.as_bytes())
     }
 
-    /// Atomically persists a canonical wallet snapshot (`<= 16 MiB`) and observes `now_unix`.
-    pub fn save_snapshot(&mut self, bytes: &[u8], now_unix: u64) -> Result<(), StorageError> {
+    /// Atomically persists raw snapshot bytes (`<= 16 MiB`) and observes `now_unix`.
+    ///
+    /// This crate-internal helper checks no wallet identity. Callers must enforce identity
+    /// through [`WalletSnapshotStore`] before writing.
+    pub(crate) fn save_snapshot(
+        &mut self,
+        bytes: &[u8],
+        now_unix: u64,
+    ) -> Result<(), StorageError> {
         self.require_writable()?;
         if bytes.len() > MAX_SNAPSHOT_BYTES {
             return Err(FormatError::LimitExceeded.into());
         }
-        let (prev_clock, prev_next) = (self.states.data.rekey_clock, self.states.data.next_seq);
-        let seq = self.states.data.alloc_seq()?;
-        self.states
-            .data
-            .rekey_clock
-            .observe(unix_to_clock(now_unix).0);
-        let prev = self.states.data.snapshot.replace((seq, bytes.to_vec()));
+        let mut next = Secret::try_with_capacity(bytes.len()).map_err(|_| FormatError::Capacity)?;
+        next.push_bytes(bytes).map_err(|_| FormatError::Capacity)?;
+        #[cfg(test)]
+        ofw_secret::watch::watch(&mut next);
+        let (prev_clock, prev_next, seq) = self.begin_seq_write(now_unix)?;
+        let prev = self.states.data.snapshot.replace((seq, next));
         match self.states.commit_live() {
             Ok(()) => Ok(()),
             Err(LiveWriteErr::PreRename(err)) => {
                 self.states.data.snapshot = prev;
-                self.states.data.rekey_clock = prev_clock;
-                self.states.data.next_seq = prev_next;
+                self.rollback_seq_meta(prev_clock, prev_next);
                 Err(err)
             }
             Err(LiveWriteErr::PostRename) => Err(StorageError::Poisoned),
@@ -173,5 +180,10 @@ impl OpenedWallet {
     /// Borrows this wallet as a persistent [`ofw_tls::PinStore`] using timestamp `now_unix`.
     pub fn pin_store(&mut self, now_unix: u64) -> WalletPinStore<'_> {
         WalletPinStore::new(self, now_unix)
+    }
+
+    /// Borrows this wallet as a persistent [`ofw_wallet::WalletStore`] using timestamp `now_unix`.
+    pub fn wallet_store(&mut self, now_unix: u64) -> WalletSnapshotStore<'_> {
+        WalletSnapshotStore::new(self, now_unix)
     }
 }
