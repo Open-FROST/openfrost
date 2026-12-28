@@ -4,13 +4,18 @@
 
 use std::fmt;
 
-use ofw_wallet::{WalletDescriptor, WalletNetwork, WalletState, WalletStore, SNAPSHOT_VERSION};
+use ofw_wallet::{WalletState, WalletStore, SNAPSHOT_VERSION};
 
 use crate::record::MAX_SNAPSHOT_BYTES;
 use crate::wallet_session::OpenedWallet;
 use crate::{FormatError, StorageError};
 
 const SNAPSHOT_MAGIC: &[u8; 4] = b"OFWS";
+const SNAPSHOT_HEADER_VERSION_V1: u32 = 1;
+const _: () = assert!(
+    SNAPSHOT_VERSION == SNAPSHOT_HEADER_VERSION_V1,
+    "a new SNAPSHOT_VERSION needs a header reader for old wallet folders"
+);
 const U32_FIELD_BYTES: usize = 4;
 const MIN_SNAPSHOT_HEADER_BYTES: usize = SNAPSHOT_MAGIC.len() + U32_FIELD_BYTES;
 
@@ -40,14 +45,14 @@ impl<'a> HeaderCursor<'a> {
         Ok(u32::from_le_bytes(raw))
     }
 
-    fn read_text(&mut self) -> Result<&'a str, FormatError> {
+    fn read_field(&mut self) -> Result<&'a [u8], FormatError> {
         let len = usize::try_from(self.read_u32()?).map_err(|_| FormatError::Truncated)?;
-        std::str::from_utf8(self.take(len)?).map_err(|_| FormatError::InvalidSnapshot)
+        self.take(len)
     }
 }
 
-/// Parses and checks the canonical `(network, descriptor)` prefix of an `ofw-wallet` snapshot.
-fn read_snapshot_identity(bytes: &[u8]) -> Result<(WalletNetwork, WalletDescriptor), FormatError> {
+/// Walks the `OFWS` v1 magic, version and `(network, descriptor)` byte fields without copying.
+fn read_snapshot_header(bytes: &[u8]) -> Result<(&[u8], &[u8]), FormatError> {
     if bytes.len() > MAX_SNAPSHOT_BYTES {
         return Err(FormatError::TooLarge);
     }
@@ -58,27 +63,18 @@ fn read_snapshot_identity(bytes: &[u8]) -> Result<(WalletNetwork, WalletDescript
     if cur.take(SNAPSHOT_MAGIC.len())? != SNAPSHOT_MAGIC {
         return Err(FormatError::BadMagic);
     }
-    if cur.read_u32()? != SNAPSHOT_VERSION {
+    if cur.read_u32()? != SNAPSHOT_HEADER_VERSION_V1 {
         return Err(FormatError::UnsupportedVersion);
     }
-    let net_text = cur.read_text()?;
-    let network = WalletNetwork::parse_name(net_text).map_err(|_| FormatError::InvalidSnapshot)?;
-    if network.as_str() != net_text {
-        return Err(FormatError::InvalidSnapshot);
-    }
-    let desc_text = cur.read_text()?;
-    let descriptor =
-        WalletDescriptor::parse(desc_text, network).map_err(|_| FormatError::InvalidSnapshot)?;
-    let canonical = WipingVec(descriptor.to_canonical_string().into_bytes());
-    if canonical.0.as_slice() != desc_text.as_bytes() {
-        return Err(FormatError::InvalidSnapshot);
-    }
+    let network = cur.read_field()?;
+    let descriptor = cur.read_field()?;
     Ok((network, descriptor))
 }
 
-fn check_same_wallet(existing: &[u8], incoming: &WalletState) -> Result<(), StorageError> {
-    let (network, descriptor) = read_snapshot_identity(existing)?;
-    if network != incoming.network() || descriptor != *incoming.derivation().descriptor() {
+fn check_same_wallet(existing: &[u8], incoming: &[u8]) -> Result<(), StorageError> {
+    let existing_id = read_snapshot_header(existing)?;
+    let incoming_id = read_snapshot_header(incoming)?;
+    if existing_id != incoming_id {
         return Err(StorageError::WalletMismatch);
     }
     Ok(())
@@ -86,9 +82,10 @@ fn check_same_wallet(existing: &[u8], incoming: &WalletState) -> Result<(), Stor
 
 /// Persists canonical [`WalletState`] snapshots inside an [`OpenedWallet`]'s sealed state file.
 ///
-/// Once a folder holds a snapshot, [`WalletStore::save`] refuses any [`WalletState`] with a
-/// different network or canonical descriptor before mutating memory or disk. [`WalletStore::load`]
-/// returns `Ok(None)` only for an unlocked, unpoisoned folder that has never saved a snapshot.
+/// Once a folder holds a snapshot, [`WalletStore::save`] encodes the incoming wallet once into a
+/// wiped buffer and compares its canonical `(network, descriptor)` bytes against the stored header
+/// before mutating memory or disk. [`WalletStore::load`] returns `Ok(None)` only for an unlocked,
+/// unpoisoned folder that has never saved a snapshot.
 pub struct WalletSnapshotStore<'a> {
     wallet: &'a mut OpenedWallet,
     now_unix: u64,
@@ -125,10 +122,13 @@ impl WalletStore for WalletSnapshotStore<'_> {
 
     fn save(&mut self, wallet: &WalletState) -> Result<(), Self::Error> {
         self.wallet.require_writable()?;
-        if let Some(existing) = self.wallet.snapshot() {
-            check_same_wallet(existing, wallet)?;
-        }
         let encoded = WipingVec(wallet.to_snapshot_bytes());
+        if encoded.0.len() > MAX_SNAPSHOT_BYTES {
+            return Err(FormatError::LimitExceeded.into());
+        }
+        if let Some(existing) = self.wallet.snapshot() {
+            check_same_wallet(existing, &encoded.0)?;
+        }
         self.wallet.save_snapshot(&encoded.0, self.now_unix)
     }
 }

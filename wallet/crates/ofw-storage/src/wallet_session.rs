@@ -37,6 +37,15 @@ use crate::{BackupWarning, KeychainError, StorageError};
 ///     w.is_rekey_due(0)
 /// }
 /// ```
+///
+/// External callers save wallet snapshots through [`Self::wallet_store`], not a raw byte setter,
+/// so the folder keeps its wallet identity check.
+///
+/// ```compile_fail
+/// fn raw_save(w: &mut ofw_storage::OpenedWallet) {
+///     let _ = w.save_snapshot(&[], 0);
+/// }
+/// ```
 pub struct OpenedWallet {
     pub(crate) root: HardenedRoot,
     pub(crate) states: WalletStates,

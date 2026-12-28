@@ -174,7 +174,6 @@ fn error_display_and_debug_never_embed_paths_or_secrets() {
         StorageError::Io("write_state", std::io::ErrorKind::PermissionDenied),
         StorageError::Keychain(KeychainError::AuthFailed),
         StorageError::Format(FormatError::BadMagic),
-        StorageError::Format(FormatError::InvalidSnapshot),
         StorageError::AuthFailed,
         StorageError::Entropy,
     ];

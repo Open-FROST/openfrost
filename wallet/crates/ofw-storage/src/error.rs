@@ -103,8 +103,6 @@ pub enum FormatError {
     InvalidKey,
     /// A TLS pin record holds an invalid server name, kind byte or digest length.
     InvalidPin,
-    /// A stored wallet snapshot header is malformed or non-canonical.
-    InvalidSnapshot,
     /// Allocating a bounded secret buffer failed.
     Capacity,
 }
@@ -125,7 +123,6 @@ impl FormatError {
             Self::LimitExceeded => "wallet log exceeds a record count or size limit",
             Self::InvalidKey => "wallet record key is invalid",
             Self::InvalidPin => "wallet TLS pin record is invalid",
-            Self::InvalidSnapshot => "wallet snapshot header is malformed or non-canonical",
             Self::Capacity => "could not allocate a bounded secret buffer",
         }
     }

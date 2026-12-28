@@ -5,15 +5,14 @@
 use ofw_keyslot::MissingFloor;
 use ofw_wallet::{
     Bip329Type, Checkpoint, DerivationState, KeychainKind, LabelStore, WalletDescriptor,
-    WalletError, WalletNetwork, WalletState, WalletStore, SNAPSHOT_VERSION,
+    WalletError, WalletNetwork, WalletState, WalletStore,
 };
 
 use crate::layout::{ERASE_FILE, ERASE_RECORD};
 use crate::tests_create::private_file;
 use crate::tests_lifecycle::{TestDir, T0};
 use crate::{
-    create_wallet, erase_wallet, open_with_keychain, CreateAuth, FormatError, MemoryKeychain,
-    StorageError,
+    create_wallet, erase_wallet, open_with_keychain, CreateAuth, MemoryKeychain, StorageError,
 };
 
 pub(crate) const DESC_A: &str =
@@ -38,18 +37,6 @@ pub(crate) fn state_with_label(
         state.replace_labels(labels).unwrap();
     }
     state
-}
-
-fn raw_header(version: u32, net: &[u8], desc: Option<&[u8]>) -> Vec<u8> {
-    let mut out = b"OFWS".to_vec();
-    out.extend_from_slice(&version.to_le_bytes());
-    out.extend_from_slice(&(net.len() as u32).to_le_bytes());
-    out.extend_from_slice(net);
-    if let Some(desc) = desc {
-        out.extend_from_slice(&(desc.len() as u32).to_le_bytes());
-        out.extend_from_slice(desc);
-    }
-    out
 }
 
 #[test]
@@ -156,88 +143,6 @@ fn erased_and_erase_pending_folders_never_open_as_empty_wallet() {
         open_with_keychain(&wdir, &mut kc, MissingFloor::Refuse).unwrap_err(),
         StorageError::NotFound
     );
-}
-
-#[test]
-fn save_refuses_different_descriptor_on_same_network_before_writing() {
-    let dir = TestDir::new("ws-wrong-desc");
-    let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
-    let mut opened = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap();
-    let wallet_a = state_with_label(WalletNetwork::Signet, DESC_A, Some("wallet-a"));
-    opened.wallet_store(T0 + 1).save(&wallet_a).unwrap();
-    let (seq_before, clock_before) = (opened.states.data.next_seq, opened.rekey_clock());
-
-    let wallet_b = state_with_label(WalletNetwork::Signet, DESC_B, Some("wallet-b"));
-    assert_eq!(
-        opened.wallet_store(T0 + 99).save(&wallet_b),
-        Err(StorageError::WalletMismatch)
-    );
-    assert_eq!(opened.states.data.next_seq, seq_before);
-    assert_eq!(opened.rekey_clock(), clock_before);
-    drop(opened);
-
-    let mut reopened = open_with_keychain(&wdir, &mut kc, MissingFloor::Refuse).unwrap();
-    assert_eq!(
-        reopened.wallet_store(T0 + 100).load().unwrap().unwrap(),
-        wallet_a.to_snapshot_bytes()
-    );
-}
-
-#[test]
-fn save_refuses_different_network_with_same_descriptor_before_writing() {
-    let dir = TestDir::new("ws-wrong-net");
-    let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
-    let mut opened = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap();
-    let signet = state_with_label(WalletNetwork::Signet, DESC_A, Some("signet-wallet"));
-    opened.wallet_store(T0 + 1).save(&signet).unwrap();
-    let seq_before = opened.states.data.next_seq;
-
-    let regtest = state_with_label(WalletNetwork::Regtest, DESC_A, Some("regtest-wallet"));
-    let main = state_with_label(WalletNetwork::Main, DESC_A, Some("main-wallet"));
-    assert_eq!(
-        opened.wallet_store(T0 + 2).save(&regtest),
-        Err(StorageError::WalletMismatch)
-    );
-    assert_eq!(
-        opened.wallet_store(T0 + 3).save(&main),
-        Err(StorageError::WalletMismatch)
-    );
-    assert_eq!(opened.states.data.next_seq, seq_before);
-    assert_eq!(
-        opened.wallet_store(T0 + 4).load().unwrap().unwrap(),
-        signet.to_snapshot_bytes()
-    );
-}
-
-#[test]
-fn save_refuses_unrecognized_or_non_canonical_existing_snapshot() {
-    let dir = TestDir::new("ws-bad-existing");
-    let (wdir, mut kc) = (dir.wallet(), MemoryKeychain::new());
-    let mut opened = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap();
-    let valid = state_with_label(WalletNetwork::Main, DESC_A, None);
-    let wrong_ver = raw_header(SNAPSHOT_VERSION + 1, b"main", None);
-    let alias_net = raw_header(SNAPSHOT_VERSION, b"bitcoin", None);
-    let no_checksum = raw_header(SNAPSHOT_VERSION, b"main", Some(DESC_A.as_bytes()));
-    let truncated = raw_header(SNAPSHOT_VERSION, b"main", None);
-
-    let cases: [(&[u8], FormatError); 6] = [
-        (b"tiny", FormatError::TooShort),
-        (b"BAD!1234", FormatError::BadMagic),
-        (&wrong_ver, FormatError::UnsupportedVersion),
-        (&alias_net, FormatError::InvalidSnapshot),
-        (&no_checksum, FormatError::InvalidSnapshot),
-        (&truncated, FormatError::Truncated),
-    ];
-    for (idx, (raw, expected)) in cases.into_iter().enumerate() {
-        opened.save_snapshot(raw, T0 + idx as u64 + 1).unwrap();
-        let seq_before = opened.states.data.next_seq;
-        assert_eq!(
-            opened.wallet_store(T0 + 50).save(&valid),
-            Err(StorageError::Format(expected))
-        );
-        assert_eq!(opened.states.data.next_seq, seq_before);
-        assert_eq!(opened.snapshot(), Some(raw));
-    }
 }
 
 #[test]

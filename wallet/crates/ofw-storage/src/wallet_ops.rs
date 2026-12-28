@@ -65,8 +65,15 @@ impl OpenedWallet {
             .map(|(_, s)| s.as_bytes())
     }
 
-    /// Atomically persists a canonical wallet snapshot (`<= 16 MiB`) and observes `now_unix`.
-    pub fn save_snapshot(&mut self, bytes: &[u8], now_unix: u64) -> Result<(), StorageError> {
+    /// Atomically persists raw snapshot bytes (`<= 16 MiB`) and observes `now_unix`.
+    ///
+    /// This crate-internal helper checks no wallet identity; callers must enforce identity
+    /// through [`WalletSnapshotStore`] before writing.
+    pub(crate) fn save_snapshot(
+        &mut self,
+        bytes: &[u8],
+        now_unix: u64,
+    ) -> Result<(), StorageError> {
         self.require_writable()?;
         if bytes.len() > MAX_SNAPSHOT_BYTES {
             return Err(FormatError::LimitExceeded.into());
