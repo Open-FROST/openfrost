@@ -9,9 +9,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use ofw_codec::hex;
 use ofw_keyslot::{MissingFloor, Password};
 use ofw_secret::Secret;
+use ofw_wallet::{KeychainKind, WalletNetwork, WalletStore};
 
 use crate::keychain::{pwslot_account, KeychainBackend, KeychainDomain, MemoryKeychain};
 use crate::record::RecordKey;
+use crate::tests_snapshot::{state_with_label, DESC_A, DESC_B};
 use crate::unlock::{CreateAuth, Reauth};
 use crate::wallet_create::create_wallet;
 use crate::wallet_dir::{open_with_password, probe_wallet};
@@ -168,9 +170,11 @@ fn error_display_and_debug_never_embed_paths_or_secrets() {
         StorageError::NoKeychainSlot,
         StorageError::UnsupportedFactor,
         StorageError::InvalidInput,
+        StorageError::WalletMismatch,
         StorageError::Io("write_state", std::io::ErrorKind::PermissionDenied),
         StorageError::Keychain(KeychainError::AuthFailed),
         StorageError::Format(FormatError::BadMagic),
+        StorageError::Format(FormatError::InvalidSnapshot),
         StorageError::AuthFailed,
         StorageError::Entropy,
     ];
@@ -180,4 +184,49 @@ fn error_display_and_debug_never_embed_paths_or_secrets() {
     }
     let warn = BackupWarning::TimeMachineExclusionFailed(std::io::ErrorKind::Unsupported);
     assert!(!warn.to_string().contains('/'));
+}
+
+fn snapshot_canaries(label: &str) -> (ofw_wallet::WalletState, Vec<Vec<u8>>) {
+    let state = state_with_label(WalletNetwork::Signet, DESC_A, Some(label));
+    let addr = state
+        .derivation()
+        .address_at(KeychainKind::External, 0)
+        .unwrap()
+        .to_string();
+    let desc = state.derivation().descriptor().to_canonical_string();
+    let canaries = vec![
+        label.as_bytes().to_vec(),
+        addr.as_bytes().to_vec(),
+        desc.as_bytes().to_vec(),
+    ];
+    (state, canaries)
+}
+
+#[test]
+fn wallet_snapshot_store_redacts_descriptor_address_and_label_everywhere() {
+    let tmp = CanaryDir::new();
+    let (wdir, mut kc) = (tmp.0.join("wallet"), MemoryKeychain::new());
+    let (state, canaries) = snapshot_canaries("CANARY-BIP329-LABEL-7e4a");
+    let mut opened = create_wallet(&wdir, CreateAuth::Keychain, &mut kc, T0).unwrap();
+    let mut store = opened.wallet_store(T0 + 1);
+    store.save(&state).unwrap();
+    let store_dbg = format!("{store:?}");
+    let wrong = state_with_label(WalletNetwork::Signet, DESC_B, Some("other"));
+    let mismatch = store.save(&wrong).unwrap_err();
+    for (name, text) in [
+        ("WalletSnapshotStore Debug", store_dbg),
+        ("OpenedWallet Debug", format!("{opened:?}")),
+        ("WalletMismatch Display", mismatch.to_string()),
+        ("WalletMismatch Debug", format!("{mismatch:?}")),
+    ] {
+        assert_no_canary(name, text.as_bytes(), &canaries);
+        assert!(!text.contains('/') && !text.contains('\\'));
+    }
+    drop(opened);
+    let mut files = Vec::new();
+    collect_all_file_bytes(&wdir, &mut files);
+    assert!(files.len() >= 2);
+    for (name, bytes) in &files {
+        assert_no_canary(name, bytes, &canaries);
+    }
 }

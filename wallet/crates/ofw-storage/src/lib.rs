@@ -41,6 +41,7 @@ mod pins;
 mod record;
 mod root;
 mod seal;
+mod snapshot;
 mod states;
 #[cfg(all(test, unix))]
 mod tests_canary;
@@ -119,6 +120,8 @@ mod tests_probe;
 #[cfg(all(test, unix))]
 mod tests_restore;
 #[cfg(all(test, unix))]
+mod tests_snapshot;
+#[cfg(all(test, unix))]
 mod tests_snapshot_limits;
 #[cfg(all(test, unix))]
 mod tests_state_errors;
@@ -156,6 +159,7 @@ pub use record::{
 pub use root::HardenedRoot;
 #[cfg(feature = "fuzzing")]
 pub use seal::{fuzz_seal_empty, fuzz_seal_raw, fuzz_unseal_state};
+pub use snapshot::WalletSnapshotStore;
 pub use unlock::{CreateAuth, Reauth, WalletProbe};
 pub use wallet_create::create_wallet;
 pub use wallet_dir::{

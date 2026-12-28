@@ -163,19 +163,13 @@ fn snapshot_at_exact_cap_and_one_byte_over_on_disk() {
     let pin = CertPin::SpkiSha256([0xAB; 32]);
     let target = PinTarget::new(ServerName::parse("electrum.example").unwrap(), 50002);
     w.set_pin(target.clone(), pin, T0 + 1).unwrap();
-    w.put_secret(
-        RecordKey::parse("rpc").unwrap(),
-        Secret::from_bytes(b"sec"),
-        T0 + 2,
-    )
-    .unwrap();
+    let key = RecordKey::parse("rpc").unwrap();
+    w.put_secret(key, Secret::from_bytes(b"sec"), T0 + 2)
+        .unwrap();
 
     let full = vec![0x5Cu8; MAX_SNAPSHOT_BYTES];
-    w.save_snapshot(&full, T0 + 3)
-        .expect("exact 16 MiB cap succeeds");
-    let on_disk_len = fs::metadata(wdir.join(STATE)).unwrap().len() as usize;
-    assert!(on_disk_len <= MAX_SEALED_FILE_BYTES);
-
+    w.save_snapshot(&full, T0 + 3).unwrap();
+    assert!((fs::metadata(wdir.join(STATE)).unwrap().len() as usize) <= MAX_SEALED_FILE_BYTES);
     let over = vec![0x5Du8; MAX_SNAPSHOT_BYTES + 1];
     assert_eq!(
         w.save_snapshot(&over, T0 + 4),

@@ -11,6 +11,7 @@ use ofw_tls::{CertPin, PinTarget};
 use crate::pins::WalletPinStore;
 use crate::record::{unix_to_clock, MAX_SNAPSHOT_BYTES, MAX_TLS_PINS};
 use crate::root::HardenedRoot;
+use crate::snapshot::WalletSnapshotStore;
 use crate::states::LiveWriteErr;
 use crate::wallet_session::OpenedWallet;
 use crate::{FormatError, StorageError};
@@ -176,5 +177,10 @@ impl OpenedWallet {
     /// Borrows this wallet as a persistent [`ofw_tls::PinStore`] using timestamp `now_unix`.
     pub fn pin_store(&mut self, now_unix: u64) -> WalletPinStore<'_> {
         WalletPinStore::new(self, now_unix)
+    }
+
+    /// Borrows this wallet as a persistent [`ofw_wallet::WalletStore`] using timestamp `now_unix`.
+    pub fn wallet_store(&mut self, now_unix: u64) -> WalletSnapshotStore<'_> {
+        WalletSnapshotStore::new(self, now_unix)
     }
 }
